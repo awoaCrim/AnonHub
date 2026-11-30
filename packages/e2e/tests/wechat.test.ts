@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FakeModel, replyOnce } from "../src/fake-model.js";
+import { FakeModel, currentMessage, replyOnce } from "../src/fake-model.js";
 import { FakeWechat } from "../src/fake-wechat.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 
@@ -56,6 +56,28 @@ describe("WeChat through agent-wechat", () => {
     expect(sendsTo(FRIEND).map((send) => send.text)).toEqual(["微信这边收到"]);
     expect(model.turns()[0]!.prompt).toContain("微信私聊你好");
     expect(daemon.unauthorized).toBe(0);
+  });
+
+  it("reads a message sent while it is still writing the reply, and answers both at once", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reply = replyOnce((request) => (currentMessage(request).includes("第二句") ? "两句都收到" : "只收到第一句"));
+    // The first reply is still being written when the second message arrives.
+    model.script = async (request) => {
+      if (model.turns().length === 1) await held;
+      return reply(request);
+    };
+    try {
+      daemon.directMessage(FRIEND, "第一句");
+      await waitUntil(() => model.turns().length === 1, 20_000, debug);
+      daemon.directMessage(FRIEND, "第二句");
+      await waitUntil(() => sendsTo(FRIEND).length > 0, 20_000, debug);
+    } finally {
+      release();
+    }
+    await settle();
+    expect(sendsTo(FRIEND).map((send) => send.text)).toEqual(["两句都收到"]);
+    expect(model.promptFor("第二句")).toContain("第一句");
   });
 
   it("answers in an allowed group when mentioned", async () => {

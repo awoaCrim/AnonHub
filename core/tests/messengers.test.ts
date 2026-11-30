@@ -85,6 +85,36 @@ describe("Messenger", () => {
     expect(get.mock.calls[0]![1]).toBe(account);
   });
 
+  it("resolves an accepted input once the runtime has kept it, while its turn runs on until stop", async () => {
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    const handle = vi.fn(async () => ({ kind: "run" as const, eventId: "event-1", done }));
+    const channels = { start: vi.fn(async () => {}), resolve: vi.fn(async () => ({ resources: {} })) };
+    const runtimes = { get: vi.fn(async () => ({ handle })), stop: vi.fn(async () => {}) };
+    const messenger = messengerOf([testAccount()], wildcard, channels, runtimes);
+    const record = { platform: "test", selfId: "bot-1", channel: { id: "peer", type: 1 }, messageId: "m1", parts: [{ type: "text", text: "hi" }] };
+    const context = { type: "direct", platform: "test", channelId: "peer", selfId: "bot-1", userId: "peer" } as const;
+
+    // A connector that hands over inputs one at a time is not held until the reply ends.
+    await messenger.accept(
+      inbound(context, "bot-1", async () => record as never),
+      true,
+    );
+    await messenger.accept(
+      inbound(context, "bot-1", async () => ({ ...record, messageId: "m2" }) as never, "route-2"),
+      true,
+    );
+    expect(handle).toHaveBeenCalledTimes(2);
+
+    let stopped = false;
+    const stopping = messenger.stop().then(() => (stopped = true));
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    finish();
+    await stopping;
+    expect(stopped).toBe(true);
+  });
+
   it("lets an active post reach only the fixed web direct conversation, never a web notification channel", async () => {
     const runtime = { post: vi.fn(async () => ({ kind: "wait" as const, eventId: "event-1" })) };
     const channels = { resolve: vi.fn(async (context: unknown) => ({ context })) };

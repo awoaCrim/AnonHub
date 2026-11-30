@@ -70,7 +70,10 @@ export class Messenger {
     return this.stopped;
   }
 
-  /** Admits one input and runs it. `strict` rethrows a failure, so a durable inbox keeps the input. */
+  /**
+   * Admits one input and starts or queues its turn, resolving once Core has kept it: a connector may hand over the
+   * next input while the reply is still being written. `strict` rethrows a failure, so a durable inbox keeps the input.
+   */
   public async accept(inbound: Inbound, strict = false): Promise<void> {
     await this.track(this.route(inbound, strict));
   }
@@ -166,7 +169,8 @@ export class Messenger {
       const runtime = await this.options.runtimes.get(channel, this.requireAccount(record.platform, record.selfId));
       const result = await runtime.handle(record);
       log.debug("messenger.route.result", { routeId, result: result.kind, eventId: result.eventId });
-      if (result.kind === "run") await result.done;
+      // The turn runs on: a later input reaches the runtime meanwhile, which batches or interrupts. stop() waits for it.
+      if (result.kind === "run") void this.track(result.done.catch((cause: unknown) => log.warn("messenger.turn_failed", { routeId, cause })));
     } catch (cause) {
       log.warn("messenger.route_failed", { platform: context.platform, cause });
       if (strict) throw cause;

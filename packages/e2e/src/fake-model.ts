@@ -6,7 +6,8 @@ export type ToolCall = { readonly name: string; readonly input: Record<string, u
 /** What the fake model answers: tool calls, or plain text. */
 export type ModelStep = { readonly toolCalls: readonly ToolCall[] } | { readonly text: string };
 
-export type ModelScript = (request: ModelRequest) => ModelStep;
+/** May wait, as a slow model does: the host can abort the request meanwhile. */
+export type ModelScript = (request: ModelRequest) => ModelStep | Promise<ModelStep>;
 
 /** One request the host made to the model service, OpenAI Chat Completions format. */
 export interface ModelRequest {
@@ -80,11 +81,13 @@ export class FakeModel {
     this.requests.push(entry);
     let step: ModelStep;
     try {
-      step = this.script(entry);
+      step = await this.script(entry);
     } catch (error) {
       response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: String(error) } }));
       return;
     }
+    // The host gave up on this request (its turn was interrupted) while the script waited.
+    if (response.destroyed) return;
     const id = `chatcmpl-${this.requests.length}`;
     const usage = { prompt_tokens: this.promptTokens, completion_tokens: 5, total_tokens: this.promptTokens + 5 };
     const toolCalls =
