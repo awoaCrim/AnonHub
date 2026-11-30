@@ -126,6 +126,8 @@ export interface AgentWechatMediaAsset {
   /** The size WeChat announced before the download, when known. */
   readonly advertisedByteLength?: number | null;
   readonly filename?: string | null;
+  /** Position of the asset's item inside a forwarded chat history, from 1, in the order the body lists them. */
+  readonly recordItem?: number | null;
   readonly jobId: string | null;
 }
 

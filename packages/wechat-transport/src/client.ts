@@ -230,9 +230,10 @@ export class AgentWechatClient {
     messageId: string,
     quality: "best" | "original" | "standard" | "thumbnail",
     signal?: AbortSignal,
+    assetId?: string,
   ): Promise<AgentWechatMediaJob> {
     return this.json("POST", `v1/accounts/${seg(account)}/messages/${seg(messageId)}/media-transfers`, {
-      body: { messageId, assetId: null, quality },
+      body: { messageId, assetId: assetId ?? null, quality },
       signal,
     });
   }

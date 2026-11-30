@@ -4,7 +4,7 @@ import type { Part } from "koishi-plugin-yesimbot/kernel";
 
 import { isGroupThread, type Config } from "./config.js";
 import { WECHAT_ERRORS } from "./errors.js";
-import { messageParts, messageQuote, readMessageFile, readMessageImage, type InboundQuote } from "./inbound.js";
+import { messageParts, messageQuote, readForwardedMedia, readMessageFile, readMessageImage, type InboundQuote } from "./inbound.js";
 import { log } from "./log.js";
 import { remoteMediaFetcher, type RemoteMediaFetcher } from "./media.js";
 import { GroupRosters, type GroupRoster } from "./members.js";
@@ -223,6 +223,11 @@ export class WechatConnection {
         readMessageFile(this.api, account, item, media).catch((error: unknown) => {
           log.debug("media.file_unreadable", { messageId: item.id, ...errorFields(error) });
           return { failure: "download_failed" as const };
+        }),
+      forwarded: (item) =>
+        readForwardedMedia(this.api, account, item, media).catch((error: unknown) => {
+          log.debug("media.forwarded_unreadable", { messageId: item.id, ...errorFields(error) });
+          return { items: [], omitted: 0 };
         }),
     });
     const quote = messageQuote(message);

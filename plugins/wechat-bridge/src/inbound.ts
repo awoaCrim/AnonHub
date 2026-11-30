@@ -25,6 +25,9 @@ const FILE_MAX_BYTES = 5 * 1024 * 1024;
 
 const QUOTED_KINDS: Readonly<Record<number, string>> = { 34: "[语音]", 43: "[视频]", 48: "[位置]" };
 
+/** At most this many pictures, videos and files of one forwarded chat history are read; the model looks at each. */
+const FORWARDED_MAX_ITEMS = 9;
+
 export type MediaReader = Pick<AgentWechatClient, "mediaAssets" | "mediaContent" | "transferMedia" | "job">;
 
 /** A file's bytes, or why they were not read (Core's file failure codes). */
@@ -33,6 +36,9 @@ export type InboundFile =
   | { readonly failure: "too_large" | "timeout" | "download_failed"; readonly filename?: string };
 
 type AssetRead<T> = (asset: AgentWechatMediaAsset) => Promise<T | undefined>;
+
+/** Which of a message's assets a read is about. */
+type AssetSelect = (asset: AgentWechatMediaAsset) => boolean;
 
 /** The clock the daemon's download wait is measured on, and the caller's cancellation. */
 export interface MediaOptions {
@@ -45,9 +51,22 @@ export interface InboundImage {
   readonly mediaType: string;
 }
 
+/** A picture, video or file inside a forwarded chat history, by its position there (from 1). */
+export type ForwardedItem =
+  | { readonly item: number; readonly kind: "image"; readonly image?: InboundImage }
+  | { readonly item: number; readonly kind: "file"; readonly file: InboundFile }
+  | { readonly item: number; readonly kind: "video" };
+
+/** The media of a forwarded chat history that were read, and how many more it holds. */
+export interface ForwardedMedia {
+  readonly items: readonly ForwardedItem[];
+  readonly omitted: number;
+}
+
 export interface InboundReaders {
   readonly image: (message: AgentWechatMessage) => Promise<InboundImage | undefined>;
   readonly file: (message: AgentWechatMessage) => Promise<InboundFile>;
+  readonly forwarded: (message: AgentWechatMessage) => Promise<ForwardedMedia>;
 }
 
 /** The quoted message of a quote reply, as Core keeps it in the record's quote. */
@@ -95,6 +114,14 @@ export async function messageParts(message: AgentWechatMessage, selfId: string, 
         parts.push(filePart(await read.file(message), body));
         break;
       }
+      if (message.appMessageType === 19) {
+        // The history as WeChat's lines, then each picture, video or file under the line number it has there.
+        parts.push(text(body || "[聊天记录]"));
+        const forwarded = await read.forwarded(message);
+        for (const entry of forwarded.items) parts.push(...forwardedParts(entry));
+        if (forwarded.omitted > 0) parts.push(text(`[聊天记录里另有 ${forwarded.omitted} 个图片、视频或文件未读取]`));
+        break;
+      }
       // A quote reply's own words; the quoted message travels as the message's quote.
       parts.push(text(appMessageText(message) || "[微信消息]"));
       break;
@@ -122,15 +149,32 @@ export function messageQuote(message: AgentWechatMessage): InboundQuote | undefi
   };
 }
 
+/** The pictures, videos and files of a forwarded chat history, read in parallel, the first few by their position. */
+export async function readForwardedMedia(api: MediaReader, account: string, message: AgentWechatMessage, options: MediaOptions): Promise<ForwardedMedia> {
+  const assets = (await api.mediaAssets(account, message.id, options.signal)).filter((asset) => typeof asset.recordItem === "number");
+  const numbers = [...new Set(assets.map((asset) => asset.recordItem!))].sort((a, b) => a - b);
+  const items = await Promise.all(
+    numbers.slice(0, FORWARDED_MAX_ITEMS).map(async (item): Promise<ForwardedItem> => {
+      const select: AssetSelect = (asset) => asset.recordItem === item;
+      const kind = assets.find(select)!.kind;
+      if (kind === "image") return { item, kind, image: await readMessageImage(api, account, message, options, select) };
+      if (kind === "file") return { item, kind, file: await readMessageFile(api, account, message, options, select) };
+      return { item, kind: "video" };
+    }),
+  );
+  return { items, omitted: Math.max(0, numbers.length - FORWARDED_MAX_ITEMS) };
+}
+
 /** The message's picture or sticker bytes, in a format a model can look at. */
 export async function readMessageImage(
   api: MediaReader,
   account: string,
   message: AgentWechatMessage,
   options: MediaOptions,
+  select: AssetSelect = (asset) => asset.kind === "image" || asset.kind === "sticker",
 ): Promise<InboundImage | undefined> {
   const { signal } = options;
-  const result = await readMessageAsset(api, account, message, ["image", "sticker"], undefined, options, async (asset) => {
+  const result = await readMessageAsset(api, account, message, select, undefined, options, async (asset) => {
     for (const representation of ["original", "preview"] as const) {
       try {
         const content = await api.mediaContent(account, asset.id, { representation, signal });
@@ -147,10 +191,16 @@ export async function readMessageImage(
 }
 
 /** The message's file bytes, up to Core's limit. */
-export async function readMessageFile(api: MediaReader, account: string, message: AgentWechatMessage, options: MediaOptions): Promise<InboundFile> {
+export async function readMessageFile(
+  api: MediaReader,
+  account: string,
+  message: AgentWechatMessage,
+  options: MediaOptions,
+  select: AssetSelect = (asset) => asset.kind === "file",
+): Promise<InboundFile> {
   const { signal } = options;
   let filename: string | undefined;
-  const result = await readMessageAsset(api, account, message, ["file"], FILE_MAX_BYTES, options, async (asset) => {
+  const result = await readMessageAsset(api, account, message, select, FILE_MAX_BYTES, options, async (asset) => {
     filename = asset.filename?.trim() || filename;
     try {
       const content = await api.mediaContent(account, asset.id, { maxBytes: FILE_MAX_BYTES, signal });
@@ -165,6 +215,20 @@ export async function readMessageFile(api: MediaReader, account: string, message
   const named = filename ? { filename } : {};
   if (!result) return { failure: "timeout", ...named };
   return { ...result, ...named };
+}
+
+function forwardedParts(entry: ForwardedItem): Part[] {
+  const label = `[聊天记录第 ${entry.item} 条`;
+  switch (entry.kind) {
+    case "image":
+      return entry.image
+        ? [text(`${label}：图片]`), { type: "image", src: dataUrl(entry.image.mediaType, entry.image.bytes) }]
+        : [text(`${label}：图片（未能读取）]`)];
+    case "file":
+      return [text(`${label}：文件]`), filePart(entry.file, "")];
+    case "video":
+      return [text(`${label}：视频（内容尚未读取）]`)];
+  }
 }
 
 function filePart(file: InboundFile, body: string): Part {
@@ -200,7 +264,7 @@ async function readMessageAsset<T extends object>(
   api: MediaReader,
   account: string,
   message: AgentWechatMessage,
-  kinds: readonly AgentWechatMediaAsset["kind"][],
+  select: AssetSelect,
   maxBytes: number | undefined,
   { clock, signal }: MediaOptions,
   read: AssetRead<T>,
@@ -208,7 +272,7 @@ async function readMessageAsset<T extends object>(
   const deadline = clock.now() + MEDIA_WAIT_MS;
   let requested = false;
   for (let delay = 250; ; delay = Math.min(delay * 2, 1000)) {
-    const assets = (await api.mediaAssets(account, message.id, signal)).filter((asset) => kinds.includes(asset.kind));
+    const assets = (await api.mediaAssets(account, message.id, signal)).filter(select);
     if (maxBytes !== undefined) {
       const oversized = assets.find((asset) => (asset.byteLength ?? asset.advertisedByteLength ?? 0) > maxBytes);
       if (oversized) return { failure: "too_large", ...(oversized.filename ? { filename: oversized.filename } : {}) };
@@ -225,8 +289,10 @@ async function readMessageAsset<T extends object>(
       if (await downloadsFailed(api, account, pending, signal)) return undefined;
     } else if (!requested) {
       requested = true;
+      // An item of a forwarded history is one of several assets of its message: ask for that one.
+      const item = assets.some((asset) => typeof asset.recordItem === "number") ? rank(assets.filter((asset) => asset.state !== "available"))[0] : undefined;
       await api
-        .transferMedia(account, message.id, "best", signal)
+        .transferMedia(account, message.id, "best", signal, item?.id)
         .catch((error: unknown) => log.debug("media.transfer_request_failed", { ...errorFields(error) }));
     }
     if (clock.now() + delay > deadline) return undefined;

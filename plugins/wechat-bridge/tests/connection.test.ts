@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAutoReplyWill } from "../src/auto-reply.js";
 import type { Config } from "../src/config.js";
 import { WechatConnection, type BridgeHost, type InboundMessage } from "../src/connection.js";
-import { messageParts, messageQuote, readMessageFile, readMessageImage } from "../src/inbound.js";
+import { messageParts, messageQuote, readForwardedMedia, readMessageFile, readMessageImage } from "../src/inbound.js";
 import { sendParts, type SendApi } from "../src/outbound.js";
 
 const clock = systemClock();
@@ -40,7 +40,11 @@ function message(overrides: Partial<AgentWechatMessage> = {}): AgentWechatMessag
   };
 }
 
-const none = { image: async () => undefined, file: async () => ({ failure: "timeout" as const }) };
+const none = {
+  image: async () => undefined,
+  file: async () => ({ failure: "timeout" as const }),
+  forwarded: async () => ({ items: [], omitted: 0 }),
+};
 
 describe("incoming messages", () => {
   it("keeps a mention of the bot and the reply's words, and hands the quoted message over as the quote", async () => {
@@ -85,6 +89,86 @@ describe("incoming messages", () => {
     ]);
   });
 
+  it("hands over a forwarded chat history's lines, then each picture, file and video under its line number", async () => {
+    const forward = message({ type: 49, appMessageType: 19, body: "[Chat History] 群聊的聊天记录\nA: 看这个\nB: [media]" });
+    const image = { bytes: new Uint8Array([0xff, 0xd8]), mediaType: "image/jpeg" };
+    const file = { bytes: new TextEncoder().encode("纪要"), mediaType: "text/plain", filename: "会议.txt" };
+    const parts = await messageParts(forward, "wxid_self", {
+      ...none,
+      forwarded: async () => ({
+        items: [
+          { item: 2, kind: "image", image },
+          { item: 3, kind: "image" },
+          { item: 4, kind: "file", file },
+          { item: 5, kind: "video" },
+        ],
+        omitted: 2,
+      }),
+    });
+    expect(parts).toEqual([
+      text("[Chat History] 群聊的聊天记录\nA: 看这个\nB: [media]"),
+      text("[聊天记录第 2 条：图片]"),
+      { type: "image", src: `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8]).toString("base64")}` },
+      text("[聊天记录第 3 条：图片（未能读取）]"),
+      text("[聊天记录第 4 条：文件]"),
+      { type: "file", src: `data:text/plain;base64,${Buffer.from("纪要").toString("base64")}`, title: "会议.txt" },
+      text("[聊天记录第 5 条：视频（内容尚未读取）]"),
+      text("[聊天记录里另有 2 个图片、视频或文件未读取]"),
+    ]);
+    expect(await messageParts(message({ type: 49, appMessageType: 19, body: "[Chat History] 记录\nA: 你好" }), "wxid_self", none)).toEqual([
+      text("[Chat History] 记录\nA: 你好"),
+    ]);
+  });
+
+  it("reads each item of a forwarded chat history by its own asset, asking for that asset when nothing is on its way", async () => {
+    const asset = (id: string, recordItem: number | undefined, kind: string, variant: string, state: string) => ({
+      id,
+      kind,
+      variant,
+      state,
+      retryable: true,
+      contentType: null,
+      byteLength: 6,
+      jobId: null,
+      ...(recordItem === undefined ? {} : { recordItem }),
+    });
+    const states: Record<string, string> = { item2: "available", item2thumb: "available", item3: "available", item5: "pending" };
+    const api = {
+      mediaAssets: vi.fn(async () => [
+        asset("plain", undefined, "image", "original", "available"),
+        asset("item2", 2, "image", "original", states.item2!),
+        asset("item2thumb", 2, "image", "thumbnail", states.item2thumb!),
+        { ...asset("item3", 3, "file", "original", states.item3!), filename: "会议.txt" },
+        asset("item5", 5, "image", "original", states.item5!),
+        asset("item6", 6, "video", "normal", "pending"),
+      ]),
+      transferMedia: vi.fn(async (_account: string, _message: string, _quality: string, _signal: unknown, assetId?: string) => {
+        states[assetId!] = "available";
+        return { id: "job_5" };
+      }),
+      mediaContent: vi.fn(async (_account: string, id: string) =>
+        id === "item3"
+          ? { bytes: new TextEncoder().encode("纪要"), contentType: "text/plain" }
+          : { bytes: new TextEncoder().encode(id), contentType: "image/jpeg" },
+      ),
+      job: vi.fn(),
+    };
+    const forward = message({ type: 49, appMessageType: 19, body: "[Chat History]" });
+    expect(await readForwardedMedia(api as never, "acct", forward, { clock })).toEqual({
+      items: [
+        { item: 2, kind: "image", image: { bytes: new TextEncoder().encode("item2"), mediaType: "image/jpeg" } },
+        { item: 3, kind: "file", file: { bytes: new TextEncoder().encode("纪要"), mediaType: "text/plain", filename: "会议.txt" } },
+        { item: 5, kind: "image", image: { bytes: new TextEncoder().encode("item5"), mediaType: "image/jpeg" } },
+        { item: 6, kind: "video" },
+      ],
+      omitted: 0,
+    });
+    expect(api.transferMedia).toHaveBeenCalledOnce();
+    expect(api.transferMedia.mock.calls[0]!.slice(0, 3)).toEqual(["acct", "msg_1", "best"]);
+    expect(api.transferMedia.mock.calls[0]![4]).toBe("item5");
+    expect(api.mediaContent.mock.calls.map(([, id]) => id)).not.toContain("plain");
+  });
+
   it("waits for the daemon to download a sticker, asking once, and reads it", async () => {
     let state = "pending";
     const api = {
@@ -107,7 +191,9 @@ describe("incoming messages", () => {
     let state = "failed";
     let retryable = true;
     const api = {
-      mediaAssets: vi.fn(async () => [{ id: "asset_1", kind: "image", variant: "original", state, retryable, contentType: null, byteLength: null, jobId: "job_1" }]),
+      mediaAssets: vi.fn(async () => [
+        { id: "asset_1", kind: "image", variant: "original", state, retryable, contentType: null, byteLength: null, jobId: "job_1" },
+      ]),
       transferMedia: vi.fn(async () => ({ id: "job_2" })),
       mediaContent: vi.fn(async () => ({ bytes: new Uint8Array([0xff, 0xd8]), contentType: "image/jpeg" })),
       job: vi.fn(),
