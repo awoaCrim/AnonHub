@@ -63,7 +63,6 @@ function provider(): ReplyStickerProvider {
   return {
     revision: 1,
     status: () => "eligible",
-    catalog: async () => [],
     view: async () => undefined,
     preflight: vi.fn(async () => ({ error: "fixture_missing_view" })),
   };

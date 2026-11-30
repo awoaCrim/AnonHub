@@ -75,7 +75,6 @@ async function run(steps: Step[], options: { failedPpostHistory?: boolean; cance
     sticker: {
       revision: 1,
       status: (turnId) => delivery.status(turnId),
-      catalog: () => delivery.catalog(),
       view: (turnId, messages) => delivery.view(turnId, messages),
       isViewCurrent: (view, turnId) => delivery.isViewCurrent(view, turnId),
       preflight: (input) => delivery.preflight(input),
@@ -141,7 +140,9 @@ describe("send_message formatting prompt", () => {
     if (stickerAvailable) {
       expect(description).toContain('{kind:"sticker",sticker_id:"..."}');
       expect(description).toContain("精确");
-      expect(description).toContain("sticker_preview 可选");
+      expect(description).toContain("sticker_search");
+      expect(description).toContain("只发表情包时 parts 只放这一个单元");
+      expect(description).toContain("最近 10 次");
     } else {
       expect(description).toContain("当前没有表情发送能力");
       expect(description).not.toContain("sticker_preview");

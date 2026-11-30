@@ -82,7 +82,6 @@ function stickerProvider(events: string[] = []) {
   const provider: ReplyStickerProvider = {
     revision: 1,
     status: () => "eligible",
-    catalog: async () => [],
     view: async () => undefined,
     preflight: vi.fn(async () => ({ lease: { stickerId: "s", contentHash: hash, send, release } })),
   };
@@ -153,7 +152,8 @@ describe("modern reply complete ordered phases", () => {
       configureStorage({ dataRoot: dir });
       const store = createStickerStore(createTableSpy(), new StickerFileStore(dir, "data"));
       await store.ensure();
-      const save = (scopeKey: string) => store.save({ scopeKey, bytes: pngBytes, mediaType: "image/png", category: "meme", source: { kind: "import" } });
+      const save = (scopeKey: string) =>
+        store.save({ scopeKey, bytes: pngBytes, mediaType: "image/png", category: "meme", description: "d", source: { kind: "import" } });
       const saved = await save("global");
       await save("other");
       const sendWithProof = vi.fn(async () => ["unexpected-sticker"]);
@@ -168,7 +168,6 @@ describe("modern reply complete ordered phases", () => {
       const provider: ReplyStickerProvider = {
         revision: 1,
         status: (id) => delivery.status(id),
-        catalog: () => delivery.catalog(),
         view: (id, messages) => delivery.view(id, messages),
         preflight: (input) => delivery.preflight(input),
       };
@@ -259,6 +258,15 @@ describe("whole-phase preflight and strict proof", () => {
       expect(f.entries).toEqual([]);
     },
   );
+  it("shows the model the provider's own sentence when it refuses a sticker, before any output", async () => {
+    const { provider } = stickerProvider();
+    vi.mocked(provider.preflight).mockResolvedValueOnce({ error: "sticker_recently_used", message: "这张最近在这个会话发过，换一张或这次不发。" });
+    const f = fixture({ sticker: provider });
+    const outcome = await f.send([text("before"), sticker]);
+    expect(outcome.output).toMatchObject({ ok: false, error: { name: "sticker_recently_used", message: "这张最近在这个会话发过，换一张或这次不发。" } });
+    expect(f.sendMessage).not.toHaveBeenCalled();
+  });
+
   it("validates a later unit before any output and reports its true index", async () => {
     const f = fixture();
     const outcome = await f.send([text("valid"), text("also valid"), text('<img src="artifact://sticker/legacy.png"/>')]);

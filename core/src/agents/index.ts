@@ -211,7 +211,6 @@ export {
   type ReplyPart,
   type ReplyProofWriter,
   type ReplySendFailureNotice,
-  type ReplyStickerCatalogEntry,
   type ReplyStickerFrame,
   type ReplyStickerLease,
   type ReplyStickerProvider,

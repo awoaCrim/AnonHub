@@ -27,7 +27,8 @@
           <Computer v-else-if="item.ability.body === 'computer'" />
           <GoogleConnection v-else-if="item.ability.body === 'google'" class="nested" />
           <XiaoheiheConnection v-if="item.ability.body === 'xiaoheihe' && session.state.role === 'owner'" />
-          <PluginSettings v-if="item.ability.body === 'settings' || item.ability.body === 'xiaoheihe'" :path="item.entry.path" />
+          <PluginSettings v-if="['settings', 'xiaoheihe', 'stickers'].includes(item.ability.body)" :path="item.entry.path" />
+          <StickerTrash v-if="item.ability.body === 'stickers' && session.state.role === 'owner'" />
         </template>
       </AbilityCard>
     </SettingsGroup>
@@ -48,6 +49,7 @@ import GroupRow from "../components/group/GroupRow.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
 import ImageModels from "../components/models/ImageModels.vue";
 import PluginSettings from "../components/PluginSettings.vue";
+import StickerTrash from "../components/StickerTrash.vue";
 import ToolCatalog from "../components/ToolCatalog.vue";
 import XiaoheiheConnection from "../components/XiaoheiheConnection.vue";
 import { useSession } from "../context";

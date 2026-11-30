@@ -121,7 +121,6 @@ async function fixture(steps: Step[], options: Partial<Pick<ChannelRuntimeOption
     sticker: {
       revision: 1,
       status: (turn) => delivery.status(turn),
-      catalog: () => delivery.catalog(),
       view: (turn, messages) => delivery.view(turn, messages),
       isViewCurrent: (view, turn) => delivery.isViewCurrent(view, turn),
       preflight: (input) => delivery.preflight(input),

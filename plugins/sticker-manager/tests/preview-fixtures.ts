@@ -15,7 +15,7 @@ import type { StickerConfig, StickerProjection } from "../src/types.js";
 
 export const scope: ChannelContext = { type: "guild", platform: "test", channelId: "room", guildId: "room" };
 
-export const config: StickerConfig = parseConfig(moduleConfig, { scope: "global", tagMode: false });
+export const config: StickerConfig = parseConfig(moduleConfig, { scope: "global" });
 
 export const pngBytes = (() => {
   const png = new PNG({ width: 2, height: 1 });
@@ -29,7 +29,9 @@ export function sticker(overrides: Partial<StickerProjection> = {}): StickerProj
   return {
     id: stickerId,
     category: "meme",
-    tags: [],
+    description: "红蓝两色的方块，测试用",
+    disabled: false,
+    deletedAt: null,
     mime: "image/png",
     size: pngBytes.length,
     source: { kind: "import" },
@@ -43,10 +45,14 @@ export function sticker(overrides: Partial<StickerProjection> = {}): StickerProj
 export function createDeps(overrides: Partial<StickerConfig> = {}, mode: "native" | "vision" | "unavailable" = "native") {
   const store = {
     listCategories: vi.fn(async () => [{ category: "meme", count: 1 }]),
-    listTags: vi.fn(async () => []),
     get: vi.fn(async (): Promise<StickerProjection | null> => sticker()),
-    save: vi.fn(async (input: { tags?: readonly string[] }) => ({ status: "created", sticker: sticker({ tags: [...(input.tags ?? [])] }) })),
-    search: vi.fn(async () => [sticker()]),
+    save: vi.fn(async (input: { description: string }) => ({ status: "created", sticker: sticker({ description: input.description }) })),
+    search: vi.fn(async () => [{ ...sticker(), recentlyUsed: false }]),
+    recentSends: vi.fn(async (): Promise<string[]> => []),
+    recordSend: vi.fn(async () => undefined),
+    setDescription: vi.fn(async () => 1),
+    setDisabled: vi.fn(async () => 1),
+    trash: vi.fn(async () => 1),
     listByScopeKey: vi.fn(async () => [sticker()]),
     listCategory: vi.fn(async () => [sticker()]),
     random: vi.fn(async (): Promise<StickerProjection | null> => sticker()),
@@ -88,7 +94,6 @@ export function createDeps(overrides: Partial<StickerConfig> = {}, mode: "native
   const effective = { ...config, ...overrides };
   const preview = createStickerPreviewTool({
     store: store as unknown as StickerStore,
-    config: effective,
     scopeKey: "global",
     projection,
     previewCapability: capability,
@@ -117,7 +122,7 @@ export function createDeps(overrides: Partial<StickerConfig> = {}, mode: "native
         ok: true,
         id: prepared.lease.stickerId,
         category: prepared.lease.category,
-        tags: prepared.lease.tags,
+        description: prepared.lease.description,
         ...(result.warning ? { warning: result.warning } : {}),
       };
     },

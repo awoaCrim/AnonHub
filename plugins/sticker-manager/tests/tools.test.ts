@@ -3,9 +3,8 @@ import { GifReader } from "omggif";
 import { describe, expect, it, vi } from "vitest";
 
 import { stickerFailure } from "../src/errors.js";
-import type { StickerStore } from "../src/store.js";
-import { pickBestTaggedSticker, stickerSendMessageBlockReason } from "../src/tools.js";
-import { createDeps, pngBytes, sticker, stickerId } from "./preview-fixtures.js";
+import { stickerSendMessageBlockReason } from "../src/tools.js";
+import { createDeps, pngBytes, stickerId } from "./preview-fixtures.js";
 
 async function send(deps: ReturnType<typeof createDeps>, input = { sticker_id: stickerId }) {
   return deps.execute(deps.tool("sticker_send"), input);
@@ -13,7 +12,7 @@ async function send(deps: ReturnType<typeof createDeps>, input = { sticker_id: s
 
 describe("sticker agent tools", () => {
   it("creates collection and management next to the library tools; the tool policy picks per conversation", () => {
-    const deps = createDeps({ tagMode: true });
+    const deps = createDeps();
     expect(deps.tools.map((t) => t.name).filter((name) => name !== "sticker_send")).toEqual(["sticker_steal", "sticker_manage", "sticker_search"]);
   });
 
@@ -25,10 +24,14 @@ describe("sticker agent tools", () => {
     expect(deps.tool("sticker_manage").description).not.toContain("快照");
   });
 
-  it("keeps search metadata-only", () => {
+  it("searches by meaning and says the description is not the picture", () => {
     const deps = createDeps();
-    expect(deps.tool("sticker_search").description).toContain("不支持 OR/AND");
+    expect(deps.tool("sticker_search").description).toContain("按意思找");
+    expect(deps.tool("sticker_search").description).toContain("recentlyUsed");
     expect(deps.tool("sticker_search").description).toContain("不代表你已经看过");
+    expect(deps.tool("sticker_manage").description).toContain("describe");
+    expect(deps.tool("sticker_manage").description).toContain("回收站");
+    expect(deps.tool("sticker_steal").description).toContain("description 必填");
   });
 
   it.each([{}, { category: "meme" }])("rejects missing exact IDs %j", async (input) => {
@@ -139,11 +142,16 @@ describe("sticker agent tools", () => {
     deps.projection.clearAll();
   });
 
-  it("requires main-model category and completed actual viewing without classifier calls", async () => {
-    const deps = createDeps({ tagMode: true });
+  it("requires a category, a description and completed actual viewing without classifier calls", async () => {
+    const deps = createDeps();
     const assetId = stickerId.slice(0, 32);
-    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: assetId })).toMatchObject({ error: { code: "sticker_classification_required" } });
+    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: assetId, description: "d" })).toMatchObject({
+      error: { code: "sticker_classification_required" },
+    });
     expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: assetId, category: "meme" })).toMatchObject({
+      error: { code: "sticker_description_invalid" },
+    });
+    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: assetId, category: "meme", description: "d" })).toMatchObject({
       error: { code: "sticker_image_read_required" },
     });
     deps.messages.push(
@@ -157,68 +165,53 @@ describe("sticker agent tools", () => {
         },
       ]),
     );
-    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: assetId, category: "meme", tags: ["搞笑"] })).toMatchObject({
+    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: assetId, category: "meme", description: "猫摊手，无奈时发" })).toMatchObject({
       ok: true,
       status: "created",
+      description: "猫摊手，无奈时发",
     });
-    expect(deps.store.save).toHaveBeenCalledWith(expect.objectContaining({ tags: ["meme", "搞笑"] }), expect.objectContaining({ preserveDuplicate: true }));
+    expect(deps.store.save).toHaveBeenCalledWith(expect.objectContaining({ description: "猫摊手，无奈时发" }), expect.anything());
   });
 
   it("preserves manual collection and invalid/missing asset behavior", async () => {
     const deps = createDeps();
-    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: "bad", category: "manual" })).toMatchObject({
+    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: "bad", category: "manual", description: "d" })).toMatchObject({
       error: { code: "sticker_asset_id_invalid" },
     });
     deps.assets.get.mockRejectedValueOnce(new Error("gone"));
-    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: "a".repeat(32), category: "manual" })).toMatchObject({
+    expect(await deps.execute(deps.tool("sticker_steal"), { asset_id: "a".repeat(32), category: "manual", description: "d" })).toMatchObject({
       error: { code: "sticker_asset_not_found" },
     });
     expect(deps.store.save).not.toHaveBeenCalled();
   });
 
-  it("preserves categories and search without incrementing usage", async () => {
-    const deps = createDeps({ enableSteal: false });
-    expect(await deps.execute(deps.tool("sticker_search"), {})).toMatchObject({ categories: [{ category: "meme", count: 1 }] });
-    expect(await deps.execute(deps.tool("sticker_search"), { category: "meme" })).toMatchObject({ stickers: [{ id: stickerId }] });
-    expect(deps.store.markUsed).not.toHaveBeenCalled();
-  });
-
-  it("lists categories without conditions, and tags too in tag mode; a limit alone is still a search", async () => {
-    const plain = createDeps();
-    expect(await plain.execute(plain.tool("sticker_search"), {})).toEqual({
+  it("lists categories without conditions; any condition, even a limit alone, is a search that knows what this conversation sent", async () => {
+    const deps = createDeps();
+    expect(await deps.execute(deps.tool("sticker_search"), {})).toEqual({
       ok: true,
       categories: [{ category: "meme", count: 1 }],
       message: "已返回分类列表",
     });
-    expect(plain.store.search).not.toHaveBeenCalled();
-    const tagged = createDeps({ tagMode: true });
-    tagged.store.listTags.mockResolvedValue([{ tag: "猫", count: 2 }]);
-    expect(await tagged.execute(tagged.tool("sticker_search"), {})).toMatchObject({
-      categories: [{ category: "meme", count: 1 }],
-      tags: [{ tag: "猫", count: 2 }],
+    expect(deps.store.search).not.toHaveBeenCalled();
+    deps.store.recentSends.mockResolvedValue([stickerId]);
+    expect(await deps.execute(deps.tool("sticker_search"), { query: "无语", limit: 5 })).toMatchObject({
+      stickers: [{ id: stickerId, category: "meme", description: expect.any(String), recentlyUsed: false }],
     });
-    await tagged.execute(tagged.tool("sticker_search"), { limit: 5 });
-    expect(tagged.store.search).toHaveBeenCalledTimes(1);
+    expect(deps.store.search).toHaveBeenCalledWith("global", { query: "无语", limit: 5, recent: new Set([stickerId]) });
+    expect(deps.store.markUsed).not.toHaveBeenCalled();
+    await deps.execute(deps.tool("sticker_search"), { limit: 5 });
+    expect(deps.store.search).toHaveBeenCalledTimes(2);
   });
 
-  it("retains fuzzy tag selection and the one-step random score range for preview", async () => {
-    const deps = createDeps({ tagMode: true });
-    const a = sticker({ tags: ["可爱猫猫", "工作"] });
-    const b = sticker({ id: "b".repeat(64), tags: ["猫"] });
-    const c = sticker({ id: "c".repeat(64), tags: ["狗"] });
-    deps.store.listByScopeKey.mockResolvedValue([a, b, c]);
-    const store = deps.store as unknown as StickerStore;
-    const random = vi.spyOn(Math, "random");
-    try {
-      // "可爱猫猫" fuzzily matches both requested tags (score 2); "猫" matches one (score 1) and stays within range.
-      random.mockReturnValue(0);
-      expect(await pickBestTaggedSticker(store, "global", ["猫", "可爱"])).toEqual(a);
-      random.mockReturnValue(0.99);
-      expect(await pickBestTaggedSticker(store, "global", ["猫", "可爱"])).toEqual(b);
-      expect(await pickBestTaggedSticker(store, "global", ["鸟"])).toBeNull();
-    } finally {
-      random.mockRestore();
-    }
+  it("refuses a sticker sent in this conversation's last sends with a clear code and sentence, and names it in the send_message failure", async () => {
+    const deps = createDeps();
+    await deps.view();
+    deps.store.recentSends.mockResolvedValueOnce([stickerId]);
+    expect(await send(deps)).toMatchObject({ ok: false, error: { code: "sticker_recently_used", message: "这张最近在这个会话发过，换一张或这次不发。" } });
+    expect(deps.sender.sendWithProof).not.toHaveBeenCalled();
+    expect(await send(deps)).toMatchObject({ ok: true });
+    expect(deps.store.recordSend).toHaveBeenCalledWith(expect.any(String), stickerId);
+    deps.projection.clearAll();
   });
 
   it.each([

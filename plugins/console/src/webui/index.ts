@@ -26,6 +26,7 @@ import { installPlugins } from "./plugins.js";
 import { installPromptOverview } from "./prompt.js";
 import { installSchedules } from "./schedules.js";
 import { fillContact, installStatic, loadAssets } from "./static.js";
+import { installStickers } from "./stickers.js";
 import { installSummary } from "./summary.js";
 import { installSystem } from "./system.js";
 import { installTasks } from "./tasks.js";
@@ -102,6 +103,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
     installDevices(ctx, auth, options.desktopRelay);
     installBotHooks(ctx, auth);
     installXiaoheihe(ctx, auth);
+    installStickers(ctx, auth);
     const panel = new PanelSource(ctx, options.qqPresence);
     ctx.on(
       "dispose",

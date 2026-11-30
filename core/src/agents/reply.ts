@@ -59,11 +59,6 @@ export interface ReplyStickerView {
   readonly description?: string;
 }
 
-export interface ReplyStickerCatalogEntry {
-  readonly category: string;
-  readonly count: number;
-}
-
 export interface ReplyStickerTransport {
   readonly status: "confirmed" | "uncertain" | "failed";
   readonly messageIds: readonly string[];
@@ -83,7 +78,6 @@ export interface ReplyStickerLease {
 export interface ReplyStickerProvider {
   readonly revision: number;
   status(turnId: string): ReplyStickerStatus;
-  catalog(): Promise<readonly ReplyStickerCatalogEntry[]>;
   view(turnId: string, messages: readonly AgentMessage[]): Promise<ReplyStickerView | undefined>;
   /** Exact-object generation check after visual/model awaits. */
   isViewCurrent?(view: ReplyStickerView, turnId: string): boolean;
@@ -94,7 +88,7 @@ export interface ReplyStickerProvider {
     readonly signal?: AbortSignal;
     /** Server-owned permission recheck after lease awaits and immediately before transport. */
     readonly stillAllowed?: () => boolean;
-  }): Promise<{ readonly lease: ReplyStickerLease } | { readonly error: string }>;
+  }): Promise<{ readonly lease: ReplyStickerLease } | { readonly error: string; /** What the model reads for this refusal. */ readonly message?: string }>;
 }
 
 export interface PreparedReplyUnit {
@@ -272,7 +266,7 @@ export class ReplyCoordinator {
           () => undefined,
         );
         const result = await withAbortSignal(pending, input.signal);
-        if ("error" in result) return replyPreflightFailure(result.error, "表情包发送前校验失败", phaseId, units.length, stickerIndex);
+        if ("error" in result) return replyPreflightFailure(result.error, result.message ?? "表情包发送前校验失败", phaseId, units.length, stickerIndex);
         lease = result.lease;
       } catch {
         return replyPreflightFailure("StickerPreflightFailed", "表情包准备失败，未发送任何内容", phaseId, units.length, stickerIndex);

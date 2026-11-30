@@ -26,7 +26,6 @@ import { disposeStickerStorage, useStickerStorage } from "./helpers.js";
 
 const config: StickerConfig = {
   scope: "global",
-  tagMode: false,
 };
 
 /** Retired switches remain load-compatible, but capability declarations own authorization. */
@@ -86,11 +85,19 @@ describe("sticker-manager extension", () => {
             artifacts: { forTool: vi.fn(() => ({ put: vi.fn() })) },
           })),
         },
-        model: { getDefaultChatModelId: vi.fn(), resolveChatModel: vi.fn() },
+        model: { getDefaultChatModelId: vi.fn(), resolveChatModel: vi.fn(), resolveAuxiliaryModel: vi.fn() },
       },
     };
 
-    const extensionContext = { config: extension.parse({ ...config, ...overrides }), baseDir: ctx.baseDir, clock: systemClock(), core: ctx.yesimbot };
+    const extensionContext = {
+      config: extension.parse({ ...config, ...overrides }),
+      baseDir: ctx.baseDir,
+      clock: systemClock(),
+      core: ctx.yesimbot,
+      provide: vi.fn(),
+      setTimeout: vi.fn(() => () => undefined),
+      on: vi.fn(() => () => undefined),
+    };
     ready.push(async () => {
       const undo = await extension.start(extensionContext as never);
       if (undo) dispose.push(undo as () => Promise<void>);
@@ -140,7 +147,7 @@ describe("sticker-manager extension", () => {
   });
 
   it("ignores the retired collection switch and exposes sticker collection and management in groups", async () => {
-    const harness = await createHarness({ enableSteal: false, tagMode: true });
+    const harness = await createHarness({ enableSteal: false });
     const agentPlugin = await harness.start();
 
     await expectToolNames(agentPlugin, ["sticker_preview", "sticker_steal", "sticker_search", "sticker_manage"]);
@@ -148,7 +155,6 @@ describe("sticker-manager extension", () => {
     expect(prompt).toContain("sticker_steal");
     expect(prompt).not.toContain("收藏当前消息");
     expect(prompt).toContain("send_message");
-    expect(prompt).toContain("标签");
   });
 
   it("offers sticker management in groups whatever a legacy all-tools grant says (the call is admin-gated by Core)", async () => {
@@ -175,7 +181,6 @@ describe("sticker-manager extension", () => {
     expect(await toolNames(plugin)).toEqual([]);
     expect(await plugin?.appendSystemPrompt?.({} as never)).toBeUndefined();
     const provider = registerSticker.mock.calls[0]![0];
-    expect(await provider.catalog()).toEqual([]);
     expect(await provider.view("turn", [])).toBeUndefined();
     expect(await provider.preflight({ stickerId: "s", turnId: "turn", messages: [] })).toEqual({ error: "sticker_capability_retired" });
   });
@@ -187,7 +192,7 @@ describe("sticker-manager extension", () => {
   });
 
   it("registers one disposable delivery capability and has no standalone send tool", async () => {
-    const harness = await createHarness({ enableSteal: false, tagMode: true });
+    const harness = await createHarness({ enableSteal: false });
     const unregister = vi.fn();
     const registerSticker = vi.fn((_provider: ReplyStickerProvider) => unregister);
     const runtime = {
@@ -201,7 +206,6 @@ describe("sticker-manager extension", () => {
     expect(prompt).not.toContain("sticker_send");
     expect(prompt).not.toContain("continue 设为 true");
     expect(prompt).toContain("send_message");
-    expect(prompt).toContain("sticker parts");
     const tools = typeof plugin?.tools === "function" ? await plugin.tools({} as never) : [];
     expect(tools?.find((tool) => tool.name === "sticker_preview")?.description).not.toContain("sticker_send");
     const provider = registerSticker.mock.calls[0]![0];
@@ -267,33 +271,32 @@ describe("sticker-manager extension", () => {
   it("keeps optional choice in the capability note", async () => {
     const agentPlugin = await (await createHarness({ enableSteal: false })).start();
     const prompt = await pluginPrompt(agentPlugin);
-    expect(prompt).toContain("自主选用");
+    expect(prompt).toContain("偶尔用");
     expect(prompt).toContain("sticker_search");
-    expect(prompt).toContain("send_message");
-    expect(prompt).not.toMatch(/开心、得意|先表情后文字|两段文字之间|同一轮最多|continue|artifact:/);
+    expect(prompt).toContain("按意思找");
+    expect(prompt).toContain("只放这一张，不配文字");
+    expect(prompt).not.toMatch(/开心、得意|先表情后文字|两段文字之间|同一轮最多|continue|artifact:|标签/);
     expect(prompt.length).toBeLessThan(300);
   });
 
   it.each(
     [scope, directScope].flatMap((channelScope) =>
-      [false, true].flatMap((enableSteal) =>
-        [false, true].flatMap((enableManage) => [false, true].map((tagMode) => ({ channelScope, enableSteal, enableManage, tagMode }))),
-      ),
+      [false, true].flatMap((enableSteal) => [false, true].map((enableManage) => ({ channelScope, enableSteal, enableManage }))),
     ),
-  )("keeps a compact capability note and ignores retired switches for %j", async ({ channelScope, enableSteal, enableManage, tagMode }) => {
-    const harness = await createHarness({ enableSteal, enableManage, tagMode });
+  )("keeps a compact capability note and ignores retired switches for %j", async ({ channelScope, enableSteal, enableManage }) => {
+    const harness = await createHarness({ enableSteal, enableManage });
     const plugin = await harness.start({ selfId: "bot" }, channelScope, {
       imageProjection: new EphemeralImageProjectionStore(),
       replyDelivery: { version: 1, ownership: "authored", registerSticker: () => () => {} },
     });
     const prompt = await pluginPrompt(plugin);
     const names = await toolNames(plugin);
-    expect(prompt).toContain("自主选用");
+    expect(prompt).toContain("偶尔用");
     expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("send_message");
     expect(prompt).toContain("sticker_steal");
     expect(prompt).toContain("sticker_manage");
-    expect(prompt.includes("标签")).toBe(tagMode);
+    expect(prompt).not.toContain("标签");
     expect(names).not.toContain("sticker_send");
     expect(names).toContain("sticker_steal");
     expect(names).toContain("sticker_manage");
@@ -345,7 +348,9 @@ describe("sticker-manager extension", () => {
       contentId,
       scopeKey: key,
       category,
-      tags: [],
+      description: "",
+      disabled: false,
+      deletedAt: null,
       mime: "image/png",
       size: 1,
       source: { kind: "import" },
@@ -382,7 +387,7 @@ describe("sticker-manager extension", () => {
       complete = resolve;
     });
     let stillAllowed: (() => boolean) | undefined;
-    const remove = vi.spyOn(registeredPlugin.store, "deleteSticker").mockImplementationOnce(async (_key, _id, guard) => {
+    const remove = vi.spyOn(registeredPlugin.store, "trash").mockImplementationOnce(async (_key, _id, guard) => {
       stillAllowed = guard?.stillAllowed;
       await pause;
       throw new Error("retired operation");
@@ -471,6 +476,7 @@ describe("sticker-manager extension", () => {
     const prompt = await pluginPrompt(agentPlugin);
     expect(prompt).toContain("sticker_steal");
     expect(prompt).toContain("聊天图片");
+    expect(prompt).toContain("一句描述");
   });
 
   it("clears the per-turn sticker claim when the Agent turn finishes", async () => {
@@ -498,7 +504,9 @@ describe("sticker-manager extension", () => {
     const sticker: StickerProjection = {
       id: contentHash(bytes),
       category: "meme",
-      tags: [],
+      description: "红色的一格",
+      disabled: false,
+      deletedAt: null,
       mime: "image/png",
       size: 1,
       source: { kind: "import" },
@@ -538,6 +546,8 @@ describe("sticker-manager extension", () => {
     await agentPlugin.onTurnFinish?.({ turnId: "turn-1", status: "done", messages: [] }, { turnId: "turn-1" } as never);
 
     expect(await send(context)).toEqual({ error: "sticker_capability_retired" });
+    // The same picture is refused for ten sends in this conversation; this test is about the turn's claim, not that guard.
+    vi.spyOn(registeredPlugin.store, "recentSends").mockResolvedValue([]);
     const afterFinish = await send(await view("turn-2"));
     projection.clearAll();
 

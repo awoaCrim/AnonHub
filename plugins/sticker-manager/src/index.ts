@@ -1,8 +1,8 @@
-export * from "./classifier.js";
-
 export * from "./config.js";
 
 export * from "./delivery.js";
+
+export * from "./describer.js";
 
 export * from "./errors.js";
 

@@ -9,7 +9,7 @@ import type { PluginConfigEntry } from "../../../src/shared/plugin-config";
 export type AbilityLevel = "all" | "admin";
 
 /** What an opened card shows besides its switch. */
-export type AbilityBody = "settings" | "memory" | "computer" | "google" | "xiaoheihe" | "image" | "none";
+export type AbilityBody = "settings" | "stickers" | "memory" | "computer" | "google" | "xiaoheihe" | "image" | "none";
 
 export interface Ability {
   readonly plugin: string;
@@ -24,7 +24,7 @@ export const ABILITIES: readonly Ability[] = [
   { plugin: "yesimbot-schedule", title: "定时任务", level: "all", body: "none" },
   // Its models are chosen with it (it had no switch anywhere).
   { plugin: "yesimbot-image-tools", title: "画图", level: "all", body: "image" },
-  { plugin: "yesimbot-sticker-manager", title: "表情包", level: "all", body: "settings" },
+  { plugin: "yesimbot-sticker-manager", title: "表情包", level: "all", body: "stickers" },
   {
     plugin: "yesimbot-onebot-utils",
     title: "QQ 工具",

@@ -22,6 +22,8 @@ export const STICKER_ERRORS = defineErrors({
   sticker_collection_failed: { model: "收藏表情包失败。", user: "收藏表情包失败。", status: 500 },
   sticker_management_failed: { model: "整理表情包失败。", user: "整理表情包失败。", status: 500 },
   sticker_send_limit_reached: { model: "本轮已经发送过一次表情包，不能再发。", user: "本轮已经发送过表情包。", status: 429 },
+  sticker_recently_used: { model: "这张最近在这个会话发过，换一张或这次不发。", user: "这张表情包最近在这个会话发过。", status: 409 },
+  sticker_description_invalid: { model: "描述不能为空，用一句话写画面、情绪和适合的场合。", user: "描述不能为空。", status: 400 },
   sticker_delivery_uncertain: { model: "表情包可能已经发出，但没有拿到平台回执，不要重复发送。", user: "表情包发送结果不确定。", status: 502 },
   sticker_preview_stale: { model: "表情包内容已变化，请重新预览。", user: "表情包内容已变化。", status: 409 },
   sticker_preview_too_large: { model: "表情包太大，无法预览。", user: "表情包太大，无法预览。", status: 413 },

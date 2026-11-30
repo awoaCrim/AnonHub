@@ -112,8 +112,7 @@ register("yesimbot-schedule", ["schedule_list"], "read");
 register("yesimbot-schedule", ["schedule_create", "schedule_update"], "service");
 register("yesimbot-sticker-manager", ["sticker_preview", "sticker_search"], "read");
 register("yesimbot-sticker-manager", ["sticker_send"], "communication");
-register("yesimbot-sticker-manager", ["sticker_steal"], "service");
-register("yesimbot-sticker-manager", ["sticker_manage"], "service", true);
+register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "service");
 register("yesimbot-memorizer", ["recall", "query_memories", "read_evidence"], "read");
 register("yesimbot-memorizer", ["remember"], "service");
 // The bot edits its own card only in the owner's private chat.

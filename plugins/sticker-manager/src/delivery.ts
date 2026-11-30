@@ -16,11 +16,11 @@ import { prepareStaticGif } from "./frames.js";
 import { hasCompletedPreviewResult, type StickerPreviewEvidence, type StickerPreviewGate, type StickerSendSlot } from "./preview-evidence.js";
 import type { StickerSender } from "./sender.js";
 import type { StickerRecordBinding, StickerStore } from "./store.js";
-import { scopeKeyFor, type StickerConfig } from "./types.js";
+import { channelKeyFor, scopeKeyFor, type StickerConfig } from "./types.js";
 
 export interface StickerProviderLease extends ReplyStickerLease {
   readonly category: string;
-  readonly tags: readonly string[];
+  readonly description: string;
 }
 
 /** Sends share exact records/bytes, one slot, preparation and accounting. */
@@ -61,14 +61,8 @@ export class StickerDeliveryService {
   public status(turnId: string): "eligible" | "reserved" | "consumed" {
     return this.options.sendSlot.status(turnId);
   }
-  public async catalog(): Promise<readonly { category: string; count: number }[]> {
-    const result: { category: string; count: number }[] = [];
-    for (const item of await this.options.store.listCategories(this.scopeKey)) {
-      const entry = { category: item.category, count: item.count };
-      if (result.length >= 20 || JSON.stringify([...result, entry]).length > 2000) break;
-      result.push(entry);
-    }
-    return result;
+  public get channelKey(): string {
+    return channelKeyFor(this.options.scope);
   }
   public isViewCurrent(view: ReplyStickerView, turnId: string): boolean {
     const owned = this.views.get(view);
@@ -126,7 +120,7 @@ export class StickerDeliveryService {
     readonly signal?: AbortSignal;
     /** Bound by Core/provider, never a model claim. Recheck after byte reads before transport. */
     readonly stillAllowed?: () => boolean;
-  }): Promise<{ readonly lease: StickerProviderLease } | { readonly error: string }> {
+  }): Promise<{ readonly lease: StickerProviderLease } | { readonly error: string; readonly message?: string }> {
     const turnCurrent = this.options.captureTurn?.(input.turnId);
     const allowed = () => {
       try {
@@ -165,6 +159,11 @@ export class StickerDeliveryService {
       return { status: "failed", messageIds: [], contentHash: input.stickerId, error };
     };
     try {
+      // The same sticker cannot go out again in this conversation within its last STICKER_REPEAT_WINDOW sends.
+      if ((await this.options.store.recentSends(this.channelKey)).includes(input.stickerId)) {
+        release();
+        return { error: "sticker_recently_used", message: "这张最近在这个会话发过，换一张或这次不发。" };
+      }
       binding = await this.options.store.bindForDelivery(this.scopeKey, input.stickerId, input.signal);
       const sticker = binding?.sticker;
       if (!sticker) {
@@ -198,7 +197,7 @@ export class StickerDeliveryService {
         stickerId: sticker.id,
         contentHash: input.stickerId,
         category: sticker.category,
-        tags: sticker.tags,
+        description: sticker.description,
         release,
         send: async (signal = input.signal) => {
           if (state !== "reserved") return failure("sticker_send_limit_reached");
@@ -216,6 +215,7 @@ export class StickerDeliveryService {
             slot.confirm(input.turnId, token);
             let warning: string | undefined;
             try {
+              await withAbortSignal(this.options.store.recordSend(this.channelKey, sticker.id), AbortSignal.timeout(1000));
               await withAbortSignal(this.options.store.markUsed(this.scopeKey, sticker.id), AbortSignal.timeout(1000));
             } catch (cause) {
               warning = "sticker_usage_update_failed";

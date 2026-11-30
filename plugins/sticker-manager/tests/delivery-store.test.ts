@@ -24,7 +24,8 @@ describe("real Store transport boundary", () => {
     const files = new StickerFileStore(join(dir, "data", "files"));
     const store = createStickerStore(createTableSpy(), files);
     await store.ensure();
-    const save = (scopeKey = "global") => store.save({ scopeKey, bytes: pngBytes, mediaType: "image/png", category: "meme", source: { kind: "import" } });
+    const save = (scopeKey = "global") =>
+      store.save({ scopeKey, bytes: pngBytes, mediaType: "image/png", category: "meme", description: "d", source: { kind: "import" } });
     const saved = await save();
     const sendWithProof = vi.fn(async (): Promise<readonly string[]> => ["actual"]);
     const slot = new StickerSendSlot();
@@ -48,7 +49,7 @@ describe("real Store transport boundary", () => {
     const f = await fixture();
     await f.save("other");
     const old = await f.lease();
-    await f.store.deleteCategory("global", "meme");
+    await f.store.deleteSticker("global", f.id);
     expect(await f.files.exists(f.id)).toBe(true);
     await f.save();
     expect(await old.send()).toMatchObject({ status: "failed" });
@@ -67,7 +68,7 @@ describe("real Store transport boundary", () => {
     const lease = await f.lease();
     const pending = lease.send();
     await vi.waitFor(() => expect(f.sendWithProof).toHaveBeenCalledOnce());
-    expect(await f.store.deleteCategory("global", "meme")).toMatchObject({ removed: 1, files: 1 });
+    expect(await f.store.deleteSticker("global", f.id)).toMatchObject({ removed: 1, files: 1 });
     done(["real-id"]);
     expect(await pending).toMatchObject({ status: "confirmed", messageIds: ["real-id"], warning: "sticker_usage_update_failed" });
     expect(f.slot.status("turn")).toBe("consumed");
@@ -94,9 +95,28 @@ describe("real Store transport boundary", () => {
     const f = await fixture();
     const lease = await f.lease();
     vi.spyOn(f.files, "remove").mockRejectedValueOnce(new Error("disk busy"));
-    expect(await f.store.deleteCategory("global", "meme")).toEqual({ removed: 1, files: 0, warning: "sticker_file_cleanup_failed" });
+    expect(await f.store.deleteSticker("global", f.id)).toEqual({ removed: 1, files: 0, warning: "sticker_file_cleanup_failed" });
     expect(await f.store.get("global", f.id)).toBeNull();
     expect(await f.files.exists(f.id)).toBe(true);
     expect(await lease.send()).toMatchObject({ status: "failed" });
+  });
+  it("refuses a sticker sent in this conversation's last 10 sends, names why, and lets it go once others pushed it out", async () => {
+    const f = await fixture();
+    expect(await (await f.lease()).send()).toMatchObject({ status: "confirmed" });
+    f.slot.clearTurn("turn");
+    expect(await f.store.recentSends(f.service.channelKey)).toEqual([f.id]);
+    expect(await f.preflight()).toEqual({ error: "sticker_recently_used", message: "这张最近在这个会话发过，换一张或这次不发。" });
+    expect(f.slot.status("turn")).toBe("eligible");
+    for (let index = 0; index < 10; index++) await f.store.recordSend(f.service.channelKey, `other-${index}`);
+    expect(await f.preflight()).toHaveProperty("lease");
+  });
+  it("does not deliver a sticker that was switched off or binned, and does not count a refused one as sent", async () => {
+    const f = await fixture();
+    await f.store.setDisabled("global", f.id, true);
+    expect(await f.preflight()).toEqual({ error: "sticker_not_found" });
+    await f.store.setDisabled("global", f.id, false);
+    await f.store.trash("global", f.id);
+    expect(await f.preflight()).toEqual({ error: "sticker_not_found" });
+    expect(await f.store.recentSends(f.service.channelKey)).toEqual([]);
   });
 });

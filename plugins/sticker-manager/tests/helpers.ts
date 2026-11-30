@@ -30,7 +30,9 @@ export function createTableSpy() {
   const insert = vi.fn<StickerTable["insert"]>((row) => real.insert(row));
   const update = vi.fn<StickerTable["update"]>((query, patch) => real.update(query, patch));
   const remove = vi.fn<StickerTable["remove"]>((query) => real.remove(query));
-  return { find, insert, update, remove } satisfies StickerTable;
+  const recentSends = vi.fn<StickerTable["recentSends"]>((channelKey, limit) => real.recentSends(channelKey, limit));
+  const recordSend = vi.fn<StickerTable["recordSend"]>((channelKey, contentId, sentAt) => real.recordSend(channelKey, contentId, sentAt));
+  return { find, insert, update, remove, recentSends, recordSend } satisfies StickerTable;
 }
 
 /** A store on a spied SQLite table; the test configures a storage root first (`useStickerStorage`). */

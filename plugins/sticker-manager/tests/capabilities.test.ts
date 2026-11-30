@@ -61,7 +61,7 @@ describe("scoped opt-in management and classified collection", () => {
     const execute = (name: string, input: unknown, messages = readHistory(), signal?: AbortSignal) =>
       tools.find((tool) => tool.name === name)!.execute(input, { toolCallId: "action", turnId: "turn", messages, abortSignal: signal } as never);
     const save = (scopeKey = "global", category = "imported") =>
-      store.save({ scopeKey, category, bytes: pngBytes, mediaType: "image/png", tags: ["old"], source: { kind: "import" } });
+      store.save({ scopeKey, category, bytes: pngBytes, mediaType: "image/png", description: "旧描述", source: { kind: "import" } });
     return {
       model,
       store,
@@ -80,7 +80,7 @@ describe("scoped opt-in management and classified collection", () => {
     const f = await fixture();
     expect(f.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["sticker_steal", "sticker_manage", "sticker_search"]));
   });
-  it("move/rename/merge preserve ID, source, usage and tags, while current queries update immediately", async () => {
+  it("move/rename/merge preserve ID, source, usage and description, while current queries update immediately", async () => {
     const f = await fixture();
     await f.save();
     await f.store.markUsed("global", stickerId);
@@ -94,28 +94,36 @@ describe("scoped opt-in management and classified collection", () => {
     expect(await f.store.get("global", stickerId)).toMatchObject({
       id: stickerId,
       category: "target",
-      tags: ["old"],
+      description: "旧描述",
       source: { kind: "import" },
       usageCount: 1,
     });
     expect(await f.execute("sticker_search", {})).toMatchObject({ categories: [{ category: "target", count: 1 }] });
   });
-  it("single imported-record deletion is scoped, last-reference-only and reports cleanup failure", async () => {
+  it("describes, switches off and on, and deletes into the bin without touching the bytes or other scopes", async () => {
     const f = await fixture();
     await f.save();
     await f.save("other");
-    expect(await f.execute("sticker_manage", { action: "delete", sticker_id: stickerId })).toMatchObject({ ok: true, removed: 1, files: 0 });
-    expect(await f.store.get("other", stickerId)).not.toBeNull();
-    await f.save();
-    await f.store.deleteSticker("other", stickerId);
-    vi.spyOn(f.files, "remove").mockRejectedValueOnce(new Error("disk busy"));
-    expect(await f.execute("sticker_manage", { action: "delete", sticker_id: stickerId })).toMatchObject({
+    expect(await f.execute("sticker_manage", { action: "describe", sticker_id: stickerId, description: " 新的\n描述 " })).toMatchObject({
       ok: true,
-      removed: 1,
-      files: 0,
-      warning: "sticker_file_cleanup_failed",
+      description: "新的 描述",
     });
+    expect(await f.store.get("global", stickerId)).toMatchObject({ description: "新的 描述" });
+    expect(await f.execute("sticker_manage", { action: "disable", sticker_id: stickerId })).toMatchObject({ ok: true });
     expect(await f.store.get("global", stickerId)).toBeNull();
+    expect(await f.execute("sticker_search", { disabled: true })).toMatchObject({ stickers: [{ id: stickerId }] });
+    expect(await f.execute("sticker_search", {})).toMatchObject({ categories: [] });
+    expect(await f.execute("sticker_manage", { action: "enable", sticker_id: stickerId })).toMatchObject({ ok: true });
+    expect(await f.store.get("global", stickerId)).not.toBeNull();
+    expect(await f.execute("sticker_manage", { action: "delete", sticker_id: stickerId })).toMatchObject({ ok: true });
+    expect(await f.store.get("global", stickerId)).toBeNull();
+    expect(await f.store.get("other", stickerId)).not.toBeNull();
+    expect(await f.files.exists(stickerId)).toBe(true);
+    expect((await f.store.listTrashed()).map((row) => [row.scopeKey, row.id])).toEqual([["global", stickerId]]);
+    expect(f.model.remove).not.toHaveBeenCalled();
+    expect(await f.execute("sticker_manage", { action: "describe", sticker_id: stickerId, description: "  " })).toMatchObject({
+      error: { code: "sticker_description_invalid" },
+    });
   });
   it.each([
     { action: "delete", sticker_id: [stickerId] },
@@ -136,6 +144,9 @@ describe("scoped opt-in management and classified collection", () => {
       error: { code: "sticker_not_found" },
     });
     expect(await f.execute("sticker_manage", { action: "delete", sticker_id: stickerId })).toMatchObject({ error: { code: "sticker_not_found" } });
+    expect(await f.execute("sticker_manage", { action: "describe", sticker_id: stickerId, description: "x" })).toMatchObject({
+      error: { code: "sticker_not_found" },
+    });
     expect(await f.execute("sticker_manage", { action: "rename_category", source_category: "missing", category: "target" })).toMatchObject({
       error: { code: "sticker_category_not_found" },
     });
@@ -152,29 +163,42 @@ describe("scoped opt-in management and classified collection", () => {
       return find(query);
     });
     expect(await f.execute("sticker_manage", { action: "delete", sticker_id: stickerId })).toMatchObject({ error: { code: "sticker_capability_retired" } });
-    expect(f.model.remove).not.toHaveBeenCalled();
+    expect(f.model.update).not.toHaveBeenCalled();
   });
-  it("new classified collection works with management off; duplicates never secretly move or tag", async () => {
-    const f = await fixture({ tagMode: true });
-    expect(await f.execute("sticker_steal", { asset_id: assetId, category: " happy ", tags: ["fun"] })).toMatchObject({
+  it("new classified collection needs a description; duplicates never secretly move, only fill a missing description", async () => {
+    const f = await fixture();
+    const steal = { asset_id: assetId, category: " happy ", description: " 开心地跳 " };
+    expect(await f.execute("sticker_steal", { ...steal, description: undefined })).toMatchObject({ error: { code: "sticker_description_invalid" } });
+    expect(await f.execute("sticker_steal", { ...steal, description: "   " })).toMatchObject({ error: { code: "sticker_description_invalid" } });
+    expect(f.assets.get).not.toHaveBeenCalled();
+    expect(await f.execute("sticker_steal", steal)).toMatchObject({
       ok: true,
       status: "created",
       id: stickerId,
       category: "happy",
-      tags: ["happy", "fun"],
+      description: "开心地跳",
     });
-    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "different", tags: ["new"] })).toMatchObject({
+    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "different", description: "别的" })).toMatchObject({
       ok: true,
       status: "duplicate",
       category: "happy",
-      tags: ["happy", "fun"],
+      description: "开心地跳",
     });
-    expect(await f.execute("sticker_search", { category: "happy" })).toMatchObject({ stickers: [{ id: stickerId }] });
+    expect(await f.execute("sticker_search", { category: "happy" })).toMatchObject({ stickers: [{ id: stickerId, description: "开心地跳" }] });
+  });
+  it("a duplicate without a description gets the one the model wrote", async () => {
+    const f = await fixture();
+    await f.store.save({ scopeKey: "global", category: "happy", bytes: pngBytes, mediaType: "image/png", description: "", source: { kind: "import" } });
+    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "x", description: "补写的" })).toMatchObject({
+      status: "duplicate",
+      category: "happy",
+      description: "补写的",
+    });
   });
   it("old unclassified duplicate requires explicit management and retains its real ID/category", async () => {
     const f = await fixture();
     await f.save("global", "未分类");
-    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "happy" })).toMatchObject({
+    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "happy", description: "d" })).toMatchObject({
       ok: false,
       error: { code: "sticker_classification_required" },
       status: "duplicate",
@@ -182,17 +206,23 @@ describe("scoped opt-in management and classified collection", () => {
       category: "未分类",
     });
     expect(await f.execute("sticker_manage", { action: "move", sticker_id: stickerId, category: "happy" })).toMatchObject({ ok: true });
-    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "another" })).toMatchObject({ ok: true, status: "duplicate", category: "happy" });
+    expect(await f.execute("sticker_steal", { asset_id: assetId, category: "another", description: "d" })).toMatchObject({
+      ok: true,
+      status: "duplicate",
+      category: "happy",
+    });
   });
   it.each([undefined, "", " \n\t", "未分类", " 未分类 "])("rejects non-concrete collection category %j before reads", async (category) => {
     const f = await fixture();
-    expect(await f.execute("sticker_steal", { asset_id: assetId, category })).toMatchObject({ error: { code: "sticker_classification_required" } });
+    expect(await f.execute("sticker_steal", { asset_id: assetId, category, description: "d" })).toMatchObject({
+      error: { code: "sticker_classification_required" },
+    });
     expect(f.assets.get).not.toHaveBeenCalled();
     expect(f.model.insert).not.toHaveBeenCalled();
   });
-  it("rejects foreign/mismatched/oversized/unsupported Assets and hidden tag input", async () => {
+  it("rejects foreign/mismatched/oversized/unsupported Assets and unknown input", async () => {
     const f = await fixture();
-    const input = { asset_id: assetId, category: "happy" };
+    const input = { asset_id: assetId, category: "happy", description: "d" };
     expect(await f.execute("sticker_steal", { ...input, asset_id: "f".repeat(32) })).toMatchObject({ error: { code: "sticker_asset_not_found" } });
     expect(await f.execute("sticker_steal", { ...input, asset_id: uri })).toMatchObject({ error: { code: "sticker_asset_id_invalid" } });
     expect(await f.execute("sticker_steal", { ...input, tags: ["hidden"] })).toMatchObject({ error: { code: "input_invalid" } });
@@ -206,7 +236,7 @@ describe("scoped opt-in management and classified collection", () => {
   });
   it("metadata/sanitized/missing completed read requires reread; abort/retirement cannot commit", async () => {
     const f = await fixture();
-    const input = { asset_id: assetId, category: "happy" };
+    const input = { asset_id: assetId, category: "happy", description: "d" };
     expect(await f.execute("sticker_steal", input, [])).toMatchObject({ error: { code: "sticker_image_read_required" } });
     expect(await f.execute("sticker_steal", input, readHistory().slice(0, 1))).toMatchObject({ error: { code: "sticker_image_read_required" } });
     const controller = new AbortController();

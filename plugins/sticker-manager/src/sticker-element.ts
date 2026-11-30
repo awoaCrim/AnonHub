@@ -4,7 +4,6 @@ import { parseMarkup, type ArtifactStore } from "koishi-plugin-yesimbot/kernel";
 import { prepareStaticGif } from "./frames.js";
 import { element as markupElement, serializeMarkup, type MarkupElement } from "./markup.js";
 import type { StickerStore } from "./store.js";
-import { pickBestTaggedSticker } from "./tag-selection.js";
 import type { StickerProjection } from "./types.js";
 const STICKER_ARTIFACT_SOURCE = /^artifact:\/\/sticker\//;
 const STICKER_ID = /^[a-f0-9]{64}$/i;
@@ -179,17 +178,7 @@ async function resolveSticker(attrs: Readonly<Record<string, unknown>>, options:
   const id = stringAttr(attrs.id);
   if (id) return options.store.get(options.scopeKey, id);
 
-  const category = stringAttr(attrs.category);
-  const tags = parseTags(attrs.tags);
-  if (tags.length > 0) {
-    return pickBestTaggedSticker(options.store, options.scopeKey, tags, category);
-  }
-  return options.store.random(options.scopeKey, category);
-}
-
-function parseTags(value: unknown): string[] {
-  if (typeof value !== "string") return [];
-  return value.split(/[,，;；\s]+/).filter((tag) => tag.length > 0);
+  return options.store.random(options.scopeKey, stringAttr(attrs.category));
 }
 
 function stringAttr(value: unknown): string | undefined {

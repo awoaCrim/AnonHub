@@ -13,7 +13,9 @@ function projection(overrides: Partial<StickerProjection> = {}): StickerProjecti
   return {
     id: "a".repeat(64),
     category: "meme",
-    tags: ["猫"],
+    description: "猫摊手",
+    disabled: false,
+    deletedAt: null,
     mime: "image/png",
     size: pngBytes.byteLength,
     source: { kind: "steal" },
@@ -57,7 +59,7 @@ describe("sticker output element", () => {
     const artifacts = createArtifacts();
     const entry = createMessageEntry(
       createAssistantMessage([
-        { type: "text", text: '<sticker tags="猫"/><img src="artifact://sticker/00000000-0000-7000-8000-000000000000"/>' },
+        { type: "text", text: '<sticker category="meme"/><img src="artifact://sticker/00000000-0000-7000-8000-000000000000"/>' },
         { type: "tool-call", toolCallId: "send-1", toolName: "send_message", input: { messages: ["hello"] } },
       ]),
     );
@@ -69,9 +71,9 @@ describe("sticker output element", () => {
     expect(artifacts.open).not.toHaveBeenCalled();
   });
 
-  it("resolves fuzzy tags to a sticker and replaces the element with an image", async () => {
+  it("resolves a category element to a sticker and replaces the element with an image", async () => {
     const store = createStore();
-    const [projected] = await projectStickerElements([assistantEntry('<sticker tags="猫"/>')], {
+    const [projected] = await projectStickerElements([assistantEntry('<sticker category="meme"/>')], {
       store,
       artifacts: createArtifacts(),
       scopeKey: "global",

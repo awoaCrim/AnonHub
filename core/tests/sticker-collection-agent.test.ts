@@ -62,7 +62,7 @@ describe("actual SDK classified chat collection to modern reply", () => {
     const uri = `asset://${assetId}`;
     const model = mainModel([
       { toolName: mode === "describe_image" ? "describe_image" : "read", input: { uri, ...(mode === "describe_image" ? { question: "what" } : {}) } },
-      { toolName: "sticker_steal", input: { asset_id: assetId, category: "happy" } },
+      { toolName: "sticker_steal", input: { asset_id: assetId, category: "happy", description: "开心地挥手" } },
       ...(manage
         ? [
             { toolName: "sticker_manage", input: { action: "move", sticker_id: stickerId, category: "joy" } },
@@ -97,7 +97,6 @@ describe("actual SDK classified chat collection to modern reply", () => {
     configureStorage({ dataRoot: dir });
     const store = createStickerStore(createTableSpy(), new StickerFileStore(dir, "stickers"));
     await store.ensure();
-    const classifier = { classify: vi.fn(async () => ({ category: "forbidden", tags: [] })) };
     const slot = new StickerSendSlot();
     const gate = new StickerPreviewGate();
     let sends = 0;
@@ -121,7 +120,6 @@ describe("actual SDK classified chat collection to modern reply", () => {
       sticker: {
         revision: 1,
         status: (turnId) => delivery.status(turnId),
-        catalog: () => delivery.catalog(),
         view: (turnId, messages) => delivery.view(turnId, messages),
         isViewCurrent: (view, turnId) => delivery.isViewCurrent(view, turnId),
         preflight: (input) => delivery.preflight(input),
@@ -139,7 +137,6 @@ describe("actual SDK classified chat collection to modern reply", () => {
     });
     const tools = createStickerTools({
       store,
-      classifier,
       sender: { send: async () => {} },
       assets: resources.assets,
       scope,
@@ -178,7 +175,6 @@ describe("actual SDK classified chat collection to modern reply", () => {
       expect(model.doStreamCalls).toHaveLength(manage ? 8 : 5);
       expect(sendMessage.mock.calls.map((call) => (call[1][0] as { type: string }).type)).toEqual(["text", "img", "text"]);
       expect(await store.get("global", stickerId)).toMatchObject({ category: manage ? "final" : "happy", source: { kind: "steal" }, usageCount: 1 });
-      expect(classifier.classify).not.toHaveBeenCalled();
       expect(vision.doGenerateCalls).toHaveLength(mode === "native" ? 0 : 1);
       const history = JSON.stringify(await agent.storage.read());
       expect(history).not.toContain('"type":"image-data"');

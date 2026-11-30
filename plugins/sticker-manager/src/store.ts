@@ -3,18 +3,20 @@ import { RESOURCE_MAX_BYTES, withAbortSignal } from "koishi-plugin-yesimbot/kern
 
 import { STICKER_ERRORS } from "./errors.js";
 import type { StickerFileStore } from "./files.js";
+import { rankStickers } from "./ranking.js";
 import {
+  isActive,
   normalizeCategory,
-  normalizeTags,
+  STICKER_REPEAT_WINDOW,
   toProjection,
   type CategorySummary,
   type CleanupResult,
   type SaveStickerInput,
   type SaveStickerResult,
+  type StickerCandidate,
   type StickerProjection,
   type StickerQuery,
   type StickerRow,
-  type TagSummary,
 } from "./types.js";
 
 /** Row filter: every given field must be equal. */
@@ -28,6 +30,9 @@ export interface StickerTable {
   update(query: StickerRowQuery & { id?: string }, patch: Partial<StickerRow>): Promise<number>;
   /** Returns how many rows were removed. */
   remove(query: StickerRowQuery): Promise<number>;
+  /** Content ids of a conversation's latest sends, newest first. */
+  recentSends(channelKey: string, limit: number): Promise<string[]>;
+  recordSend(channelKey: string, contentId: string, sentAt: string): Promise<void>;
 }
 
 export interface StickerRecordBinding {
@@ -61,7 +66,7 @@ export class StickerStore {
     return this.files.ensure();
   }
 
-  public save(input: SaveStickerInput, guard?: StickerMutationGuard & { readonly preserveDuplicate?: boolean }): Promise<SaveStickerResult> {
+  public save(input: SaveStickerInput, guard?: StickerMutationGuard): Promise<SaveStickerResult> {
     return this.mutate(async () => {
       checkMutationGuard(guard);
       const contentId = contentHash(input.bytes);
@@ -69,13 +74,13 @@ export class StickerStore {
       const existing = await this.findRow(input.scopeKey, contentId);
       checkMutationGuard(guard);
       if (existing) {
-        if (guard?.preserveDuplicate) return { status: "duplicate", sticker: toProjection(existing) };
-        const mergedTags = normalizeTags([...(existing.tags ?? []), ...(input.tags ?? [])]);
-        if (mergedTags.length > 0 && mergedTags.join("\u0000") !== (existing.tags ?? []).join("\u0000")) {
-          await this.table.update({ id: existing.id }, { tags: mergedTags, updatedAt: now });
-          return { status: "duplicate", sticker: toProjection({ ...existing, tags: mergedTags }) };
-        }
-        return { status: "duplicate", sticker: toProjection(existing) };
+        // Saving again brings a binned sticker back, and gives one that has no description its first.
+        const patch: Partial<StickerRow> = {
+          ...(existing.deletedAt ? { deletedAt: null } : {}),
+          ...(!existing.description && input.description ? { description: input.description } : {}),
+        };
+        if (Object.keys(patch).length > 0) await this.table.update({ id: existing.id }, { ...patch, updatedAt: now });
+        return { status: existing.deletedAt ? "created" : "duplicate", sticker: toProjection({ ...existing, ...patch }) };
       }
 
       const category = normalizeCategory(input.category) || "未分类";
@@ -84,7 +89,9 @@ export class StickerStore {
         contentId,
         scopeKey: input.scopeKey,
         category,
-        tags: normalizeTags(input.tags),
+        description: input.description,
+        disabled: false,
+        deletedAt: null,
         mime: input.mediaType,
         size: input.bytes.byteLength,
         source: input.source,
@@ -112,7 +119,7 @@ export class StickerStore {
   public get(scopeKey: string, contentId: string): Promise<StickerProjection | null> {
     return this.mutate(async () => {
       const row = await this.findRow(scopeKey, contentId);
-      return row ? toProjection(row) : null;
+      return row && isActive(row) ? toProjection(row) : null;
     });
   }
 
@@ -122,7 +129,7 @@ export class StickerStore {
       signal?.throwIfAborted();
       const row = await withAbortSignal(this.findRow(scopeKey, contentId), signal);
       signal?.throwIfAborted();
-      if (!row) return null;
+      if (!row || !isActive(row)) return null;
       const binding: StickerRecordBinding = Object.freeze({
         sticker: toProjection(row),
         release: () => this.releaseBinding(binding),
@@ -155,7 +162,7 @@ export class StickerStore {
       const owned = this.bindingRows.get(binding);
       if (!owned || !this.isBindingCurrent(binding)) return null;
       const row = await withAbortSignal(this.findRow(owned.scopeKey, owned.contentId), signal);
-      if (!row) {
+      if (!row || !isActive(row)) {
         this.liveBindings.delete(owned.rowId);
         return null;
       }
@@ -168,59 +175,25 @@ export class StickerStore {
 
   public listCategories(scopeKey: string): Promise<CategorySummary[]> {
     return this.mutate(async () => {
-      const rows = await this.rows(scopeKey);
       const counts = new Map<string, number>();
-      for (const row of rows) {
-        counts.set(row.category, (counts.get(row.category) ?? 0) + 1);
-      }
+      for (const row of await this.activeRows(scopeKey)) counts.set(row.category, (counts.get(row.category) ?? 0) + 1);
       return [...counts.entries()].map(([category, count]) => ({ category, count })).sort((left, right) => left.category.localeCompare(right.category));
     });
   }
 
-  public listTags(scopeKey: string): Promise<TagSummary[]> {
+  /** What the model may send (or, with `disabled`, what it has switched off), ranked: the best answer to `query` first, lately sent ones behind. */
+  public search(scopeKey: string, query: StickerQuery = {}): Promise<StickerCandidate[]> {
     return this.mutate(async () => {
-      const rows = await this.rows(scopeKey);
-      const counts = new Map<string, number>();
-      for (const row of rows) {
-        for (const tag of row.tags ?? []) {
-          counts.set(tag, (counts.get(tag) ?? 0) + 1);
-        }
-      }
-      return [...counts.entries()].map(([tag, count]) => ({ tag, count })).sort((left, right) => left.tag.localeCompare(right.tag));
-    });
-  }
-
-  public search(scopeKey: string, query: StickerQuery = {}): Promise<StickerProjection[]> {
-    return this.mutate(async () => {
-      let rows = await this.rows(scopeKey);
-      if (query.category) {
-        rows = rows.filter((row) => row.category === query.category);
-      }
-      if (query.tags && query.tags.length > 0) {
-        const tags = normalizeTags(query.tags);
-        rows = rows.filter((row) => {
-          const rowTags = new Set(row.tags ?? []);
-          return query.matchAllTags ? tags.every((tag) => rowTags.has(tag)) : tags.some((tag) => rowTags.has(tag));
-        });
-      }
-      if (query.keyword) {
-        const keyword = query.keyword.toLowerCase();
-        rows = rows.filter(
-          (row) =>
-            row.category.toLowerCase().includes(keyword) ||
-            row.contentId.toLowerCase().includes(keyword) ||
-            (row.tags ?? []).some((tag) => tag.toLowerCase().includes(keyword)),
-        );
-      }
-      rows.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-      const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 50) : 20;
-      return rows.slice(0, limit).map(toProjection);
+      let rows = query.disabled ? (await this.rows(scopeKey)).filter((row) => row.disabled && !row.deletedAt) : await this.activeRows(scopeKey);
+      if (query.category) rows = rows.filter((row) => row.category === query.category);
+      const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 30) : 10;
+      return rankStickers(rows.map(toProjection), query.query?.trim() || undefined, query.recent ?? new Set()).slice(0, limit);
     });
   }
 
   public random(scopeKey: string, category?: string): Promise<StickerProjection | null> {
     return this.mutate(async () => {
-      let rows = await this.rows(scopeKey);
+      let rows = await this.activeRows(scopeKey);
       if (category) rows = rows.filter((row) => row.category === category);
       if (rows.length === 0) return null;
       return toProjection(rows[Math.floor(Math.random() * rows.length)]!);
@@ -229,7 +202,9 @@ export class StickerStore {
 
   public listCategory(scopeKey: string, category: string): Promise<StickerProjection[]> {
     return this.mutate(async () => {
-      const rows = (await this.rows(scopeKey)).filter((row) => row.category === category).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+      const rows = (await this.activeRows(scopeKey))
+        .filter((row) => row.category === category)
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
       return rows.map(toProjection);
     });
   }
@@ -263,21 +238,80 @@ export class StickerStore {
     });
   }
 
-  public updateClassification(scopeKey: string, contentId: string, category: string, tags?: readonly string[]): Promise<void> {
+  public setDescription(scopeKey: string, contentId: string, description: string, guard?: StickerMutationGuard): Promise<number> {
+    return this.change(scopeKey, contentId, { description }, guard);
+  }
+
+  public setDisabled(scopeKey: string, contentId: string, disabled: boolean, guard?: StickerMutationGuard): Promise<number> {
+    return this.change(scopeKey, contentId, { disabled }, guard);
+  }
+
+  /** Delete by the model: into the recycle bin, out of search and delivery, bytes kept. */
+  public trash(scopeKey: string, contentId: string, guard?: StickerMutationGuard): Promise<number> {
+    return this.change(scopeKey, contentId, { deletedAt: this.now() }, guard);
+  }
+
+  public restore(scopeKey: string, contentId: string): Promise<number> {
+    return this.change(scopeKey, contentId, { deletedAt: null });
+  }
+
+  /** Everything in the recycle bin, newest first, in every scope. */
+  public listTrashed(): Promise<Array<StickerProjection & { scopeKey: string }>> {
+    return this.mutate(async () =>
+      (await this.table.find({}))
+        .filter((row) => row.deletedAt)
+        .sort((left, right) => (right.deletedAt ?? "").localeCompare(left.deletedAt ?? ""))
+        .map((row) => ({ ...toProjection(row), scopeKey: row.scopeKey })),
+    );
+  }
+
+  /** Empties the recycle bin of one sticker for good: the row, and the bytes when no other scope keeps the picture. */
+  public purgeTrashed(scopeKey: string, contentId: string): Promise<StickerRemovalResult> {
     return this.mutate(async () => {
       const row = await this.findRow(scopeKey, contentId);
-      if (!row) throw new AppError(STICKER_ERRORS.sticker_not_found, { effect: "none" });
-      const target = normalizeCategory(category) || "未分类";
-      await this.table.update({ scopeKey, contentId }, { category: target, tags: normalizeTags(tags), updatedAt: this.now() });
+      if (!row?.deletedAt) throw new AppError(STICKER_ERRORS.sticker_not_found, { effect: "none" });
+      return this.removeRows({ scopeKey, contentId });
     });
+  }
+
+  /** The picture of a binned sticker, for the recycle bin's thumbnail. */
+  public readTrashed(scopeKey: string, contentId: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+    return this.mutate(async () => {
+      const row = await this.findRow(scopeKey, contentId);
+      return row?.deletedAt ? { bytes: await this.files.read(contentId, RESOURCE_MAX_BYTES), mime: row.mime } : null;
+    });
+  }
+
+  /** One sticker per picture that still has no description, for the background writer. */
+  public listUndescribed(): Promise<StickerProjection[]> {
+    return this.mutate(async () => {
+      const seen = new Set<string>();
+      return (await this.table.find({}))
+        .filter((row) => !row.description && !row.deletedAt && !seen.has(row.contentId) && !!seen.add(row.contentId))
+        .map(toProjection);
+    });
+  }
+
+  /** The background writer's result: fills only the rows of this picture that are still empty. */
+  public describeUndescribed(contentId: string, description: string): Promise<number> {
+    return this.mutate(async () => {
+      let filled = 0;
+      for (const row of await this.table.find({ contentId }))
+        if (!row.description) filled += await this.table.update({ id: row.id }, { description, updatedAt: this.now() });
+      return filled;
+    });
+  }
+
+  public recentSends(channelKey: string): Promise<string[]> {
+    return this.mutate(() => this.table.recentSends(channelKey, STICKER_REPEAT_WINDOW));
+  }
+
+  public recordSend(channelKey: string, contentId: string): Promise<void> {
+    return this.mutate(() => this.table.recordSend(channelKey, contentId, this.now()));
   }
 
   public deleteSticker(scopeKey: string, contentId: string, guard?: StickerMutationGuard): Promise<StickerRemovalResult> {
     return this.mutate(() => this.removeRows({ scopeKey, contentId }, guard));
-  }
-
-  public deleteCategory(scopeKey: string, category: string): Promise<StickerRemovalResult> {
-    return this.mutate(() => this.removeRows({ scopeKey, category }));
   }
 
   public markUsed(scopeKey: string, contentId: string): Promise<StickerProjection> {
@@ -295,7 +329,7 @@ export class StickerStore {
   }
 
   public listByScopeKey(scopeKey: string): Promise<StickerProjection[]> {
-    return this.mutate(async () => (await this.rows(scopeKey)).map(toProjection));
+    return this.mutate(async () => (await this.activeRows(scopeKey)).map(toProjection));
   }
 
   public cleanup(): Promise<CleanupResult> {
@@ -322,6 +356,19 @@ export class StickerStore {
 
   private async rows(scopeKey: string): Promise<StickerRow[]> {
     return this.table.find({ scopeKey });
+  }
+
+  private async activeRows(scopeKey: string): Promise<StickerRow[]> {
+    return (await this.rows(scopeKey)).filter(isActive);
+  }
+
+  private change(scopeKey: string, contentId: string, patch: Partial<StickerRow>, guard?: StickerMutationGuard): Promise<number> {
+    return this.mutate(async () => {
+      checkMutationGuard(guard);
+      if (!(await this.findRow(scopeKey, contentId))) throw new AppError(STICKER_ERRORS.sticker_not_found, { effect: "none" });
+      checkMutationGuard(guard);
+      return this.table.update({ scopeKey, contentId }, { ...patch, updatedAt: this.now() });
+    });
   }
 
   private releaseBinding(binding: StickerRecordBinding): void {

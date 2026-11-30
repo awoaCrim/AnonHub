@@ -8,8 +8,6 @@ import { detectImageMediaType } from "./files.js";
 import { sampleGifFrames, staticFrameToPng } from "./frames.js";
 import type { StickerPreviewGate } from "./preview-evidence.js";
 import type { StickerStore } from "./store.js";
-import { pickBestTaggedSticker } from "./tag-selection.js";
-import { tagModeInput, type StickerConfig } from "./types.js";
 
 export const STICKER_PREVIEW_MAX_FRAMES = 6;
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
@@ -34,7 +32,6 @@ export type StickerPreviewResult =
 
 export interface StickerPreviewToolOptions {
   readonly store: StickerStore;
-  readonly config: StickerConfig;
   readonly scopeKey: string;
   readonly projection: EphemeralImageProjectionStore;
   readonly previewCapability: ImagePreviewCapability | undefined;
@@ -44,17 +41,18 @@ export interface StickerPreviewToolOptions {
 
 /** Selection is read-only and resolves once; send never re-randomizes the chosen target. */
 export function createStickerPreviewTool(options: StickerPreviewToolOptions): AgentTool<z.infer<ReturnType<typeof previewInputSchema>>, StickerPreviewResult> {
-  const { store, config, scopeKey, projection, previewCapability, gate } = options;
+  const { store, scopeKey, projection, previewCapability, gate } = options;
   return {
     name: "sticker_preview",
     description: [
-      "查看已有表情包的实际画面；分类、标签和搜索结果仅为元数据。",
-      "可传精确 sticker_id，或按 category/index/tags 选择；不传参数随机挑选供查看。",
+      "查看已有表情包的实际画面；分类、描述和搜索结果仅为元数据。",
+      "可传精确 sticker_id，或按 category/index 选择；不传参数随机挑选供查看。",
+      "看过之后，没有描述的可以用 sticker_manage 的 describe 写上一句。",
       "返回画面或视觉描述及精确 ID，可用于 send_message 的 sticker parts；预览不是发送前置条件。",
       "只查看，不发送或增加使用次数；动图采样帧不能代表完整动画。",
     ].join("\n"),
-    inputSchema: tagModeInput(previewInputSchema(), config),
-    execute: async ({ sticker_id, category, index, tags }, execution) => {
+    inputSchema: previewInputSchema(),
+    execute: async ({ sticker_id, category, index }, execution) => {
       const current = options.captureTurn?.(execution.turnId) ?? (() => true);
       if (!current()) return stickerFailure("sticker_capability_retired");
       const ticket = gate.begin(execution.turnId);
@@ -66,9 +64,7 @@ export function createStickerPreviewTool(options: StickerPreviewToolOptions): Ag
           ? await store.get(scopeKey, sticker_id)
           : index !== undefined
             ? await indexedSticker(store, scopeKey, category, index)
-            : tags?.length && config.tagMode
-              ? await pickBestTaggedSticker(store, scopeKey, tags, category)
-              : await store.random(scopeKey, category);
+            : await store.random(scopeKey, category);
         if (!sticker) return stickerFailure("sticker_not_found");
         if (sticker.size > MAX_PREVIEW_BYTES) return stickerFailure("sticker_preview_too_large");
         const bytes = await store.readBytes(sticker);
@@ -149,7 +145,8 @@ export function createStickerPreviewTool(options: StickerPreviewToolOptions): Ag
           sampled: preview.frames.length < preview.totalFrames,
           frames: preview.frames.map((frame) => frame.label),
           ...(description ? { description } : {}),
-          message: "请根据提供的画面/描述判断是否适合当前语境；需要发送时使用本结果的 id。采样不代表完整动画。",
+          caption: sticker.description,
+          message: `请根据提供的画面/描述判断是否适合当前语境；需要发送时使用本结果的 id。采样不代表完整动画。${sticker.description ? "" : "这张还没有描述（caption 为空），看过后可用 sticker_manage 的 describe 写一句。"}`,
         };
       } catch {
         return stickerFailure(execution.abortSignal?.aborted ? "request_aborted" : "sticker_preview_unavailable");
@@ -180,7 +177,6 @@ function previewInputSchema() {
       sticker_id: z.string().optional().describe("sticker_search 返回的精确 id"),
       category: z.string().optional().describe("已有分类完整名称；仅传分类时随机选择候选供查看"),
       index: z.number().int().min(1).optional().describe("分类内 1-based 序号"),
-      tags: z.array(z.string()).max(5).optional().describe("按标签选择候选"),
     })
     .strict();
 }

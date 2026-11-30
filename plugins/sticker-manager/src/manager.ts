@@ -88,7 +88,6 @@ export class StickerManager {
         return getRevision() + generation;
       },
       status: (turnId) => (current() ? delivery.status(turnId) : "unavailable"),
-      catalog: async () => (current() && (await allowed("sticker_search")) ? delivery.catalog() : []),
       view: async (turnId, messages) => (current() && (await allowed("sticker_send")) ? delivery.view(turnId, messages) : undefined),
       isViewCurrent: (view, turnId) => current() && delivery.isViewCurrent(view, turnId),
       preflight: async (input) =>
@@ -140,7 +139,6 @@ export class StickerManager {
       tools: () => [
         createStickerPreviewTool({
           store: this.store,
-          config: this.config,
           scopeKey,
           // The Core-owned store keeps preview bytes visible for the bounded live turn and out of
           // durable history; without it a preview has nothing to project.
@@ -199,7 +197,7 @@ export class StickerManager {
           scopeKey,
           artifactIds,
         }),
-      appendSystemPrompt: () => formatStickerPrompt(this.config, granted),
+      appendSystemPrompt: () => formatStickerPrompt(granted),
     } satisfies AgentPlugin;
   }
 
@@ -214,12 +212,11 @@ export class StickerManager {
   }
 }
 
-function formatStickerPrompt(config: StickerConfig, granted: StickerPromptGrants): string {
+function formatStickerPrompt(granted: StickerPromptGrants): string {
   return [
-    "表情包可按当前语境自主选用；需要时用 sticker_search 查询当前库（不带条件返回分类和数量），具体用法见工具说明。",
-    "发送使用 send_message 的 sticker parts。",
-    ...(granted.steal ? ["sticker_steal 可收藏已实际看过的聊天图片。"] : []),
-    ...(granted.manage ? ["sticker_manage 可整理库内分类和单张记录。"] : []),
-    ...(config.tagMode ? ["sticker_search 不带条件时也会列出实验性标签及数量。"] : []),
+    "表情包是语气的一部分，偶尔用就好：多数回复不带。一张表情包本身也可以是一条回复，send_message 的 parts 只放这一张，不配文字。",
+    "想发之前用 sticker_search 按意思找，一句话写想表达的情绪或场合，别凭印象选。最近发过的换一张，或者这次不发。",
+    ...(granted.steal ? ["sticker_steal 收藏看过的聊天图片，要写一句描述。"] : []),
+    ...(granted.manage ? ["sticker_manage 整理库：改描述、改分类、停用、删除。"] : []),
   ].join("\n");
 }

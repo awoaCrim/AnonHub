@@ -1,9 +1,13 @@
 import { AppError } from "@yesimbot/foundation";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
-import type { z } from "zod/v4";
 
 import type { StickerConfig } from "./config.js";
 import { STICKER_ERRORS } from "./errors.js";
+
+/** A sticker sent in the last this-many sends of a conversation cannot go out there again. */
+export const STICKER_REPEAT_WINDOW = 10;
+
+export const DESCRIPTION_MAX_LENGTH = 100;
 
 export type StickerSourceKind = "steal" | "import";
 
@@ -22,7 +26,12 @@ export interface StickerRow {
   contentId: string;
   scopeKey: string;
   category: string;
-  tags: string[];
+  /** One line: the picture, the mood, where it fits. Empty until written. */
+  description: string;
+  /** Switched off by the model: kept, but out of search and delivery. */
+  disabled: boolean;
+  /** In the recycle bin since this time: out of search and delivery until restored. */
+  deletedAt: string | null;
   mime: string;
   size: number;
   source: StickerSource;
@@ -35,7 +44,9 @@ export interface StickerRow {
 export interface StickerProjection {
   id: string;
   category: string;
-  tags: string[];
+  description: string;
+  disabled: boolean;
+  deletedAt: string | null;
   mime: string;
   size: number;
   source: StickerSource;
@@ -49,17 +60,20 @@ export interface CategorySummary {
   count: number;
 }
 
-export interface TagSummary {
-  tag: string;
-  count: number;
-}
-
 export interface StickerQuery {
   category?: string;
-  keyword?: string;
-  tags?: readonly string[];
-  matchAllTags?: boolean;
+  /** A sentence; matched against descriptions and category names. */
+  query?: string;
+  /** Only the switched-off ones, so the model can switch them back on. */
+  disabled?: boolean;
   limit?: number;
+  /** Ids recently sent in this conversation: marked as recently used and ranked lower. */
+  recent?: ReadonlySet<string>;
+}
+
+/** A search hit: the sticker, and whether this conversation sent it lately. */
+export interface StickerCandidate extends StickerProjection {
+  recentlyUsed: boolean;
 }
 
 export interface SaveStickerInput {
@@ -67,7 +81,7 @@ export interface SaveStickerInput {
   bytes: Uint8Array;
   mediaType: string;
   category: string;
-  tags?: readonly string[];
+  description: string;
   source: StickerSource;
 }
 
@@ -83,6 +97,11 @@ export function scopeKeyFor(scope: ChannelContext, config: Pick<StickerConfig, "
   return JSON.stringify(["conversation-v2", scope.platform, scope.selfId, scope.type, scope.channelId]);
 }
 
+/** The key one conversation's recent sends are kept under. */
+export function channelKeyFor(scope: ChannelContext): string {
+  return JSON.stringify([scope.platform, scope.selfId ?? "", scope.type, scope.channelId]);
+}
+
 export function normalizeCategory(value: string): string {
   const cleaned = [...value]
     .map((character) => {
@@ -96,21 +115,28 @@ export function normalizeCategory(value: string): string {
   return cleaned.length > 64 ? cleaned.slice(0, 64).trim() : cleaned;
 }
 
-export function normalizeTags(value: readonly string[] | undefined): string[] {
-  const tags = new Set<string>();
-  for (const raw of value ?? []) {
-    const tag = normalizeCategory(raw).slice(0, 32).trim();
-    if (tag) tags.add(tag);
-    if (tags.size >= 8) break;
-  }
-  return [...tags];
+/** One line without control characters; empty when nothing is left. */
+export function normalizeDescription(value: string): string {
+  return value
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, DESCRIPTION_MAX_LENGTH)
+    .trim();
+}
+
+/** Shown to search, delivery and preview; a switched-off or binned sticker is not. */
+export function isActive(row: Pick<StickerRow, "disabled" | "deletedAt">): boolean {
+  return !row.disabled && !row.deletedAt;
 }
 
 export function toProjection(row: StickerRow): StickerProjection {
   return {
     id: row.contentId,
     category: row.category,
-    tags: row.tags ?? [],
+    description: row.description,
+    disabled: row.disabled,
+    deletedAt: row.deletedAt,
     mime: row.mime,
     size: row.size,
     source: row.source,
@@ -118,11 +144,6 @@ export function toProjection(row: StickerRow): StickerProjection {
     lastUsedAt: row.lastUsedAt,
     createdAt: row.createdAt,
   };
-}
-
-/** A tool's input with its experimental `tags` field; without tag mode the field is neither accepted nor listed. */
-export function tagModeInput<S extends z.ZodObject>(schema: S, config: StickerConfig): S {
-  return config.tagMode ? schema : (schema.omit({ tags: true }).strict() as unknown as S);
 }
 
 export type { StickerConfig, StickerScopeMode } from "./config.js";
