@@ -1,0 +1,57 @@
+name: Release
+
+# Pushing a v* tag publishes its release once the tagged commit's CI on main has passed; the notes come from
+# scripts/release_notes.py. Run by hand with an existing tag, it only writes the notes into the run's summary.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing v* tag (writes the notes into the run summary, publishes nothing)
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Wait for the tagged commit's CI
+        if: github.event_name == 'push'
+        run: |
+          sha=$(git rev-parse "$TAG^{commit}")
+          for _ in $(seq 1 60); do
+            state=$(gh run list -R "$GITHUB_REPOSITORY" --workflow CI --commit "$sha" --event push --json status,conclusion -q '.[0] | "\(.status) \(.conclusion)"')
+            case "$state" in
+              "completed success") exit 0 ;;
+              completed*) echo "::error::CI of $sha ended as: $state"; exit 1 ;;
+            esac
+            sleep 60
+          done
+          echo "::error::CI of $sha did not finish within an hour"
+          exit 1
+      - name: Write the notes
+        env:
+          RELEASE_NOTES_BASE_URL: ${{ secrets.RELEASE_NOTES_BASE_URL }}
+          RELEASE_NOTES_API_KEY: ${{ secrets.RELEASE_NOTES_API_KEY }}
+          RELEASE_NOTES_MODEL: ${{ secrets.RELEASE_NOTES_MODEL }}
+        run: |
+          python3 scripts/release_notes.py "$TAG" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        if: github.event_name == 'push'
+        run: gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "AnonHub $TAG" --notes-file notes.md --latest

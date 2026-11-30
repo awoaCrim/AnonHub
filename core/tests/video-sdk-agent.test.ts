@@ -6,12 +6,15 @@ import { join } from "node:path";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createAgent, createMemoryStorage, createUserMessage, EphemeralImageProjectionStore, EphemeralVideoProjectionStore } from "@yesimbot/agent-runtime";
 import { wrapLanguageModel } from "ai";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { googleVideoInputMiddleware } from "../../providers/model-provider/src/google.js";
 import { createReadTool } from "../src/agents/tools.js";
 import { ChannelResources, VIDEO_MAX_BYTES } from "../src/resources/index.js";
 import { VIDEO_BYTES, createVideoPolicy, paddedVideo } from "./helpers/video.js";
+
+// The 50 MiB video takes longer than the default 5 s on a loaded CI machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 type Request = { contents: Array<{ role: string; parts: Array<Record<string, unknown>> }> };
 

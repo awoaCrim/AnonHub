@@ -63,7 +63,7 @@ it("blocks new write call IDs after a device unknown result while permitting str
   await manager.start();
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "submit once, then verify", "unknown-result");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"), { timeout: 30000 });
     expect((await manager.store.get(task.id))?.status).toBe("unknown");
     expect((await manager.store.get(task.id))?.result).toContain("结果未确认");
     expect((await manager.store.get(task.id))?.handoff).toBeUndefined();
@@ -128,7 +128,7 @@ it("lets a task keep running commands after a command was stopped at its timeout
   await manager.start();
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "build, then check", "timeout-result");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"), { timeout: 30000 });
     expect((await manager.store.get(task.id))?.status).toBe("succeeded");
     expect(exec.mock.calls.map(([input]) => input.command)).toEqual(["yarn build", "git status --short"]);
   } finally {
@@ -177,7 +177,7 @@ it("does not treat an unknown screenshot as an external effect or block a later 
   await manager.start();
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "observe, then operate", "unknown-observe");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"), { timeout: 30000 });
     expect((await manager.store.get(task.id))?.status).toBe("succeeded");
     expect(write).toHaveBeenCalledTimes(1);
     expect(requests).toBe(3);

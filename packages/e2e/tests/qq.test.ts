@@ -68,6 +68,8 @@ describe("QQ through NapCat", () => {
     model.script = replyOnce("第二条回复");
     napcat.privateMessage(FRIEND, "第二个问题");
     await waitUntil(() => sendsTo(FRIEND).length === 2, 20_000, debug);
+    // The turn still asks the model once more after its reply; it must not reach the next test's requests.
+    await settle();
     const prompt = model.turns()[0]!.prompt;
     expect(prompt).toContain("第一个问题");
     expect(prompt).toContain("第一条回复");

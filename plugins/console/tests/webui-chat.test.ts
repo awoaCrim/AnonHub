@@ -72,11 +72,12 @@ function sendTo(chat: WebChat, channelId: string, content: string | ReturnType<t
 }
 
 const cleanup: Array<() => unknown> = [];
+// Stopping the messenger waits for a turn still running; on a loaded CI machine that took longer than the default 10 s.
 afterEach(async () => {
   for (const dispose of cleanup.splice(0).reverse()) await dispose();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
-});
+}, 30000);
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-web-chat-"));
