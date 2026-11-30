@@ -24,6 +24,7 @@ export const extension = defineExtension({
           createXiaoheihePlugin(
             {
               requireAccount: () => service.requireAccount(),
+              clock: ctx.clock,
               assets: async () => {
                 const resources = await ctx.core.resource.get(scope);
                 return (bytes) => resources.assets.put(bytes);

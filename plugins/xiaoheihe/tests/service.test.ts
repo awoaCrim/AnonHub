@@ -110,16 +110,18 @@ describe("login service", () => {
     expect(service.account).toBeUndefined();
   });
 
-  it("lifts an old authentication pause once a fresh session proves the login", async () => {
+  it.each(["authentication_required", "captcha_required"])("lifts an old %s pause once a fresh session proves the login", async (paused) => {
     await saveStoredSession();
     await mkdir(dataDir(), { recursive: true });
     await writeFile(
       join(dataDir(), "state.json"),
-      JSON.stringify({ version: 1, accountId: "bot", paused: "authentication_required", actions: [], watched: {}, pendingVisits: [], lastBrowseAt: 0 }),
+      JSON.stringify({ version: 1, accountId: "bot", paused, actions: [], watched: {}, pendingVisits: [], lastBrowseAt: 0 }),
     );
     const service = new XiaoheiheService({ baseDir }, config);
     await service.connect();
     expect(service.status()).toMatchObject({ state: "connected", paused: null });
+    // Reading works again without editing state.json by hand.
+    await expect(service.requireAccount().feed()).resolves.toBeDefined();
     await service.stop();
   });
 

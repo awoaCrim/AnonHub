@@ -36,6 +36,8 @@ export interface Community {
 export interface PostDetail extends PostSummary {
   comments: Comment[];
   commentsComplete?: boolean;
+  /** Pages of top-level comments the post has (upstream `total_page`); absent when the response did not say. */
+  commentPages?: number;
   /** Https image URLs of the post body; never shown to the model, which sees downloaded assets. */
   imageUrls?: string[];
 }
@@ -61,14 +63,18 @@ export interface XiaoheiheApi {
   emojis?(): Promise<unknown>;
   login(): Promise<{ userId: string; username?: string }>;
   /** The account's home recommendation feed. */
-  feed(limit: number): Promise<PostSummary[]>;
+  feed(limit: number, offset?: number): Promise<PostSummary[]>;
   /** Hot posts of one community (topic id). */
-  community(id: string, limit: number): Promise<PostSummary[]>;
+  community(id: string, limit: number, offset?: number): Promise<PostSummary[]>;
   findCommunities(keyword: string, limit: number): Promise<Community[]>;
-  search(keyword: string, limit: number): Promise<PostSummary[]>;
-  post(id: string): Promise<PostDetail>;
-  /** One page of a floor: its root comment followed by its 楼中楼. */
-  thread(postId: string, rootId: string, cursor?: string): Promise<{ detail: PostDetail; nextCursor?: string }>;
+  search(keyword: string, limit: number, offset?: number): Promise<PostSummary[]>;
+  /** One page (from 1) of a post's top-level comments. */
+  post(id: string, page?: number): Promise<PostDetail>;
+  /**
+   * One page of a floor: its root comment followed by its 楼中楼. `observed` says the post was already read, so the
+   * floor response alone proves the post's identity.
+   */
+  thread(postId: string, rootId: string, cursor?: string, observed?: boolean): Promise<{ detail: PostDetail; nextCursor?: string }>;
   publish(title: string, content: string, communities: string[]): Promise<Receipt>;
   comment(postId: string, content: string, target?: ReplyTarget): Promise<Receipt>;
   /** Bounded GET-only verification of an existing publication receipt. */

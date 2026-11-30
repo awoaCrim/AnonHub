@@ -124,7 +124,15 @@ export function normalizePost(value: unknown, expectedId: string, clock: Clock =
     if (floorMore && root?.id === rootId) root.moreReplies = true;
   }
   const imageUrls = imageList(images);
-  return { ...post, text: body, comments, commentsComplete: complete, ...(imageUrls.length ? { imageUrls } : {}) };
+  const pages = result.total_page;
+  return {
+    ...post,
+    text: body,
+    comments,
+    commentsComplete: complete,
+    ...(typeof pages === "number" && Number.isSafeInteger(pages) && pages > 0 ? { commentPages: pages } : {}),
+    ...(imageUrls.length ? { imageUrls } : {}),
+  };
 }
 
 function assertBinding(value: Record<string, unknown>, fields: readonly string[], expected: string, error: string): void {

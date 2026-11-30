@@ -104,10 +104,109 @@ describe("on-demand account", () => {
     await expect(account.search("topic")).resolves.toHaveLength(1);
     expect(store.snapshot().paused).toBeNull();
     api.feed.mockRejectedValueOnce(new AppError("authentication_required"));
-    await expect(account.feed()).rejects.toThrow("xiaoheihe_upstream_failed");
+    await expect(account.feed()).rejects.toThrow("authentication_required");
     expect(account.loginRequired).toBe(true);
     await expect(account.readPost("p")).rejects.toThrow("account_paused");
     await expect(account.publishPost("Title", "Body")).rejects.toThrow("account_paused");
+  });
+
+  it("keeps a registered failure's code on a read, and wraps anything else", async () => {
+    const { account, api } = await fixture();
+    api.search.mockRejectedValueOnce(new AppError("rate_limited"));
+    await expect(account.search("k")).rejects.toThrow("rate_limited");
+    api.search.mockRejectedValueOnce(new AppError("upstream_rejected"));
+    await expect(account.search("k")).rejects.toThrow("upstream_rejected");
+    api.search.mockRejectedValueOnce(new Error("socket hang up"));
+    await expect(account.search("k")).rejects.toThrow("xiaoheihe_upstream_failed");
+    expect(account.loginRequired).toBe(false);
+  });
+
+  it("cuts a long post and its comments to a budget and says what was left out", async () => {
+    const { account, api } = await fixture();
+    const comments = Array.from({ length: 30 }, (_, index) => ({ id: `c${index}`, authorId: "other", text: "字".repeat(1000), rootId: `c${index}` }));
+    api.post.mockResolvedValue({ ...detail, text: "正".repeat(9000), comments, commentsComplete: true });
+    const view = await account.readPostView("p");
+    expect(view.text).toHaveLength(4000 + "…（已截断，还有 5000 字没有显示）".length);
+    expect(view.text).toContain("已截断，还有 5000 字");
+    const first = view.comments[0]!;
+    expect(first.text).toContain("已截断，还有 400 字");
+    expect(view.comments.length).toBeLessThan(30);
+    expect(view.commentsNote).toContain(`另有 ${30 - view.comments.length} 条评论因篇幅没有显示`);
+    // What the model did not see is still a valid reply target for the next read; the full text stays in memory.
+    api.post.mockResolvedValue({ ...detail, comments: [], commentsComplete: true });
+    expect((await account.readPostView("p")).comments).toEqual([]);
+  });
+
+  it("leaves empty fields out and says nothing about complete comments", async () => {
+    const { account, api } = await fixture();
+    api.post.mockResolvedValue({ ...detail, text: "", comments: [{ ...detail.comments[0]!, text: "" }], commentsComplete: true });
+    const view = await account.readPostView("p");
+    expect(view).not.toHaveProperty("text");
+    expect(view).not.toHaveProperty("commentsNote");
+    expect(view.comments[0]).not.toHaveProperty("text");
+    expect(view).not.toHaveProperty("commentsComplete");
+  });
+
+  it("marks the poster's and the account's own comments", async () => {
+    const { account, api } = await fixture();
+    api.post.mockResolvedValue({
+      ...detail,
+      comments: [
+        { id: "a", authorId: "other", text: "from the poster", rootId: "a" },
+        { id: "b", authorId: "bot", text: "mine", rootId: "b" },
+        { id: "c", authorId: "third", text: "someone", rootId: "c" },
+      ],
+    });
+    const { comments } = await account.readPostView("p");
+    expect(comments.map((comment) => [comment.id, comment.isOP, comment.isSelf])).toEqual([
+      ["a", true, undefined],
+      ["b", undefined, true],
+      ["c", undefined, undefined],
+    ]);
+  });
+
+  it("tells the model where the comments continue, and keeps earlier pages replyable", async () => {
+    const { account, api } = await fixture();
+    const first = { id: "c1", authorId: "x", text: "one", rootId: "c1" };
+    const second = { id: "c2", authorId: "y", text: "two", rootId: "c2" };
+    api.post.mockResolvedValueOnce({ ...detail, comments: [first], commentsComplete: false, commentPages: 3 });
+    expect((await account.readPostView("p")).commentsNote).toBe("评论第 1/3 页；用 commentPage=2 读下一页");
+    api.post.mockResolvedValueOnce({ ...detail, comments: [second], commentsComplete: false, commentPages: 3 });
+    const page2 = await account.readPostView("p", undefined, 2);
+    expect(api.post).toHaveBeenLastCalledWith("p", 2);
+    expect(page2.comments.map((comment) => comment.id)).toEqual(["c2"]);
+    expect(page2.commentsNote).toBe("评论第 2/3 页；用 commentPage=3 读下一页");
+    api.post.mockResolvedValueOnce({
+      ...detail,
+      comments: [{ id: "c3", authorId: "z", text: "three", rootId: "c3" }],
+      commentsComplete: false,
+      commentPages: 3,
+    });
+    expect((await account.readPostView("p", undefined, 3)).commentsNote).toBe("评论第 3/3 页");
+    // A comment from page 1 can still be replied to after reading page 3.
+    api.post.mockResolvedValueOnce({ ...detail, comments: [first], commentsComplete: false, commentPages: 3 });
+    await expect(account.publishComment("p", "answer", "c1")).resolves.toEqual({ id: "sent" });
+  });
+
+  it("pages lists by offset and tells whether another page follows", async () => {
+    const { account, api } = await fixture();
+    const full = Array.from({ length: 10 }, (_, index) => ({ ...detail, id: `p${index}` }));
+    api.feed.mockResolvedValueOnce(full);
+    await account.feed(3);
+    expect(api.feed).toHaveBeenLastCalledWith(10, 20);
+    await account.search("k", 2);
+    expect(api.search).toHaveBeenLastCalledWith("k", 10, 10);
+    await account.browseCommunity("7", 2);
+    expect(api.community).toHaveBeenLastCalledWith("7", 10, 10);
+    expect(account.postList(full, 3)).toMatchObject({ page: 3, nextPage: 4 });
+    expect(account.postList(full.slice(0, 4), 3)).not.toHaveProperty("nextPage");
+  });
+
+  it("reads a floor of an already read post without the post-level identity request", async () => {
+    const { account, api } = await fixture();
+    await account.readPost("p");
+    await account.readReplies("p", "c");
+    expect(api.thread).toHaveBeenLastCalledWith("p", "c", undefined, true);
   });
 
   it("only an uncertain-delivery pause leaves reading open", async () => {
@@ -254,10 +353,10 @@ describe("on-demand account", () => {
       rootId: "c",
       currentTime: shown("2026-10-26T10:00:00.000Z"),
       postPublishedAt: null,
-      replies: [detail.comments[0], deep].map((comment) => ({ ...comment, publishedAt: null })),
+      replies: [{ ...detail.comments[0], isOP: true }, deep].map((comment) => ({ ...comment, publishedAt: null })),
       nextCursor: "n1",
     });
-    expect(api.thread).toHaveBeenLastCalledWith("p", "c", undefined);
+    expect(api.thread).toHaveBeenLastCalledWith("p", "c", undefined, true);
     // The post page only previews the floor; the deep reply must stay targetable after a re-read.
     await account.readPost("p");
     api.thread.mockResolvedValueOnce({ detail: { ...detail, comments: [detail.comments[0]] }, nextCursor: "n2" });
@@ -392,7 +491,7 @@ describe("on-demand account", () => {
   it("requires login for authentication loss and refuses a changed login identity", async () => {
     const expired = await fixture();
     expired.api.login.mockRejectedValueOnce(new AppError("authentication_required"));
-    await expect(expired.account.publishPost("Title", "Body")).rejects.toThrow("xiaoheihe_upstream_failed");
+    await expect(expired.account.publishPost("Title", "Body")).rejects.toThrow("authentication_required");
     expect(expired.store.snapshot().paused).toBe("authentication_required");
     expect(expired.api.publish).not.toHaveBeenCalled();
     const changed = await fixture();

@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 
-import { AppError, logger, systemClock, type Clock, type Logger } from "@yesimbot/foundation";
+import { AppError, errorEntry, logger, systemClock, type Clock, type Logger } from "@yesimbot/foundation";
 import { toBuffer } from "qrcode";
 
 import { Account } from "./account.js";
@@ -15,18 +15,6 @@ import { AccountStore } from "./store.js";
 // A reload starts the replacement while the old plugin is still draining. Serialize
 // lifecycle work for the same on-disk account; never remove a live owner's exclusive lock.
 const accountLifecycles = new Map<string, Promise<unknown>>();
-
-const CONNECT_ERRORS = [
-  "account_store_owned",
-  "account_state_mismatch",
-  "invalid_account_state",
-  "authentication_required",
-  "account_identity_mismatch",
-  "session_invalid",
-  "session_unreadable",
-  "session_file_symlink",
-  "xiaoheihe_upstream_failed",
-];
 
 export type LoginState = "idle" | "pending" | "finished";
 
@@ -131,16 +119,17 @@ export class XiaoheiheService {
       const account = new Account(this.config, api, store, this.clock);
       this.account = account;
       await account.checkIdentity();
-      // A fresh session (copied or scanned) proves the login again; lift only the pauses it can cure.
+      // A fresh session (copied or scanned) proves the login again; lift only the pauses it can cure. A captcha
+      // pause is lifted too: the person solved it in the app before logging in again, and a refusal pauses again.
       const paused = account.store.snapshot().paused;
-      if (paused === "authentication_required" || paused === "operator") await account.resume();
+      if (paused === "authentication_required" || paused === "captcha_required" || paused === "operator") await account.resume();
       await account.recordActivity({ kind: "connect", outcome: "ok" });
       this.state = "connected";
       this.log.info("account.connected", { paused: account.store.snapshot().paused !== null });
       // One read-only look at publications whose result was uncertain; nothing else runs on its own.
       void account.reconcileUncertain().catch(() => {});
     } catch (error) {
-      const code = CONNECT_ERRORS.includes(errorCodeOf(error)) ? errorCodeOf(error) : "connection_failed";
+      const code = errorEntry(errorCodeOf(error)) ? errorCodeOf(error) : "connection_failed";
       this.log.warn("account.connect_failed", { code });
       await store?.recordActivity({ kind: "connect", outcome: "failed", errorCode: "connection_failed" }).catch(() => {});
       if (this.account) await this.account.stop();

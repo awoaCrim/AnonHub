@@ -226,4 +226,11 @@ describe("upstream response boundary", () => {
     ]);
     expect(post.commentsComplete).toBe(false);
   });
+
+  it("reports how many pages of comments the post has, only when upstream says so", () => {
+    const link = { linkid: 12, userid: 34, title: "t", text: "x" };
+    expect(normalizePost({ result: { link, comments: [], total_page: 3 } }, "12").commentPages).toBe(3);
+    expect(normalizePost({ result: { link, comments: [] } }, "12")).not.toHaveProperty("commentPages");
+    expect(normalizePost({ result: { link, comments: [], total_page: "x" } }, "12")).not.toHaveProperty("commentPages");
+  });
 });

@@ -1,4 +1,4 @@
-import { contentHash } from "@yesimbot/foundation";
+import { contentHash, errorEntry } from "@yesimbot/foundation";
 
 import { errorCodeOf } from "./errors.js";
 import type { PostDetail, PublicationVerification, ReplyTarget } from "./types.js";
@@ -34,34 +34,8 @@ export function matchesComment(detail: PostDetail, selfId: string, id: string, e
   );
 }
 
+/** The registered code of a failure as stored on an activity; anything else is a failed request. */
 export function publicationError(error: unknown): string {
   const code = errorCodeOf(error);
-  return [
-    "authentication_required",
-    "captcha_required",
-    "rate_limited",
-    "publication_receipt_missing",
-    "publication_verification_pending",
-    "target_quarantined",
-    "new_post_quarantined",
-    "reply_target_unavailable",
-    "reply_target_changed",
-    "reply_preflight_failed",
-    "account_paused",
-    "account_closed",
-    "account_identity_mismatch",
-    "daily_limit",
-    "duplicate_action",
-    "read_only",
-    "read_post_first",
-    "already_commented",
-    "invalid_target",
-    "invalid_publication_text",
-    "unknown_reply_target",
-    "ambiguous_reply_target",
-    "post_requires_title_and_body",
-    "invalid_post_title_or_body",
-  ].includes(code)
-    ? code
-    : "publication_request_failed";
+  return errorEntry(code) ? code : "publication_request_failed";
 }

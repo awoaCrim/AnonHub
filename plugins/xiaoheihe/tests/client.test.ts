@@ -383,6 +383,45 @@ describe("API operations", () => {
     ]);
   });
 
+  it("pages lists by offset and a post's comments by page", async () => {
+    const link = { linkid: "p", userid: "u", title: "t", topics: [{ topic_id: 7 }] };
+    const { http, calls } = fakeHttp({
+      "/bbs/app/feeds": () => ({ result: { links: [{ link }] } }),
+      "/bbs/app/topic/feeds": () => ({ result: { links: [link] } }),
+      "/bbs/app/api/general/search/v1": () => ({ result: { links: [{ info: link }] } }),
+      "/bbs/app/link/tree": () => ({ result: { link, comments: [], total_page: 4, has_more_floors: 1 } }),
+    });
+    const api = createXiaoheiheApi(http, "bot");
+    await api.feed(10, 20);
+    await api.community("7", 10, 30);
+    await api.search("k", 10, 40);
+    const detail = await api.post("p", 3);
+    expect(calls.slice(0, 3).map((call) => call.request.params?.offset)).toEqual([20, 30, 40]);
+    expect(calls[3]!.request.params).toMatchObject({ link_id: "p", page: 3 });
+    expect(detail.commentPages).toBe(4);
+    await api.feed(10);
+    expect(calls[4]!.request.params).toMatchObject({ offset: 0 });
+  });
+
+  it("skips the post-level identity request for a post already read, but still checks the floor's post", async () => {
+    const floor = (linkid: string) => ({
+      result: { link: { linkid, userid: "author", title: "t" }, comments: [{ comment: [{ commentid: "r", userid: "u", text: "root" }] }] },
+    });
+    const routes = (linkid: string) => ({
+      "/bbs/app/link/tree": (request: HeyboxRequest) => (request.params?.root_comment_id ? floor(linkid) : tree()),
+      "/bbs/app/comment/sub/comments": () => ({ result: { comments: [{ commentid: "c", userid: "u2", text: "deep", reply_id: "r" }], has_more: 0 } }),
+    });
+    const fresh = fakeHttp(routes("p"));
+    await createXiaoheiheApi(fresh.http, "bot").thread("p", "r");
+    expect(fresh.calls.map((call) => call.path)).toHaveLength(3);
+    const known = fakeHttp(routes("p"));
+    const page = await createXiaoheiheApi(known.http, "bot").thread("p", "r", undefined, true);
+    expect(known.calls.map((call) => call.path)).toEqual(["/bbs/app/link/tree", "/bbs/app/comment/sub/comments"]);
+    expect(page.detail.comments.map((comment) => comment.id)).toEqual(["r", "c"]);
+    const wrong = fakeHttp(routes("other"));
+    await expect(createXiaoheiheApi(wrong.http, "bot").thread("p", "r", undefined, true)).rejects.toThrow("post_identity_mismatch");
+  });
+
   it("verifies a top-level comment by reading it back", async () => {
     const { http, calls } = fakeHttp({
       "/bbs/app/comment/create": () => ({ status: "ok", result: { commentid: 900 } }),

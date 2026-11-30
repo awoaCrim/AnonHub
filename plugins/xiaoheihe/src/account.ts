@@ -1,4 +1,4 @@
-import { AppError, contentHash, formatForModel, systemClock, type Clock } from "@yesimbot/foundation";
+import { AppError, contentHash, errorEntry, formatForModel, systemClock, type Clock } from "@yesimbot/foundation";
 
 import type { Config } from "./config.js";
 import { commentVerification, matchesComment, publicationError, publicationHash } from "./delivery.js";
@@ -6,10 +6,16 @@ import { EmojiCatalog, emojiPrompt, normalizeEmojiText } from "./emojis.js";
 import { errorCodeOf } from "./errors.js";
 import { identifier } from "./protocol.js";
 import { AccountStore, canIsolateUncertain, dayKey, quarantineSummary, type Activity } from "./store.js";
-import type { Community, PostDetail, PostSummary, Receipt, ReplyTarget, XiaoheiheApi } from "./types.js";
+import type { Comment, Community, PostDetail, PostSummary, Receipt, ReplyTarget, XiaoheiheApi } from "./types.js";
 
-/** Posts fetched from the home feed, one community or one search. */
+/** Posts per page of the home feed, one community or one search. */
 const LIST_POSTS = 10;
+
+/** What one read hands the model: a post body is cut here, each comment there, and a page of comments in total. */
+const POST_TEXT_LIMIT = 4000;
+const COMMENT_TEXT_LIMIT = 600;
+const COMMENTS_BUDGET = 6000;
+const REPLIES_BUDGET = 8000;
 
 /** Posts kept in memory for publication targeting. */
 const MAX_OBSERVED_POSTS = 50;
@@ -33,8 +39,6 @@ export class Account {
   private closed = false;
   private halted = false;
   private reconcileCursor = 0;
-  /** Notified after the account pauses itself, e.g. when the login is no longer valid. */
-  onPaused?: (reason: string) => void;
 
   constructor(
     readonly config: Config,
@@ -133,13 +137,13 @@ export class Account {
    * A post as the model reads it: the freshly read post (with 楼中楼 it expanded earlier), up to four of its
    * pictures stored through `loadImages`, and how to treat them.
    */
-  async readPostView(id: string, loadImages?: (urls: readonly string[]) => Promise<string[]>) {
-    const detail = await this.readPost(id);
+  async readPostView(id: string, loadImages?: (urls: readonly string[]) => Promise<string[]>, commentPage = 1) {
+    const detail = await this.readPost(id, commentPage);
     const count = detail.imageUrls?.length ?? 0;
     let images: string[] = [];
     if (count && loadImages) images = await loadImages(detail.imageUrls!.slice(0, 4)).catch(() => []);
     return {
-      ...this.view(this.observed.get(detail.id) ?? detail, images),
+      ...this.view(commentPage > 1 ? detail : (this.observed.get(detail.id) ?? detail), images, commentPage),
       ...(count
         ? {
             imageNote: images.length
@@ -151,15 +155,46 @@ export class Account {
   }
 
   /** What the model sees of a post: image URLs are replaced by a count and any loaded assets. */
-  view(detail: PostDetail, images: readonly string[] = []) {
-    const { imageUrls, ...shown } = detail;
+  view(detail: PostDetail, images: readonly string[] = [], commentPage = 1) {
+    const { imageUrls, comments, commentsComplete, commentPages, text, ...shown } = detail;
+    const listed = this.commentViews(comments, detail, COMMENTS_BUDGET);
+    const notes = [
+      listed.omitted ? `本页另有 ${listed.omitted} 条评论因篇幅没有显示` : "",
+      commentsComplete ? "" : commentPages ? `评论第 ${commentPage}/${commentPages} 页` : `评论第 ${commentPage} 页，可能不完整`,
+      !commentsComplete && (commentPages ? commentPage < commentPages : comments.length > 0) ? `用 commentPage=${commentPage + 1} 读下一页` : "",
+    ].filter(Boolean);
     return {
       ...shown,
       currentTime: formatForModel(this.clock.now(), this.clock),
       publishedAt: this.shownTime(detail.publishedAt),
-      comments: detail.comments.map((comment) => ({ ...comment, publishedAt: this.shownTime(comment.publishedAt) })),
+      ...(text ? { text: clip(text, POST_TEXT_LIMIT) } : {}),
+      comments: listed.shown,
+      ...(notes.length ? { commentsNote: notes.join("；") } : {}),
       ...(imageUrls?.length ? { imageCount: imageUrls.length, ...(images.length ? { images } : {}) } : {}),
     };
+  }
+
+  /**
+   * Comments as the model reads them, within a total length budget. The poster and the account's own comments are
+   * marked; `omitted` counts what the budget cut off.
+   */
+  private commentViews(comments: readonly Comment[], post: PostDetail, budget: number) {
+    const shown = [];
+    let used = 0;
+    for (const comment of comments) {
+      const { text: raw, publishedAt, ...rest } = comment;
+      const text = clip(raw, COMMENT_TEXT_LIMIT);
+      used += text.length;
+      if (used > budget && shown.length) break;
+      shown.push({
+        ...rest,
+        ...(text ? { text } : {}),
+        publishedAt: this.shownTime(publishedAt),
+        ...(comment.authorId === post.authorId ? { isOP: true as const } : {}),
+        ...(comment.authorId === this.config.selfId ? { isSelf: true as const } : {}),
+      });
+    }
+    return { shown, omitted: comments.length - shown.length };
   }
 
   /** A publication time as the model reads it (one format with `currentTime`); unknown stays an explicit null. */
@@ -172,24 +207,31 @@ export class Account {
     return posts.map((post) => ({ ...post, publishedAt: this.shownTime(post.publishedAt) }));
   }
 
-  async readPost(id: string): Promise<PostDetail> {
+  /** One page of posts for the model; a full page means there may be a next one. */
+  postList(posts: readonly PostSummary[], page: number) {
+    return { page, posts: this.viewPosts(posts), ...(posts.length >= LIST_POSTS ? { nextPage: page + 1 } : {}) };
+  }
+
+  async readPost(id: string, page = 1): Promise<PostDetail> {
     this.assertReadable();
     identifier(id);
-    const post = await this.remote(() => this.api.post(id));
+    const post = await this.remote(() => this.api.post(id, page));
     if (post.id !== id) throw new AppError("post_identity_mismatch", { effect: "none" });
-    this.remember(post);
+    this.remember(post, page > 1);
     return post;
   }
 
   /**
    * The current view of a post for reply targeting. 楼中楼 loaded through read_replies stay
-   * known when the post page is read again, because that page only previews each floor.
+   * known when the post page is read again, because that page only previews each floor. A later page of comments
+   * adds to what was read, so everything the model has seen stays a valid reply target.
    */
-  private remember(post: PostDetail): void {
+  private remember(post: PostDetail, append = false): void {
     const previous = this.observed.get(post.id);
     const known = new Set(post.comments.map((comment) => comment.id));
-    const expanded = previous?.comments.filter((comment) => !known.has(comment.id) && comment.id !== comment.rootId && known.has(comment.rootId)) ?? [];
-    const merged = expanded.length ? { ...post, comments: [...post.comments, ...expanded] } : post;
+    const kept =
+      previous?.comments.filter((comment) => !known.has(comment.id) && (append || (comment.id !== comment.rootId && known.has(comment.rootId)))) ?? [];
+    const merged = kept.length ? { ...post, comments: append ? [...kept, ...post.comments] : [...post.comments, ...kept] } : post;
     this.observed.delete(post.id);
     this.observed.set(post.id, merged);
     if (this.observed.size > MAX_OBSERVED_POSTS) this.observed.delete(this.observed.keys().next().value!);
@@ -202,25 +244,27 @@ export class Account {
     if (!observed) throw new AppError("read_post_first", { effect: "none" });
     const anchor = observed.comments.find((comment) => comment.id === identifier(commentId));
     if (!anchor) throw new AppError("unknown_comment", { effect: "none" });
-    const page = await this.remote(() => this.api.thread(postId, anchor.rootId, cursor === undefined ? undefined : identifier(cursor)));
+    const page = await this.remote(() => this.api.thread(postId, anchor.rootId, cursor === undefined ? undefined : identifier(cursor), true));
     // The post may have been re-read while this page loaded; merge into the newest view.
     const current = this.observed.get(postId) ?? observed;
     const known = new Set(current.comments.map((comment) => comment.id));
     this.remember({ ...current, comments: [...current.comments, ...page.detail.comments.filter((comment) => !known.has(comment.id))] });
+    const replies = this.commentViews(page.detail.comments, page.detail, REPLIES_BUDGET);
     return {
       postId,
       rootId: anchor.rootId,
       currentTime: formatForModel(this.clock.now(), this.clock),
       postPublishedAt: this.shownTime(page.detail.publishedAt),
-      replies: this.view(page.detail).comments,
+      replies: replies.shown,
+      ...(replies.omitted ? { omitted: replies.omitted } : {}),
       ...(page.nextCursor ? { nextCursor: page.nextCursor } : { complete: true }),
     };
   }
 
   /** The account's home recommendation feed. */
-  async feed(): Promise<PostSummary[]> {
+  async feed(page = 1): Promise<PostSummary[]> {
     this.assertReadable();
-    return this.remote(() => this.api.feed(LIST_POSTS));
+    return this.remote(() => this.api.feed(LIST_POSTS, (page - 1) * LIST_POSTS));
   }
 
   async findCommunities(keyword: string): Promise<Community[]> {
@@ -231,18 +275,21 @@ export class Account {
   }
 
   /** Hot posts of a community. */
-  async browseCommunity(id: string): Promise<{ community: Community; posts: PostSummary[] }> {
+  async browseCommunity(id: string, page = 1): Promise<{ community: Community; posts: PostSummary[] }> {
     this.assertReadable();
     const known = this.communities.get(identifier(id));
     const community: Community = { id, name: known?.name ?? id };
-    const posts = (await this.remote(() => this.api.community(id, LIST_POSTS))).map((post) => ({ ...post, source: `community:${community.name}` }));
+    const posts = (await this.remote(() => this.api.community(id, LIST_POSTS, (page - 1) * LIST_POSTS))).map((post) => ({
+      ...post,
+      source: `community:${community.name}`,
+    }));
     return { community, posts };
   }
 
-  async search(keyword: string): Promise<PostSummary[]> {
+  async search(keyword: string, page = 1): Promise<PostSummary[]> {
     this.assertReadable();
     if (!keyword.trim() || keyword.length > 200) throw new AppError("invalid_keyword", { effect: "none" });
-    return this.remote(() => this.api.search(keyword, LIST_POSTS));
+    return this.remote(() => this.api.search(keyword, LIST_POSTS, (page - 1) * LIST_POSTS));
   }
 
   /** Recorded locally or visible on the freshly read post (covers comments made before this record existed). */
@@ -372,7 +419,6 @@ export class Account {
         throw new AppError("uncertain_delivery", { effect: "unknown", cause: writeError });
       }
       await this.recordActivity({ kind: "send", outcome: "failed", postId, source: isPost ? "post" : quoteId ? "reply" : "comment", errorCode });
-      if (global) this.onPaused?.(errorCode);
       throw new AppError("uncertain_delivery", { effect: "unknown" });
     }
     if (receipt.notSent === true) {
@@ -445,18 +491,8 @@ export class Account {
     await this.store.update((state) => {
       state.paused = reason;
     });
-    const errorCode = [
-      "operator",
-      "authentication_required",
-      "captcha_required",
-      "account_identity_mismatch",
-      "upstream_failed",
-      "uncertain_delivery",
-    ].includes(reason)
-      ? reason
-      : "account_paused";
+    const errorCode = reason === "operator" || errorEntry(reason) ? reason : "account_paused";
     await this.recordActivity({ kind: "pause", outcome: "ok", errorCode });
-    this.onPaused?.(reason);
   }
 
   async resume(acknowledgeUncertain = false): Promise<void> {
@@ -496,7 +532,10 @@ export class Account {
     try {
       return await call();
     } catch (error) {
-      if (!this.closed && ["authentication_required", "captcha_required"].includes(errorCodeOf(error))) await this.pause(errorCodeOf(error));
+      const code = errorCodeOf(error);
+      if (!this.closed && (code === "authentication_required" || code === "captcha_required")) await this.pause(code);
+      // A registered failure keeps its code (rate limit, refusal, bad response) so the model can tell them apart.
+      if (error instanceof AppError && code !== "xiaoheihe_upstream_failed" && errorEntry(code)) throw error;
       throw new AppError("xiaoheihe_upstream_failed", { effect: "none", cause: error });
     }
   }
@@ -511,4 +550,9 @@ export class Account {
       await this.store.close();
     }
   }
+}
+
+/** A text cut at `limit` characters, saying how much was left out. */
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…（已截断，还有 ${text.length - limit} 字没有显示）` : text;
 }

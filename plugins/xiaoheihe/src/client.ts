@@ -34,16 +34,18 @@ export function identity(data: Record<string, unknown>): string {
 export function createXiaoheiheApi(http: Http, selfId: string, clock: Clock = systemClock()): XiaoheiheApi {
   const get = (path: string, params: HeyboxRequest["params"] = {}) => http.request(path, { params });
 
-  async function post(id: string) {
-    return get("/bbs/app/link/tree", { link_id: identifier(id), page: 1, is_first: 1, index: 1, owner_only: 0, offset: 0, limit: 20, sort_filter: "hot" });
+  async function post(id: string, page = 1) {
+    return get("/bbs/app/link/tree", { link_id: identifier(id), page, is_first: 1, index: 1, owner_only: 0, offset: 0, limit: 20, sort_filter: "hot" });
   }
 
   /** One floor (root comment) with one page of its 楼中楼, in the post-tree shape. */
-  async function replyContext(postId: string, rootId: string, cursor: string | undefined, limit: number) {
-    const tree = await get("/bbs/app/link/tree", { link_id: postId, h_src: "" });
+  async function replyContext(postId: string, rootId: string, cursor: string | undefined, limit: number, observed = false) {
+    // The post-level request only proves the post's identity; for a post already read, the floor response proves it too.
     const floor = await get("/bbs/app/link/tree", { link_id: postId, root_comment_id: rootId, h_src: "" });
+    const floorLink = record(floor.result).link;
+    const tree = observed && floorLink ? undefined : await get("/bbs/app/link/tree", { link_id: postId, h_src: "" });
     const page = await get("/bbs/app/comment/sub/comments", { link_id: postId, root_comment_id: rootId, limit, ...(cursor ? { lastval: cursor } : {}) });
-    const link = record(record(tree.result).link);
+    const link = record(tree ? record(tree.result).link : floorLink);
     if (String(link.linkid ?? link.link_id) !== postId || ["linkid", "link_id"].some((field) => link[field] != null && String(link[field]) !== postId))
       throw new AppError("post_identity_mismatch", { effect: "none" });
     const floorResult = record(floor.result);
@@ -192,12 +194,12 @@ export function createXiaoheiheApi(http: Http, selfId: string, clock: Clock = sy
       const username = typeof profile.username === "string" ? profile.username : typeof profile.nickname === "string" ? profile.nickname : undefined;
       return { userId, ...(username ? { username: username.slice(0, 100) } : {}) };
     },
-    async feed(limit) {
-      return normalizePosts(await get("/bbs/app/feeds", { offset: 0, limit, pull: "0", dw: 604 }), clock).slice(0, limit);
+    async feed(limit, offset = 0) {
+      return normalizePosts(await get("/bbs/app/feeds", { offset, limit, pull: "0", dw: 604 }), clock).slice(0, limit);
     },
-    async community(id, limit) {
+    async community(id, limit, offset = 0) {
       const topicId = identifier(id);
-      const response = await get("/bbs/app/topic/feeds", { topic_id: topicId, lastval: "", dw: 720, offset: 0, limit });
+      const response = await get("/bbs/app/topic/feeds", { topic_id: topicId, lastval: "", dw: 720, offset, limit });
       const links = record(response.result).links;
       if (!Array.isArray(links)) throw new AppError("invalid_community_feed", { effect: "none" });
       // The topic feed can mix in other topics; keep only posts that belong to the community.
@@ -214,14 +216,20 @@ export function createXiaoheiheApi(http: Http, selfId: string, clock: Clock = sy
       if (!keyword.trim() || keyword.length > 100) throw new AppError("invalid_keyword", { effect: "none" });
       return (await communitySearch(keyword)).slice(0, limit);
     },
-    async search(keyword, limit) {
-      return normalizePosts(await get("/bbs/app/api/general/search/v1", { q: keyword, search_type: "link", offset: 0, limit }), clock).slice(0, limit);
+    async search(keyword, limit, offset = 0) {
+      return normalizePosts(await get("/bbs/app/api/general/search/v1", { q: keyword, search_type: "link", offset, limit }), clock).slice(0, limit);
     },
-    async post(id) {
-      return normalizePost(await post(id), id, clock);
+    async post(id, page) {
+      return normalizePost(await post(id, page), id, clock);
     },
-    async thread(postId, rootId, cursor) {
-      const { detail, nextCursor } = await replyContext(identifier(postId), identifier(rootId), cursor === undefined ? undefined : identifier(cursor), 50);
+    async thread(postId, rootId, cursor, observed) {
+      const { detail, nextCursor } = await replyContext(
+        identifier(postId),
+        identifier(rootId),
+        cursor === undefined ? undefined : identifier(cursor),
+        50,
+        observed,
+      );
       if (!detail.comments.length || detail.comments.some((comment) => comment.rootId !== rootId))
         throw new AppError("reply_root_mismatch", { effect: "none" });
       return { detail, ...(nextCursor ? { nextCursor } : {}) };

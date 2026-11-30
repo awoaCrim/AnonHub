@@ -1,21 +1,24 @@
 import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
-import { AppError, configForm, parseConfig } from "@yesimbot/foundation";
+import { AppError, configForm, observeLogs, parseConfig, type LogRecord } from "@yesimbot/foundation";
 import { protectPluginTools } from "koishi-plugin-yesimbot";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Account } from "../src/account.js";
 import { moduleConfig } from "../src/index.js";
-import { READ_TOOLS, WRITE_TOOLS, createXiaoheihePlugin, xiaoheihePrompt, type XiaoheiheToolHost } from "../src/tools.js";
+import { createXiaoheihePlugin, xiaoheihePrompt, type XiaoheiheToolHost } from "../src/tools.js";
+
+const READ_TOOLS = ["xiaoheihe"];
+const WRITE_TOOLS = ["xiaoheihe_publish"];
 
 const post = { id: "p", authorId: "u", title: "t", text: "body" };
 function fakeAccount() {
   return {
     loginRequired: false,
-    viewPosts: (posts: (typeof post)[]) => posts.map((item) => ({ ...item, publishedAt: null })),
-    feed: vi.fn(async () => [post]),
-    search: vi.fn(async () => [post]),
+    postList: (posts: (typeof post)[], page: number) => ({ page, posts: posts.map((item) => ({ ...item, publishedAt: null })) }),
+    feed: vi.fn(async (_page?: number) => [post]),
+    search: vi.fn(async (_keyword: string, _page?: number) => [post]),
     findCommunities: vi.fn(async () => [{ id: "7", name: "games" }]),
-    browseCommunity: vi.fn(async () => ({ community: { id: "7", name: "games" }, posts: [post] })),
+    browseCommunity: vi.fn(async (_id: string, _page?: number) => ({ community: { id: "7", name: "games" }, posts: [post] })),
     readPostView: vi.fn(async (id: string) => ({ id, title: "t" })),
     readReplies: vi.fn(async () => ({ replies: [] })),
     publishPost: vi.fn(async () => ({ id: "new" })),
@@ -65,15 +68,20 @@ describe("xiaoheihe extension tools", () => {
   it("reads in a QQ group and returns the actual results, not only unseen posts", async () => {
     const { tools, account } = setup("onebot", "group");
     for (let call = 0; call < 2; call++) {
-      expect(await run(tools, "xiaoheihe", { action: "feed" })).toEqual([{ ...post, publishedAt: null }]);
-      expect(await run(tools, "xiaoheihe", { action: "search", keyword: "phone" })).toEqual([{ ...post, publishedAt: null }]);
+      expect(await run(tools, "xiaoheihe", { action: "feed" })).toEqual({ page: 1, posts: [{ ...post, publishedAt: null }] });
+      expect(await run(tools, "xiaoheihe", { action: "search", keyword: "phone" })).toEqual({ page: 1, posts: [{ ...post, publishedAt: null }] });
     }
+    expect(await run(tools, "xiaoheihe", { action: "feed", page: 3 })).toMatchObject({ page: 3 });
+    expect(account.feed).toHaveBeenLastCalledWith(3);
     expect(await run(tools, "xiaoheihe", { action: "find_communities", keyword: "game" })).toEqual([{ id: "7", name: "games" }]);
-    expect(await run(tools, "xiaoheihe", { action: "browse_community", communityId: "7" })).toEqual({
+    expect(await run(tools, "xiaoheihe", { action: "browse_community", communityId: "7", page: 2 })).toEqual({
       community: { id: "7", name: "games" },
+      page: 2,
       posts: [{ ...post, publishedAt: null }],
     });
-    expect(await run(tools, "xiaoheihe", { action: "read_post", postId: "p" })).toEqual({ id: "p", title: "t" });
+    expect(account.browseCommunity).toHaveBeenLastCalledWith("7", 2);
+    expect(await run(tools, "xiaoheihe", { action: "read_post", postId: "p", commentPage: 2 })).toEqual({ id: "p", title: "t" });
+    expect(account.readPostView).toHaveBeenLastCalledWith("p", undefined, 2);
     await run(tools, "xiaoheihe", { action: "read_replies", postId: "p", commentId: "c", cursor: "n" });
     expect(account.readReplies).toHaveBeenCalledWith("p", "c", "n");
   });
@@ -102,12 +110,45 @@ describe("xiaoheihe extension tools", () => {
     expect(account.publishComment).toHaveBeenLastCalledWith("p", "回复", "c");
   });
 
-  it("rejects a call with a missing field and says what to add", async () => {
-    const { tools, account } = setup("onebot", "direct");
-    await expect(run(tools, "xiaoheihe", { action: "read_post" })).resolves.toMatchObject({ status: "rejected", code: "invalid_input" });
-    await expect(run(tools, "xiaoheihe", { action: "read_replies", postId: "p" })).resolves.toMatchObject({ status: "rejected" });
-    await expect(run(tools, "xiaoheihe", { action: "search" })).resolves.toMatchObject({ status: "rejected" });
-    expect(account.search).not.toHaveBeenCalled();
+  it("validates each action against its own fields, so a missing one never reaches the account", () => {
+    const { tools } = setup("onebot", "direct");
+    const schema = tools.find((tool) => tool.name === "xiaoheihe")!.inputSchema as { safeParse(value: unknown): { success: boolean } };
+    for (const bad of [
+      { action: "read_post" },
+      { action: "read_replies", postId: "p" },
+      { action: "search" },
+      { action: "browse_community" },
+      { action: "find_communities", keyword: "x".repeat(101) },
+      { action: "search", keyword: "k", page: 0 },
+      { action: "feed", keyword: "stray" },
+    ])
+      expect([JSON.stringify(bad), schema.safeParse(bad).success]).toEqual([JSON.stringify(bad), false]);
+    for (const good of [
+      { action: "read_post", postId: "p", commentPage: 2 },
+      { action: "read_replies", postId: "p", commentId: "c", cursor: "n" },
+      { action: "feed", page: 2 },
+      { action: "find_communities", keyword: "game" },
+      { action: "browse_community", communityId: "7" },
+      { action: "search", keyword: "k", page: 3 },
+    ])
+      expect([JSON.stringify(good), schema.safeParse(good).success]).toEqual([JSON.stringify(good), true]);
+  });
+
+  it("describes every action with its page size and what to do next", () => {
+    const description = setup("onebot", "direct").tools.find((tool) => tool.name === "xiaoheihe")!.description;
+    for (const part of [
+      "read_post",
+      "read_replies",
+      "feed",
+      "find_communities",
+      "browse_community",
+      "search",
+      "每页 10 条",
+      "commentPage",
+      "nextCursor",
+      "nextPage",
+    ])
+      expect(description).toContain(part);
   });
 
   it("describes publishing as explicit-request only, and reading as external content", () => {
@@ -147,6 +188,44 @@ describe("xiaoheihe extension tools", () => {
     await expect(run(tools, "xiaoheihe_publish", { action: "comment", postId: "p", text: "x" })).rejects.toThrow("额度");
     account.publishComment.mockRejectedValueOnce(new Error("Some secret internal detail: cookie=abc"));
     await expect(run(tools, "xiaoheihe_publish", { action: "comment", postId: "p", text: "x" })).rejects.not.toThrow("secret");
+  });
+
+  it("takes every sentence from the error catalog, and a failed read never says not to retry a publication", async () => {
+    const account = fakeAccount();
+    const { tools } = setup("onebot", "direct", account);
+    for (const [code, expected] of [
+      ["rate_limited", "频率"],
+      ["upstream_rejected", "不存在"],
+      ["read_post_first", "read_post"],
+      ["captcha_required", "验证"],
+      ["authentication_required", "服务连接"],
+    ] as const) {
+      account.search.mockRejectedValueOnce(new AppError(code));
+      await expect(run(tools, "xiaoheihe", { action: "search", keyword: "k" })).rejects.toThrow(expected);
+    }
+    account.search.mockRejectedValueOnce(new Error("boom"));
+    const read = await run(tools, "xiaoheihe", { action: "search", keyword: "k" }).catch((error: Error) => error.message);
+    expect(read).not.toMatch(/发布/);
+    account.publishPost.mockRejectedValueOnce(new Error("boom"));
+    await expect(run(tools, "xiaoheihe_publish", { action: "create_post", title: "t", content: "c" })).rejects.toThrow("不要重试");
+  });
+
+  it("logs one line per call with the action, time and outcome, and nothing of the content", async () => {
+    const account = fakeAccount();
+    const { tools } = setup("onebot", "direct", account);
+    const records: LogRecord[] = [];
+    const stop = observeLogs((record) => records.push(record));
+    await run(tools, "xiaoheihe", { action: "search", keyword: "secret-keyword", page: 2 });
+    account.readPostView.mockRejectedValueOnce(new AppError("rate_limited"));
+    await run(tools, "xiaoheihe", { action: "read_post", postId: "post-9" }).catch(() => {});
+    stop();
+    expect(records.filter((record) => record.event === "tool.call")).toMatchObject([
+      { level: "info", tool: "xiaoheihe", action: "search", outcome: "ok" },
+      { level: "warn", tool: "xiaoheihe", action: "read_post", outcome: "rate_limited" },
+    ]);
+    const text = JSON.stringify(records);
+    expect(text).not.toContain("secret-keyword");
+    expect(text).not.toContain("post-9");
   });
 });
 
