@@ -4,6 +4,7 @@ import type { Clock } from "@yesimbot/foundation";
 import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
+import { COMMAND_DESCRIPTION } from "./command-description.js";
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
 import { deviceFeature, toolOperationId } from "./computer-call.js";
 
@@ -114,6 +115,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
         "timedOut 表示命令到时被终止，可能已经部分执行：先检查状态再决定是否重跑。结果 unknown 时只查询状态，不能重新执行。" +
         "连接远程主机的命令（ssh、scp、sftp、rsync、curl、wget）要设连接超时（ssh、scp、sftp 加 -o ConnectTimeout=15，curl 加 --connect-timeout 15），也不要让命令停在等待输入的提示上：这样的命令只会一直等到超时，结果还可能变成未知。",
       inputSchema: z.strictObject({
+        description: COMMAND_DESCRIPTION,
         command: z.string().min(1).max(65536),
         cwd: z.string().optional().describe("用户电脑上的绝对路径；留空使用客户端配置的工作目录"),
         timeoutMs: z.number().int().min(1000).max(300_000).optional(),

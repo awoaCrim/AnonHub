@@ -23,6 +23,7 @@ const execution = { runtime: { id: "runtime" }, turnId: "turn", toolCallId: "cal
 const scope = { platform: "onebot", channelId: "private:user", type: "direct", selfId: "bot", userId: "user" } as const;
 it.each([
   ["computer_exec", { command: "pwd" }, "命令行", "pwd"],
+  ["computer_exec", { description: "查看当前目录", command: "pwd" }, "命令行", "查看当前目录"],
   ["computer_ui", { tool: "screenshot" }, "桌面操作", "screenshot"],
   [
     "computer_browser",

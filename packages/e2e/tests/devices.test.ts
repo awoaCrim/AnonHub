@@ -54,7 +54,10 @@ afterAll(async () => {
 
 describe("a local device", () => {
   it("runs the model's command in its workspace and the output comes back in the reply", async () => {
-    model.script = callThenReport("computer_exec", () => ({ command: "echo $((321 * 654)) > result.txt && cat result.txt" }));
+    model.script = callThenReport("computer_exec", () => ({
+      description: "算一个乘法并写进文件",
+      command: "echo $((321 * 654)) > result.txt && cat result.txt",
+    }));
     await owner.send("在我的电脑上算一下 321 乘 654，存到 result.txt");
     await waitUntil(async () => (await owner.botMessages()).length === 1, 20_000, debug);
     expect(model.turns()[0]!.tools.map((tool) => tool.function.name)).toContain("computer_exec");

@@ -26,7 +26,7 @@ afterAll(async () => {
 
 describe("an ordinary tool in a conversation", () => {
   it("runs the tool, answers with what it returned and shows the call to the next turn", async () => {
-    model.script = callThenReport("bash", () => ({ command: "echo $((4321 * 8765))" }));
+    model.script = callThenReport("bash", () => ({ description: "算一个乘法", command: "echo $((4321 * 8765))" }));
     await owner.send("帮我算一下 4321 乘 8765");
     await waitUntil(async () => (await owner.botMessages()).length === 1, 20_000, debug);
     expect((await owner.botMessages())[0]!.text).toContain("37873565");

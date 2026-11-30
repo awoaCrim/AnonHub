@@ -95,3 +95,32 @@ it("sums each call up in one line: its command, its action, or what it was about
   expect(summary("computer_ui", { action: "type_text", text: "secret-pass" })).toBe("type_text");
   expect(summary("task_report", {})).toBe("状态：");
 });
+
+it("heads a command with what it was for and keeps the command below", () => {
+  const view = describeStep({
+    id: "d",
+    tool: "computer_exec",
+    input: { description: "查看探测脚本的输出", command: "ssh -o ConnectTimeout=15 host 'tail -25 /tmp/probe.txt'" },
+    status: "ok",
+    output: { status: "succeeded", output: { exitCode: 0, stdout: "done" } },
+  });
+  expect(view).toMatchObject({
+    summary: "查看探测脚本的输出",
+    intent: "查看探测脚本的输出",
+    command: "ssh -o ConnectTimeout=15 host 'tail -25 /tmp/probe.txt'",
+  });
+  const sandbox = describeStep({
+    id: "e",
+    tool: "bash",
+    input: { description: "列出工作区文件", command: "ls -la" },
+    status: "ok",
+    output: { stdout: "a.txt", stderr: "", exitCode: 0 },
+  });
+  expect(sandbox).toMatchObject({
+    label: "终端",
+    summary: "列出工作区文件",
+    command: "ls -la",
+    meta: ["退出码 0"],
+    outputs: [{ label: "输出", text: "a.txt" }],
+  });
+});

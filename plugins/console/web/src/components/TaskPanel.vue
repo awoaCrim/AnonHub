@@ -96,7 +96,9 @@
                 /></span>
                 <span class="tab-text"
                   ><strong>{{ item.view.label }}</strong
-                  ><span v-if="item.view.summary" class="tab-line" :class="{ mono: !!item.view.command }">{{ item.view.summary }}</span></span
+                  ><span v-if="item.view.summary" class="tab-line" :class="{ mono: !!item.view.command && !item.view.intent }">{{
+                    item.view.summary
+                  }}</span></span
                 >
               </button>
               <p v-if="stepsError" class="tab-note text-destructive" role="alert">{{ stepsError }}</p>

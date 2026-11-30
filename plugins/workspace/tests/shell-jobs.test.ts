@@ -34,6 +34,15 @@ describe("computer_exec with background jobs", () => {
     expect(setup(["shell-jobs"]).names).toEqual(["computer_exec", "computer_job"]);
   });
 
+  it("asks what each command is for and sends only the command to the computer", async () => {
+    const { invoke, tool } = setup(["shell-jobs"]);
+    const schema = tool("computer_exec").inputSchema as { safeParse(value: unknown): { success: boolean } };
+    expect(schema.safeParse({ command: "pwd" }).success).toBe(false);
+    expect(schema.safeParse({ description: "查看当前目录", command: "pwd" }).success).toBe(true);
+    await tool("computer_exec").execute!({ description: "查看当前目录", command: "pwd" }, execution());
+    expect(invoke.mock.calls[0]![1].input).not.toHaveProperty("description");
+  });
+
   it("asks a client that announces shell-jobs to keep a command past its wait, and explains the job it became", async () => {
     const { invoke, tool } = setup(["shell-jobs"], () => ({ status: "succeeded", output: { running: true, jobId: "job-1", stdout: "partial" } }));
     const before = Date.now();

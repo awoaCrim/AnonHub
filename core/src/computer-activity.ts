@@ -201,7 +201,11 @@ function action(value: unknown): string {
 
 function summarize(tool: ComputerTool, input: unknown): string {
   const value = object(input);
-  if (tool === "computer_exec") return scrub(typeof value.command === "string" ? value.command : "command", value).slice(0, 200);
+  if (tool === "computer_exec")
+    return scrub(
+      typeof value.description === "string" && value.description.trim() ? value.description : typeof value.command === "string" ? value.command : "command",
+      value,
+    ).slice(0, 200);
   if (tool === "computer_job")
     return `${["read", "stop", "list"].includes(value.action as string) ? (value.action as string) : "job"}${typeof value.jobId === "string" ? ` ${value.jobId.slice(0, 8)}` : ""}`;
   if (Array.isArray(value.actions))

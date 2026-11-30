@@ -48,6 +48,13 @@ function toolByName(tools: Awaited<ReturnType<typeof createBashToolSet>>, name: 
 }
 
 describe("bash-tool adapter", () => {
+  it("asks what each bash command is for", async () => {
+    const workspace = await createWorkspace();
+    const schema = toolByName(await createBashToolSet(workspace), "bash").inputSchema as { safeParse(value: unknown): { success: boolean } };
+    expect(schema.safeParse({ command: "ls" }).success).toBe(false);
+    expect(schema.safeParse({ description: "列出文件", command: "ls" }).success).toBe(true);
+  });
+
   it("returns named AgentTools from bash-tool", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);

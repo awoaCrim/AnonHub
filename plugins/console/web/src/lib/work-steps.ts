@@ -54,6 +54,8 @@ export interface StepView {
   label: string;
   /** One line saying what this call did, for the head of its detail and its tab. */
   summary: string;
+  /** What the model said a command was for; the summary when given. */
+  intent?: string;
   /** A command line, shown as code. */
   command?: string;
   /** One line for an action that is not a command, or the file it was about. */
@@ -81,7 +83,9 @@ export function stepIcon(tool: string): Component {
 export function describeStep(step: WorkStep): StepView {
   const input = record(step.input);
   const view: StepView = { label: stepLabel(step.tool), summary: "", meta: [], outputs: [] };
-  if (step.tool === "computer_exec" && typeof input.command === "string") {
+  const { description, ...rest } = input;
+  if (typeof description === "string" && description.trim()) view.intent = oneLine(description);
+  if ((step.tool === "computer_exec" || step.tool === "bash") && typeof input.command === "string") {
     view.command = input.command;
     if (typeof input.cwd === "string" && input.cwd) view.meta.push(`目录 ${input.cwd}`);
     if (input.background === true) view.meta.push("在后台运行");
@@ -97,13 +101,13 @@ export function describeStep(step: WorkStep): StepView {
     view.line = `状态：${String(input.status ?? "")}`;
     if (typeof input.result === "string" && input.result.trim()) view.outputs.push({ label: "报告", text: clip(input.result) });
   } else {
-    const { path, ...rest } = input;
+    const { path, ...others } = rest;
     if (typeof path === "string") view.line = path;
-    const shown = typeof path === "string" ? rest : step.input;
+    const shown = typeof path === "string" || view.intent ? others : step.input;
     if (shown !== undefined && shown !== null && (typeof shown !== "object" || Object.keys(shown).length)) view.input = json(masked(shown));
     if (step.output !== undefined) view.outputs.push({ label: "结果", text: plain(step.output), error: step.status === "failed" });
   }
-  view.summary = oneLine(view.command ?? view.line ?? subject(input));
+  view.summary = view.intent ?? oneLine(view.command ?? view.line ?? subject(rest));
   return view;
 }
 
@@ -115,7 +119,8 @@ function shellOutput(output: unknown, view: StepView) {
     return;
   }
   const result = record(output);
-  const inner = record(result.output);
+  // computer_exec nests the command's result in `output`; the sandbox's bash returns it as is.
+  const inner = record(result.output ?? (typeof result.exitCode === "number" ? result : undefined));
   if (typeof inner.exitCode === "number") view.meta.push(`退出码 ${inner.exitCode}`);
   if (inner.timedOut === true) view.meta.push("到时被终止");
   if (typeof inner.signal === "string") view.meta.push(`信号 ${inner.signal}`);

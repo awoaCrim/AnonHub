@@ -1,7 +1,9 @@
 import type { AgentTool, AgentToolSet } from "@yesimbot/agent-runtime";
 import type { Tool } from "ai";
 import type { CommandResult, Sandbox } from "bash-tool";
+import { z } from "zod/v4";
 
+import { COMMAND_DESCRIPTION } from "./command-description.js";
 import { createEditTool } from "./edit-tool";
 
 type AbortSignalScope = { getSignal(): AbortSignal | undefined; run<T>(signal: AbortSignal | undefined, operation: () => T): T };
@@ -39,8 +41,13 @@ export async function createBashToolSet(input: CreateBashToolSetInput): Promise<
 
   const editTool = createEditTool({ backend: input.backend, cwd: input.destination });
 
+  // bash-tool's execute reads only `command`; the description is for the console's step list.
+  const bash = {
+    ...toolkit.tools.bash,
+    inputSchema: z.object({ description: COMMAND_DESCRIPTION, command: z.string().describe("The bash command to execute") }),
+  };
   return [
-    withName("bash", toolkit.tools.bash, abortSignals),
+    withName("bash", bash as unknown as Tool, abortSignals),
     withName("readFile", toolkit.tools.readFile),
     withName("writeFile", toolkit.tools.writeFile),
     editTool,

@@ -10,7 +10,7 @@
         <span class="step-status">{{ STEP_STATUS[step.status] }}</span>
         <time v-if="step.at" class="step-time">{{ formatTime(step.at, "clock") }}</time>
       </p>
-      <h3 class="step-summary" :class="{ mono: !!view.command }">{{ view.summary || view.label }}</h3>
+      <h3 class="step-summary" :class="{ mono: !!view.command && !view.intent }">{{ view.summary || view.label }}</h3>
       <p v-if="view.meta.length" class="step-facts">{{ view.meta.join(" · ") }}</p>
     </header>
     <section v-if="view.command && view.command.trim() !== view.summary" class="step-block">
