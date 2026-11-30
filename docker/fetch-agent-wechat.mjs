@@ -4,12 +4,12 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-// v3.0.0-beta.3 (owner decision 2026-11-23): the first release that opens stickers from Tencent's vweixinf CDN, where
-// most custom stickers live. v3 is a major only for the call protocol; the /v1 message, media and send API is unchanged.
-const VERSION = "v3.0.0-beta.3";
+// Since v3.0.0-beta.3 stickers open from Tencent's vweixinf CDN, where most custom stickers live. v3 is a major only for
+// the call protocol; the /v1 message, media and send API grows additively (v3.4: failed downloads can be asked again).
+const VERSION = "v3.4.1";
 const RELEASE = `https://github.com/thisnick/agent-wechat/releases/download/${VERSION}`;
 const FILES = [
-  { name: "wx", mode: 0o755, url: `${RELEASE}/wx-${VERSION}-linux-x64-gnu`, sha256: "17361ff4265e71618f69bde0bc59cb5be80967a39364d115f197e37f4ede26f3" },
+  { name: "wx", mode: 0o755, url: `${RELEASE}/wx-${VERSION}-linux-x64-gnu`, sha256: "46ba28a0b1a6c39a5575a75cb51dcf547332e8a080c6cf7dfc9a03ab2a27964e" },
   {
     name: "THIRD-PARTY-NOTICES.txt",
     mode: 0o644,

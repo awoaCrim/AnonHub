@@ -23,7 +23,7 @@ interface StoredMessage {
 }
 
 /**
- * Stands in for the agent-wechat daemon (`wx serve`, `/v1` API, pinned v3.0.0-beta.3): one logged-in account, an
+ * Stands in for the agent-wechat daemon (`wx serve`, `/v1` API, pinned v3.4.1): one logged-in account, an
  * event log streamed as SSE, message lookups and text sends that WeChat accepts at once.
  */
 export class FakeWechat {
@@ -133,7 +133,7 @@ export class FakeWechat {
       body = text ? JSON.parse(text) : undefined;
     }
     if (parts[0] !== "v1") return respond(response, 404, { error: { code: "not_found" } });
-    if (parts[1] === "status") return respond(response, 200, { serverId: "fake-wechat-server", version: "3.0.0-beta.3" });
+    if (parts[1] === "status") return respond(response, 200, { serverId: "fake-wechat-server", version: "3.4.1" });
     if (parts[1] === "accounts" && parts.length === 2) return respond(response, 200, { items: [this.account()] });
     if (parts[1] !== "accounts" || parts[2] !== this.accountId) return respond(response, 404, { error: { code: "account_not_found" } });
     const [resource, id, sub, subId] = parts.slice(3);

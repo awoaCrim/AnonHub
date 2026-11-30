@@ -1,4 +1,4 @@
-/** Shapes of the agent-wechat daemon's `/v1` API (pinned v3.0.0-beta.3) that YesImBot reads. Unknown fields are ignored. */
+/** Shapes of the agent-wechat daemon's `/v1` API (pinned v3.4.1) that YesImBot reads. Unknown fields are ignored. */
 
 export type LoginState =
   | "starting"
@@ -117,7 +117,10 @@ export interface AgentWechatMediaAsset {
   readonly id: string;
   readonly kind: "image" | "file" | "video" | "voice" | "sticker";
   readonly variant: string;
-  readonly state: "pending" | "available" | "expired" | "unsupported";
+  /** `failed` and `cancelled`: the last download ended without the bytes. */
+  readonly state: "pending" | "available" | "failed" | "cancelled" | "expired" | "unsupported";
+  /** A new transfer request can still get it: a failed image, voice note or sticker starts a fresh download. */
+  readonly retryable: boolean;
   readonly contentType: string | null;
   readonly byteLength: number | null;
   /** The size WeChat announced before the download, when known. */

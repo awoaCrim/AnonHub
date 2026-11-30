@@ -218,7 +218,9 @@ async function readMessageAsset<T extends object>(
       if (value) return value;
     }
     const pending = assets.filter((asset) => asset.state === "pending");
-    if (!pending.length) return undefined;
+    // A download that failed is asked for again once, like one that never started.
+    const retry = assets.some((asset) => (asset.state === "failed" || asset.state === "cancelled") && asset.retryable);
+    if (!pending.length && (requested || !retry)) return undefined;
     if (pending.some((asset) => asset.jobId)) {
       if (await downloadsFailed(api, account, pending, signal)) return undefined;
     } else if (!requested) {

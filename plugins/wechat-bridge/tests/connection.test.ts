@@ -103,6 +103,34 @@ describe("incoming messages", () => {
     expect(api.transferMedia).toHaveBeenCalledOnce();
   });
 
+  it("asks once more for a download that failed, and only when the daemon says it can still succeed", async () => {
+    let state = "failed";
+    let retryable = true;
+    const api = {
+      mediaAssets: vi.fn(async () => [{ id: "asset_1", kind: "image", variant: "original", state, retryable, contentType: null, byteLength: null, jobId: "job_1" }]),
+      transferMedia: vi.fn(async () => ({ id: "job_2" })),
+      mediaContent: vi.fn(async () => ({ bytes: new Uint8Array([0xff, 0xd8]), contentType: "image/jpeg" })),
+      job: vi.fn(),
+    };
+    const photo = message({ type: 3, body: null });
+    api.transferMedia.mockImplementationOnce(async () => {
+      state = "available";
+      return { id: "job_2" };
+    });
+    expect(await readMessageImage(api as never, "acct", photo, { clock })).toEqual({ bytes: new Uint8Array([0xff, 0xd8]), mediaType: "image/jpeg" });
+    expect(api.transferMedia).toHaveBeenCalledOnce();
+
+    state = "failed";
+    api.transferMedia.mockClear();
+    expect(await readMessageImage(api as never, "acct", photo, { clock })).toBeUndefined();
+    expect(api.transferMedia).toHaveBeenCalledOnce();
+
+    retryable = false;
+    api.transferMedia.mockClear();
+    expect(await readMessageImage(api as never, "acct", photo, { clock })).toBeUndefined();
+    expect(api.transferMedia).not.toHaveBeenCalled();
+  });
+
   it("keeps waiting while the daemon's download is alive, and stops when it failed or after a minute", async () => {
     vi.useFakeTimers();
     try {
