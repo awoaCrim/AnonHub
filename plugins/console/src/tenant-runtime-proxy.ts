@@ -8,10 +8,13 @@ import WebSocket from "ws";
 import { memberId } from "./accounts.js";
 import type { AdminAuth } from "./admin-auth.js";
 import type { Host, HttpContext } from "./host.js";
+import { GOOGLE_CALLBACK_PATH } from "./shared/google.js";
 import type { TenantManagerClient } from "./tenant-manager-client.js";
 
 const blockedHeaders =
   /^(cookie|authorization|proxy-authorization|host|connection|upgrade|keep-alive|te|trailer|transfer-encoding|set-cookie|forwarded|x-forwarded-.*|x-real-ip|x-yesimbot-.*|x-internal-.*)$/i;
+
+const googleCallback = new RegExp(`^${GOOGLE_CALLBACK_PATH}/?$`, "i");
 
 export type DesktopRelay = (socket: WebSocket, request: IncomingMessage) => Promise<boolean>;
 
@@ -37,14 +40,13 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
     /^\/yesimbot\/account\/runtime(?:\/|$)/.test(path) ||
     path === "/yesimbot/api/v1/bootstrap" ||
     path === "/yesimbot/accounts";
-  const bootstrap = (path: string) =>
-    path === "/" ||
-    path === "/yesimbot" ||
-    path === "/yesimbot/login" ||
-    /^\/(?:client|element|index|vue-router|vue|vueuse)\.js$/.test(path) ||
-    path === "/style.css" ||
-    path === "/logo.png" ||
-    /^\/(?:@|assets\/|vite\/)/.test(path);
+  // A runtime answers data only; a runtime's own code is not trusted with the console's origin. Pages, scripts and
+  // the Google callback document (whose script posts on through the relay) come from this server.
+  const relayed = (path: string, member: boolean) =>
+    !googleCallback.test(path) &&
+    (member
+      ? /^\/yesimbot\/(?:api\/v1|model-settings|napcat|wechat)(?:\/|$)/i.test(path)
+      : (path.startsWith("/yesimbot/api/v1/") && path !== "/yesimbot/api/v1/features") || path.startsWith("/yesimbot/model-settings"));
   const middleware = async (http: HttpContext, next: () => Promise<unknown>) => {
     if (ownerRuntimeId && /^\/yesimbot\/hooks\/[0-9a-f-]{36}\/[a-f0-9]{64}$/.test(http.path)) {
       if (http.method !== "POST") {
@@ -57,7 +59,8 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
           return;
         }
         await relay(http, manager, ownerRuntimeId, http.path, () => true);
-        inert(http);
+        // A browser made to post to a public hook downloads the answer.
+        http.set("Content-Disposition", "attachment");
       } catch {
         http.status = 503;
         http.body = { message: "runtime_unavailable" };
@@ -78,7 +81,8 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
           return;
         }
         await relay(http, manager, hook[1], `/yesimbot/hooks/${hook[2]}/${hook[3]}`, () => true);
-        inert(http);
+        // A browser made to post to a public hook downloads the answer.
+        http.set("Content-Disposition", "attachment");
       } catch {
         http.status = 503;
         http.body = { message: "runtime_unavailable" };
@@ -93,17 +97,15 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
       if (session?.role === "member") http.set("Cache-Control", "private, no-store");
       return;
     }
-    if (!session && /(?:^|;)\s*yesimbot_admin=/.test(cookie) && !bootstrap(http.path)) {
+    if (!session && /(?:^|;)\s*yesimbot_admin=/.test(cookie)) {
       http.set("Cache-Control", "private, no-store");
       http.status = 401;
       http.body = { message: "Login required." };
       return;
     }
     const runtimeId = selectedRuntime(session);
-    if (!runtimeId) return next();
-    if (session?.role !== "member" && http.path === "/yesimbot/api/v1/features") return next();
-    // Cloud ownership/account administration stays local; the owner's bot data follows its runtime.
-    if (session?.role !== "member" && !http.path.startsWith("/yesimbot/api/v1/") && !http.path.startsWith("/yesimbot/model-settings")) return next();
+    // Account administration stays local and members are refused there; the bot's data follows its runtime.
+    if (!runtimeId || !relayed(http.path, session?.role === "member")) return next();
     http.set("Cache-Control", "private, no-store");
     // The child's router matches paths case-insensitively and with a trailing slash.
     const chatRead =
@@ -124,13 +126,11 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
     try {
       runtime = await manager.runtime(runtimeId);
     } catch {
-      if (bootstrap(http.path)) return next();
       http.status = 503;
       http.body = { message: "manager_unavailable" };
       return;
     }
     if (runtime.state !== "running") {
-      if (bootstrap(http.path)) return next();
       http.status = 503;
       http.body = { message: "runtime_not_ready" };
       return;
@@ -253,16 +253,6 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
   }) satisfies DesktopRelay;
 }
 
-/**
- * A public hook answers machines, yet anyone can make a browser post to it. Whatever a runtime returns, the browser
- * downloads it and never runs it in this origin: a runtime's own code is not trusted with the console's origin.
- */
-function inert(http: HttpContext): void {
-  http.set("Content-Security-Policy", "sandbox; default-src 'none'");
-  http.set("X-Content-Type-Options", "nosniff");
-  http.set("Content-Disposition", "attachment");
-}
-
 /** Reject path normalization before combining the request with a capability-bearing UUID prefix. */
 function safeRelayPath(original: string): boolean {
   if (!original.startsWith("/") || original.startsWith("//") || /[\\\r\n]/.test(original)) return false;
@@ -339,6 +329,9 @@ async function relay(
       http.status = response.statusCode ?? 502;
       for (const [key, value] of Object.entries(relayHeaders(response.headers))) http.set(key, value);
       http.set("Cache-Control", "private, no-store");
+      // Whatever a runtime answers, a browser never runs it in this origin, even when someone opens the address itself.
+      http.set("Content-Security-Policy", "sandbox; default-src 'none'");
+      http.set("X-Content-Type-Options", "nosniff");
       http.body = response;
       resolve();
     });

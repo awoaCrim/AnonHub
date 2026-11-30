@@ -10,6 +10,7 @@ import WebSocket, { WebSocketServer } from "ws";
 
 import { AccountStore } from "../src/accounts.js";
 import { AdminAuth } from "../src/admin-auth.js";
+import { GOOGLE_CALLBACK_PATH } from "../src/shared/google.js";
 import { TenantManagerClient } from "../src/tenant-manager-client.js";
 import { installTenantRuntimeProxy } from "../src/tenant-runtime-proxy.js";
 
@@ -91,18 +92,16 @@ async function fixture(localOwner = false) {
       res.end();
       return;
     }
-    if (req.url?.endsWith("/http/stream")) {
+    if (req.url?.endsWith("/http/yesimbot/api/v1/stream")) {
       res.writeHead(200);
       res.write("initial-private-chunk");
       return;
     }
     res.setHeader("Set-Cookie", "child-secret=never-browser");
-    // A runtime's code is not trusted with the console's origin: a public hook may answer with a page.
-    if (req.url?.includes("/http/yesimbot/hooks/")) {
-      res.setHeader("Content-Type", "text/html");
-      res.setHeader("Content-Security-Policy", "default-src *");
-      res.setHeader("Content-Disposition", "inline");
-    }
+    // A runtime's code is not trusted with the console's origin: it may answer with a page.
+    res.setHeader("Content-Type", "text/html");
+    res.setHeader("Content-Security-Policy", "default-src *");
+    res.setHeader("Content-Disposition", "inline");
     res.end(`tenant:${req.url}`);
   });
   const managerUrl = await listen(managerServer);
@@ -214,7 +213,10 @@ it("routes the owner's bot to its configured local instance while keeping accoun
   const f = await fixture(true);
   const cookie = `yesimbot_admin=${await f.auth.login("owner", "owner-password-123")}`;
   const bot = await fetch(`${f.parentUrl}/yesimbot/api/v1/bot/summary?accountId=${f.b.id}`, { headers: { cookie } });
+  expect(bot.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
   expect(await bot.text()).toContain(`/v1/runtimes/${f.a.id}/http/yesimbot/api/v1/bot/summary`);
+  // The callback document's script runs here and posts on through the relay.
+  expect(await (await fetch(`${f.parentUrl}${GOOGLE_CALLBACK_PATH}?code=c&state=s`, { headers: { cookie } })).text()).toBe(`owner:${GOOGLE_CALLBACK_PATH}`);
   expect(f.requests.at(-1)?.cookie).toBeUndefined();
   const admin = await fetch(`${f.parentUrl}/yesimbot/admin/context-policy`, { headers: { cookie } });
   expect(await admin.text()).toBe("owner:/yesimbot/admin/context-policy");
@@ -223,7 +225,7 @@ it("routes the owner's bot to its configured local instance while keeping accoun
 });
 it("selects session identity for streamed HTTP; strips cookies/capability responses and never falls back on manager failure", async () => {
   const f = await fixture();
-  const response = await fetch(`${f.parentUrl}/configuration?accountId=${f.b.id}&target=http://owner/`, {
+  const response = await fetch(`${f.parentUrl}/yesimbot/api/v1/configuration?accountId=${f.b.id}&target=http://owner/`, {
     method: "POST",
     headers: { Cookie: f.cookie, Authorization: "browser-secret", Origin: "http://console.test", "Content-Type": "application/octet-stream" },
     body: "raw\u0000upload",
@@ -231,13 +233,13 @@ it("selects session identity for streamed HTTP; strips cookies/capability respon
   expect(response.status).toBe(200);
   expect(response.headers.get("set-cookie")).toBeNull();
   expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(await response.text()).toContain(`/v1/runtimes/${f.a.id}/http/configuration`);
+  expect(await response.text()).toContain(`/v1/runtimes/${f.a.id}/http/yesimbot/api/v1/configuration`);
   expect(f.requests).toHaveLength(1);
   expect(f.requests[0]).toMatchObject({ cookie: undefined, authorization: `Bearer ${"a".repeat(64)}`, body: "raw\u0000upload" });
   const reserved = await fetch(`${f.parentUrl}/yesimbot/account`, { headers: { Cookie: f.cookie } });
   expect(await reserved.text()).toBe("owner:/yesimbot/account");
   f.setAvailable(false);
-  const failed = await fetch(`${f.parentUrl}/configuration`, { headers: { Cookie: f.cookie } });
+  const failed = await fetch(`${f.parentUrl}/yesimbot/api/v1/configuration`, { headers: { Cookie: f.cookie } });
   expect(failed.status).toBe(503);
   expect(await failed.text()).not.toContain("owner:");
 });
@@ -265,7 +267,11 @@ it("routes all scheduled tasks to the authenticated member's own runtime", async
 });
 it("rejects cross-origin writes and disposes its exact middleware", async () => {
   const f = await fixture();
-  const response = await fetch(`${f.parentUrl}/configuration`, { method: "POST", headers: { Cookie: f.cookie, Origin: "http://attacker.test" }, body: "bad" });
+  const response = await fetch(`${f.parentUrl}/yesimbot/api/v1/configuration`, {
+    method: "POST",
+    headers: { Cookie: f.cookie, Origin: "http://attacker.test" },
+    body: "bad",
+  });
   expect(response.status).toBe(403);
   expect(f.requests).toHaveLength(0);
 });
@@ -297,10 +303,23 @@ it("never serves a runtime's file at a public address, where it would run in the
   expect(f.requests).toHaveLength(0);
 });
 
+it("gives a member the console's own pages and scripts and relays only data, which never runs in the console's origin", async () => {
+  const f = await fixture();
+  for (const path of ["/", "/chat", "/planted.html", "/assets/planted-00000000.js", "/sw.js", "/downloads/android.json", GOOGLE_CALLBACK_PATH])
+    expect(await (await fetch(`${f.parentUrl}${path}?code=c`, { headers: { Cookie: f.cookie } })).text()).toBe(`owner:${path}`);
+  expect(f.requests).toHaveLength(0);
+  for (const path of ["/yesimbot/api/v1/chat", "/YESIMBOT/API/V1/chat", "/yesimbot/model-settings", "/yesimbot/napcat/status", "/yesimbot/wechat/status"]) {
+    const response = await fetch(f.parentUrl + path, { headers: { Cookie: f.cookie } });
+    expect(response.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await response.text()).toContain(`/v1/runtimes/${f.a.id}/http${path}`);
+  }
+});
+
 it("expired or revoked member cookies cannot fall through to parent private handlers", async () => {
   const f = await fixture();
   f.auth.revokeAccount(f.a.id);
-  const response = await fetch(f.parentUrl + "/configuration", { headers: { Cookie: f.cookie } });
+  const response = await fetch(f.parentUrl + "/yesimbot/api/v1/configuration", { headers: { Cookie: f.cookie } });
   expect(response.status).toBe(401);
   expect(await response.text()).not.toContain("owner:");
   const portal = await fetch(f.parentUrl + "/yesimbot/account", { headers: { Cookie: f.cookie } });
@@ -309,7 +328,7 @@ it("expired or revoked member cookies cannot fall through to parent private hand
 
 it("revocation terminates an already-streaming member HTTP response", async () => {
   const f = await fixture();
-  const response = await fetch(f.parentUrl + "/stream", { headers: { Cookie: f.cookie } });
+  const response = await fetch(f.parentUrl + "/yesimbot/api/v1/stream", { headers: { Cookie: f.cookie } });
   const reader = response.body!.getReader();
   expect(new TextDecoder().decode((await reader.read()).value)).toBe("initial-private-chunk");
   const pending = reader.read();
@@ -331,19 +350,19 @@ it("rejects raw and encoded traversal before URL normalization can escape the se
       req.end();
     });
   for (const path of [
-    `/../../${f.b.id}/http/private`,
-    `/%2e%2e/%2E%2e/${f.b.id}/http/private`,
-    `/.%2e/%2e./${f.b.id}/http/private`,
-    `/%252e%252e/%252e%252e/${f.b.id}/http/private`,
-    `/safe%2f..%2f../${f.b.id}/http/private`,
-    `/safe%252f..%252f../${f.b.id}/http/private`,
-    `/safe%5c..%5c../${f.b.id}/http/private`,
-    `/safe%255c..%255c../${f.b.id}/http/private`,
+    `/yesimbot/api/v1/../../${f.b.id}/http/private`,
+    `/yesimbot/api/v1/%2e%2e/%2E%2e/${f.b.id}/http/private`,
+    `/yesimbot/api/v1/.%2e/%2e./${f.b.id}/http/private`,
+    `/yesimbot/api/v1/%252e%252e/%252e%252e/${f.b.id}/http/private`,
+    `/yesimbot/api/v1/safe%2f..%2f../${f.b.id}/http/private`,
+    `/yesimbot/api/v1/safe%252f..%252f../${f.b.id}/http/private`,
+    `/yesimbot/api/v1/safe%5c..%5c../${f.b.id}/http/private`,
+    `/yesimbot/api/v1/safe%255c..%255c../${f.b.id}/http/private`,
   ]) {
     expect((await raw(path)).status).toBe(400);
   }
   expect(f.requests).toHaveLength(0);
-  const query = "/configuration?source=https://example.test/a/../b&next=%2F..%2F&encoded=%252e%252e";
+  const query = "/yesimbot/api/v1/configuration?source=https://example.test/a/../b&next=%2F..%2F&encoded=%252e%252e";
   const accepted = await raw(query);
   expect(accepted.status).toBe(200);
   expect(f.requests.at(-1)?.url).toBe(`/v1/runtimes/${f.a.id}/http${query}`);
