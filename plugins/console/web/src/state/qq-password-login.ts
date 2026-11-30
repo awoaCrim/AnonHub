@@ -1,8 +1,8 @@
 import { reactive } from "vue";
 
-import type { NapCatLoginStep } from "../../../src/shared/napcat";
+import type { NapCatCaptcha, NapCatLoginStep } from "../../../src/shared/napcat";
 import { adminRequest } from "../lib/admin-request";
-import { solveTencentCaptcha, type CaptchaSolver } from "../lib/tencent-captcha";
+import type { CaptchaResult } from "../lib/tencent-captcha";
 
 const DEVICE_POLL_MS = 2500;
 const DEVICE_RETRY_MS = 5000;
@@ -12,10 +12,12 @@ export type PasswordLoginPhase = "form" | "submitting" | "captcha" | "device" | 
 /**
  * QQ password login: password, then whatever QQ asks for (a captcha, a new-device confirmation on the phone).
  * The server keeps the pending login; this only walks the steps. Success is confirmed by the QQ status poll.
+ * The view shows the captcha `state.captcha` names and hands its result to `answerCaptcha`.
  */
-export function createQQPasswordLogin(request: typeof adminRequest = adminRequest, solveCaptcha: CaptchaSolver = solveTencentCaptcha, base = "napcat") {
+export function createQQPasswordLogin(request: typeof adminRequest = adminRequest, base = "napcat") {
   const state = reactive({
     phase: "form" as PasswordLoginPhase,
+    captcha: undefined as NapCatCaptcha | undefined,
     deviceImage: "",
     scanned: false,
     notice: "",
@@ -38,6 +40,7 @@ export function createQQPasswordLogin(request: typeof adminRequest = adminReques
     state.phase = phase;
     state.notice = notice;
     state.error = error;
+    if (phase !== "captcha") state.captcha = undefined;
     if (phase !== "device") {
       state.deviceImage = "";
       state.scanned = false;
@@ -75,17 +78,8 @@ export function createQQPasswordLogin(request: typeof adminRequest = adminReques
       return;
     }
     if (step.step === "captcha") {
-      show("captcha", "QQ 要求完成一次安全验证，请在弹出的窗口中操作。");
-      const solved = await solveCaptcha(step.captcha).catch(() => undefined);
-      if (!current(run)) return;
-      if (!solved) {
-        attempt++;
-        void request(`${base}/login/cancel`, {}).catch(() => undefined);
-        show("form", "已取消安全验证，可以重新登录。");
-        return;
-      }
-      show("submitting", "正在提交验证结果…");
-      await send("captcha", solved, run);
+      show("captcha");
+      state.captcha = step.captcha;
       return;
     }
     show(
@@ -107,6 +101,19 @@ export function createQQPasswordLogin(request: typeof adminRequest = adminReques
     const run = ++attempt;
     show("submitting", "正在登录…");
     return send("password", { uin, password }, run);
+  }
+
+  /** The captcha's ticket, or undefined when the widget gave up: the server forgets the attempt and the form comes back. */
+  async function answerCaptcha(solved: CaptchaResult | undefined): Promise<void> {
+    if (disposed || state.phase !== "captcha") return;
+    if (!solved) {
+      attempt++;
+      show("form", "已取消安全验证，可以重新登录。");
+      await request(`${base}/login/cancel`, {}).catch(() => undefined);
+      return;
+    }
+    show("submitting", "正在提交验证结果…");
+    await send("captcha", solved, attempt);
   }
 
   function renewDevice(): Promise<void> {
@@ -134,5 +141,5 @@ export function createQQPasswordLogin(request: typeof adminRequest = adminReques
     stopPolling();
   }
 
-  return { state, submit, renewDevice, cancel, reset, dispose };
+  return { state, submit, answerCaptcha, renewDevice, cancel, reset, dispose };
 }

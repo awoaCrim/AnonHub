@@ -27,11 +27,19 @@
       </div>
     </div>
 
+    <div v-else-if="phase === 'captcha' && state.captcha" class="copy">
+      <h3>安全验证</h3>
+      <TencentCaptcha :captcha="state.captcha" @done="model.answerCaptcha" />
+      <div class="row">
+        <Button variant="ghost" @click="model.cancel()">取消</Button>
+      </div>
+    </div>
+
     <div v-else class="copy waiting" role="status">
-      <h3>{{ phase === "captcha" ? "安全验证" : "正在登录" }}</h3>
+      <h3>正在登录</h3>
       <p class="muted">{{ state.notice }}</p>
       <div class="row">
-        <Button variant="ghost" @click="model.cancel()">{{ phase === "submitted" ? "重新填写" : "取消" }}</Button>
+        <Button variant="ghost" @click="model.cancel()">重新填写</Button>
       </div>
     </div>
   </div>
@@ -41,6 +49,7 @@
 import { computed, ref } from "vue";
 
 import type { createQQPasswordLogin } from "../state/qq-password-login";
+import TencentCaptcha from "./TencentCaptcha.vue";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";

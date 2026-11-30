@@ -4,10 +4,8 @@ import type { NapCatCaptcha } from "../../../src/shared/napcat";
 const SOURCES = ["https://captcha.gtimg.com/TCaptcha.js", "https://ssl.captcha.qq.com/TCaptcha.js"];
 let loading: Promise<TencentCaptchaConstructor> | undefined;
 
-/** Resolves with the solved ticket, or undefined when the user closed the captcha. */
-export type CaptchaSolver = (captcha: NapCatCaptcha) => Promise<CaptchaResult | undefined>;
-
 type TencentCaptchaConstructor = new (
+  container: HTMLElement,
   appId: string,
   callback: (result: { ret: number; ticket?: string; randstr?: string }) => void,
   options: Record<string, unknown>,
@@ -22,7 +20,11 @@ interface TencentCaptchaWidget {
   show(): void;
 }
 
-export async function solveTencentCaptcha(captcha: NapCatCaptcha): Promise<CaptchaResult | undefined> {
+/**
+ * Shows the captcha inside `container` and resolves with the solved ticket, or undefined when the widget gave up.
+ * It is embedded, not Tencent's popup: a popup sits on the page body, where an open modal window blocks its pointer events.
+ */
+export async function showTencentCaptcha(container: HTMLElement, captcha: NapCatCaptcha): Promise<CaptchaResult | undefined> {
   let Widget: TencentCaptchaConstructor;
   try {
     Widget = await loadWidget();
@@ -32,9 +34,10 @@ export async function solveTencentCaptcha(captcha: NapCatCaptcha): Promise<Captc
   return new Promise((resolve) => {
     try {
       const widget = new Widget(
+        container,
         captcha.appId,
         (result) => resolve(result.ret === 0 && result.ticket && result.randstr ? { ticket: result.ticket, randstr: result.randstr } : undefined),
-        { type: "popup", showHeader: false, enableAged: true, login_appid: captcha.loginAppId, uin: captcha.uin, sid: captcha.sid },
+        { type: "embed", enableAged: true, login_appid: captcha.loginAppId, uin: captcha.uin, sid: captcha.sid },
       );
       widget.show();
     } catch {

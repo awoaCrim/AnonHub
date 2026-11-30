@@ -50,10 +50,20 @@ function compile<T>(file: string, stubs: Record<string, unknown>, props: Record<
   };
 }
 
+/** Stands in for Tencent's widget, showing which captcha it was given. */
+const captchaStub = {
+  __esModule: true,
+  default: vue.defineComponent({
+    props: { captcha: { type: Object, required: true } },
+    setup: (props: { captcha: { appId: string } }) => () => vue.h("div", { "data-captcha": props.captcha.appId }),
+  }),
+};
+
 function passwordModel() {
   return {
-    state: vue.reactive({ phase: "form", deviceImage: "", scanned: false, notice: "", error: "" }),
+    state: vue.reactive({ phase: "form", captcha: undefined as object | undefined, deviceImage: "", scanned: false, notice: "", error: "" }),
     submit: vi.fn(async () => {}),
+    answerCaptcha: vi.fn(async () => {}),
     renewDevice: vi.fn(async () => {}),
     cancel: vi.fn(async () => {}),
     reset: vi.fn(),
@@ -65,7 +75,7 @@ it("password form submits a valid QQ number once and clears the password field r
   const model = passwordModel();
   const view = compile<{ uin: vue.Ref<string>; password: vue.Ref<string>; valid: vue.ComputedRef<boolean>; submit(): void }>(
     "QQPasswordLogin.vue",
-    {},
+    { "./TencentCaptcha.vue": captchaStub },
     { model, available: true },
   );
   const form = view.bindings;
@@ -86,7 +96,7 @@ it("password form submits a valid QQ number once and clears the password field r
 
 it("password form shows the device code only as a PNG data URL and offers renew and cancel", async () => {
   const model = passwordModel();
-  const view = compile("QQPasswordLogin.vue", {}, { model, available: true });
+  const view = compile("QQPasswordLogin.vue", { "./TencentCaptcha.vue": captchaStub }, { model, available: true });
   Object.assign(model.state, { phase: "device", deviceImage: "data:image/png;base64,AAAA", notice: "请扫码" });
   let html = await view.html();
   expect(html).toContain('src="data:image/png;base64,AAAA"');
@@ -96,6 +106,16 @@ it("password form shows the device code only as a PNG data URL and offers renew 
   expect(html).not.toContain("ti.qq.com");
   model.state.phase = "submitted";
   expect(await view.html()).toContain("重新填写");
+});
+
+it("password form shows QQ's captcha in place, with a way out", async () => {
+  const model = passwordModel();
+  const view = compile("QQPasswordLogin.vue", { "./TencentCaptcha.vue": captchaStub }, { model, available: true });
+  Object.assign(model.state, { phase: "captcha", captcha: { appId: "2081081773" } });
+  const html = await view.html();
+  expect(html).toContain("安全验证");
+  expect(html).toContain('data-captcha="2081081773"');
+  expect(html).toContain("取消");
 });
 
 function qqPage(status: NapCatStatus, options: { qrCode?: string; deadQrId?: string; accounts?: boolean } = {}) {

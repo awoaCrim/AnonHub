@@ -108,7 +108,7 @@ const props = withDefaults(defineProps<{ base?: string }>(), { base: "napcat" })
 const model = createNapCatState(undefined, props.base);
 const state = model.state;
 /** Lives here, not in the tab, so switching tabs keeps a verification in progress. */
-const passwordLogin = createQQPasswordLogin(undefined, undefined, props.base);
+const passwordLogin = createQQPasswordLogin(undefined, props.base);
 const method = ref<"qr" | "password">("qr");
 const methods = [
   { value: "qr", label: "扫码登录" },

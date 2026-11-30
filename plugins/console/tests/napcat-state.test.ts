@@ -110,23 +110,22 @@ it("keeps polling quickly while a confirmed login is still connecting", async ()
   expect(reads("napcat/qrcode")).toHaveLength(0);
 });
 
-/** A password-login flow whose server answers come from `steps` in order; `solved: null` means the user closed the captcha. */
-function passwordFlow(steps: (NapCatLoginStep | Error)[], solved: { ticket: string; randstr: string } | null = { ticket: "T", randstr: "R" }) {
+/** A password-login flow whose server answers come from `steps` in order. */
+function passwordFlow(steps: (NapCatLoginStep | Error)[]) {
   const request = vi.fn(async (path: string, _body?: object) => {
     if (path === "napcat/login/cancel") return {};
     const next = steps.shift();
     if (!next || next instanceof Error) throw next ?? new Error("no answer");
     return next;
   });
-  const solve = vi.fn(async () => solved ?? undefined);
-  const flow = createQQPasswordLogin(request as never, solve);
+  const flow = createQQPasswordLogin(request as never);
   disposers.push(flow.dispose);
-  return { request, solve, flow };
+  return { request, flow };
 }
 
 it("walks password, captcha and new-device confirmation until QQ accepts the login", async () => {
   const image = "data:image/png;base64,DEVICE";
-  const { request, solve, flow } = passwordFlow([
+  const { request, flow } = passwordFlow([
     { step: "captcha", captcha: { appId: "2081081773", sid: "S" } },
     { step: "device", image },
     { step: "device", image, scanned: true },
@@ -135,7 +134,9 @@ it("walks password, captcha and new-device confirmation until QQ accepts the log
   ]);
   await flow.submit("12345", "secret-pw");
   expect(request.mock.calls[0]).toEqual(["napcat/login/password", { uin: "12345", password: "secret-pw" }]);
-  expect(solve).toHaveBeenCalledWith({ appId: "2081081773", sid: "S" });
+  expect(flow.state).toMatchObject({ phase: "captcha", captcha: { appId: "2081081773", sid: "S" } });
+  await flow.answerCaptcha({ ticket: "T", randstr: "R" });
+  expect(flow.state.captcha).toBeUndefined();
   expect(request.mock.calls[1]).toEqual(["napcat/login/captcha", { ticket: "T", randstr: "R" }]);
   expect(flow.state).toMatchObject({ phase: "device", deviceImage: image, scanned: false });
   await vi.advanceTimersByTimeAsync(2500);
@@ -151,10 +152,13 @@ it("walks password, captcha and new-device confirmation until QQ accepts the log
   expect(JSON.stringify(flow.state)).not.toContain("secret-pw");
 });
 
-it("returns to the form when the captcha is closed and tells the server to forget the attempt", async () => {
-  const { request, flow } = passwordFlow([{ step: "captcha", captcha: { appId: "1" } }], null);
+it("returns to the form when the captcha gives up and tells the server to forget the attempt", async () => {
+  const { request, flow } = passwordFlow([{ step: "captcha", captcha: { appId: "1" } }]);
   await flow.submit("12345", "pw");
+  await flow.answerCaptcha(undefined);
   expect(flow.state.phase).toBe("form");
+  // A late answer from the same widget changes nothing.
+  await flow.answerCaptcha({ ticket: "T", randstr: "R" });
   expect(flow.state.notice).toContain("已取消安全验证");
   expect(request.mock.calls.map(([path]) => path)).toEqual(["napcat/login/password", "napcat/login/cancel"]);
 });
@@ -181,7 +185,7 @@ it("explains refused, expired and failed device logins with fixed texts plus QQ'
 it("drops a late answer once the user cancelled", async () => {
   let answer!: (step: NapCatLoginStep) => void;
   const request = vi.fn((path: string) => (path === "napcat/login/cancel" ? Promise.resolve({}) : new Promise((resolve) => (answer = resolve))));
-  const flow = createQQPasswordLogin(request as never, vi.fn());
+  const flow = createQQPasswordLogin(request as never);
   disposers.push(flow.dispose);
   const submitted = flow.submit("12345", "pw");
   expect(flow.state.phase).toBe("submitting");
