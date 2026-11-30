@@ -97,6 +97,7 @@ export function remoteDesktop(devices: Devices, scope: ChannelContext, deviceId:
             {
               scope,
               actors: toolActors(execution.messages, scope.platform),
+              holder: execution.runtime.id,
               operationId: toolOperationId(execution, `desktop/${batch++}`),
               capability: "computer.desktop",
               method: "execute",
@@ -105,6 +106,10 @@ export function remoteDesktop(devices: Devices, scope: ChannelContext, deviceId:
             },
             signal,
           );
+          // Refused before anything ran: the desktop is someone else's right now.
+          if (result.status === "rejected" && result.code === "computer_desktop_busy") throw new AppError("workspace_desktop_busy", { effect: "none" });
+          if (result.status === "rejected" && result.code === "computer_user_controlled")
+            throw new AppError("workspace_desktop_user_controlled", { effect: "none" });
           if (result.status !== "succeeded") throw new AppError("workspace_desktop_failed", { effect: "unknown", detail: `desktop_${result.status}` });
           const output = result.output as { data?: unknown; mediaType?: unknown };
           if (

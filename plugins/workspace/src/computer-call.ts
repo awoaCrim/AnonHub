@@ -10,6 +10,9 @@ import { screenshotNote, type ImageSize, type Prepared } from "./coordinates.js"
 /** A stale ref changed nothing; the page as it is now comes with the refusal. */
 const STALE_WITH_PAGE = "页面已变化，ref 失效，没有执行动作。下面的 page 是刚读取的最新页面：用它的 ref 重做这一步。";
 
+/** Core's refusal while another agent (a background task, or a conversation) uses this computer's desktop. */
+const DESKTOP_BUSY = "这台电脑的桌面正被另一个后台任务或对话使用，没有执行。等它用完（结束，或 2 分钟没有桌面操作）再试；命令行和浏览器不受影响。";
+
 /** What the bot should do next after the browser device refuses a call; the device itself answers only a code. */
 const BROWSER_REJECTIONS: Record<string, string> = {
   browser_page_unresponsive:
@@ -72,6 +75,7 @@ export function directTool(
         {
           scope,
           actors: toolActors(execution.messages, scope.platform),
+          holder: execution.runtime.id,
           operationId: toolOperationId(execution, name),
           capability,
           method: request.method,
@@ -82,7 +86,13 @@ export function directTool(
       );
       if (result.status !== "succeeded") {
         const message =
-          capability === "computer.browser" && result.status === "rejected" && !("message" in result) ? browserRejectionMessage(result.code) : undefined;
+          result.status !== "rejected" || "message" in result
+            ? undefined
+            : result.code === "computer_desktop_busy"
+              ? DESKTOP_BUSY
+              : capability === "computer.browser"
+                ? browserRejectionMessage(result.code)
+                : undefined;
         // A stale ref changed nothing; the page as it is now lets the next call use fresh refs at once (pipeline
         // audit, 2026-11-20: 4 of 5 stale refusals came right after click_at, and each cost another inspect).
         const fresh =
@@ -103,6 +113,7 @@ export function directTool(
             {
               scope,
               actors: toolActors(execution.messages, scope.platform),
+              holder: execution.runtime.id,
               operationId: toolOperationId(execution, `${name}/target-observation`),
               capability,
               method: "ui",
@@ -179,6 +190,7 @@ export function directTool(
             {
               scope,
               actors: toolActors(execution.messages, scope.platform),
+              holder: execution.runtime.id,
               operationId: toolOperationId(execution, `${name}/stale-inspect`),
               capability,
               method: "execute",

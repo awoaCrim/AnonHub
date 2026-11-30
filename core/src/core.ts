@@ -281,6 +281,7 @@ export class YesImBotCore implements CoreService {
           },
           release: async () => {
             imageProjection.clearAll();
+            this.devices.releaseDesktop(`task-${record.id}`);
           },
         };
       },

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { newId, readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
 import { TASK_ERRORS, taskError } from "./errors.js";
-import { TASK_MINUTES } from "./limits.js";
+import { MAX_TASK_AFTER, TASK_MINUTES } from "./limits.js";
 import { isTaskSource, type TaskSource } from "./source.js";
 
 export type TaskKind = "computer" | "content" | "service";
@@ -52,6 +52,8 @@ export interface TaskRecord {
   continues?: { taskId: string; depth: number };
   /** A budget-paused task whose remaining work a later task took over; it no longer waits for anything. */
   continuedBy?: string;
+  /** Tasks of the same conversation this one starts after (once each has stopped running); it gets their reports. */
+  after?: string[];
   /**
    * When the owner archived this finished task: the console no longer lists it, task_status still does.
    */
@@ -94,6 +96,14 @@ export class TaskStore {
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "continuation" });
         if (row.continuedBy !== undefined && (typeof row.continuedBy !== "string" || !/^[a-f0-9-]{36}$/.test(row.continuedBy)))
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "continuation" });
+        if (
+          row.after !== undefined &&
+          (!Array.isArray(row.after) ||
+            !row.after.length ||
+            row.after.length > MAX_TASK_AFTER ||
+            row.after.some((id) => typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)))
+        )
+          throw taskError(TASK_ERRORS.task_store_invalid, { detail: "after" });
         if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });
         if (!withinBudget(row.timeLimitMinutes, TASK_MINUTES) || (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt)))
@@ -149,7 +159,7 @@ export class TaskStore {
   }
   async create(
     input: Pick<TaskRecord, "key" | "channel" | "session" | "kind" | "instruction"> &
-      Pick<Partial<TaskRecord>, "source" | "modelRef" | "continues" | "timeLimitMinutes">,
+      Pick<Partial<TaskRecord>, "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after">,
   ): Promise<{ record: TaskRecord; created: boolean }> {
     await this.load();
     return this.mutate((rows) => {

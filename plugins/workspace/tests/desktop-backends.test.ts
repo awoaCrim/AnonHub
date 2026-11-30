@@ -42,8 +42,8 @@ async function fixture(methods: DeviceDriver["methods"], policy = localPolicy) {
   roots.push(root);
   const executor = new DeviceExecutor({ tenantId, deviceId }, [{ capability: "computer.desktop", methods }], await OperationStore.open(root), policy);
   executors.push(executor);
-  const invoke = vi.fn(async (_device: string, input: Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext }) => {
-    const { scope: origin, ...request } = input;
+  const invoke = vi.fn(async (_device: string, input: Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext; holder?: string }) => {
+    const { scope: origin, holder: _holder, ...request } = input;
     return executor.execute({
       ...request,
       conversation: {

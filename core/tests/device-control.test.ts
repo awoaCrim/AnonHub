@@ -226,3 +226,15 @@ it("exposes the workspace plugin's computer switch and lets the owner's choice c
   // Without a workspace plugin there is nothing to clear.
   await expect(devices.clearWorkspaceSwitch()).resolves.toBeUndefined();
 });
+// User, 2026-11-30: background tasks run side by side; a desktop still serves one of them at a time.
+it("gives a desktop to one agent at a time and frees it when that task ends", async () => {
+  const { devices, invoke } = setup();
+  const desktop = { ...operation, capability: "computer.desktop", method: "execute", input: { actions: [] } } as Parameters<Devices["invoke"]>[1];
+  expect(await devices.invoke(id, { ...desktop, holder: "task-a" })).toMatchObject({ status: "succeeded" });
+  expect(await devices.invoke(id, { ...desktop, holder: "task-b" })).toEqual({ status: "rejected", code: "computer_desktop_busy" });
+  expect(await devices.invoke(id, { ...operation, holder: "task-b" })).toMatchObject({ status: "succeeded" });
+  expect(await devices.invoke(id, { ...desktop, holder: "task-a" })).toMatchObject({ status: "succeeded" });
+  expect(invoke.mock.calls.every(([, sent]) => !("holder" in sent))).toBe(true);
+  devices.releaseDesktop("task-a");
+  expect(await devices.invoke(id, { ...desktop, holder: "task-b" })).toMatchObject({ status: "succeeded" });
+});

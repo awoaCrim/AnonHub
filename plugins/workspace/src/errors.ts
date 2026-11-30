@@ -27,6 +27,12 @@ export const WORKSPACE_ERRORS = defineErrors({
     status: 500,
   },
   workspace_desktop_failed: { model: "桌面截图失败。", user: "桌面截图失败。", status: 502 },
+  workspace_desktop_busy: {
+    model: "这台电脑的桌面正被另一个后台任务或对话使用，没有执行。等它用完（结束，或 2 分钟没有桌面操作）再试；命令行和浏览器不受影响。",
+    user: "电脑桌面正被另一个任务使用。",
+    status: 409,
+  },
+  workspace_desktop_user_controlled: { model: "用户正在接管这台电脑，没有执行。不要重试或绕过，等用户交还。", user: "你正在接管这台电脑。", status: 409 },
   workspace_desktop_screenshot_invalid: { model: "桌面返回的截图格式不对。", user: "桌面返回的截图格式不对。", status: 502 },
   workspace_device_file_unavailable: { model: "设备上的文件读取失败。", user: "设备上的文件读取失败。", status: 502 },
   workspace_device_file_too_large: { model: "设备上的文件超过读取上限。", user: "设备上的文件超过读取上限。", status: 413 },

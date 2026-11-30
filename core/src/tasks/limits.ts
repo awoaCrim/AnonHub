@@ -7,3 +7,11 @@ export const TASK_MINUTES = { min: 5, max: 480 } as const;
  * but a chain this long stops and reports instead of looping. A user message starts a new chain.
  */
 export const MAX_TASK_CONTINUATIONS = 5;
+
+/**
+ * Background tasks run side by side, at most this many at once; more wait for a free slot. A task can also wait for
+ * others (`after`, at most `MAX_TASK_AFTER`) and gets their reports.
+ */
+export const MAX_RUNNING_TASKS = 4;
+
+export const MAX_TASK_AFTER = 8;

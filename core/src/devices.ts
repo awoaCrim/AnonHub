@@ -37,6 +37,9 @@ export const DEVICE_ERRORS = defineErrors({
 /** Viewer capture deadline; a bot desktop call waits at most this long for a capture already in flight. */
 const VIEWER_DEADLINE_MS = 10_000;
 
+/** How long a desktop stays with the agent that last used it (user, 2026-11-30: background tasks run side by side). */
+const DESKTOP_HOLD_MS = 2 * 60_000;
+
 /** How long a reader waits for a concurrent identity creator to drop its temporary name (40 × 25 ms). */
 const IDENTITY_LINK_RETRIES = 40;
 
@@ -44,6 +47,9 @@ const IDENTITY_LINK_RETRY_MS = 25;
 
 /** What the owner's screen view shows: the desktop, or the tab of the bot's own browser. */
 export type ScreenSource = "desktop" | "browser";
+
+/** A bot's call: who acts (`holder`, the agent's runtime id) and from which conversation. */
+type BotInvocation = Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext; holder?: string };
 
 /** The bound computer the bot switched to itself, in force until the owner chooses again. */
 export interface WorkspaceComputerSwitch {
@@ -179,9 +185,15 @@ export class Devices {
     uuid.parse(deviceId);
     return this.require().revoke(deviceId);
   }
-  async invoke(deviceId: string, input: Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext }, signal?: AbortSignal): Promise<OperationResult> {
+  /**
+   * `holder` is the agent acting (a conversation's, or `task-<id>` for a background task): a desktop serves one agent at
+   * a time, so tasks running side by side never click into each other's windows. Shell and browser calls share.
+   */
+  async invoke(deviceId: string, input: BotInvocation, signal?: AbortSignal): Promise<OperationResult> {
     uuid.parse(deviceId);
     if (this.manualLease(deviceId)) return { status: "rejected", code: "computer_user_controlled" };
+    const busy = input.capability === "computer.desktop" ? this.holdDesktop(deviceId, input.holder) : undefined;
+    if (busy) return busy;
     const pending = this.botInvoke(deviceId, input, signal);
     const calls = this.activeBotCalls.get(deviceId) ?? new Set<Promise<OperationResult>>();
     this.activeBotCalls.set(deviceId, calls);
@@ -191,13 +203,25 @@ export class Devices {
     } finally {
       calls.delete(pending);
       if (!calls.size) this.activeBotCalls.delete(deviceId);
+      if (input.capability === "computer.desktop") this.holdDesktop(deviceId, input.holder);
     }
   }
-  private async botInvoke(
-    deviceId: string,
-    input: Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext },
-    signal?: AbortSignal,
-  ): Promise<OperationResult> {
+  private readonly desktopHolders = new Map<string, { holder: string; until: number }>();
+  /** Takes or renews the desktop for `holder`; a refusal while another agent used it within `DESKTOP_HOLD_MS`. */
+  private holdDesktop(deviceId: string, holder: string | undefined): OperationResult | undefined {
+    if (!holder) return undefined;
+    const now = this.clock.now();
+    const held = this.desktopHolders.get(deviceId);
+    // The workspace tools explain `computer_desktop_busy` to the model.
+    if (held && held.holder !== holder && held.until > now) return { status: "rejected", code: "computer_desktop_busy" };
+    this.desktopHolders.set(deviceId, { holder, until: now + DESKTOP_HOLD_MS });
+    return undefined;
+  }
+  /** Frees the desktops `holder` used, when its task ended. */
+  releaseDesktop(holder: string) {
+    for (const [deviceId, held] of this.desktopHolders) if (held.holder === holder) this.desktopHolders.delete(deviceId);
+  }
+  private async botInvoke(deviceId: string, input: BotInvocation, signal?: AbortSignal): Promise<OperationResult> {
     uuid.parse(deviceId);
     if (input.capability !== "computer.desktop") return this.dispatch(deviceId, input, signal);
     this.desktopCalls.set(deviceId, (this.desktopCalls.get(deviceId) ?? 0) + 1);
@@ -440,8 +464,8 @@ export class Devices {
     uuid.parse(operationId);
     return this.require().status(deviceId, operationId, signal);
   }
-  private async dispatch(deviceId: string, input: Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext }, signal?: AbortSignal) {
-    const { scope, ...operation } = input;
+  private async dispatch(deviceId: string, input: BotInvocation, signal?: AbortSignal) {
+    const { scope, holder: _holder, ...operation } = input;
     const invocation = deviceInvocationSchema.parse({ ...operation, conversation: await this.identity.conversation(scope) });
     return this.require().invoke(deviceId, invocation, signal);
   }

@@ -73,10 +73,11 @@ describe("background-task model policy", () => {
     try {
       const first = await manager.create(origin, "content", "first", "first");
       const second = await manager.create(origin, "content", "second", "second", [], { model: "p:second" });
-      await vi.waitFor(async () => expect((await manager.store.get(second.id))?.notification).toBe("delivered"));
+      // The two run side by side; their requests come in either order.
+      await vi.waitFor(async () => expect((await manager.store.list()).map((task) => task.notification)).toEqual(["delivered", "delivered"]));
       expect(first.modelRef).toBe("p:first");
       expect(second.modelRef).toBe("p:second");
-      expect(requests).toEqual(["p:first", "p:second"]);
+      expect([...requests].sort()).toEqual(["p:first", "p:second"]);
       await expect(manager.create(origin, "content", "not allowed", "invalid", [], { model: "p:other" })).rejects.toThrow("task_model_not_allowed");
       expect(await manager.store.list()).toHaveLength(2);
       allowed = ["p:first"];
@@ -85,7 +86,7 @@ describe("background-task model policy", () => {
       expect((await manager.store.get(second.id))?.status).toBe("failed");
       expect((await manager.store.get(second.id))?.modelRef).toBe("p:second");
       expect((await manager.store.get(second.id))?.result).toContain("可用列表");
-      expect(requests).toEqual(["p:first", "p:second"]);
+      expect([...requests].sort()).toEqual(["p:first", "p:second"]);
       expect((await new TaskStore(path).get(second.id))?.modelRef).toBe("p:second");
     } finally {
       await manager.stop();

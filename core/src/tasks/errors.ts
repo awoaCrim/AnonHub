@@ -1,6 +1,6 @@
 import { AppError, defineErrors, errorEntry, type ErrorEffect } from "@yesimbot/foundation";
 
-import { MAX_TASK_CONTINUATIONS, TASK_MINUTES } from "./limits.js";
+import { MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, TASK_MINUTES } from "./limits.js";
 
 /** Background tasks: delegations refused before anything ran, task operations, and why a worker stopped. */
 export const TASK_ERRORS = defineErrors({
@@ -29,6 +29,11 @@ export const TASK_ERRORS = defineErrors({
     model: `这项工作已经连续接续 ${MAX_TASK_CONTINUATIONS} 次仍未完成。不要再委派；向用户说明已完成的部分、卡在哪里和建议的下一步。`,
     user: `这项工作已经连续接续 ${MAX_TASK_CONTINUATIONS} 次仍未完成。`,
     status: 409,
+  },
+  task_after_invalid: {
+    model: `after 只能填本会话已有任务的编号，最多 ${MAX_TASK_AFTER} 个，没有创建任务。先用 task_status 查编号再试。`,
+    user: "要等待的任务不存在。",
+    status: 400,
   },
   task_model_not_allowed: {
     model: "后台任务所选模型已不在可用列表中，请检查模型设置。",
@@ -61,6 +66,7 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_not_running,
   TASK_ERRORS.task_instruction_html,
   TASK_ERRORS.task_continuation_limit,
+  TASK_ERRORS.task_after_invalid,
   TASK_ERRORS.task_model_not_allowed,
   TASK_ERRORS.task_model_unavailable,
 ]);

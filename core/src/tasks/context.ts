@@ -81,6 +81,17 @@ export function previousTaskContext(chain: readonly Pick<TaskRecord, "id" | "sta
   );
 }
 
+/** The reports of the tasks this one was set to start after, so it can build on what they found or made. */
+export function afterTaskContext(tasks: readonly Pick<TaskRecord, "id" | "status" | "instruction" | "result" | "artifacts">[]): AgentMessage | undefined {
+  if (!tasks.length) return undefined;
+  const reports = tasks.map((task) => {
+    const result = task.result?.trim() ? clip(task.result.trim(), 4000) : "（没有报告）";
+    const artifacts = task.artifacts?.length ? `\n留下的资源：${task.artifacts.join("、")}` : "";
+    return `【${task.id}，状态 ${task.status}】\n委派：${clip(task.instruction.trim(), 500)}\n报告：${result}${artifacts}`;
+  });
+  return createUserMessage(`（背景，不是新的要求）这项任务排在下面的后台任务之后开始，它们的报告：\n\n${reports.join("\n\n")}`);
+}
+
 /**
  * Like Muse's subagents, a worker inherits the conversation it was delegated from: the model input of the
  * request in which the main agent called `task_create`, as a read-only transcript in one user message.
