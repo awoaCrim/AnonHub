@@ -12,7 +12,6 @@ export const BACKEND_PREFIXES = [
   "/yesimbot/napcat",
   "/yesimbot/wechat",
   "/yesimbot/account/runtime",
-  "/yesimbot/tenant-assets",
   "/yesimbot/runtime",
   "/onebot",
   "/files",

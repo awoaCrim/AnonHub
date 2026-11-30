@@ -57,6 +57,7 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
           return;
         }
         await relay(http, manager, ownerRuntimeId, http.path, () => true);
+        inert(http);
       } catch {
         http.status = 503;
         http.body = { message: "runtime_unavailable" };
@@ -77,6 +78,7 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
           return;
         }
         await relay(http, manager, hook[1], `/yesimbot/hooks/${hook[2]}/${hook[3]}`, () => true);
+        inert(http);
       } catch {
         http.status = 503;
         http.body = { message: "runtime_unavailable" };
@@ -89,26 +91,6 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
     if (reserved(http.path)) {
       await next();
       if (session?.role === "member") http.set("Cache-Control", "private, no-store");
-      return;
-    }
-    if (http.path.startsWith("/yesimbot/tenant-assets/")) {
-      const asset = tenantAssetPath(http.path);
-      if (!asset || !["GET", "HEAD"].includes(http.method)) {
-        http.status = 404;
-        return;
-      }
-      // A migrated owner may retain tenant-scoped asset URLs while running here.
-      if (!ownerRuntimeId && asset.id === (await ctx.yesimbot.identity.tenantId())) return next();
-      try {
-        if ((await manager.runtime(asset.id)).state !== "running") {
-          http.status = 404;
-          return;
-        }
-        await relay(http, manager, asset.id, asset.path, () => true);
-      } catch {
-        http.status = 503;
-        http.body = { message: "runtime_unavailable" };
-      }
       return;
     }
     if (!session && /(?:^|;)\s*yesimbot_admin=/.test(cookie) && !bootstrap(http.path)) {
@@ -271,20 +253,14 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
   }) satisfies DesktopRelay;
 }
 
-/** Public asset exception: UUID plus exactly one content-addressed filename. */
-export function tenantAssetPath(path: string): { id: string; path: string } | undefined {
-  const match = /^\/yesimbot\/tenant-assets\/([^/]+)\/([^/]+)$/.exec(path);
-  if (!match || !memberId.test(match[1])) return;
-  let filename: string;
-  try {
-    filename = decodeURIComponent(match[2]);
-  } catch {
-    return;
-  }
-  // Control characters are deliberately forbidden in decoded asset filenames.
-  // oxlint-disable-next-line no-control-regex
-  if (filename.length > 240 || !/^[a-f0-9]{40}(?:[.-][^/\\%\x00-\x1f\x7f]{1,199})?$/.test(filename) || filename.includes("..")) return;
-  return { id: match[1], path: `/yesimbot/tenant-assets/${match[1]}/${encodeURIComponent(filename)}` };
+/**
+ * A public hook answers machines, yet anyone can make a browser post to it. Whatever a runtime returns, the browser
+ * downloads it and never runs it in this origin: a runtime's own code is not trusted with the console's origin.
+ */
+function inert(http: HttpContext): void {
+  http.set("Content-Security-Policy", "sandbox; default-src 'none'");
+  http.set("X-Content-Type-Options", "nosniff");
+  http.set("Content-Disposition", "attachment");
 }
 
 /** Reject path normalization before combining the request with a capability-bearing UUID prefix. */

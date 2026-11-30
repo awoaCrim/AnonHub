@@ -11,7 +11,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { AccountStore } from "../src/accounts.js";
 import { AdminAuth } from "../src/admin-auth.js";
 import { TenantManagerClient } from "../src/tenant-manager-client.js";
-import { tenantAssetPath, installTenantRuntimeProxy } from "../src/tenant-runtime-proxy.js";
+import { installTenantRuntimeProxy } from "../src/tenant-runtime-proxy.js";
 
 /** Koishi's server prepends middleware ahead of the router; the host exposes that as `prepend`. */
 const prependTo = (list: unknown[]) => (middleware: unknown) => {
@@ -97,6 +97,12 @@ async function fixture(localOwner = false) {
       return;
     }
     res.setHeader("Set-Cookie", "child-secret=never-browser");
+    // A runtime's code is not trusted with the console's origin: a public hook may answer with a page.
+    if (req.url?.includes("/http/yesimbot/hooks/")) {
+      res.setHeader("Content-Type", "text/html");
+      res.setHeader("Content-Security-Policy", "default-src *");
+      res.setHeader("Content-Disposition", "inline");
+    }
     res.end(`tenant:${req.url}`);
   });
   const managerUrl = await listen(managerServer);
@@ -257,13 +263,11 @@ it("routes all scheduled tasks to the authenticated member's own runtime", async
   expect(await response.text()).toContain(`/v1/runtimes/${f.a.id}/http/yesimbot/api/v1/schedules`);
   expect(f.requests).toHaveLength(1);
 });
-it("rejects cross-origin writes and unvalidated assets and disposes its exact middleware", async () => {
+it("rejects cross-origin writes and disposes its exact middleware", async () => {
   const f = await fixture();
   const response = await fetch(`${f.parentUrl}/configuration`, { method: "POST", headers: { Cookie: f.cookie, Origin: "http://attacker.test" }, body: "bad" });
   expect(response.status).toBe(403);
   expect(f.requests).toHaveLength(0);
-  expect((await fetch(`${f.parentUrl}/yesimbot/tenant-assets/not-a-uuid/private`)).status).toBe(404);
-  expect((await fetch(`${f.parentUrl}/yesimbot/tenant-assets/${f.a.id}/bad`)).status).toBe(404);
 });
 it("bridges only a member session to its fixed runtime and immediately closes on revocation", async () => {
   const f = await fixture();
@@ -285,29 +289,12 @@ it("bridges only a member session to its fixed runtime and immediately closes on
   }
 });
 
-it("serves only UUID-scoped hash assets including named Unicode files through the matching runtime", async () => {
+it("never serves a runtime's file at a public address, where it would run in the console's origin", async () => {
   const f = await fixture();
-  const hash = "1".repeat(40),
-    filename = hash + "-截图.png";
-  const path = `/yesimbot/tenant-assets/${f.b.id}/${encodeURIComponent(filename)}`;
-  expect(tenantAssetPath(path)).toEqual({ id: f.b.id, path });
-  const response = await fetch(f.parentUrl + path);
-  expect(response.status).toBe(200);
-  expect(response.headers.get("set-cookie")).toBeNull();
-  expect(await response.text()).toContain(`/v1/runtimes/${f.b.id}/http${path}`);
-  for (const name of ["private", hash + "-%2fsecret", hash + "-%252fsecret", hash + "-..", hash + "-%00.png", hash + "-%5cprivate"]) {
-    expect(tenantAssetPath(`/yesimbot/tenant-assets/${f.a.id}/${name}`)).toBeUndefined();
-  }
-  const write = await fetch(f.parentUrl + path, { method: "POST", body: "forbidden" });
-  expect(write.status).toBe(404);
-});
-
-it("keeps the migrated owner's tenant asset URLs local without querying the runtime manager", async () => {
-  const f = await fixture();
-  const path = `/yesimbot/tenant-assets/d8dd3bbd-2214-44e0-abe2-336212d6671b/${"a".repeat(40)}.png`;
-  const response = await fetch(f.parentUrl + path);
-  expect(response.status).toBe(200);
-  expect(await response.text()).toBe(`owner:${path}`);
+  // The address is left to the console's own routes; no runtime is asked.
+  for (const id of [f.a.id, f.b.id, "d8dd3bbd-2214-44e0-abe2-336212d6671b"])
+    expect(await (await fetch(`${f.parentUrl}/yesimbot/tenant-assets/${id}/${"1".repeat(40)}.png`)).text()).not.toContain("/v1/runtimes/");
+  expect(f.requests).toHaveLength(0);
 });
 
 it("expired or revoked member cookies cannot fall through to parent private handlers", async () => {
@@ -373,6 +360,10 @@ it("relays only a fixed public Bot capability path to its owning member without 
     body: JSON.stringify({ content: "hello" }),
   });
   expect(response.status).toBe(200);
+  // Whatever the runtime answers, a browser made to post here downloads it and runs nothing.
+  expect(response.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
+  expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(response.headers.get("content-disposition")).toBe("attachment");
   expect(await response.text()).toContain(`/v1/runtimes/${f.b.id}/http/yesimbot/hooks/${hook}/${token}`);
   expect(f.requests).toHaveLength(1);
   expect(f.requests[0].cookie).toBeUndefined();
