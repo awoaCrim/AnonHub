@@ -532,3 +532,123 @@ describe("QQ password login", () => {
     }
   });
 });
+
+// QQ pushed the owner's account out four times in three days; a restart
+// signed it back in by NapCat's quick login twice, the other times only a QR scan did.
+describe("keeping QQ signed in", () => {
+  async function fixture(options: { quickLogin?: string; loginError?: string; quickAnswer?: "ok" | "revoked" | "failed" } = {}) {
+    const dir = await mkdtemp(join(tmpdir(), "napcat-recover-"));
+    const path = join(dir, "webui.json");
+    await writeFile(path, JSON.stringify({ token: "private-secret", autoLoginAccount: options.quickLogin ?? "10001" }));
+    let now = 0;
+    const clock = { now: () => now, wait: async () => {} };
+    const state = { isLogin: true };
+    const calls: string[] = [];
+    const fetcher = vi.fn(async (url: string) => {
+      const path = url.replace("http://127.0.0.1:6099/api/", "");
+      if (path !== "auth/login") calls.push(path);
+      if (path === "QQLogin/SetQuickLogin" && (options.quickAnswer ?? "failed") !== "ok")
+        return { ok: true, json: async () => ({ code: -1, message: options.quickAnswer === "revoked" ? "登录态已失效，请重新登录。" : "快速登录失败" }) };
+      const data =
+        path === "auth/login"
+          ? { Credential: "private-token" }
+          : path === "QQLogin/CheckLoginStatus"
+            ? { isLogin: state.isLogin, isOffline: false, loginError: state.isLogin ? "" : (options.loginError ?? "") }
+            : path === "QQLogin/GetQQLoginQrcode"
+              ? { qrcodeurl: "https://qq.example/login?code=qr" }
+              : {};
+      return { ok: true, json: async () => ({ code: 0, data }) };
+    });
+    const gateway = new NapCatGateway({ endpoint: "http://127.0.0.1:6099", webuiConfigFile: path }, fetcher as never, clock);
+    return {
+      gateway,
+      state,
+      restarts: () => calls.filter((call) => call === "QQLogin/RestartNapCat").length,
+      quickLogins: () => calls.filter((call) => call === "QQLogin/SetQuickLogin").length,
+      at: (ms: number) => {
+        now = ms;
+      },
+      done: () => rm(dir, { recursive: true, force: true }),
+    };
+  }
+
+  it("restarts NapCat to sign in again by quick login after QQ pushed the account out, at most three times", async () => {
+    const f = await fixture({ loginError: "[KickedOffLine] [下线通知] 登录状态已失效，请重新登录" });
+    try {
+      expect(await f.gateway.check()).toEqual({ offline: false });
+      f.state.isLogin = false;
+      f.at(1000);
+      expect(await f.gateway.check()).toEqual({ offline: true });
+      f.at(30_000);
+      await f.gateway.check();
+      expect(f.restarts()).toBe(0);
+      for (const [at, restarts] of [
+        [62_000, 1],
+        [120_000, 1],
+        [612_000, 2],
+        [3_602_000, 3],
+        [99_000_000, 3],
+      ] as const) {
+        f.at(at);
+        await f.gateway.check();
+        expect(f.restarts()).toBe(restarts);
+      }
+      f.state.isLogin = true;
+      expect(await f.gateway.check()).toEqual({ offline: false });
+    } finally {
+      await f.done();
+    }
+  });
+
+  it("signs in by quick login without a restart when QQ accepts it, and stops trying once QQ says the login was revoked", async () => {
+    const accepted = await fixture({ quickAnswer: "ok" });
+    const revoked = await fixture({ quickAnswer: "revoked" });
+    try {
+      for (const f of [accepted, revoked]) {
+        await f.gateway.check();
+        f.state.isLogin = false;
+        await f.gateway.check();
+        f.at(62_000);
+        await f.gateway.check();
+        expect(f.quickLogins()).toBe(1);
+        expect(f.restarts()).toBe(0);
+      }
+      for (const at of [612_000, 3_602_000]) {
+        revoked.at(at);
+        await revoked.gateway.check();
+      }
+      expect(revoked.quickLogins()).toBe(1);
+      expect(revoked.restarts()).toBe(0);
+    } finally {
+      await Promise.all([accepted, revoked].map((f) => f.done()));
+    }
+  });
+
+  it("leaves QQ alone when it signed in elsewhere, after a logout, before any sign-in, or while a QR code is on screen", async () => {
+    const elsewhere = await fixture({ loginError: "[KickedOffLine] [下线通知] 你的帐号在另一台设备上登录" });
+    const loggedOut = await fixture({ quickLogin: "" });
+    const fresh = await fixture();
+    const scanning = await fixture();
+    try {
+      for (const f of [elsewhere, loggedOut, scanning]) {
+        await f.gateway.check();
+        f.state.isLogin = false;
+        await f.gateway.check();
+      }
+      fresh.state.isLogin = false;
+      await fresh.gateway.check();
+      scanning.at(50_000);
+      await scanning.gateway.qrcode();
+      for (const f of [elsewhere, loggedOut, fresh, scanning]) {
+        f.at(70_000);
+        await f.gateway.check();
+        expect(f.restarts()).toBe(0);
+      }
+      scanning.at(50_000 + 3 * 60_000 + 1);
+      await scanning.gateway.check();
+      expect(scanning.restarts()).toBe(1);
+    } finally {
+      await Promise.all([elsewhere, loggedOut, fresh, scanning].map((f) => f.done()));
+    }
+  });
+});

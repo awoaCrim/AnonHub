@@ -17,6 +17,21 @@ const LOGIN_TIMEOUT_MS = 30_000;
 const LOGIN_TTL_MS = 10 * 60_000;
 /** Captcha app id NapCat's own WebUI falls back to when QQ's link omits `aid`. */
 const QQ_CAPTCHA_APP = "2081081773";
+/**
+ * After QQ signed out on its own, NapCat is restarted this long after the sign-out was seen, once per delay, to sign in again
+ * with its quick login (11-26 and 11-27 a restart signed QQ back in within 40 seconds, while 11-28 waited 23 hours for
+ * someone to notice).
+ */
+const RECOVERY_DELAYS_MS = [60_000, 10 * 60_000, 60 * 60_000];
+/** A QR code the console showed this recently may be on someone's phone: no restart replaces it. */
+const CONSOLE_QR_QUIET_MS = 3 * 60_000;
+/** QQ's reason when the account signed in on another device; a restart would push that device out in turn. */
+const SIGNED_IN_ELSEWHERE = /另一|其他设备|其它设备|别的设备|异地/;
+/**
+ * QQ's answer to a quick login when it revoked the login itself: only a QR scan signs in again, so no restart is tried
+ * (2026-11-30 11:57 the account was pushed out and the quick login answered 「登录态已失效，请重新登录。」).
+ */
+const LOGIN_REVOKED = /登录态已失效|登录已失效/;
 const napcatClock: NapCatClock = { ...systemClock(), wait: (ms) => new Promise((done) => setTimeout(done, ms)) };
 const log = logger("onebot.napcat");
 
@@ -38,6 +53,7 @@ type NapCatRequestPath =
   | "QQLogin/GetQQLoginQrcode"
   | "QQLogin/RefreshQRcode"
   | "QQLogin/RestartNapCat"
+  | "QQLogin/SetQuickLogin"
   | "QQLogin/SetQuickLoginQQ"
   | "QQLogin/PasswordLogin"
   | "QQLogin/CaptchaLogin"
@@ -115,6 +131,12 @@ export class NapCatGateway {
   private qrSeen?: { id: string; since: number };
   /** QQ was seen signed out since the last quick-login change: the next sign-in seen becomes the quick login. */
   private signedOutSeen = false;
+  /** `check` saw QQ signed in, so a later sign-out is a loss to recover from, not a first login still to come. */
+  private signedInSeen = false;
+  /** QQ signed out on its own: when `check` first saw it, QQ's reason, and the restarts made to sign it in again. */
+  private signedOut?: { since: number; reason?: string; restarts: number };
+  /** When the console last showed a login QR code. */
+  private qrShownAt = Number.NEGATIVE_INFINITY;
   constructor(
     private config: NapCatConfig,
     private fetcher: typeof httpFetch = httpFetch,
@@ -174,12 +196,77 @@ export class NapCatGateway {
       if (attempt > 0) throw new Error(UNAVAILABLE);
     }
   }
-  /** Whether the signed-in account is offline. Reads only the login state; never touches a QR login. */
-  async presence(): Promise<{ offline: boolean; accountId?: string }> {
-    const data = record(await this.request("QQLogin/CheckLoginStatus"));
-    if (data.isOffline !== true) return { offline: false };
-    const account = record(await this.request("QQLogin/GetQQLoginInfo").catch(() => undefined));
-    return { offline: true, accountId: text(account.uin) };
+  /**
+   * The login state for the platform state, read every half minute; never touches a QR login. Keeps QQ signed in: a
+   * sign-out it did not ask for is logged with QQ's reason, and QQ's quick login is tried (`RECOVERY_DELAYS_MS`), with a
+   * NapCat restart when it fails for another reason than a revoked login, unless the owner logged out, a QR is on
+   * screen, a login is under way, or QQ says the account signed in elsewhere. `undefined` when NapCat cannot be read.
+   */
+  async check(): Promise<{ offline: boolean; accountId?: string } | undefined> {
+    let data: RecordValue;
+    try {
+      data = record(await this.request("QQLogin/CheckLoginStatus"));
+    } catch {
+      return undefined;
+    }
+    const now = this.clock.now();
+    if (data.isLogin === true) {
+      this.signedInSeen = true;
+      if (this.signedOut) {
+        log.info("qq.signed_in", { afterSeconds: Math.round((now - this.signedOut.since) / 1000), restarts: this.signedOut.restarts });
+        this.signedOut = undefined;
+      }
+      if (data.isOffline !== true) return { offline: false };
+      const account = record(await this.request("QQLogin/GetQQLoginInfo").catch(() => undefined));
+      return { offline: true, accountId: text(account.uin) };
+    }
+    if (!this.signedInSeen || this.logoutPending) return { offline: true };
+    if (!this.signedOut) {
+      const reason = qqMessage((text(data.loginError) ?? "").replace(/^\[KickedOffLine\]\s*/, ""));
+      this.signedOut = { since: now, ...(reason ? { reason } : {}), restarts: 0 };
+      log.warn("qq.signed_out", reason ? { reason } : {});
+    }
+    await this.recover(this.signedOut, now);
+    return { offline: true };
+  }
+  private async recover(signedOut: { since: number; reason?: string; restarts: number }, now: number): Promise<void> {
+    const delay = RECOVERY_DELAYS_MS[signedOut.restarts];
+    if (delay === undefined || now - signedOut.since < delay) return;
+    if (this.pendingLogin() || this.refreshPending || now - this.qrShownAt < CONSOLE_QR_QUIET_MS) return;
+    if (signedOut.reason && SIGNED_IN_ELSEWHERE.test(signedOut.reason)) return;
+    // An explicit logout clears the quick login; without one NapCat would only wait for a QR scan again.
+    const account = await this.quickLoginAccount();
+    if (!account) return;
+    signedOut.restarts++;
+    const attempt = signedOut.restarts;
+    // QQ's own quick login first: it needs no restart and tells when the login was revoked.
+    let refusal: string;
+    try {
+      await this.request("QQLogin/SetQuickLogin", { uin: account }, LOGIN_TIMEOUT_MS);
+      log.info("qq.quick_login", { attempt });
+      return;
+    } catch (error) {
+      refusal = error instanceof NapCatRejected ? error.reason : "";
+    }
+    if (LOGIN_REVOKED.test(refusal)) {
+      signedOut.restarts = RECOVERY_DELAYS_MS.length;
+      log.warn("qq.login_revoked", { attempt, ...(qqMessage(refusal) ? { reason: qqMessage(refusal) } : {}) });
+      return;
+    }
+    try {
+      await this.request("QQLogin/RestartNapCat");
+      log.info("qq.restart_for_login", { attempt });
+    } catch {
+      log.warn("qq.restart_failed", { attempt });
+    }
+  }
+  private async quickLoginAccount(): Promise<string | undefined> {
+    try {
+      const config = record(JSON.parse(await readFile(this.config.webuiConfigFile, "utf8")));
+      return typeof config.autoLoginAccount === "string" && /^[1-9]\d{4,14}$/.test(config.autoLoginAccount) ? config.autoLoginAccount : undefined;
+    } catch {
+      return undefined;
+    }
   }
   async status(): Promise<NapCatStatus> {
     try {
@@ -191,6 +278,7 @@ export class NapCatGateway {
       this.signedOutSeen = true;
       const problem = loginProblem(text(data.loginError));
       const seen = current.source ? this.seeQr(qrId(current.source)) : undefined;
+      if (seen) this.qrShownAt = this.clock.now();
       return {
         available: true,
         loggedIn: false,
@@ -289,6 +377,7 @@ export class NapCatGateway {
     return this.qrSeen;
   }
   async qrcode(): Promise<NapCatQrCode> {
+    this.qrShownAt = this.clock.now();
     try {
       const current = await this.currentQr();
       return current.source ? await encodeQr(current.source) : { message: current.loggedIn ? "QQ is already logged in." : QR_NOT_READY };
@@ -298,6 +387,7 @@ export class NapCatGateway {
   }
   /** Asks NapCat for a new code and waits until it differs from the old one; concurrent calls share one refresh. */
   refreshQr(): Promise<NapCatQrCode> {
+    this.qrShownAt = this.clock.now();
     if (this.refreshPending) return this.refreshPending;
     this.refreshPending = (async () => {
       try {

@@ -75,16 +75,20 @@ describe("QQ presence from NapCat", () => {
       const fetcher = vi
         .fn()
         .mockResolvedValueOnce(response({ Credential: "private-token" }))
-        .mockResolvedValueOnce(response({ isLogin: false, isOffline: true }))
+        .mockResolvedValueOnce(response({ isLogin: true, isOffline: true }))
         .mockResolvedValueOnce(response({ uin: "20001", nick: "anon" }))
+        .mockResolvedValueOnce(response({ isLogin: true, isOffline: false, qrcodeurl: "" }))
         .mockResolvedValueOnce(response({ isLogin: false, isOffline: false, qrcodeurl: "" }));
       const gateway = new NapCatGateway({ endpoint: "http://127.0.0.1:6099", webuiConfigFile: path }, fetcher);
-      expect(await gateway.presence()).toEqual({ offline: true, accountId: "20001" });
-      expect(await gateway.presence()).toEqual({ offline: false });
+      expect(await gateway.check()).toEqual({ offline: true, accountId: "20001" });
+      expect(await gateway.check()).toEqual({ offline: false });
+      // Signed out is offline too: NapCat keeps its OneBot link up after QQ pushed the account out.
+      expect(await gateway.check()).toEqual({ offline: true });
       expect(fetcher.mock.calls.map((call) => String(call[0]).replace("http://127.0.0.1:6099/api/", ""))).toEqual([
         "auth/login",
         "QQLogin/CheckLoginStatus",
         "QQLogin/GetQQLoginInfo",
+        "QQLogin/CheckLoginStatus",
         "QQLogin/CheckLoginStatus",
       ]);
     } finally {

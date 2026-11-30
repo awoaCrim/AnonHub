@@ -58,7 +58,9 @@ export class OneBotAccount implements ChatAccount {
     const connection = new OneBotSocket(socket, {
       timeoutMs: ACTION_TIMEOUT_MS,
       onEvent: (event) => {
-        if (this.connection === connection) this.options.onEvent(event);
+        if (this.connection !== connection) return;
+        if (event.post_type === "notice" && event.notice_type === "bot_offline") this.kicked(event);
+        this.options.onEvent(event);
       },
       onClose: () => {
         if (this.connection !== connection) return;
@@ -71,6 +73,22 @@ export class OneBotAccount implements ChatAccount {
     previous?.close(1000, "replaced");
     log.info("account.connected", { selfId: this.selfId, replaced: Boolean(previous) });
     void this.login(connection);
+  }
+
+  /**
+   * QQ pushed the account out; NapCat keeps its link up and says why (`tag` is QQ's title, `message` its explanation).
+   * Without this record nobody knew why the owner's QQ kept signing out (2026-11-30).
+   */
+  private kicked(event: Readonly<Record<string, unknown>>): void {
+    this.status = ACCOUNT_STATUS.offline;
+    const said = (value: unknown) =>
+      typeof value === "string"
+        ? value
+            .replace(/\p{Cc}+/gu, " ")
+            .trim()
+            .slice(0, 200)
+        : undefined;
+    log.warn("account.kicked", { selfId: this.selfId, title: said(event.tag), reason: said(event.message) });
   }
 
   /** Closes the connection; the account stays offline until NapCat dials in again. */

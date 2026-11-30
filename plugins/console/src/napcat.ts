@@ -9,7 +9,7 @@ import type { QQPresence } from "./qq-presence.js";
 
 /** Koishi `Status.ONLINE`. */
 const ONLINE = 1;
-/** How often the console asks NapCat whether its QQ is online. */
+/** How often the console asks NapCat whether its QQ is online (and signs it in again after QQ pushed it out). */
 const PRESENCE_INTERVAL = 30_000;
 
 type RecordValue = Record<string, unknown>;
@@ -26,7 +26,7 @@ export function installNapCatGateway(ctx: Host, config: NapCatConfig, auth: Admi
   if (presence) {
     // The platform state (平台's dot, the overview, members' health) follows NapCat, not only the OneBot link.
     const check = () =>
-      void gateway.presence().then(
+      void gateway.check().then(
         (report) => presence.update(report),
         () => {},
       );
@@ -48,7 +48,8 @@ export function installNapCatGateway(ctx: Host, config: NapCatConfig, auth: Admi
     if (!allowed(http)) return;
     const status = await gateway.status();
     // Opening 平台 refreshes the platform state at once instead of at the next check.
-    if (status.available) presence?.update({ offline: status.loggedIn && status.online === false, accountId: status.accountId });
+    // Signed out counts as offline too: NapCat keeps its OneBot link up after QQ pushed the account out.
+    if (status.available) presence?.update({ offline: !status.loggedIn || status.online === false, accountId: status.accountId });
     http.body = withBotPresence(status, ctx.bots);
   });
   ctx.server.get("/yesimbot/napcat/qrcode", async (http) => {
