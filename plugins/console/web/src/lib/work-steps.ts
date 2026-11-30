@@ -165,6 +165,11 @@ function browserLine(input: Record<string, unknown>): string {
       const notches = Number(input.dy);
       return `在画面位置 (${String(input.x)}, ${String(input.y)}) ${notches > 0 ? "向下" : "向上"}滚动 ${Math.abs(notches)} 格`;
     }
+    case "drag": {
+      const from = typeof input.ref === "string" ? ` ${input.ref}` : `画面位置 (${String(input.x)}, ${String(input.y)})`;
+      const to = typeof input.toRef === "string" ? input.toRef : `(${String(input.toX)}, ${String(input.toY)})`;
+      return `从${from} 拖到 ${to}`;
+    }
     case "upload":
       return `上传 ${Array.isArray(input.files) ? input.files.map(String).join("、") : ""}${ref ? ` 到${ref}` : ""}`;
     default:

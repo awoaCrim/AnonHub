@@ -93,7 +93,17 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
     expect.objectContaining({
       deviceId: credential.deviceId,
       online: true,
-      features: ["screen-view", "auto-update", "file-upload-8m", "browser-view", "browser-control", "shell-jobs", "project-files", "browser-input"],
+      features: [
+        "screen-view",
+        "auto-update",
+        "file-upload-8m",
+        "browser-view",
+        "browser-control",
+        "shell-jobs",
+        "project-files",
+        "browser-input",
+        "browser-drag",
+      ],
     }),
   ]);
   for (let i = 0; i < 3; i++) expect(await f.devices.captureScreen(credential.deviceId, new AbortController().signal)).toMatchObject({ status: "succeeded" });

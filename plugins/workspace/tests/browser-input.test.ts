@@ -57,3 +57,34 @@ it("says what is wrong with a new action's input before asking the computer", as
   expect(await problem({ action: "scroll", targetId: "tab", x: 1, y: 1 })).toContain("缺少 dy");
   expect(invoke).not.toHaveBeenCalled();
 });
+
+const drags = [
+  { action: "drag", targetId: "tab", ref: "e3", toRef: "e7" },
+  { action: "drag", targetId: "tab", x: 10, y: 20, toX: 300, toY: 20 },
+  { action: "drag", targetId: "tab", ref: "e3", toX: 300, toY: 20 },
+];
+
+it("sends drag to a client that announces browser-drag, and tells an older one to update", async () => {
+  const fresh = setup(["browser-drag"]);
+  for (const input of drags) await fresh.tool.execute!(input, execution());
+  expect(fresh.invoke.mock.calls.map(([, invocation]) => (invocation as { input: unknown }).input)).toEqual(drags);
+  const old = setup(["browser-input"]);
+  expect(await old.tool.execute!(drags[0]!, execution())).toMatchObject({
+    status: "rejected",
+    code: "client_update_required",
+    message: expect.stringContaining("drag"),
+  });
+  expect(old.invoke).not.toHaveBeenCalled();
+});
+
+it("says what is wrong with a drag's ends before asking the computer", async () => {
+  const { invoke, tool } = setup(["browser-drag"]);
+  const problem = async (input: Record<string, unknown>) =>
+    ((await tool.execute!({ action: "drag", targetId: "tab", ...input }, execution())) as { message?: string }).message;
+  expect(await problem({ toRef: "e1" })).toContain("起点");
+  expect(await problem({ ref: "e1", x: 1, y: 1, toRef: "e2" })).toContain("起点");
+  expect(await problem({ ref: "e1" })).toContain("终点");
+  expect(await problem({ ref: "e1", toRef: "button" })).toContain("toRef");
+  expect(await problem({ ref: "e1", toRef: "e2", text: "x" })).toContain("不接受 text");
+  expect(invoke).not.toHaveBeenCalled();
+});

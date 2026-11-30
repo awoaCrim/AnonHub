@@ -34,6 +34,9 @@ const uploadPath = z.string().min(1).max(4096);
 /** One wheel notch, in CSS pixels. */
 const WHEEL_NOTCH = 100;
 
+/** How long after a mouse move a drag may still be reported as an HTML5 drag; the browser announces it right after the move. */
+const DRAG_INTERCEPT_WAIT_MS = 25;
+
 /** How long a button that should open a file chooser may take to do it. */
 const FILE_CHOOSER_WAIT_MS = 5000;
 
@@ -82,6 +85,25 @@ const browserInputSchema = z.discriminatedUnion("action", [
     .strict(),
   // Files for a file field, or for the file chooser a button opens.
   z.object({ action: z.literal("upload"), ...selected, files: z.array(uploadPath).min(1).max(10) }).strict(),
+  // Press at one point, release at another: sliders, sortable lists, canvases, maps. Each end is an element's centre or a screenshot pixel.
+  z
+    .object({
+      action: z.literal("drag"),
+      targetId,
+      snapshot: selected.snapshot,
+      ref: selected.ref.optional(),
+      x: pixel.optional(),
+      y: pixel.optional(),
+      toRef: selected.ref.optional(),
+      toX: pixel.optional(),
+      toY: pixel.optional(),
+    })
+    .strict()
+    .refine(
+      (input) =>
+        (input.ref !== undefined ? input.x === undefined && input.y === undefined : input.x !== undefined && input.y !== undefined) &&
+        (input.toRef !== undefined ? input.toX === undefined && input.toY === undefined : input.toX !== undefined && input.toY !== undefined),
+    ),
   z
     .object({
       action: z.literal("sequence"),
@@ -147,6 +169,8 @@ interface CdpResults {
   "Input.dispatchKeyEvent": unknown;
   "Input.dispatchMouseEvent": unknown;
   "Input.insertText": unknown;
+  "Input.setInterceptDrags": unknown;
+  "Input.dispatchDragEvent": unknown;
 }
 
 /**
@@ -251,7 +275,12 @@ export class LocalBrowserDriver implements DeviceDriver {
     const loadingFrames = new Set<string>();
     const dialogs: Array<{ type: string; message: string; handled: string }> = [];
     const choosers: Array<(backendNodeId: number | undefined) => void> = [];
+    const dragged = new DragInterception();
     const cdp = this.connect(target.webSocketDebuggerUrl, signal, (method, params) => {
+      if (method === "Input.dragIntercepted") {
+        dragged.data = params.data;
+        dragged.notify?.();
+      }
       if (method === "Page.fileChooserOpened") choosers.shift()?.(typeof params.backendNodeId === "number" ? params.backendNodeId : undefined);
       const frame = typeof params.frameId === "string" ? params.frameId : undefined;
       if (frame && method === "Page.frameStartedLoading") loadingFrames.add(frame);
@@ -285,7 +314,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         await call("Page.bringToFront");
         await call("Page.enable");
         mainFrameId = (await call("Page.getFrameTree")).frameTree.frame.id;
-        if (input.action === "click_at" || input.action === "scroll") scale = (await this.view(call, mainFrameId)).scale;
+        if (input.action === "click_at" || input.action === "scroll" || input.action === "drag") scale = (await this.view(call, mainFrameId)).scale;
       } catch (cause) {
         refuse(signal, "browser_unavailable")(cause);
       }
@@ -293,6 +322,17 @@ export class LocalBrowserDriver implements DeviceDriver {
         // The click may change the page: refs taken before it are not reused.
         this.snapshots.delete(input.targetId);
         return await this.clickAt(call, input, scale, signal, async () => ({
+          ...(dialogs.length ? { dialogs } : {}),
+          ...(await this.tabChanges(tabs, input.targetId, signal)),
+        }));
+      }
+      if (input.action === "drag") {
+        const usesRefs = input.ref !== undefined || input.toRef !== undefined;
+        const snapshot = usesRefs ? this.snapshots.get(input.targetId) : undefined;
+        if (usesRefs && (!snapshot || (input.snapshot && snapshot.id !== input.snapshot))) throw new BrowserRefusal("stale_browser_snapshot");
+        // The drag may move or reorder anything: refs taken before it are not reused.
+        this.snapshots.delete(input.targetId);
+        return await this.drag(call, input, snapshot, dragged, scale, signal, async () => ({
           ...(dialogs.length ? { dialogs } : {}),
           ...(await this.tabChanges(tabs, input.targetId, signal)),
         }));
@@ -757,6 +797,110 @@ export class LocalBrowserDriver implements DeviceDriver {
       };
     }
   }
+  /** The centre of a ref's element in CSS pixels, after scrolling it into view; refused when it is gone, empty or covered. */
+  private async refPoint(call: CdpCall, snapshot: Snapshot, ref: string, scroll: "center" | "nearest" | "none", focus = false) {
+    const index = Number(ref.slice(1));
+    const result = await call("Runtime.evaluate", {
+      contextId: snapshot.contextId,
+      returnByValue: true,
+      expression: `(() => {
+        const s=globalThis.__yesimbot; if(!s || s.id!==${JSON.stringify(snapshot.id)} || s.url!==location.href) return {error:'stale_browser_snapshot'};
+        const e=s.elements[${index}]; if(!e || !e.isConnected || e.disabled) return {error:'browser_element_unavailable'};
+        ${scroll === "none" ? "" : `e.scrollIntoView({block:'${scroll}',inline:'${scroll}'});`} ${focus ? "e.focus(); s.focused=e;" : ""} const r=e.getBoundingClientRect();
+        if(!r.width || !r.height) return {error:'browser_element_unavailable'};
+        const x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
+        if(!hit || (hit!==e && !e.contains(hit))) return {error:'browser_element_obscured'};
+        return {x,y,editable:e.matches('input,textarea,[contenteditable="true"]')};
+      })()`,
+    });
+    const point = result.result?.value as { x: number; y: number; editable: boolean; error?: string } | undefined;
+    if (result.exceptionDetails || !point) throw new Error("stale_browser_snapshot");
+    if (point.error) throw new Error(point.error);
+    return point;
+  }
+  /**
+   * Press at one point, move in steps, release at another (Playwright's way on Chromium). A page that starts an HTML5
+   * drag (sortable lists, drop zones) has it intercepted and receives dragEnter/dragOver/drop instead of the mouse
+   * events; anything else (sliders, canvases, maps) sees a plain press, moves and release. Then a fresh screenshot.
+   * The drag is never repeated.
+   */
+  private async drag(
+    call: CdpCall,
+    input: { targetId: string; ref?: string; x?: number; y?: number; toRef?: string; toX?: number; toY?: number },
+    snapshot: Snapshot | undefined,
+    dragged: DragInterception,
+    scale: number,
+    signal: AbortSignal,
+    changes: () => Promise<Record<string, unknown>>,
+  ) {
+    // Screenshot pixels are device pixels; input events take CSS pixels.
+    const pixels = (x: number | undefined, y: number | undefined) => ({ x: x! / scale, y: y! / scale });
+    let error: string | undefined;
+    let last: { x: number; y: number } | undefined;
+    let pressed = false;
+    let html5 = false;
+    let intercepting = false;
+    try {
+      let from = input.ref !== undefined ? await this.refPoint(call, snapshot!, input.ref, "nearest") : pixels(input.x, input.y);
+      const to = input.toRef !== undefined ? await this.refPoint(call, snapshot!, input.toRef, "nearest") : pixels(input.toX, input.toY);
+      // Bringing the end into view may have scrolled the start.
+      if (input.ref !== undefined && input.toRef !== undefined) from = await this.refPoint(call, snapshot!, input.ref, "none");
+      await call("Input.setInterceptDrags", { enabled: true });
+      intercepting = true;
+      last = from;
+      await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...from });
+      await call("Input.dispatchMouseEvent", { type: "mousePressed", ...from, button: "left", buttons: 1, clickCount: 1 });
+      pressed = true;
+      const steps = Math.max(5, Math.min(30, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 20)));
+      for (let step = 1; step <= steps; step++) {
+        signal.throwIfAborted();
+        const point = { x: from.x + ((to.x - from.x) * step) / steps, y: from.y + ((to.y - from.y) * step) / steps };
+        last = point;
+        if (html5) {
+          await call("Input.dispatchDragEvent", { type: "dragOver", ...point, data: dragged.data, modifiers: 0 });
+          continue;
+        }
+        await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "left", buttons: 1 });
+        if (!(await dragged.intercepted(DRAG_INTERCEPT_WAIT_MS))) continue;
+        html5 = true;
+        await call("Input.dispatchDragEvent", { type: "dragEnter", ...point, data: dragged.data, modifiers: 0 });
+        await call("Input.dispatchDragEvent", { type: "dragOver", ...point, data: dragged.data, modifiers: 0 });
+      }
+      if (html5) await call("Input.dispatchDragEvent", { type: "drop", ...to, data: dragged.data, modifiers: 0 });
+      else await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...to, button: "left", buttons: 0, clickCount: 1 });
+      pressed = false;
+    } catch (cause) {
+      if (signal.aborted) throw cause;
+      error = cause instanceof Error && /^\w+$/.test(cause.message) ? cause.message : "browser_action_failed";
+      // Do not leave the button held down in the page.
+      if (pressed && !html5 && last)
+        await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...last, button: "left", buttons: 0, clickCount: 1 }).catch(() => {});
+    } finally {
+      if (intercepting) await call("Input.setInterceptDrags", { enabled: false }).catch(() => {});
+    }
+    const result: Record<string, unknown> = {
+      action: "drag",
+      completed: error === undefined,
+      actionsCompleted: error === undefined ? 1 : 0,
+      totalActions: 1,
+      ...(error
+        ? { isError: true, error, failedAt: 0, recovery: "Look at the new screenshot; the drag may have taken effect. Do not repeat it blindly." }
+        : {}),
+    };
+    // Let the page react (a moved item, a new value) before looking.
+    await delay(400, undefined, { signal });
+    Object.assign(result, await changes());
+    try {
+      return await this.screenshot(call, input.targetId, result);
+    } catch (cause) {
+      if (signal.aborted) throw cause;
+      return {
+        ...result,
+        observationError: "browser_screenshot_unavailable",
+        verification: "Take a screenshot before any further action; do not repeat the drag.",
+      };
+    }
+  }
   private async act(call: CdpCall, input: BrowserAction, snapshot?: Snapshot) {
     if (input.action === "press") {
       if (snapshot) {
@@ -785,23 +929,7 @@ export class LocalBrowserDriver implements DeviceDriver {
       return;
     }
     if (!snapshot) throw new Error("stale_browser_snapshot");
-    const index = Number(input.ref.slice(1));
-    const result = await call("Runtime.evaluate", {
-      contextId: snapshot.contextId,
-      returnByValue: true,
-      expression: `(() => {
-        const s=globalThis.__yesimbot; if(!s || s.id!==${JSON.stringify(snapshot.id)} || s.url!==location.href) return {error:'stale_browser_snapshot'};
-        const e=s.elements[${index}]; if(!e || !e.isConnected || e.disabled) return {error:'browser_element_unavailable'};
-        e.scrollIntoView({block:'center',inline:'center'}); e.focus(); s.focused=e; const r=e.getBoundingClientRect();
-        if(!r.width || !r.height) return {error:'browser_element_unavailable'};
-        const x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
-        if(!hit || (hit!==e && !e.contains(hit))) return {error:'browser_element_obscured'};
-        return {x,y,editable:e.matches('input,textarea,[contenteditable="true"]')};
-      })()`,
-    });
-    const point = result.result?.value as { x: number; y: number; editable: boolean; error?: string } | undefined;
-    if (result.exceptionDetails || !point) throw new Error("stale_browser_snapshot");
-    if (point.error) throw new Error(point.error);
+    const point = await this.refPoint(call, snapshot, input.ref, "center", true);
     if (input.action === "click") {
       await call("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
       await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
@@ -817,6 +945,27 @@ export class LocalBrowserDriver implements DeviceDriver {
     this.stopped = true;
     this.current?.terminate();
     this.snapshots.clear();
+  }
+}
+
+/** What the browser reported about the drag in progress: set by `Input.dragIntercepted`, which the page's HTML5 drag start causes. */
+class DragInterception {
+  data?: unknown;
+  notify?: () => void;
+  /** Whether the browser has reported an HTML5 drag, waiting up to `ms` for the report. */
+  intercepted(ms: number): Promise<boolean> {
+    if (this.data !== undefined) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.notify = undefined;
+        resolve(false);
+      }, ms);
+      this.notify = () => {
+        clearTimeout(timer);
+        this.notify = undefined;
+        resolve(true);
+      };
+    });
   }
 }
 

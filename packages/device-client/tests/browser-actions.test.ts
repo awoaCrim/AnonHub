@@ -46,6 +46,9 @@ async function browser() {
     dialogOnClick: "" as "" | "alert" | "confirm",
     handledDialogs: [] as boolean[],
     dropSocket: false,
+    /** The page starts an HTML5 drag when the pressed mouse first moves; the browser reports it once. */
+    html5Drag: false,
+    dragReported: false,
   };
   const server = createServer((_request, response) => {
     const port = (server.address() as { port: number }).port;
@@ -125,6 +128,15 @@ async function browser() {
           if (command.params.key === "Enter") state.text = "Results";
           break;
         case "Input.dispatchMouseEvent":
+          if (state.html5Drag && !state.dragReported && command.params.type === "mouseMoved" && command.params.buttons === 1) {
+            state.dragReported = true;
+            socket.send(
+              JSON.stringify({
+                method: "Input.dragIntercepted",
+                params: { data: { items: [{ mimeType: "text/plain", data: "row" }], dragOperationsMask: 1 } },
+              }),
+            );
+          }
           if (command.params.type === "mouseReleased" && state.opensTab) state.tabs.push(state.opensTab);
           if (command.params.type === "mouseReleased" && state.dialogOnClick) {
             state.hung = true;
@@ -515,4 +527,63 @@ it("keeps the browser available when one tab's connection breaks", async () => {
   state.dropSocket = true;
   await execute({ action: "screenshot", targetId: "tab1" }).catch(() => {});
   expect(driver.healthy()).toBe(true);
+});
+
+it("drags with the mouse between two screenshot points, then returns a fresh screenshot", async () => {
+  const { execute, inspect, state, calls } = await browser();
+  const before = await inspect();
+  state.scale = 2;
+  calls.length = 0;
+  const dragged = await execute({ action: "drag", targetId: "tab1", x: 20, y: 40, toX: 220, toY: 40 });
+  expect(dragged).toMatchObject({ status: "succeeded", output: { data: "/9j/AAAA", mediaType: "image/jpeg" } });
+  expect(JSON.parse((dragged as { output: { text: string } }).output.text)).toMatchObject({ action: "drag", completed: true, actionsCompleted: 1 });
+  const mouse = calls.filter((c) => c.method === "Input.dispatchMouseEvent");
+  expect(mouse[0]!.params).toMatchObject({ type: "mouseMoved", x: 10, y: 20 });
+  expect(mouse[1]!.params).toMatchObject({ type: "mousePressed", x: 10, y: 20, button: "left" });
+  expect(mouse.slice(2, -1).every((c) => c.params.type === "mouseMoved" && c.params.buttons === 1 && c.params.y === 20)).toBe(true);
+  expect(mouse.slice(2, -1).length).toBeGreaterThanOrEqual(5);
+  expect(mouse.at(-1)!.params).toMatchObject({ type: "mouseReleased", x: 110, y: 20 });
+  expect(calls.some((c) => c.method === "Input.dispatchDragEvent")).toBe(false);
+  expect(calls.filter((c) => c.method === "Input.setInterceptDrags").map((c) => c.params.enabled)).toEqual([true, false]);
+  // Refs taken before the drag are not reused after it.
+  expect(await execute({ action: "click", targetId: "tab1", snapshot: before.snapshot, ref: "e2" })).toEqual({
+    status: "rejected",
+    code: "stale_browser_snapshot",
+  });
+});
+
+it("hands an HTML5 drag the browser intercepted to dragEnter, dragOver and drop instead of the mouse", async () => {
+  const { execute, inspect, state, calls } = await browser();
+  const page = await inspect();
+  state.html5Drag = true;
+  calls.length = 0;
+  const dragged = await execute({ action: "drag", targetId: "tab1", snapshot: page.snapshot, ref: "e0", toRef: "e1" });
+  expect(dragged).toMatchObject({ status: "succeeded", output: { mediaType: "image/jpeg" } });
+  const events = calls.filter((c) => c.method === "Input.dispatchDragEvent");
+  expect(events.map((c) => c.params.type)).toEqual(["dragEnter", ...Array(events.length - 2).fill("dragOver"), "drop"]);
+  expect(events.length).toBeGreaterThanOrEqual(7);
+  expect(events.every((c) => (c.params.data as { items: unknown[] }).items.length === 1)).toBe(true);
+  const mouse = calls.filter((c) => c.method === "Input.dispatchMouseEvent");
+  expect(mouse.map((c) => c.params.type)).toEqual(["mouseMoved", "mousePressed", "mouseMoved"]);
+  expect(calls.filter((c) => c.method === "Input.setInterceptDrags").map((c) => c.params.enabled)).toEqual([true, false]);
+});
+
+it("refuses a drag that mixes or lacks its ends, and one whose refs are stale, before any input", async () => {
+  const { execute, inspect, calls } = await browser();
+  for (const input of [
+    { x: 1, y: 1 },
+    { ref: "e0", x: 1, y: 1, toX: 5, toY: 5 },
+    { ref: "e0", toRef: "e1", toX: 5, toY: 5 },
+    { x: 1, y: 1, toX: 5 },
+  ])
+    expect(await execute({ action: "drag", targetId: "tab1", ...input })).toEqual({ status: "rejected", code: "invalid_browser_input" });
+  expect(calls).toHaveLength(0);
+  const before = await inspect();
+  await execute({ action: "click_at", targetId: "tab1", x: 1, y: 1 });
+  calls.length = 0;
+  expect(await execute({ action: "drag", targetId: "tab1", snapshot: before.snapshot, ref: "e0", toRef: "e1" })).toEqual({
+    status: "rejected",
+    code: "stale_browser_snapshot",
+  });
+  expect(calls.some((c) => c.method.startsWith("Input."))).toBe(false);
 });

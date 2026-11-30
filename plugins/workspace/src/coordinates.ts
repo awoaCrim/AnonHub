@@ -7,6 +7,11 @@ const POINT: ReadonlyArray<readonly [string, Axis]> = [
   ["y", "height"],
 ];
 
+const DRAG_END: ReadonlyArray<readonly [string, Axis]> = [
+  ["toX", "width"],
+  ["toY", "height"],
+];
+
 type Axis = "width" | "height";
 
 type Args = Record<string, unknown>;
@@ -108,10 +113,11 @@ export function observeUi(size: ImageSize | undefined, text: unknown, frames: Sc
   frames.set("scale", { width: scale > 0 ? scale : 1, height: scale > 0 ? scale : 1 });
 }
 
-/** `computer_browser` click_at: Gemini grid points become pixels of that tab's latest screenshot. */
+/** `computer_browser` click_at, scroll and drag: Gemini grid points become pixels of that tab's latest screenshot. */
 export function prepareBrowser(input: Args, frames: ScreenFrames, normalized: boolean): Prepared {
-  if (!normalized || (input.action !== "click_at" && input.action !== "scroll") || typeof input.targetId !== "string") return { input };
-  return convert(input, POINT, frames.get(`browser:${input.targetId}`), "这个标签页");
+  if (!normalized || (input.action !== "click_at" && input.action !== "scroll" && input.action !== "drag") || typeof input.targetId !== "string")
+    return { input };
+  return convert(input, input.action === "drag" ? [...POINT, ...DRAG_END] : POINT, frames.get(`browser:${input.targetId}`), "这个标签页");
 }
 
 /** Remembers each tab's screenshot size from `computer_browser` screenshot and click_at results. */

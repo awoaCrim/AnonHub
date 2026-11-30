@@ -56,6 +56,8 @@ export const DEVICE_FEATURES = [
   "project-files",
   // Browser `type`, `hotkey`, `scroll` and `upload`.
   "browser-input",
+  // Browser `drag`.
+  "browser-drag",
 ] as const;
 
 export type DeviceFeature = (typeof DEVICE_FEATURES)[number];

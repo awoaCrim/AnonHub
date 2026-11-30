@@ -82,6 +82,8 @@ it("says what the browser's keys, wheel and uploads did", () => {
   const line = (input: Record<string, unknown>) => describeStep({ id: "x", tool: "computer_browser", input: { targetId: "t", ...input }, status: "ok" }).line;
   expect(line({ action: "hotkey", keys: "ctrl+c" })).toBe("组合键 ctrl+c");
   expect(line({ action: "scroll", x: 300, y: 420, dy: -3 })).toBe("在画面位置 (300, 420) 向上滚动 3 格");
+  expect(line({ action: "drag", ref: "e12", toRef: "e15" })).toBe("从 e12 拖到 e15");
+  expect(line({ action: "drag", x: 10, y: 20, toX: 300, toY: 20 })).toBe("从画面位置 (10, 20) 拖到 (300, 20)");
   expect(line({ action: "upload", ref: "e4", files: ["out/report.pdf", "a.png"] })).toBe("上传 out/report.pdf、a.png 到 e4");
 });
 
