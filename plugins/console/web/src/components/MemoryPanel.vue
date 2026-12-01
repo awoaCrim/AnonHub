@@ -1,10 +1,13 @@
 <template>
   <section aria-label="记忆" @click.capture="rememberFocus">
-    <button type="button" class="side-row memory-entry" :disabled="busy" @click="openList">
-      <span class="side-row-icon"><FileText class="size-4" /></span>
-      <strong class="side-row-title min-w-0 flex-1">记忆</strong>
-      <span v-if="loaded" class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ count }}</span>
-    </button>
+    <!-- A heading like 角色卡 above it; the memories themselves open in the dialog. -->
+    <h3>
+      <button type="button" class="memory-entry" :disabled="busy" @click="openList">
+        <span class="mr-auto text-lg font-semibold"
+          >记忆 <span v-if="loaded" class="ml-1 font-normal tabular-nums text-muted-foreground">{{ count }}</span></span
+        ><span class="grid size-8 place-items-center text-muted-foreground"><ChevronRight class="size-4" /></span>
+      </button>
+    </h3>
     <Dialog :open="!!opened && open" @update:open="updateOpen">
       <DialogContent class="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
         <DialogHeader class="shrink-0 px-6 pb-4 pr-14 pt-6 text-left">
@@ -85,7 +88,7 @@
 </template>
 <script setup lang="ts">
 import { platformLabel } from "@yesimbot/contracts/platforms";
-import { ArrowLeft, DocumentText as FileText, Paperclip, Trash2 } from "reicon-vue";
+import { ArrowLeft, ChevronRight, Paperclip, Trash2 } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 
 import type { ChatAttachment } from "../../../src/shared/chat";
@@ -346,6 +349,32 @@ async function removeNow(item: Memory) {
 void load();
 </script>
 <style scoped>
+/* The heading row opens the list; its hover reaches past the text the way a list row's does. */
+.memory-entry {
+  display: flex;
+  align-items: center;
+  width: calc(100% + 16px);
+  min-height: 40px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color var(--t-fast) ease;
+}
+.memory-entry:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.memory-entry:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.memory-entry:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.memory-entry:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
 /* One memory in the list: its text first, a quiet line under it; no box around each. */
 .memory-row {
   display: grid;
