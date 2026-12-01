@@ -1,7 +1,8 @@
-import { lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { workspaceOwnerKey, type DeviceInvocation, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
+import { MAX_UPLOAD_FILE_BYTES, workspaceOwnerKey, type DeviceInvocation, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
 import { AppError, contentHash, isInside, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
@@ -46,11 +47,14 @@ const inputSchemas: Record<FileMethod, z.ZodTypeAny> = {
         .regex(/^[a-f0-9]{64}$/)
         .nullable()
         .optional(),
+      append: z.literal(true).optional(),
     })
     .strict(),
 };
 
 type FileMethod = "read" | "write" | "list" | "mkdir";
+
+type FileInput = { path: string; data?: string; expectedSha256?: string | null; append?: true };
 
 /**
  * Files are namespaced from trusted invocation identity, never a model-supplied owner. A relative path is inside the
@@ -58,7 +62,8 @@ type FileMethod = "read" | "write" | "list" | "mkdir";
  * opened locally (`projectRoots`), following links only as far as they stay inside it.
  *
  * `write` may carry `expectedSha256`: the file is replaced only while its content still has that hash, and `null`
- * means it must not exist yet. An existing file keeps its permissions.
+ * means it must not exist yet. An existing file keeps its permissions. `append` adds the data to the end of an existing
+ * file instead (an upload sent in parts), up to {@link MAX_UPLOAD_FILE_BYTES} in all.
  */
 export class LocalFilesDriver implements DeviceDriver {
   readonly capability = "workspace.files" as const;
@@ -81,7 +86,7 @@ export class LocalFilesDriver implements DeviceDriver {
   private async execute(method: FileMethod, invocation: DeviceInvocation, signal: AbortSignal): Promise<OperationResult> {
     const parsed = inputSchemas[method].safeParse(invocation.input);
     if (!parsed.success || signal.aborted) return { status: "rejected", code: "invalid_file_input" };
-    const input = parsed.data as { path: string; data?: string; expectedSha256?: string | null };
+    const input = parsed.data as FileInput;
     try {
       if (isAbsolute(input.path)) return await this.project(method, input, signal);
       return await this.conversation(method, input, invocation, signal);
@@ -93,12 +98,7 @@ export class LocalFilesDriver implements DeviceDriver {
     }
   }
 
-  private async conversation(
-    method: FileMethod,
-    input: { path: string; data?: string; expectedSha256?: string | null },
-    invocation: DeviceInvocation,
-    signal: AbortSignal,
-  ): Promise<OperationResult> {
+  private async conversation(method: FileMethod, input: FileInput, invocation: DeviceInvocation, signal: AbortSignal): Promise<OperationResult> {
     if (isAbsolute(input.path) || !pathSchema.safeParse(input.path).success) return { status: "rejected", code: "invalid_file_input" };
     const root = conversationWorkspace(this.root, invocation.conversation);
     await mkdir(this.root, { recursive: true, mode: 0o700 });
@@ -115,11 +115,7 @@ export class LocalFilesDriver implements DeviceDriver {
     return writeTarget(target, input, 0o600, signal);
   }
 
-  private async project(
-    method: FileMethod,
-    input: { path: string; data?: string; expectedSha256?: string | null },
-    signal: AbortSignal,
-  ): Promise<OperationResult> {
+  private async project(method: FileMethod, input: FileInput, signal: AbortSignal): Promise<OperationResult> {
     const located = await this.locate(input.path, method === "write" || method === "mkdir");
     if (typeof located === "string") return { status: "rejected", code: located };
     if (method === "list") return listDirectory(located.target, true);
@@ -220,16 +216,12 @@ async function readTarget(target: string, signal: AbortSignal): Promise<Operatio
 }
 
 /** Atomic replace through a temporary sibling, after the optional content check; an existing file keeps its mode. */
-async function writeTarget(
-  target: string,
-  input: { data?: string; expectedSha256?: string | null },
-  newMode: number,
-  signal: AbortSignal,
-): Promise<OperationResult> {
+async function writeTarget(target: string, input: FileInput, newMode: number, signal: AbortSignal): Promise<OperationResult> {
   if (typeof input.data !== "string") return { status: "rejected", code: "invalid_file_data" };
   const bytes = Buffer.from(input.data, "base64");
   if (bytes.toString("base64") !== input.data) return { status: "rejected", code: "invalid_file_data" };
   if (bytes.length > MAX_FILE_BYTES) return { status: "rejected", code: "file_too_large" };
+  if (input.append) return input.expectedSha256 === undefined ? appendTarget(target, bytes, signal) : { status: "rejected", code: "invalid_file_input" };
   const existing = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
     throw error;
@@ -245,6 +237,30 @@ async function writeTarget(
   } catch (error) {
     if (error instanceof AppError && error.code === "file_changed") return { status: "rejected", code: expect === "absent" ? "file_exists" : "file_changed" };
     throw error;
+  }
+  return { status: "succeeded", output: { bytes: bytes.length } };
+}
+
+/** Grows the one name of an existing regular file; a link in its place is not followed. */
+async function appendTarget(target: string, bytes: Buffer, signal: AbortSignal): Promise<OperationResult> {
+  let handle;
+  try {
+    handle = await open(target, constants.O_WRONLY | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0));
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return { status: "failed", code: "file_not_found" };
+    if (code === "ELOOP" || code === "EISDIR") return { status: "rejected", code: "not_a_file" };
+    throw error;
+  }
+  try {
+    const metadata = await handle.stat();
+    if (!metadata.isFile()) return { status: "rejected", code: "not_a_file" };
+    if (metadata.nlink > 1) return { status: "rejected", code: "file_hardlinked" };
+    if (metadata.size + bytes.length > MAX_UPLOAD_FILE_BYTES) return { status: "rejected", code: "file_too_large" };
+    if (signal.aborted) return { status: "rejected", code: "invalid_file_input" };
+    await handle.appendFile(bytes);
+  } finally {
+    await handle.close();
   }
   return { status: "succeeded", output: { bytes: bytes.length } };
 }

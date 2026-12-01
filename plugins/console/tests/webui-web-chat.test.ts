@@ -221,6 +221,9 @@ type View = {
   previews: Map<string, string>;
   viewing: vue.Ref<unknown>;
   uploading: vue.Ref<boolean>;
+  uploadMaxBytes: vue.Ref<number>;
+  uploadProgress: vue.Ref<number | undefined>;
+  uploadFiles(selected: File[]): Promise<void>;
   selectFiles(event: Event): Promise<void>;
   dragging: vue.Ref<boolean>;
   dragEnter(event: unknown): void;
@@ -738,6 +741,40 @@ it("applies the same limits to dropped files as to selected ones", async () => {
     await flush();
     expect(request).not.toHaveBeenCalled();
     expect(c.toast).toHaveBeenCalledTimes(2);
+  } finally {
+    c.dispose();
+  }
+});
+
+it("sends a file larger than one part in 8 MiB parts, each at the offset the host has reached, showing progress", async () => {
+  const part = 8 * 1024 * 1024;
+  const big = new File([new Uint8Array(2 * part + 5)], "big.zip");
+  const progress: Array<number | undefined> = [];
+  const request = vi
+    .fn()
+    .mockImplementationOnce(async () => ({ id: "big", received: part }))
+    .mockImplementationOnce(async () => {
+      progress.push(c.view.uploadProgress.value);
+      return { id: "big", received: 2 * part };
+    })
+    .mockImplementationOnce(async () => {
+      progress.push(c.view.uploadProgress.value);
+      return { id: "big", name: "big.zip", kind: "file" };
+    });
+  const c = mount(request, { data: snapshot([]) });
+  try {
+    c.view.uploadAvailable.value = c.view.fileUploads.value = true;
+    c.view.uploadMaxBytes.value = 100 * 1024 * 1024;
+    await c.view.uploadFiles([big]);
+    expect(request.mock.calls.map(([path]) => path)).toEqual([
+      `/yesimbot/api/v1/chat/uploads?name=big.zip&size=${2 * part + 5}`,
+      `/yesimbot/api/v1/chat/uploads/big?offset=${part}`,
+      `/yesimbot/api/v1/chat/uploads/big?offset=${2 * part}`,
+    ]);
+    expect(request.mock.calls.map(([, , options]) => (options as { rawBody: Blob }).rawBody.size)).toEqual([part, part, 5]);
+    expect(progress).toEqual([49, 99]);
+    expect(c.view.uploadProgress.value).toBeUndefined();
+    expect(c.view.files.value).toEqual([{ id: "big", name: "big.zip", kind: "file" }]);
   } finally {
     c.dispose();
   }

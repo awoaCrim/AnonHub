@@ -4,6 +4,9 @@ import { actorSchema, conversationSchema, opaqueId, uuid } from "./identity.js";
 
 export const MAX_DEVICE_FRAME_BYTES = 20 * 1024 * 1024;
 
+/** The largest file sent to a device in parts (`file-upload-100m`). */
+export const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024;
+
 export const MAX_DEVICE_INPUT_BYTES = 256 * 1024;
 
 /** Base64-encoded 8 MiB file plus bounded invocation metadata. */
@@ -45,10 +48,15 @@ export const deviceHealthSchema = z.partialRecord(capabilitySchema, z.boolean())
  * `project-files`: `workspace.files` also takes absolute paths inside the project directories the device's owner opened
  * locally (announced in `DEVICE_ROOTS_HEADER`), and `write` takes `expectedSha256` (`null`: the file must not exist).
  */
+/**
+ * `file-upload-100m`: `workspace.files write` takes `append: true`, adding its data to the end of an existing file, so a
+ * file of up to {@link MAX_UPLOAD_FILE_BYTES} reaches the device in parts no larger than one write.
+ */
 export const DEVICE_FEATURES = [
   "screen-view",
   "auto-update",
   "file-upload-8m",
+  "file-upload-100m",
   "desktop-stream",
   "browser-view",
   "browser-control",

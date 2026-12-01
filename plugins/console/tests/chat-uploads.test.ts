@@ -10,6 +10,7 @@ import { installChatUploads } from "../src/webui/chat-uploads.js";
 
 interface UploadHttp {
   query: Record<string, unknown>;
+  params?: Record<string, string>;
   request: { body?: unknown };
   req: PassThrough;
   get(name: string): string;
@@ -85,12 +86,28 @@ function fixture() {
     await done;
     return http;
   };
+  /** The first part of a file of `size` bytes. */
+  const first = async (name: string, bytes: Buffer, size: number) => {
+    const { http, req, done } = start({ "content-type": "application/octet-stream", cookie: "owner" }, { name, size: String(size) });
+    req.end(bytes);
+    await done;
+    return http;
+  };
+  const part = async (id: string, offset: number, bytes: Buffer) => {
+    const req = new PassThrough();
+    const headers: Record<string, string> = { "content-type": "application/octet-stream", cookie: "owner" };
+    const http: UploadHttp = { query: { offset: String(offset) }, params: { id }, request: {}, req, get: (name) => headers[name] ?? "", set: vi.fn() };
+    const done = routes.get("POST /yesimbot/api/v1/chat/uploads/:id")!(http);
+    req.end(bytes);
+    await done;
+    return http;
+  };
   const status = async () => {
     const http: UploadHttp = { query: {}, request: {}, req: new PassThrough(), get: (name) => (name === "cookie" ? "owner" : ""), set: vi.fn() };
     await routes.get("GET /yesimbot/api/v1/chat/uploads")!(http);
     return http.body;
   };
-  return { devices, resource, stored, uploads, call, startBinary, startJson, binary, authorization, current, status };
+  return { devices, resource, stored, uploads, call, startBinary, startJson, binary, first, part, authorization, current, status };
 }
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png body")]);
 it("requires both owner authorization and the assigned online computer", async () => {
@@ -394,4 +411,67 @@ it("sends an image larger than the bot can be shown only to the computer, as a f
   // Without a computer nothing larger than an image the bot can be shown is even read.
   f.devices.workspaceDevice.mockReturnValue(undefined as never);
   expect((await f.binary("large.png", large)).body).toEqual({ message: "upload_client_limit" });
+});
+
+const PART = 8 * 1024 * 1024;
+/** A computer whose client appends, so it takes a file of up to 100 MB in parts. */
+function appending(f: ReturnType<typeof fixture>) {
+  f.devices.list.mockResolvedValue([
+    { deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m", "file-upload-100m"] },
+  ]);
+}
+
+it("takes a file of up to 100 MB in parts, each written after the last on the computer", async () => {
+  const f = fixture();
+  appending(f);
+  expect(await f.status()).toEqual({ available: true, files: true, maxBytes: 100 * 1024 * 1024, imageMaxBytes: 5 * 1024 * 1024 });
+  const parts = [Buffer.alloc(PART, 1), Buffer.alloc(PART, 2), Buffer.from("end")];
+  const started = await f.first("big.zip", parts[0]!, 2 * PART + 3);
+  expect(started.body).toEqual({ id: expect.any(String), received: PART });
+  const id = (started.body as UploadResult).id;
+  // Nothing can be sent until the last part is in.
+  await expect(f.uploads.resolve([id], scope)).rejects.toThrow("upload_expired");
+  expect((await f.part(id, PART, parts[1]!)).body).toEqual({ id, received: 2 * PART });
+  expect((await f.part(id, 2 * PART, parts[2]!)).body).toEqual({ id, name: "big.zip", kind: "file" });
+  const writes = f.devices.invoke.mock.calls.map(([, request]) => request.input as { path: string; data: string; append?: true });
+  expect(writes.map((input) => input.append)).toEqual([undefined, true, true]);
+  expect(new Set(writes.map((input) => input.path)).size).toBe(1);
+  expect(Buffer.concat(writes.map((input) => Buffer.from(input.data, "base64"))).equals(Buffer.concat(parts))).toBe(true);
+  expect(new Set(f.devices.invoke.mock.calls.map(([, request]) => request.operationId)).size).toBe(3);
+  const [file] = await f.uploads.resolve([id], scope);
+  expect(file).toMatchObject({ name: "big.zip", kind: "file", uri: `workspace:///${writes[0]!.path}`, deviceId: "device-a" });
+  // A file that is all in its first part is an ordinary upload.
+  expect((await f.first("small.txt", Buffer.from("abc"), 3)).body).toMatchObject({ name: "small.txt", kind: "file" });
+});
+
+it("ends a file sent in parts at a wrong offset, a short middle part, a changed computer or a failed write", async () => {
+  const f = fixture();
+  appending(f);
+  const begin = async () => ((await f.first("big.bin", Buffer.alloc(PART), 3 * PART)).body as UploadResult).id;
+  let id = await begin();
+  expect((await f.part(id, 0, Buffer.alloc(PART))).body).toEqual({ message: "invalid_upload" });
+  expect((await f.part(id, PART, Buffer.alloc(PART))).body).toEqual({ message: "upload_expired" });
+  id = await begin();
+  expect((await f.part(id, PART, Buffer.alloc(10))).body).toEqual({ message: "invalid_upload" });
+  id = await begin();
+  f.devices.invoke.mockResolvedValueOnce({ status: "unknown" } as never);
+  expect((await f.part(id, PART, Buffer.alloc(PART))).body).toEqual({ message: "upload_not_confirmed" });
+  expect((await f.part(id, PART, Buffer.alloc(PART))).body).toEqual({ message: "upload_expired" });
+  id = await begin();
+  f.devices.workspaceDevice.mockReturnValue("device-b");
+  expect((await f.part(id, PART, Buffer.alloc(PART))).body).toEqual({ message: "upload_target_changed" });
+  expect(f.devices.invoke.mock.calls.filter(([, request]) => (request.input as { append?: true }).append)).toHaveLength(1);
+});
+
+it("refuses a file in parts beyond the computer's limit, without a computer that appends or with a short first part", async () => {
+  const f = fixture();
+  appending(f);
+  expect((await f.first("huge.bin", Buffer.alloc(PART), 100 * 1024 * 1024 + 1)).body).toEqual({ message: "upload_client_limit" });
+  expect((await f.first("short.bin", Buffer.alloc(PART - 1), PART + 1)).body).toEqual({ message: "invalid_upload" });
+  f.devices.list.mockResolvedValue([{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]);
+  expect((await f.first("big.bin", Buffer.alloc(PART), PART + 1)).body).toEqual({ message: "upload_client_limit" });
+  // Without a computer no more than an image the bot can be shown is even read.
+  f.devices.workspaceDevice.mockReturnValue(undefined as never);
+  expect((await f.first("big.bin", Buffer.alloc(PART), PART + 1)).body).toEqual({ message: "upload_client_limit" });
+  expect(f.devices.invoke).not.toHaveBeenCalled();
 });

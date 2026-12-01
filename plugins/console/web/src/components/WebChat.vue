@@ -105,7 +105,8 @@
           :title="uploadTitle"
           :aria-label="uploading ? '正在上传' : '上传图片或文件'"
           @click="fileInput?.click()"
-          ><LoaderCircle v-if="uploading" class="size-5 animate-spin" /><Plus v-else class="size-5"
+          ><span v-if="uploading && uploadProgress !== undefined" class="text-xs tabular-nums">{{ uploadProgress }}%</span
+          ><LoaderCircle v-else-if="uploading" class="size-5 animate-spin" /><Plus v-else class="size-5"
         /></Button>
         <label class="sr-only" for="web-chat-input">消息</label>
         <Textarea
@@ -177,7 +178,7 @@
 import { ArrowDown, Loader as LoaderCircle, Microphone as Mic, Add as Plus, Stars as Sparkles, Stop as Square } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
 
-import type { ChatAttachment, ChatMessage, ChatSnapshot, ChatUploadStatus } from "../../../src/shared/chat";
+import type { ChatAttachment, ChatMessage, ChatSnapshot, ChatUploadReply, ChatUploadStatus } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
 import { formatBytes, formatTime } from "../lib/format";
 import type { PickerOption } from "../lib/picker";
@@ -204,6 +205,8 @@ import { Textarea } from "./ui/textarea";
  * card and reply model (only for itself; QQ and the rest keep 设置). The live `chat` topic keeps it current.
  */
 /** The 对话 page shares its chat state (it lists and opens the conversations); on its own it keeps one. */
+/** The host takes a file in parts of this size (`chat-uploads.ts`). */
+const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
 const props = defineProps<{ chat?: ReturnType<typeof createWebChat>; persona?: WebPersona }>();
 const chat = props.chat ?? createWebChat();
 const { state, messages, typing, activity } = chat;
@@ -266,7 +269,9 @@ const files = ref<Array<{ id: string; name: string; kind: string }>>([]),
   fileUploads = ref(false),
   uploadMaxBytes = ref(180 * 1024),
   imageMaxBytes = ref(5 * 1024 * 1024),
-  uploading = ref(false);
+  uploading = ref(false),
+  /** Percent sent of a file that goes in parts. */
+  uploadProgress = ref<number>();
 /** Local previews of images waiting to be sent, by upload ID; a sent message keeps showing its own until the page closes. */
 const previews = reactive(new Map<string, string>());
 const localUrls: string[] = [];
@@ -359,9 +364,22 @@ async function uploadFiles(selected: File[]) {
       failureMessage = limit ? `文件必须非空且不超过 ${formatBytes(limit)}` : COMPUTER_FOR_FILES;
       if (file.size > limit || !file.size) throw Error(failureMessage);
       failureMessage = "上传未能确认，请检查电脑连接及文件大小后重试。";
-      const uploaded = await api<{ id: string; name: string; kind: string }>(`/yesimbot/api/v1/chat/uploads?name=${encodeURIComponent(file.name)}`, undefined, {
-        rawBody: file,
-      });
+      // A file that fits in one part goes as it is; a larger one names its size and sends its first part.
+      const parts = file.size > UPLOAD_PART_BYTES;
+      let reply = await api<ChatUploadReply>(
+        `/yesimbot/api/v1/chat/uploads?name=${encodeURIComponent(file.name)}${parts ? `&size=${file.size}` : ""}`,
+        undefined,
+        { rawBody: parts ? file.slice(0, UPLOAD_PART_BYTES) : file },
+      );
+      while ("received" in reply) {
+        if (!current()) return;
+        uploadProgress.value = Math.floor((reply.received / file.size) * 100);
+        reply = await api<ChatUploadReply>(`/yesimbot/api/v1/chat/uploads/${encodeURIComponent(reply.id)}?offset=${reply.received}`, undefined, {
+          rawBody: file.slice(reply.received, reply.received + UPLOAD_PART_BYTES),
+        });
+      }
+      uploadProgress.value = undefined;
+      const uploaded = reply;
       if (!current()) return;
       uploadedFiles.push(uploaded);
       if (uploaded.kind === "image" && typeof URL.createObjectURL === "function") uploadedPreviews.set(uploaded.id, URL.createObjectURL(file));
@@ -379,7 +397,10 @@ async function uploadFiles(selected: File[]) {
         localUrls.push(url);
       } else URL.revokeObjectURL(url);
     }
-    if (!disposed) uploading.value = false;
+    if (!disposed) {
+      uploading.value = false;
+      uploadProgress.value = undefined;
+    }
   }
 }
 

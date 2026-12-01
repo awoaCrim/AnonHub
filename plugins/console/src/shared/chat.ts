@@ -5,6 +5,9 @@ export type ChatConversationRequest =
   | { action: "update"; id: string; title?: string; roleCard?: string | null; chatModel?: string | null }
   | { action: "remove"; id: string };
 
+/** `POST /yesimbot/api/v1/chat/uploads` and `…/uploads/:id`: the upload, or how much of a file sent in parts has arrived. */
+export type ChatUploadReply = { id: string; name: string; kind: "image" | "file" } | { id: string; received: number };
+
 /** Standalone WebUI chat DTOs. This module has no server dependencies. */
 export interface ChatAttachment {
   kind: "image" | "file";

@@ -1,16 +1,32 @@
+import { MAX_UPLOAD_FILE_BYTES } from "@yesimbot/contracts";
 import { detectImageType, newId } from "@yesimbot/foundation";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
-import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
+import { readAdminLoginBody, type AdminAuth, type AdminSession } from "../admin-auth.js";
 import type { Host, HttpContext } from "../host.js";
 import { IMAGE_MAX_BYTES, isControl } from "./chat-attachments.js";
 import { authorizeOwner } from "./plugins.js";
 
-const MAX_BYTES = 8 * 1024 * 1024;
+/** One request from the browser and one write on the computer; a larger file comes in parts of exactly this size. */
+const PART_BYTES = 8 * 1024 * 1024;
+/** A file sent in parts is dropped when its next part does not come within this time. */
+const PART_WAIT_MS = 5 * 60_000;
 /** An upload fails once nothing has arrived for this long, */
 const UPLOAD_IDLE_MS = 15_000;
 /** and in any case after this long: a slow link still finishes, a trickle cannot hold the request forever. */
 const UPLOAD_TOTAL_MS = 5 * 60_000;
+/** Failures the page words itself; anything else is `upload_failed`. */
+const UPLOAD_ERRORS = [
+  "upload_client_limit",
+  "upload_computer_required",
+  "upload_computer_unavailable",
+  "invalid_upload",
+  "upload_limit",
+  "upload_target_changed",
+  "upload_not_confirmed",
+  "upload_expired",
+  "login_required",
+];
 
 export interface Upload {
   id: string;
@@ -25,10 +41,25 @@ export interface Upload {
   expires: number;
 }
 
+/** A file whose parts are still arriving; `received` bytes of `size` are on the computer. */
+interface PartialUpload {
+  name: string;
+  kind: Upload["kind"];
+  path: string;
+  deviceId: string;
+  scope: ChannelContext;
+  session: AdminSession;
+  size: number;
+  received: number;
+  busy: boolean;
+  expires: number;
+}
+
 /**
  * Uploads are account-local, bounded, and tied to the actual conversation. An image (PNG, JPEG, GIF or WebP
  * up to {@link IMAGE_MAX_BYTES}) is kept in the conversation's own assets, plus a copy on its computer when
- * one is connected; any other file needs that computer.
+ * one is connected; any other file needs that computer. A file larger than one part reaches the computer part by part
+ * (`file-upload-100m`): the first request carries `size`, and each later part goes to `uploads/:id` at its `offset`.
  */
 /**
  * `core` is the running Core service (`undefined` while it is stopped). The console plugin does not inject
@@ -36,8 +67,9 @@ export interface Upload {
  */
 export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Promise<ChannelContext>, core: () => Host["yesimbot"] | undefined) {
   const uploads = new Map<string, Upload>();
+  const partials = new Map<string, PartialUpload>();
   const prune = () => {
-    for (const [id, file] of uploads) if (file.expires < ctx.clock.now()) uploads.delete(id);
+    for (const map of [uploads, partials]) for (const [id, file] of map) if (file.expires < ctx.clock.now()) map.delete(id);
   };
   const key = (scope: ChannelContext) => JSON.stringify(scope);
   async function connected(scope: ChannelContext) {
@@ -51,8 +83,40 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
   }
 
   async function uploadLimit(deviceId: string) {
-    const device = ((await core()?.devices.list()) ?? []).find((d) => d.deviceId === deviceId);
-    return device?.features?.includes("file-upload-8m") ? MAX_BYTES : 180 * 1024;
+    const features = ((await core()?.devices.list()) ?? []).find((d) => d.deviceId === deviceId)?.features ?? [];
+    return features.includes("file-upload-100m") ? MAX_UPLOAD_FILE_BYTES : features.includes("file-upload-8m") ? PART_BYTES : 180 * 1024;
+  }
+
+  /** The upload is still for the conversation, login and computer it started with. */
+  async function verifyTarget(http: HttpContext, session: AdminSession, scope: ChannelContext, deviceId?: string) {
+    const active = await current();
+    if (auth.sessionFromCookie(http.get("cookie")) !== session) throw Error("login_required");
+    if (key(active) !== key(scope) || (deviceId !== undefined && core()?.devices.workspaceDevice(scope) !== deviceId)) throw Error("upload_target_changed");
+  }
+
+  async function writeOnComputer(deviceId: string, scope: ChannelContext, input: { path: string; data: string; append?: true }) {
+    const devices = core()?.devices;
+    if (!devices) throw Error("upload_computer_unavailable");
+    const result = await devices.invoke(
+      deviceId,
+      {
+        scope,
+        actors: scope.type === "direct" ? [{ platform: scope.platform, userId: scope.userId }] : [],
+        operationId: newId(),
+        capability: "workspace.files",
+        method: "write",
+        input,
+        expiresAt: ctx.clock.now() + 30_000,
+      },
+      AbortSignal.timeout(30_000),
+    );
+    if (result.status !== "succeeded") throw Error("upload_not_confirmed");
+  }
+
+  function fail(http: HttpContext, error: unknown) {
+    http.status = 400;
+    const code = error instanceof Error ? error.message : "";
+    http.body = { message: UPLOAD_ERRORS.includes(code) ? code : "upload_failed" };
   }
   /** Images can always be sent; `files` says whether a computer takes other files, up to `maxBytes`. */
   ctx.server.get("/yesimbot/api/v1/chat/uploads", async (http) => {
@@ -63,7 +127,7 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
       const deviceId = await connected(await current());
       http.body = { available, files: available, maxBytes: await uploadLimit(deviceId), imageMaxBytes: IMAGE_MAX_BYTES };
     } catch {
-      http.body = { available, files: false, maxBytes: MAX_BYTES, imageMaxBytes: IMAGE_MAX_BYTES };
+      http.body = { available, files: false, maxBytes: PART_BYTES, imageMaxBytes: IMAGE_MAX_BYTES };
     }
   });
   ctx.server.post("/yesimbot/api/v1/chat/uploads", async (http) => {
@@ -71,7 +135,7 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
     const session = auth.sessionFromCookie(http.get("cookie"));
     try {
       prune();
-      if (uploads.size >= 64) throw Error("upload_limit");
+      if (uploads.size + partials.size >= 64) throw Error("upload_limit");
       if (!session) throw Error("login_required");
       const scope = { ...(await current()) },
         scopeKey = key(scope);
@@ -81,66 +145,71 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
         (error: unknown) => ({ deviceId: undefined, error: error instanceof Error ? error.message : "upload_computer_unavailable" }),
       );
       const fileLimit = computer.deviceId ? await uploadLimit(computer.deviceId) : 0;
-      const verifyTarget = async (deviceId?: string) => {
-        const active = await current();
-        if (auth.sessionFromCookie(http.get("cookie")) !== session) throw Error("login_required");
-        if (key(active) !== scopeKey || (deviceId !== undefined && core()?.devices.workspaceDevice(scope) !== deviceId)) throw Error("upload_target_changed");
-      };
       const type = http.get("content-type").split(";", 1)[0].trim().toLowerCase();
-      let originalName: string, bytes: Buffer;
+      let originalName: string, bytes: Buffer, size: number | undefined;
       if (type === "application/octet-stream") {
         originalName = uploadName(http.query.name);
-        bytes = await readRaw(http, Math.max(IMAGE_MAX_BYTES, fileLimit));
+        size = http.query.size === undefined ? undefined : uploadSize(http.query.size);
+        bytes = await readRaw(http, Math.max(IMAGE_MAX_BYTES, Math.min(fileLimit, PART_BYTES)));
         if (!bytes.length) throw Error("invalid_upload");
       } else {
         if (type !== "application/json") throw Error("invalid_upload");
         const body = (await readAdminLoginBody(http, 12 * 1024 * 1024)) as Record<string, unknown>;
         originalName = uploadName(body?.name);
-        if (typeof body.data !== "string" || body.data.length > Math.ceil(MAX_BYTES / 3) * 4) throw Error("invalid_upload");
+        if (typeof body.data !== "string" || body.data.length > Math.ceil(PART_BYTES / 3) * 4) throw Error("invalid_upload");
         bytes = Buffer.from(body.data, "base64");
-        if (!bytes.length || bytes.length > MAX_BYTES || bytes.toString("base64") !== body.data) throw Error("invalid_upload");
+        if (!bytes.length || bytes.length > PART_BYTES || bytes.toString("base64") !== body.data) throw Error("invalid_upload");
       }
       const image = !!detectImageType(bytes);
+      const id = newId();
+      const name = [...originalName].map((char) => (/[<>:"|?*\\/]/.test(char) || isControl(char) ? "_" : char)).join("");
+      const path = `${id}-${name.replace(/[. ]+$/, "_")}`;
+      if (size !== undefined && size !== bytes.length) {
+        // The first part of a larger file: every part but the last is exactly one part, and all of it goes to the computer.
+        if (size < bytes.length || bytes.length !== PART_BYTES) throw Error("invalid_upload");
+        if (!computer.deviceId) throw Error(computer.error);
+        if (size > fileLimit) throw Error("upload_client_limit");
+        await verifyTarget(http, session, scope, computer.deviceId);
+        await writeOnComputer(computer.deviceId, scope, { path, data: bytes.toString("base64") });
+        await verifyTarget(http, session, scope, computer.deviceId);
+        const kind = image ? "image" : "file";
+        partials.set(id, {
+          name,
+          kind,
+          path,
+          deviceId: computer.deviceId,
+          scope,
+          session,
+          size,
+          received: bytes.length,
+          busy: false,
+          expires: ctx.clock.now() + PART_WAIT_MS,
+        });
+        http.body = { id, received: bytes.length };
+        return;
+      }
       // A larger image goes only to the computer, like any other file.
       const shown = image && bytes.length <= IMAGE_MAX_BYTES;
       if (!shown) {
         if (!computer.deviceId) throw Error(computer.error);
         if (bytes.length > fileLimit) throw Error("upload_client_limit");
       }
-      await verifyTarget(shown ? undefined : computer.deviceId);
-      const id = newId();
-      const name = [...originalName].map((char) => (/[<>:"|?*\\/]/.test(char) || isControl(char) ? "_" : char)).join("");
+      await verifyTarget(http, session, scope, shown ? undefined : computer.deviceId);
       const resource = core()?.resource;
       if (shown && !resource) throw Error("upload_computer_unavailable");
       const asset = shown ? await (await resource!.get(scope)).assets.put(bytes) : undefined;
       let copy: { uri: string; deviceId: string } | undefined;
       if (computer.deviceId && bytes.length <= fileLimit) {
         try {
-          const path = `${id}-${name.replace(/[. ]+$/, "_")}`;
-          const devices = core()?.devices;
-          if (!devices) throw Error("upload_computer_unavailable");
-          const result = await devices.invoke(
-            computer.deviceId,
-            {
-              scope,
-              actors: scope.type === "direct" ? [{ platform: scope.platform, userId: scope.userId }] : [],
-              operationId: id,
-              capability: "workspace.files",
-              method: "write",
-              input: { path, data: bytes.toString("base64") },
-              expiresAt: ctx.clock.now() + 30_000,
-            },
-            AbortSignal.timeout(30_000),
-          );
-          if (result.status !== "succeeded") throw Error("upload_not_confirmed");
-          await verifyTarget(computer.deviceId);
+          await writeOnComputer(computer.deviceId, scope, { path, data: bytes.toString("base64") });
+          await verifyTarget(http, session, scope, computer.deviceId);
           copy = { uri: `workspace:///${path}`, deviceId: computer.deviceId };
         } catch (error) {
           // The image itself is already in the conversation; only its copy on the computer is missing.
           if (!asset) throw error;
         }
       }
-      await verifyTarget();
+      await verifyTarget(http, session, scope);
       const file: Upload = {
         id,
         name,
@@ -153,22 +222,46 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
       uploads.set(id, file);
       http.body = { id, name, kind: file.kind };
     } catch (error) {
-      http.status = 400;
-      const code = error instanceof Error ? error.message : "";
-      http.body = {
-        message: [
-          "upload_client_limit",
-          "upload_computer_required",
-          "upload_computer_unavailable",
-          "invalid_upload",
-          "upload_limit",
-          "upload_target_changed",
-          "upload_not_confirmed",
-          "login_required",
-        ].includes(code)
-          ? code
-          : "upload_failed",
-      };
+      fail(http, error);
+    }
+  });
+  /** The next part of a file sent in parts; the last one makes it an upload a message can carry. Any failure ends it. */
+  ctx.server.post("/yesimbot/api/v1/chat/uploads/:id", async (http) => {
+    if (!authorizeOwner(http, auth, true)) return;
+    try {
+      prune();
+      const id = http.params.id,
+        partial = partials.get(id);
+      if (!partial || partial.busy) throw Error("upload_expired");
+      partial.busy = true;
+      try {
+        if (auth.sessionFromCookie(http.get("cookie")) !== partial.session) throw Error("login_required");
+        if (http.get("content-type").split(";", 1)[0].trim().toLowerCase() !== "application/octet-stream" || Number(http.query.offset) !== partial.received)
+          throw Error("invalid_upload");
+        const bytes = await readRaw(http, Math.min(PART_BYTES, partial.size - partial.received));
+        const received = partial.received + bytes.length;
+        if (!bytes.length || (received < partial.size && bytes.length !== PART_BYTES)) throw Error("invalid_upload");
+        await verifyTarget(http, partial.session, partial.scope, partial.deviceId);
+        await writeOnComputer(partial.deviceId, partial.scope, { path: partial.path, data: bytes.toString("base64"), append: true });
+        await verifyTarget(http, partial.session, partial.scope, partial.deviceId);
+        partial.received = received;
+        partial.expires = ctx.clock.now() + PART_WAIT_MS;
+      } catch (error) {
+        partials.delete(id);
+        throw error;
+      } finally {
+        partial.busy = false;
+      }
+      if (partial.received < partial.size) {
+        http.body = { id, received: partial.received };
+        return;
+      }
+      partials.delete(id);
+      const { name, kind, path, deviceId, scope } = partial;
+      uploads.set(id, { id, name, kind, uri: `workspace:///${path}`, deviceId, scope: key(scope), expires: ctx.clock.now() + 60 * 60_000 });
+      http.body = { id, name, kind };
+    } catch (error) {
+      fail(http, error);
     }
   });
   return {
@@ -251,6 +344,12 @@ export async function readRaw(http: HttpContext, limit: number): Promise<Buffer>
       if (req.closed) cleanup();
     }
   });
+}
+
+function uploadSize(value: unknown): number {
+  const size = typeof value === "string" && /^[1-9][0-9]{0,9}$/.test(value) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(size)) throw Error("invalid_upload");
+  return size;
 }
 
 function uploadName(value: unknown): string {

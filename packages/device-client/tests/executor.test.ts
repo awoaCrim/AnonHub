@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -257,6 +257,35 @@ it("never journals a screen-view read, yet keeps policy, cancellation and ID-con
   executors.push(denied);
   expect(await denied.execute(view())).toEqual({ status: "rejected", code: "policy_denied" });
   expect(execute).toHaveBeenCalledTimes(3);
+});
+
+it("appends an upload's later parts to the file its first part created, up to 100 MiB, never through a link", async () => {
+  const root = await temp(),
+    files = new LocalFilesDriver(root),
+    signal = new AbortController().signal;
+  const write = (path: string, data: string, extra: Record<string, unknown> = {}) =>
+    files.methods.write!.execute(
+      invocation({ capability: "workspace.files", method: "write", input: { path, data: Buffer.from(data).toString("base64"), ...extra } }),
+      signal,
+    );
+  expect(await write("upload.bin", "one,")).toMatchObject({ status: "succeeded" });
+  expect(await write("upload.bin", "two", { append: true })).toEqual({ status: "succeeded", output: { bytes: 3 } });
+  const directory = createHash("sha256")
+    .update(workspaceOwnerKey({ kind: "conversation", conversation: invocation().conversation }))
+    .digest("hex");
+  expect(await readFile(join(root, directory, "upload.bin"), "utf8")).toBe("one,two");
+  expect(await write("missing.bin", "x", { append: true })).toEqual({ status: "failed", code: "file_not_found" });
+  expect(await write("upload.bin", "x", { append: true, expectedSha256: null })).toEqual({ status: "rejected", code: "invalid_file_input" });
+  expect(await write("upload.bin", "x", { append: false })).toEqual({ status: "rejected", code: "invalid_file_input" });
+  // A file already at the limit takes no more.
+  await truncate(join(root, directory, "upload.bin"), 100 * 1024 * 1024 - 1);
+  expect(await write("upload.bin", "xy", { append: true })).toEqual({ status: "rejected", code: "file_too_large" });
+  expect(await write("upload.bin", "x", { append: true })).toEqual({ status: "succeeded", output: { bytes: 1 } });
+  // A second name for the file is refused, like a replace.
+  await writeFile(join(root, directory, "shared.bin"), "a");
+  await link(join(root, directory, "shared.bin"), join(root, "elsewhere.bin"));
+  await expect(write("shared.bin", "b", { append: true })).rejects.toThrow("workspace_link_denied");
+  expect(await readFile(join(root, "elsewhere.bin"), "utf8")).toBe("a");
 });
 
 it("writes the advertised 8 MiB upload limit without a regex stack overflow", async () => {
