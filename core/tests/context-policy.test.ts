@@ -6,6 +6,7 @@ import {
   contextCandidates,
   contextPressure,
   contextThresholds,
+  contextTiersToSend,
   selectContextTiers,
   DEFAULT_CONTEXT_THRESHOLDS,
   MIN_CONTEXT_TRIGGER_TOKENS,
@@ -98,5 +99,20 @@ describe("Magic context policy", () => {
     const pressured = selectContextTiers(regions, 0, 1);
     expect([...pressured.values()].every((tier) => tier === null)).toBe(true);
     expect(regions[0]!.data.tiers.P1).toHaveLength(1000);
+  });
+
+  it("sends the same tiers again while they still fit, so a recalibrated estimate does not reshuffle the request start", () => {
+    const regions = Array.from({ length: 40 }, (_, index) => ({
+      id: String(index),
+      data: { importance: 0.5, tiers: { P1: "a".repeat(1000), P2: "b".repeat(500), P3: "c".repeat(200), P4: "d".repeat(50) } },
+    }));
+    const sent = selectContextTiers(regions, 6000, 1);
+    // A fresh choice at a slightly different multiplier would differ.
+    expect(selectContextTiers(regions, 6000, 1.1)).not.toEqual(sent);
+    expect(contextTiersToSend(regions, sent, 6000, 100000, 1.1)).toBe(sent);
+    // Chosen again once they run well over the allowance, or past the room left in the request.
+    expect(contextTiersToSend(regions, sent, 6000, 100000, 2)).toEqual(selectContextTiers(regions, 6000, 2));
+    expect(contextTiersToSend(regions, sent, 6000, 1000, 1)).not.toBe(sent);
+    expect(contextTiersToSend(regions, undefined, 6000, 100000, 1)).toEqual(sent);
   });
 });

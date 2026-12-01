@@ -13,6 +13,9 @@ export const CONTEXT_SAFETY_WAIT_MS = 60_000;
 
 export const CONTEXT_REGION_SOURCE_BYTES = 48_000;
 
+/** How far the summaries last sent may run over their allowance before they are chosen again (`contextTiersToSend`). */
+export const CONTEXT_SUMMARY_SLACK = 1.25;
+
 export const DEFAULT_CONTEXT_THRESHOLDS: ContextThresholds = { trigger: CONTEXT_TRIGGER_TOKENS, target: CONTEXT_TARGET_TOKENS };
 
 const tiers: readonly ContextTier[] = ["P1", "P2", "P3", "P4"];
@@ -113,10 +116,33 @@ export function contextCandidates(
   return batches;
 }
 
+/**
+ * The tiers to send for these regions: the ones sent last time while they still fit (within `CONTEXT_SUMMARY_SLACK` of
+ * the allowance and under `room`), else a fresh choice. The estimate is recalibrated after every response, so choosing
+ * afresh each step reshuffled the summaries; they sit at the start of the request, and any change there cost the
+ * provider's prompt cache for the whole request (seen in production, 2026-12-01).
+ */
+export function contextTiersToSend(
+  regions: readonly TierRegion[],
+  previous: ReadonlyMap<string, ContextTier | null> | undefined,
+  allowance: number,
+  room: number,
+  multiplier: number,
+): ReadonlyMap<string, ContextTier | null> {
+  if (previous) {
+    const cost = regions.reduce((sum, region) => {
+      const tier = previous.get(region.id);
+      return sum + (tier ? tierCost(region, tier, multiplier) : 0);
+    }, 0);
+    if (cost <= allowance * CONTEXT_SUMMARY_SLACK && cost <= room) return previous;
+  }
+  return selectContextTiers(regions, allowance, multiplier);
+}
+
 /** Age counts newer partitions, never wall-clock time. Pressure applies only to summaries. */
 export function selectContextTiers(regions: readonly TierRegion[], budget: number, multiplier: number): Map<string, ContextTier | null> {
   const selected = new Map<string, ContextTier | null>();
-  const cost = (region: TierRegion, tier: ContextTier) => (Buffer.byteLength(region.data.tiers[tier], "utf8") + 256) * multiplier;
+  const cost = (region: TierRegion, tier: ContextTier) => tierCost(region, tier, multiplier);
   for (const [index, region] of regions.entries()) {
     const age = regions.length - index - 1;
     const decay = Math.floor(Math.log2(age + 1) / (1 + 2 * region.data.importance));
@@ -139,4 +165,8 @@ export function selectContextTiers(regions: readonly TierRegion[], budget: numbe
     }
   }
   return selected;
+}
+
+function tierCost(region: TierRegion, tier: ContextTier, multiplier: number): number {
+  return (Buffer.byteLength(region.data.tiers[tier], "utf8") + 256) * multiplier;
 }

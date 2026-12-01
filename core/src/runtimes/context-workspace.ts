@@ -20,7 +20,15 @@ import type { Conversation } from "../conversations/index.js";
 import { replyHistoryContent, resolveReplyHistory } from "../conversations/reply-receipt.js";
 import { estimateContextBase, estimateContextMessage, estimateContextValue, requestUnits, resolveContextBudget, type ContextBudget } from "./context-budget.js";
 import { contextCostTokens, measureContextMessages, UNMEASURED_TOOL_TOKEN_RATIO, type ContextCost } from "./context-estimator.js";
-import { contextCandidates, contextPressure, contextThresholds, selectContextTiers, CONTEXT_SAFETY_WAIT_MS, type ContextThresholds } from "./context-policy.js";
+import {
+  contextCandidates,
+  contextPressure,
+  contextThresholds,
+  contextTiersToSend,
+  CONTEXT_SAFETY_WAIT_MS,
+  type ContextThresholds,
+  type ContextTier,
+} from "./context-policy.js";
 import { RUNTIME_ERRORS } from "./errors.js";
 import type { RegionReviewRequest } from "./region-review.js";
 
@@ -156,6 +164,8 @@ export class ContextWorkspace {
   private usageSample: string | undefined;
   private consumedSample: string | undefined;
   private regions: readonly ContextRegionEntry[] = [];
+  /** The tiers of the summaries last sent and the regions they were for, kept while they still fit (`contextTiersToSend`). */
+  private sentTiers: { readonly regions: string; readonly tiers: ReadonlyMap<string, ContextTier | null> } | undefined;
   /** The request just admitted, until its step reports back. */
   private sentRequest: { readonly turnId: string; readonly step: number; readonly generation: number; readonly request: RegionReviewRequest } | undefined;
   /** The latest main request whose step returned: its prefix is what the provider has cached. */
@@ -335,7 +345,7 @@ export class ContextWorkspace {
     const retained = context.messages.filter((_, index) => !removed.has(index));
     const measured = measureContextMessages(retained, this.measuredToolResults);
     const retainedCost = { bytes: base + measured.bytes, unmeasuredToolBytes: measured.unmeasuredToolBytes };
-    const { summaries, tiers } = this.summaryView(
+    const { summaries, tiers, sent } = this.summaryView(
       this.regions,
       this.protectedIds,
       new Set(this.reductions.keys()),
@@ -343,6 +353,7 @@ export class ContextWorkspace {
       this.budget.inputTokens,
       this.multiplier,
     );
+    this.sentTiers = sent;
     for (const region of this.regions) {
       if (this.reductions.has(region.id) && !region.data.sourceEntryIds.some((id) => this.protectedIds.has(id))) this.reductions.set(region.id, "applied");
     }
@@ -375,7 +386,10 @@ export class ContextWorkspace {
     const target = contextPressure(undefined, 0, inputBudget, this.thresholds).target;
     const retainedTokens = contextCostTokens(retainedCost, multiplier);
     const allowance = Math.min(target * 0.2, Math.max(0, inputBudget - Math.ceil(retainedTokens)));
-    const tiers = selectContextTiers(regions, allowance, multiplier);
+    // The same regions keep the tiers last sent while those still fit, so the start of the request stays the same.
+    const key = JSON.stringify(regions.map((region) => [region.id, region.data.sourceFingerprint]));
+    const previous = this.sentTiers?.regions === key ? this.sentTiers.tiers : undefined;
+    const tiers = contextTiersToSend(regions, previous, allowance, inputBudget - retainedTokens, multiplier);
     const summaries: { region: ContextRegionEntry; message: ModelMessage }[] = [];
     for (const region of regions) {
       if (region.data.sourceEntryIds.some((id) => protectedIds.has(id)) || reducedIds.has(region.id)) continue;
@@ -396,7 +410,7 @@ export class ContextWorkspace {
     let tokens = retainedTokens + summaries.reduce((sum, { message }) => sum + estimateContextMessage(message) * multiplier, 0);
     // Count escaped wrappers and provisional tool costs, just as the actual request does.
     while (summaries.length && Math.ceil(tokens) > inputBudget) tokens -= estimateContextMessage(summaries.shift()!.message) * multiplier;
-    return { summaries, tiers, estimate: Math.ceil(tokens) };
+    return { summaries, tiers, estimate: Math.ceil(tokens), sent: { regions: key, tiers } };
   }
 
   private historianPlan(unsafe: boolean, estimate: number): HistorianPlan | undefined {
@@ -949,6 +963,7 @@ export class ContextWorkspace {
     this.candidateBaseTokens = 0;
     this.consumedSample = undefined;
     this.regions = [];
+    this.sentTiers = undefined;
     this.attempted.clear();
     this.reductions.clear();
     this.expanded.clear();
