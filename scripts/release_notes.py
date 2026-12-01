@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes the notes of a release from the commits since the previous v* tag.
 
-The commit types pick the groups (feat 新功能, fix 修复, anything else 改进); a model rewrites each commit as one line a
+The commit types pick the groups (feat 新功能, fix 修复, anything else 改进) and leave out repository maintenance
+(ci, test, docs, build, chore, style); a model rewrites each commit as one line a
 user can follow when RELEASE_NOTES_BASE_URL, RELEASE_NOTES_API_KEY and RELEASE_NOTES_MODEL are set (an OpenAI
 chat-completions endpoint). Without them, or when the model fails or answers in another shape, each line is the
 commit's own summary, so a release never waits on the model.
@@ -18,6 +19,8 @@ from typing import Dict, List, Mapping, Optional, Tuple
 
 TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 GROUPS = ("新功能", "改进", "修复")
+# Repository maintenance a user never notices; the model was told to blank these and once did not (v0.1.2).
+MAINTENANCE = frozenset({"ci", "test", "docs", "build", "chore", "style"})
 SUBJECT = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?!?:\s*(?P<summary>.+)$")
 # A commit body ends with how it was checked (验证…, 未做…); the notes are about the change alone.
 CHECKS = re.compile(r"^(验证|未做)", re.M)
@@ -110,9 +113,9 @@ def ask_model(base_url: str, api_key: str, model: str, found: List[Commit]) -> s
 def notes(tag: str, env: Mapping[str, str]) -> str:
     if not TAG.match(tag):
         raise SystemExit(f"not a release tag: {tag}")
-    found = commits(tag, previous_tag(tag))
+    found = [commit for commit in commits(tag, previous_tag(tag)) if kind_and_summary(commit[0])[0] not in MAINTENANCE]
     if not found:
-        raise SystemExit(f"no commits in {tag}")
+        raise SystemExit(f"no user-facing commits in {tag}")
     settings = [env.get(name, "") for name in ("RELEASE_NOTES_BASE_URL", "RELEASE_NOTES_API_KEY", "RELEASE_NOTES_MODEL")]
     if not all(settings):
         print("::warning::no model configured; the notes list the commit subjects", file=sys.stderr)

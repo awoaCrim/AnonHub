@@ -55,16 +55,31 @@ class Repository(unittest.TestCase):
         )
         self.assertEqual(release_notes.commits("v0.1.1", None), [("初始提交", "")])
 
-    def test_without_a_model_the_subjects_are_grouped_by_type(self):
+    def test_without_a_model_the_subjects_are_grouped_by_type_and_maintenance_is_left_out(self):
         self.commit("初始提交")
         self.git("tag", "v0.1.1")
-        for message in ("fix(onebot): QQ 掉线后自动登回", "feat(core): 后台任务可以同时进行", "ci(release): 推标签自动发版", "feat: 浏览器可以拖拽"):
+        for message in (
+            "fix(onebot): QQ 掉线后自动登回",
+            "feat(core): 后台任务可以同时进行",
+            "ci(release): 推标签自动发版",
+            "refactor(memorizer): 记忆工具说明更短",
+            "test: 放宽超时",
+            "feat: 浏览器可以拖拽",
+        ):
             self.commit(message)
         self.git("tag", "v0.1.2")
         with mock.patch.object(release_notes, "ask_model") as ask:
             text = release_notes.notes("v0.1.2", {})
         ask.assert_not_called()
-        self.assertEqual(text, "## 新功能\n- 后台任务可以同时进行\n- 浏览器可以拖拽\n\n## 改进\n- 推标签自动发版\n\n## 修复\n- QQ 掉线后自动登回\n")
+        self.assertEqual(text, "## 新功能\n- 后台任务可以同时进行\n- 浏览器可以拖拽\n\n## 改进\n- 记忆工具说明更短\n\n## 修复\n- QQ 掉线后自动登回\n")
+
+    def test_a_release_of_maintenance_alone_is_refused(self):
+        self.commit("初始提交")
+        self.git("tag", "v0.1.1")
+        self.commit("ci(release): 推标签自动发版")
+        self.git("tag", "v0.1.2")
+        with self.assertRaises(SystemExit):
+            release_notes.notes("v0.1.2", {})
 
     def test_the_model_rewrites_each_commit_and_a_failure_or_a_wrong_shape_falls_back(self):
         self.commit("初始提交")
@@ -73,15 +88,15 @@ class Repository(unittest.TestCase):
         self.commit("ci(release): 推标签自动发版")
         self.commit("fix(onebot): QQ 掉线后自动登回")
         self.git("tag", "v0.1.2")
-        written = '```json\n["后台任务最多 4 个同时进行。", "", "- QQ 掉线后会自己登回来。"]\n```'
+        written = '```json\n["后台任务最多 4 个同时进行。", "- QQ 掉线后会自己登回来。"]\n```'
         with mock.patch.object(release_notes, "ask_model", return_value=written) as ask:
             self.assertEqual(release_notes.notes("v0.1.2", MODEL), "## 新功能\n- 后台任务最多 4 个同时进行。\n\n## 修复\n- QQ 掉线后会自己登回来。\n")
         self.assertEqual(ask.call_args.args[:3], ("https://models.example/v1/", "k", "m"))
-        self.assertEqual([subject for subject, _ in ask.call_args.args[3]], ["feat(core): 后台任务可以同时进行", "ci(release): 推标签自动发版", "fix(onebot): QQ 掉线后自动登回"])
-        fallback = "## 新功能\n- 后台任务可以同时进行\n\n## 改进\n- 推标签自动发版\n\n## 修复\n- QQ 掉线后自动登回\n"
+        self.assertEqual([subject for subject, _ in ask.call_args.args[3]], ["feat(core): 后台任务可以同时进行", "fix(onebot): QQ 掉线后自动登回"])
+        fallback = "## 新功能\n- 后台任务可以同时进行\n\n## 修复\n- QQ 掉线后自动登回\n"
         with mock.patch.object(release_notes, "ask_model", side_effect=TimeoutError()):
             self.assertEqual(release_notes.notes("v0.1.2", MODEL), fallback)
-        for answer in ('["只有一条"]', "## 新功能\n- 很多", '["", "", ""]', '[1, 2, 3]'):
+        for answer in ('["只有一条"]', "## 新功能\n- 很多", '["", ""]', '[1, 2]'):
             with mock.patch.object(release_notes, "ask_model", return_value=answer):
                 self.assertEqual(release_notes.notes("v0.1.2", MODEL), fallback, answer)
 
