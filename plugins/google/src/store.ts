@@ -40,6 +40,7 @@ type State = z.infer<typeof stateSchema>;
 /** One store per runtime. Only encrypted tokens reach disk; the private key is kept in its own 0600 file. */
 export class GoogleStore {
   private tail = Promise.resolve();
+  private readonly listeners = new Set<() => void>();
   private constructor(
     private readonly dir: string,
     private readonly key: Buffer,
@@ -89,6 +90,12 @@ export class GoogleStore {
     return structuredClone(this.state);
   }
 
+  /** Called after every saved change; returns the unsubscribe. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
   async change<T>(update: (draft: State) => T): Promise<T> {
     let result!: T;
     const task = this.tail.then(async () => {
@@ -105,6 +112,7 @@ export class GoogleStore {
     });
     this.tail = task.catch(() => {});
     await task;
+    for (const listener of this.listeners) listener();
     return result;
   }
 }

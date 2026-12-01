@@ -20,17 +20,31 @@ export const extension = defineExtension({
     const manager = new GoogleManager(store, shared ? sharedAppReader() : config, ctx.clock, shared);
     let stopped = false;
     ctx.provide("yesimbotGoogle", manager);
-    const unregister = ctx.core.agent.use({
+    const plugin: Parameters<typeof ctx.core.agent.use>[0] = {
       id: GOOGLE_PLUGIN_ID,
       async setup(scope, bot) {
         if (stopped) return null;
         return googlePlugin(manager, await ctx.core.identity.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId }));
       },
-    });
+    };
+    // The tools come with the first connected account and go with the last: without one they only take room in every
+    // prompt. Registering or dropping the plugin makes each conversation pick up the change on its next turn.
+    let unregister: (() => void) | undefined;
+    const sync = () => {
+      const connected = !stopped && store.snapshot().accounts.length > 0;
+      if (connected && !unregister) unregister = ctx.core.agent.use(plugin);
+      else if (!connected && unregister) {
+        unregister();
+        unregister = undefined;
+      }
+    };
+    const unwatch = store.onChange(sync);
+    sync();
     return () => {
       stopped = true;
+      unwatch();
       manager.close();
-      unregister();
+      sync();
     };
   },
 });
