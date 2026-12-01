@@ -182,6 +182,35 @@ it("sends a message that is one <file> or <img> as that file, under its own name
   expect(String((image as ImagePart).src)).toMatch(/^data:image\/png;base64,/);
   expect(f.delivered).toHaveBeenCalledTimes(3);
 });
+it("sends a computer file too large to copy as a link to it, and refuses one past 100 MB or a large image", async () => {
+  const f = await fixture([
+    say('<file src="workspace:///out/合同.pdf"/>'),
+    say('<file src="workspace:///huge.bin"/>'),
+    say('<img src="workspace:///big.png"/>'),
+    finish,
+  ]);
+  const located: string[] = [];
+  f.channel.resources.use({
+    scheme: "workspace",
+    prompt: "workspace",
+    setup: async () => {
+      throw Object.assign(new Error("too large"), { name: "AppError", code: "resource_too_large" });
+    },
+    locate: async (_resources, uri) => {
+      located.push(uri.pathname);
+      if (uri.pathname === "/huge.bin") throw Object.assign(new Error("too large"), { name: "AppError", code: "resource_too_large" });
+      return { size: 6 * 1024 * 1024, filename: "合同.pdf" };
+    },
+  });
+  await f.run();
+  expect(located.map(decodeURIComponent)).toEqual(["/out/合同.pdf", "/huge.bin"]);
+  expect(f.createMessage.mock.calls.map((call) => call[1])).toEqual([
+    [{ type: "workspace-file", uri: "workspace:///out/合同.pdf", title: "合同.pdf", kind: "file" }],
+  ]);
+  const results = JSON.stringify(f.requests.slice(2).map((request) => request.prompt));
+  expect(results).toContain("文件超过 100 MB");
+  expect(results).toContain("文件超过 5 MB");
+});
 it("keeps an element inside Markdown literal, and stops at a file it cannot read", async () => {
   const inline = '看这张图 <img src="workspace:///a.png"/> 就懂了';
   const f = await fixture([say(inline, '<file src="workspace:///missing.pdf"/>', "这条不会发"), finish]);

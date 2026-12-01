@@ -8,7 +8,7 @@ import { listChannelSessions, readConversationDetail, type ChannelManifest, type
 import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
 import type { ChatAttachment, ChatConversation, ChatMessage, ChatSendRequest, ChatSnapshot } from "../shared/chat.js";
-import { assetUrl, computerFileUrl, installChatAttachments, uploadPath } from "./chat-attachments.js";
+import { assetUrl, computerFileUrl, computerPath, installChatAttachments } from "./chat-attachments.js";
 import { webConversationContext, type ProjectedChat, type WebChatTransport } from "./chat-bot.js";
 import { ChatConversations, type StoredConversation } from "./chat-conversations.js";
 import { sentByUser, webReactionPlugin } from "./chat-reactions.js";
@@ -313,8 +313,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
         kind: file.kind,
         ...(file.asset
           ? { url: assetUrl(conversation, file.asset, file.name) }
-          : uploadPath(file.uri)
-            ? { url: computerFileUrl(conversation, uploadPath(file.uri)!, file.name) }
+          : computerPath(file.uri)
+            ? { url: computerFileUrl(conversation, computerPath(file.uri)!, file.name) }
             : {}),
       })),
     };
@@ -468,7 +468,7 @@ function chatContent(
   const copies: ChatAttachment[] = content.attachments
     .filter((item) => !(item.uri && item.kind === "image" && images.has(item.name)))
     .map((item) => {
-      const path = uploadPath(item.uri);
+      const path = computerPath(item.uri);
       return { kind: item.kind, name: item.name, ...(path ? { url: computerFileUrl(conversation, path, item.name) } : {}) };
     });
   const words = content.text.replace(/\[(?:图片|文件)：[^\]\n]*?asset:\/\/([a-f0-9]{32})\]/g, (mark, id: string) => (shown.has(id) ? "" : mark));

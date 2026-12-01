@@ -1,4 +1,4 @@
-import { MAX_UPLOAD_FILE_BYTES } from "@yesimbot/contracts";
+import { MAX_FILE_TRANSFER_BYTES } from "@yesimbot/contracts";
 import { detectImageType, newId } from "@yesimbot/foundation";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
@@ -84,7 +84,7 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
 
   async function uploadLimit(deviceId: string) {
     const features = ((await core()?.devices.list()) ?? []).find((d) => d.deviceId === deviceId)?.features ?? [];
-    return features.includes("file-upload-100m") ? MAX_UPLOAD_FILE_BYTES : features.includes("file-upload-8m") ? PART_BYTES : 180 * 1024;
+    return features.includes("file-upload-100m") ? MAX_FILE_TRANSFER_BYTES : features.includes("file-upload-8m") ? PART_BYTES : 180 * 1024;
   }
 
   /** The upload is still for the conversation, login and computer it started with. */

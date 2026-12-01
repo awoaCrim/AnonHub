@@ -3,6 +3,7 @@ import { WEB_CHAT, webChatConversation, webChatUser } from "@yesimbot/contracts/
 import { AppError, detectImageType, newId, type Clock } from "@yesimbot/foundation";
 import { CHANNEL_TYPE, parseMarkupParts, type ChannelContext, type CoreService, type WebChatAccount } from "koishi-plugin-yesimbot/kernel";
 
+import { computerPath } from "./chat-attachments.js";
 import { WEB_CHAT_TRANSPORT, webConversationContext, type ProjectedAttachment, type ProjectedChat, type WebChatTransport } from "./chat-bot.js";
 
 /** A Satori-shaped element, as `partsFromElements` reads it. */
@@ -137,11 +138,13 @@ export class WebChat implements WebChatTransport, WebChatAccount {
       (resources) => resources.assets,
       () => undefined,
     );
-    // Only what Core already read for this send (a data: URL) is kept, in the conversation's own assets.
-    // A remote, file or other URL is never fetched, recorded or shown.
+    // What Core already read for this send (a data: URL) is kept in the conversation's own assets; a file Core found
+    // too large to copy stays on the computer, linked by its workspace URI. A remote, file or other URL is never
+    // fetched, recorded or shown.
     const attachments = await Promise.all(
       projected.attachments.map(async (item) => {
         const type = item.kind === "image" ? "img" : "file";
+        if (computerPath(item.uri)) return element("web-file", { uri: item.uri, title: item.name, kind: item.kind });
         const bytes = dataUrlBytes(item.src);
         if (!bytes || !assets || (item.kind === "image" && !detectImageType(bytes))) return element(type, { title: item.name });
         return assets.put(bytes).then(

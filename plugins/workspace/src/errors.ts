@@ -34,6 +34,7 @@ export const WORKSPACE_ERRORS = defineErrors({
   workspace_desktop_user_controlled: { model: "用户正在接管这台电脑，没有执行。不要重试或绕过，等用户交还。", user: "你正在接管这台电脑。", status: 409 },
   workspace_desktop_screenshot_invalid: { model: "桌面返回的截图格式不对。", user: "桌面返回的截图格式不对。", status: 502 },
   workspace_device_file_unavailable: { model: "设备上的文件读取失败。", user: "设备上的文件读取失败。", status: 502 },
+  workspace_device_file_not_found: { model: "设备上找不到这个文件。", user: "设备上找不到这个文件。", status: 404 },
   workspace_device_file_too_large: { model: "设备上的文件超过读取上限。", user: "设备上的文件超过读取上限。", status: 413 },
   workspace_device_file_invalid: { model: "设备返回的文件内容格式不对。", user: "设备返回的文件内容格式不对。", status: 502 },
   workspace_git_method_not_allowed: { model: "git 只允许 GET、HEAD 和 POST 请求。", user: "git 只允许 GET、HEAD 和 POST 请求。", status: 400 },

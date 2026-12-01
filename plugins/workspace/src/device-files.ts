@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import type { DeviceView, OperationResult } from "@yesimbot/contracts";
+import { MAX_FILE_TRANSFER_BYTES, type DeviceView, type OperationResult } from "@yesimbot/contracts";
 import { AppError, contentHash, decodeBase64, newId, systemClock, type Clock } from "@yesimbot/foundation";
 import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
@@ -25,6 +25,9 @@ const READ_FILE_SCHEMA = z.strictObject({
 const WRITE_FILE_SCHEMA = z.strictObject({ path: z.string().max(4096), content: z.string().max(128 * 1024) });
 
 const PATH_DESCRIPTION = "path：会话目录里的相对路径，或电脑主人在客户端设置里开放的项目目录下的绝对路径（其他位置不能用文件工具访问，只能用命令行）。";
+
+/** Who asks (trusted current-turn senders), until when, and how to stop a device read. */
+type DeviceReadOptions = { actorIds?: readonly string[]; signal: AbortSignal; clock?: Clock };
 
 /**
  * What the bot last saw of each device file in one runtime. Editing or overwriting a file needs a read first, and is
@@ -253,29 +256,35 @@ export async function projectFilesPrompt(state: DeviceFileState, deviceId: strin
 }
 
 export async function readDeviceFile(
-  devices: Devices,
+  devices: Pick<Devices, "invoke">,
   scope: ChannelContext,
   deviceId: string,
   path: string,
-  options: { actorIds?: readonly string[]; maxBytes: number; signal: AbortSignal; clock?: Clock },
+  options: DeviceReadOptions & { maxBytes: number },
 ): Promise<Uint8Array> {
-  const result = await devices.invoke(
-    deviceId,
-    {
-      scope,
-      actors: (options.actorIds ?? []).map((userId) => ({ platform: scope.platform, userId })),
-      operationId: newId(),
-      capability: "workspace.files",
-      method: "read",
-      input: { path },
-      expiresAt: (options.clock ?? systemClock()).now() + 30_000,
-    },
-    options.signal,
-  );
-  if (result.status !== "succeeded") throw new AppError("workspace_device_file_unavailable", { effect: "none" });
-  const bytes = decodeFile(result.output);
+  const bytes = decodeFile(await readOnDevice(devices, scope, deviceId, { path }, options));
   if (bytes.length > options.maxBytes) throw new AppError("workspace_device_file_too_large", { effect: "none" });
   return bytes;
+}
+
+/**
+ * The size of a device file without its bytes, from a client that reads in parts (`file-upload-100m`, up to
+ * {@link MAX_FILE_TRANSFER_BYTES}); an older client can only read it whole, at most 8 MiB.
+ */
+export async function deviceFileSize(
+  devices: Pick<Devices, "invoke" | "list">,
+  scope: ChannelContext,
+  deviceId: string,
+  path: string,
+  options: DeviceReadOptions,
+): Promise<number> {
+  const view = (await devices.list()).find((item) => item.deviceId === deviceId && !item.revokedAt);
+  if (!view?.features?.includes("file-upload-100m"))
+    return (await readDeviceFile(devices, scope, deviceId, path, { ...options, maxBytes: Number.POSITIVE_INFINITY })).length;
+  const size = ((await readOnDevice(devices, scope, deviceId, { path, offset: 0, length: 0 }, options)) as { size?: unknown } | undefined)?.size;
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0 || size > MAX_FILE_TRANSFER_BYTES)
+    throw new AppError("workspace_device_file_invalid", { effect: "none" });
+  return size;
 }
 
 /** POSIX, drive-letter and UNC paths; everything else is relative to the conversation's directory. */
@@ -412,6 +421,37 @@ function key(deviceId: string, path: string): string {
 
 function sha256(bytes: Uint8Array): string {
   return contentHash(bytes);
+}
+
+/** One `workspace.files read`; a failure keeps the device's reason where it matters to the caller. */
+async function readOnDevice(
+  devices: Pick<Devices, "invoke">,
+  scope: ChannelContext,
+  deviceId: string,
+  input: { path: string; offset?: number; length?: number },
+  options: DeviceReadOptions,
+): Promise<unknown> {
+  const result = await devices.invoke(
+    deviceId,
+    {
+      scope,
+      actors: (options.actorIds ?? []).map((userId) => ({ platform: scope.platform, userId })),
+      operationId: newId(),
+      capability: "workspace.files",
+      method: "read",
+      input,
+      expiresAt: (options.clock ?? systemClock()).now() + 30_000,
+    },
+    options.signal,
+  );
+  if (result.status === "succeeded") return result.output;
+  const code =
+    result.code === "file_too_large"
+      ? "workspace_device_file_too_large"
+      : result.code === "file_not_found"
+        ? "workspace_device_file_not_found"
+        : "workspace_device_file_unavailable";
+  throw new AppError(code, { effect: "none", detail: result.code });
 }
 
 function decodeFile(output: unknown): Buffer {

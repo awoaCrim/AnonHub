@@ -164,8 +164,10 @@ async function fixture() {
     const http = {
       status: 200,
       body: undefined as unknown,
+      length: undefined as number | undefined,
       request: { body },
       req,
+      res: new PassThrough(),
       query,
       origin: "http://console.test",
       secure: false,
@@ -958,6 +960,74 @@ it("persists uploaded attachment references for the model while presenting only 
   expect(JSON.stringify(snapshot.messages)).not.toContain("workspace:///");
   expect(JSON.stringify(f.handle.mock.calls[0][0])).toContain("workspace:///");
   f.finish();
+});
+
+it("links a file the bot left on the computer, and serves it in parts as the browser takes them", async () => {
+  const f = await fixture();
+  const deviceId = randomUUID();
+  const device = { deviceId, tenantId: randomUUID(), name: "test", platform: "win32", createdAt: 0, online: true, capabilities: ["workspace.files"] };
+  vi.spyOn(f.core.devices, "workspaceDevice").mockReturnValue(deviceId);
+  const list = vi.spyOn(f.core.devices, "list").mockResolvedValue([{ ...device, features: ["file-upload-100m"] }]);
+  let content = Buffer.alloc(9 * 1024 * 1024 + 7);
+  for (let i = 0; i + 4 <= content.length; i += 4) content.writeUInt32LE(i, i);
+  const reads: unknown[] = [];
+  vi.spyOn(f.core.devices, "invoke").mockImplementation(async (_device, invocation) => {
+    const input = invocation.input as { path: string; offset?: number; length?: number };
+    reads.push(input);
+    const bytes = input.offset === undefined ? content : content.subarray(input.offset, input.offset + input.length!);
+    return { status: "succeeded", output: { data: bytes.toString("base64"), bytes: bytes.length, size: content.length } };
+  });
+  await sendTo(f.bot, "owner", [h.text("合同在这"), h("web-file", { uri: "workspace:///out/合同.pdf", title: "合同.pdf", kind: "file" })]);
+  const reply = (await f.chat.snapshot()).messages.at(-1)!;
+  expect(reply).toMatchObject({ role: "bot", text: "合同在这", attachments: [{ kind: "file", name: "合同.pdf" }] });
+  const url = new URL(reply.attachments![0]!.url!, "http://console.test");
+  expect(url.searchParams.get("file")).toBe("out/合同.pdf");
+  const download = async () => {
+    const served = await f.call(url.pathname, undefined, {}, "GET", Object.fromEntries(url.searchParams));
+    const chunks: Buffer[] = [];
+    const ended = await new Promise<boolean>((resolve) => {
+      const body = served.body as NodeJS.ReadableStream;
+      body.on("data", (chunk: Buffer) => chunks.push(chunk));
+      body.on("end", () => resolve(true));
+      body.on("error", () => resolve(false));
+    });
+    return { served, ended, bytes: Buffer.concat(chunks) };
+  };
+  const whole = await download();
+  expect(whole.ended).toBe(true);
+  expect(whole.bytes.equals(content)).toBe(true);
+  expect(whole.served.length).toBe(content.length);
+  expect(whole.served.headers["Content-Disposition"]).toBe(`attachment; filename*=UTF-8''${encodeURIComponent("合同.pdf")}`);
+  const part = 4 * 1024 * 1024;
+  expect(reads).toEqual([0, part, 2 * part].map((offset) => ({ path: "out/合同.pdf", offset, length: part })));
+
+  // The file changes while it is served: the download ends short, never as a mix of two files.
+  reads.length = 0;
+  const original = content;
+  vi.mocked(f.core.devices.invoke).mockImplementation(async (_device, invocation) => {
+    const input = invocation.input as { offset: number; length: number };
+    if (input.offset > 0) content = Buffer.concat([original, Buffer.from("more")]);
+    const bytes = content.subarray(input.offset, input.offset + input.length);
+    return { status: "succeeded", output: { data: bytes.toString("base64"), bytes: bytes.length, size: content.length } };
+  });
+  const changed = await download();
+  expect(changed.ended).toBe(false);
+  expect((changed.served.res as PassThrough).destroyed).toBe(true);
+
+  // A client that cannot read in parts sends the file whole, at most 8 MiB.
+  content = Buffer.from("%PDF-1.7 small");
+  list.mockResolvedValue([device]);
+  vi.mocked(f.core.devices.invoke).mockImplementation(async (_device, invocation) => {
+    reads.push(invocation.input);
+    return { status: "succeeded", output: { data: content.toString("base64"), bytes: content.length } };
+  });
+  reads.length = 0;
+  const small = await f.call(url.pathname, undefined, {}, "GET", Object.fromEntries(url.searchParams));
+  expect(Buffer.from(small.body as Buffer).equals(content)).toBe(true);
+  expect(reads).toEqual([{ path: "out/合同.pdf" }]);
+  // Only a relative path inside the conversation's directory.
+  for (const file of ["../secret", "/etc/passwd", "a//b", "a\\b"])
+    expect((await f.call(url.pathname, undefined, {}, "GET", { c: url.searchParams.get("c"), file })).status).toBe(400);
 });
 
 it("shows a sent image and the bot's own image and file from the conversation's assets, without a computer", async () => {

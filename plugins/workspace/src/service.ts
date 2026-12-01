@@ -16,6 +16,9 @@ import {
   type ChannelPluginSetupContext,
   type ChannelResources,
   type ChannelContext,
+  RESOURCE_ERRORS,
+  resourceError,
+  type ResourceLocation,
   type ResourceReader,
   type SkillfulPlugin,
 } from "koishi-plugin-yesimbot/kernel";
@@ -25,7 +28,7 @@ import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { createBashToolSet } from "./bash-tool.js";
 import { ComputerSwitchStore, computerSelectionBasis, createComputerSwitchTool } from "./computer-switch.js";
 import { computerGuidance, createWorkspaceComputerTools, selectedComputer } from "./computer.js";
-import { createDeviceEditTool, createDeviceFileTools, DeviceFileState, projectFilesPrompt, readDeviceFile } from "./device-files.js";
+import { createDeviceEditTool, createDeviceFileTools, DeviceFileState, deviceFileSize, projectFilesPrompt, readDeviceFile } from "./device-files.js";
 import { WORKSPACE_ERRORS } from "./errors.js";
 import { createHtmlRenderTool, RenderFileError, type WorkspaceFileReader } from "./html-render.js";
 import { normalizeMounts, type NormalizedMountSpec } from "./mounts.js";
@@ -114,6 +117,7 @@ export class WorkspaceService implements ChannelPlugin {
       scheme: "workspace",
       prompt: WORKSPACE_SCHEME_PROMPT,
       setup: (resources, uri, options) => this.openWorkspace(resources, uri, options),
+      locate: (resources, uri, options) => this.locateWorkspace(resources, uri, options),
     };
     this.disposeReaders.push(this.deps.host.resource.use(workspaceReader));
     this.disposeAgentPlugin = this.deps.host.agent.use(this);
@@ -356,12 +360,30 @@ export class WorkspaceService implements ChannelPlugin {
     if (!relativePath) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
     if (binding.device)
       return {
-        bytes: await readDeviceFile(this.deps.host.devices, binding.scope, binding.device(), relativePath, { ...options, clock: this.deps.clock }),
+        bytes: await readDeviceFile(this.deps.host.devices, binding.scope, binding.device(), relativePath, { ...options, clock: this.deps.clock }).catch(
+          deviceReadFailure,
+        ),
         filename: basename(relativePath),
       };
     const realFile = await this.workspaceFile(resources, relativePath);
     const bytes = await readBoundedFile(realFile, options);
     return { bytes, filename: basename(realFile) };
+  }
+
+  /** A computer's file, which the web chat downloads from there; the cloud workspace's files are only copied. */
+  private async locateWorkspace(
+    resources: ChannelResources,
+    uri: URL,
+    options: { signal: AbortSignal; actorIds?: readonly string[] },
+  ): Promise<ResourceLocation | undefined> {
+    const binding = this.readableBinding(resources);
+    if (!binding.device) return undefined;
+    const relativePath = parseWorkspaceUri(uri.href);
+    if (!relativePath) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
+    const size = await deviceFileSize(this.deps.host.devices, binding.scope, binding.device(), relativePath, { ...options, clock: this.deps.clock }).catch(
+      deviceReadFailure,
+    );
+    return { size, filename: basename(relativePath) };
   }
 
   /** The real host path of a workspace file; a path or link that leaves the workspace root is refused. */
@@ -446,10 +468,24 @@ function workspaceMountMaps(mounts: readonly NormalizedMountSpec[]): {
   return result;
 }
 
+/** A device read failure as the resource error a sender explains: too large and missing keep their meaning. */
+function deviceReadFailure(error: unknown): never {
+  const code = error instanceof AppError ? error.code : undefined;
+  if (code === WORKSPACE_ERRORS.workspace_device_file_too_large) throw resourceError(RESOURCE_ERRORS.resource_too_large, { cause: error });
+  if (code === WORKSPACE_ERRORS.workspace_device_file_not_found) throw resourceError(RESOURCE_ERRORS.resource_not_found, { cause: error });
+  throw error;
+}
+
+/** The relative path a `workspace:///` URI names. The URL parser percent-encodes a name that is not ASCII; it is decoded. */
 function parseWorkspaceUri(uri: string): string | undefined {
   const match = /^workspace:\/\/\/([^?#]+)$/.exec(uri);
-  if (!match || !isSafeRelativePath(match[1]!)) return undefined;
-  return match[1]!;
+  let path: string | undefined;
+  try {
+    path = match ? decodeURIComponent(match[1]!) : undefined;
+  } catch {
+    return undefined;
+  }
+  return path && isSafeRelativePath(path) ? path : undefined;
 }
 
 function isSafeRelativePath(path: string): boolean {

@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { MAX_UPLOAD_FILE_BYTES, workspaceOwnerKey, type DeviceInvocation, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
+import { MAX_FILE_TRANSFER_BYTES, workspaceOwnerKey, type DeviceInvocation, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
 import { AppError, contentHash, isInside, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
@@ -35,7 +35,14 @@ const anyPath = z
   .max(4096)
   .refine((value) => !value.includes("\0"));
 const inputSchemas: Record<FileMethod, z.ZodTypeAny> = {
-  read: z.object({ path: anyPath }).strict(),
+  read: z
+    .object({
+      path: anyPath,
+      offset: z.number().int().min(0).max(MAX_FILE_TRANSFER_BYTES).optional(),
+      length: z.number().int().min(0).max(MAX_FILE_BYTES).optional(),
+    })
+    .strict()
+    .refine((input) => input.length === undefined || input.offset !== undefined),
   list: z.object({ path: anyPath }).strict(),
   mkdir: z.object({ path: anyPath }).strict(),
   write: z
@@ -54,7 +61,7 @@ const inputSchemas: Record<FileMethod, z.ZodTypeAny> = {
 
 type FileMethod = "read" | "write" | "list" | "mkdir";
 
-type FileInput = { path: string; data?: string; expectedSha256?: string | null; append?: true };
+type FileInput = { path: string; data?: string; expectedSha256?: string | null; append?: true; offset?: number; length?: number };
 
 /**
  * Files are namespaced from trusted invocation identity, never a model-supplied owner. A relative path is inside the
@@ -63,7 +70,8 @@ type FileInput = { path: string; data?: string; expectedSha256?: string | null; 
  *
  * `write` may carry `expectedSha256`: the file is replaced only while its content still has that hash, and `null`
  * means it must not exist yet. An existing file keeps its permissions. `append` adds the data to the end of an existing
- * file instead (an upload sent in parts), up to {@link MAX_UPLOAD_FILE_BYTES} in all.
+ * file instead (an upload sent in parts), up to {@link MAX_FILE_TRANSFER_BYTES} in all. `read` with `offset` answers one
+ * part of a file of up to that size, with the file's whole `size` (a download in parts).
  */
 export class LocalFilesDriver implements DeviceDriver {
   readonly capability = "workspace.files" as const;
@@ -106,7 +114,7 @@ export class LocalFilesDriver implements DeviceDriver {
     await prepareConversationWorkspace(this.root, invocation.conversation);
     const target = await insideConversation(root, input.path, method === "write" || method === "mkdir");
     if (method === "list") return listDirectory(target, false);
-    if (method === "read") return readTarget(target, signal);
+    if (method === "read") return readTarget(target, input, signal);
     if (!input.path) return { status: "rejected", code: "workspace_root_immutable" };
     if (method === "mkdir") {
       await mkdir(target, { mode: 0o700 });
@@ -119,7 +127,7 @@ export class LocalFilesDriver implements DeviceDriver {
     const located = await this.locate(input.path, method === "write" || method === "mkdir");
     if (typeof located === "string") return { status: "rejected", code: located };
     if (method === "list") return listDirectory(located.target, true);
-    if (method === "read") return readTarget(located.target, signal);
+    if (method === "read") return readTarget(located.target, input, signal);
     if (located.target === located.root) return { status: "rejected", code: "workspace_root_immutable" };
     if (method === "mkdir") {
       await mkdir(located.target, { recursive: true });
@@ -207,12 +215,37 @@ async function listDirectory(target: string, showLinks: boolean): Promise<Operat
   };
 }
 
-async function readTarget(target: string, signal: AbortSignal): Promise<OperationResult> {
+async function readTarget(target: string, input: FileInput, signal: AbortSignal): Promise<OperationResult> {
+  if (input.offset !== undefined) return readPart(target, input.offset, input.length ?? MAX_FILE_BYTES, signal);
   const metadata = await stat(target);
-  if (!metadata.isFile() || metadata.size > MAX_FILE_BYTES) return { status: "failed", code: "file_unavailable" };
+  if (!metadata.isFile()) return { status: "failed", code: "file_unavailable" };
+  if (metadata.size > MAX_FILE_BYTES) return { status: "failed", code: "file_too_large" };
   const bytes = await readFile(target, { signal });
   if (bytes.length > MAX_FILE_BYTES) return { status: "failed", code: "file_too_large" };
   return { status: "succeeded", output: { data: bytes.toString("base64"), bytes: bytes.length } };
+}
+
+/** `length` bytes from `offset` (fewer at the end), and the size of the whole file. */
+async function readPart(target: string, offset: number, length: number, signal: AbortSignal): Promise<OperationResult> {
+  const handle = await open(target, constants.O_RDONLY);
+  try {
+    const metadata = await handle.stat();
+    if (!metadata.isFile()) return { status: "failed", code: "file_unavailable" };
+    if (metadata.size > MAX_FILE_TRANSFER_BYTES) return { status: "failed", code: "file_too_large" };
+    if (offset > metadata.size) return { status: "rejected", code: "invalid_file_input" };
+    const buffer = Buffer.alloc(Math.min(length, metadata.size - offset));
+    let filled = 0;
+    while (filled < buffer.length && !signal.aborted) {
+      const { bytesRead } = await handle.read(buffer, filled, buffer.length - filled, offset + filled);
+      if (!bytesRead) break;
+      filled += bytesRead;
+    }
+    if (signal.aborted) return { status: "rejected", code: "invalid_file_input" };
+    const bytes = buffer.subarray(0, filled);
+    return { status: "succeeded", output: { data: bytes.toString("base64"), bytes: filled, size: metadata.size } };
+  } finally {
+    await handle.close();
+  }
 }
 
 /** Atomic replace through a temporary sibling, after the optional content check; an existing file keeps its mode. */
@@ -256,7 +289,7 @@ async function appendTarget(target: string, bytes: Buffer, signal: AbortSignal):
     const metadata = await handle.stat();
     if (!metadata.isFile()) return { status: "rejected", code: "not_a_file" };
     if (metadata.nlink > 1) return { status: "rejected", code: "file_hardlinked" };
-    if (metadata.size + bytes.length > MAX_UPLOAD_FILE_BYTES) return { status: "rejected", code: "file_too_large" };
+    if (metadata.size + bytes.length > MAX_FILE_TRANSFER_BYTES) return { status: "rejected", code: "file_too_large" };
     if (signal.aborted) return { status: "rejected", code: "invalid_file_input" };
     await handle.appendFile(bytes);
   } finally {

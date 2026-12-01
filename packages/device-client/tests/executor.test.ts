@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { link, mkdtemp, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -286,6 +286,35 @@ it("appends an upload's later parts to the file its first part created, up to 10
   await link(join(root, directory, "shared.bin"), join(root, "elsewhere.bin"));
   await expect(write("shared.bin", "b", { append: true })).rejects.toThrow("workspace_link_denied");
   expect(await readFile(join(root, "elsewhere.bin"), "utf8")).toBe("a");
+});
+
+it("reads a file of up to 100 MiB in parts with its size, and refuses a whole read over 8 MiB", async () => {
+  const root = await temp(),
+    files = new LocalFilesDriver(root),
+    signal = new AbortController().signal;
+  const read = (input: Record<string, unknown>) => files.methods.read!.execute(invocation({ capability: "workspace.files", method: "read", input }), signal);
+  const directory = createHash("sha256")
+    .update(workspaceOwnerKey({ kind: "conversation", conversation: invocation().conversation }))
+    .digest("hex");
+  await mkdir(join(root, directory), { recursive: true });
+  const content = Buffer.alloc(9 * 1024 * 1024);
+  for (let i = 0; i < content.length; i += 4) content.writeUInt32LE(i, i);
+  await writeFile(join(root, directory, "big.pdf"), content);
+  const part = (offset: number, length: number) => ({
+    status: "succeeded",
+    output: { data: content.subarray(offset, offset + length).toString("base64"), bytes: length, size: content.length },
+  });
+  expect(await read({ path: "big.pdf" })).toEqual({ status: "failed", code: "file_too_large" });
+  expect(await read({ path: "big.pdf", offset: 0, length: 0 })).toEqual({ status: "succeeded", output: { data: "", bytes: 0, size: content.length } });
+  expect(await read({ path: "big.pdf", offset: 0 })).toEqual(part(0, 8 * 1024 * 1024));
+  expect(await read({ path: "big.pdf", offset: 8 * 1024 * 1024 })).toEqual(part(8 * 1024 * 1024, 1024 * 1024));
+  expect(await read({ path: "big.pdf", offset: 4096, length: 10 })).toEqual(part(4096, 10));
+  expect(await read({ path: "big.pdf", offset: content.length + 1 })).toEqual({ status: "rejected", code: "invalid_file_input" });
+  expect(await read({ path: "big.pdf", length: 10 })).toEqual({ status: "rejected", code: "invalid_file_input" });
+  expect(await read({ path: "big.pdf", offset: 0, length: 8 * 1024 * 1024 + 1 })).toEqual({ status: "rejected", code: "invalid_file_input" });
+  expect(await read({ path: "missing.pdf", offset: 0 })).toEqual({ status: "failed", code: "file_not_found" });
+  await truncate(join(root, directory, "big.pdf"), 100 * 1024 * 1024 + 1);
+  expect(await read({ path: "big.pdf", offset: 0, length: 0 })).toEqual({ status: "failed", code: "file_too_large" });
 });
 
 it("writes the advertised 8 MiB upload limit without a regex stack overflow", async () => {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { EphemeralImageProjectionStore, type AgentTool } from "@yesimbot/agent-runtime";
 import { configForm, manualClock, parseConfig } from "@yesimbot/foundation";
 import { RuntimeIdentity } from "koishi-plugin-yesimbot";
+import type { ResourceReader } from "koishi-plugin-yesimbot/kernel";
 import { describe, expect, it, vi } from "vitest";
 
 import { ComputerActivity } from "../../../core/src/computer-activity.js";
@@ -41,6 +42,7 @@ async function createWorkspace(
         useWorkspaceResolver: vi.fn(() => vi.fn()),
         activity: new ComputerActivity(),
         invoke: vi.fn(async () => ({ status: "succeeded", output: { exitCode: 0 } })),
+        list: vi.fn(async (): Promise<Array<{ deviceId: string; features?: string[] }>> => []),
       },
       agent: {
         use: vi.fn((plugin: WorkspaceService) => {
@@ -200,6 +202,40 @@ describe("WorkspacePlugin", () => {
         status: "failed",
         code: "file_unavailable",
       });
+    } finally {
+      await fixture.plugin.stop();
+      await rm(fixture.baseDir, { recursive: true, force: true });
+    }
+  });
+  it("reads and measures a computer file by its workspace URI, a name that is not ASCII included", async () => {
+    const deviceId = "22222222-2222-4222-8222-222222222222";
+    const fixture = await createWorkspace({ storage: { kind: "device", deviceId }, computer: { deviceId } });
+    try {
+      await fixture.plugin.start();
+      await fixture.plugin.setup({ type: "direct", platform: "web", selfId: "bot", channelId: "alice", userId: "alice" });
+      const resources = await (fixture.ctx.yesimbot.resource.get as ReturnType<typeof vi.fn>).mock.results.at(-1)!.value;
+      const reader = fixture.readers[0] as unknown as Required<ResourceReader>;
+      const { invoke, list } = fixture.ctx.yesimbot.devices;
+      const uri = new URL("workspace:///报告/合同.pdf");
+      const options = { signal: new AbortController().signal, maxBytes: 5 * 1024 * 1024 };
+      const failure = (code: string) => ({ status: "failed", code }) as never;
+
+      invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: Buffer.from("%PDF").toString("base64") } } as never);
+      const opened = await reader.setup(resources, uri, options);
+      expect([Buffer.from(opened.bytes).toString(), opened.filename]).toEqual(["%PDF", "合同.pdf"]);
+      expect((invoke.mock.lastCall as unknown as [string, { input: unknown }])[1].input).toEqual({ path: "报告/合同.pdf" });
+      invoke.mockResolvedValueOnce(failure("file_too_large"));
+      await expect(reader.setup(resources, uri, options)).rejects.toMatchObject({ code: "resource_too_large" });
+
+      // A client that reads in parts measures the file without sending it.
+      list.mockResolvedValue([{ deviceId, features: ["file-upload-100m"] }]);
+      invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: "", bytes: 0, size: 50 * 1024 * 1024 } } as never);
+      expect(await reader.locate(resources, uri, options)).toEqual({ size: 50 * 1024 * 1024, filename: "合同.pdf" });
+      expect((invoke.mock.lastCall as unknown as [string, { input: unknown }])[1].input).toEqual({ path: "报告/合同.pdf", offset: 0, length: 0 });
+      invoke.mockResolvedValueOnce(failure("file_not_found"));
+      await expect(reader.locate(resources, uri, options)).rejects.toMatchObject({ code: "resource_not_found" });
+      invoke.mockResolvedValueOnce(failure("file_too_large"));
+      await expect(reader.locate(resources, uri, options)).rejects.toMatchObject({ code: "resource_too_large" });
     } finally {
       await fixture.plugin.stop();
       await rm(fixture.baseDir, { recursive: true, force: true });

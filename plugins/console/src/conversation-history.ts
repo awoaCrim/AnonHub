@@ -449,7 +449,8 @@ async function parseRawEntry(
     const data = objectValue(entry.data);
     const parts = storedParts(data);
     const parsed = await parseCustomMessage(
-      { type: "yesimbot.message", data: { ...data, parts: parts.filter((part) => part.type === "text") } },
+      // A file left on the computer stays a reference in the words, as a user's upload does.
+      { type: "yesimbot.message", data: { ...data, parts: parts.filter((part) => part.type === "text" || part.type === "workspace-file") } },
       { id, timestamp, groupKey, sourceSession: session },
       channelRoot,
       inline,

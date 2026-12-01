@@ -57,10 +57,21 @@ export interface ResourceOpenResult {
   readonly filename?: string;
 }
 
+/** A file too large to copy, which the transport fetches by its URI where it lies: its size and name, never its bytes. */
+export interface ResourceLocation {
+  readonly size: number;
+  readonly filename?: string;
+}
+
 export interface ResourceReader {
   readonly scheme: string;
   readonly prompt: string;
   setup(resources: ChannelResources, uri: URL, options: ResourceOpenOptions): Promise<ResourceOpenResult>;
+  /**
+   * Checks that the resource is a file the web chat can fetch itself (a computer's file, downloaded in parts) and
+   * measures it; undefined when this one cannot be fetched so. A reader without it only copies.
+   */
+  locate?(resources: ChannelResources, uri: URL, options: Omit<ResourceOpenOptions, "maxBytes">): Promise<ResourceLocation | undefined>;
 }
 
 export interface Resources {
@@ -120,6 +131,25 @@ export class ChannelResources {
       return await this.openReader(reader, parsed, signal, actorIds);
     } catch (cause) {
       if (resourceErrorCode(cause)) throw cause;
+      throw resourceError(RESOURCE_ERRORS.resource_read_failed, { cause });
+    }
+  }
+
+  /** Where the transport can fetch `uri` itself instead of a copy, or undefined when it cannot (see {@link ResourceReader.locate}). */
+  public async locate(uri: string, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceLocation | undefined> {
+    const parsed = parseUri(uri);
+    if (!parsed) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
+    const reader = this.readers.get(parsed.protocol.slice(0, -1));
+    if (!reader?.locate || parsed.pathname === "" || parsed.pathname === "/") return undefined;
+    const locate = reader.locate.bind(reader);
+    try {
+      const location = await this.withDeadline(signal, (inner) => locate(this, parsed, { signal: inner, actorIds }));
+      if (location && (!Number.isSafeInteger(location.size) || location.size < 0))
+        throw resourceError(RESOURCE_ERRORS.resource_read_failed, { detail: "reader size is not a byte count" });
+      return location;
+    } catch (cause) {
+      if (resourceErrorCode(cause)) throw cause;
+      if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
       throw resourceError(RESOURCE_ERRORS.resource_read_failed, { cause });
     }
   }
@@ -203,6 +233,17 @@ export class ChannelResources {
   }
 
   private async openReader(reader: ResourceReader, uri: URL, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceOpenResult> {
+    try {
+      return normalize(await this.withDeadline(signal, (inner) => reader.setup(this, uri, { signal: inner, maxBytes: RESOURCE_MAX_BYTES, actorIds })));
+    } catch (cause) {
+      if (resourceErrorCode(cause)) throw cause;
+      if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
+      throw resourceError(RESOURCE_ERRORS.resource_read_failed, { cause });
+    }
+  }
+
+  /** `run` under the read timeout and the caller's signal; a late result is discarded. */
+  private async withDeadline<T>(signal: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
     if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
     const controller = new AbortController();
     let timeout: NodeJS.Timeout | undefined;
@@ -223,13 +264,9 @@ export class ChannelResources {
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
-      const result = await Promise.race([reader.setup(this, uri, { signal: controller.signal, maxBytes: RESOURCE_MAX_BYTES, actorIds }), timed, cancelled]);
+      const result = await Promise.race([run(controller.signal), timed, cancelled]);
       if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
-      return normalize(result);
-    } catch (cause) {
-      if (resourceErrorCode(cause)) throw cause;
-      if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
-      throw resourceError(RESOURCE_ERRORS.resource_read_failed, { cause });
+      return result;
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener("abort", onAbort);
@@ -276,9 +313,22 @@ export async function prepareOutputSegmentsWithProjection(
 export function materializeOutputPart<T extends ImagePart | FilePart>(part: T, opened: ResourceOpenResult): T | undefined {
   const detected = detectImageType(opened.bytes);
   if (part.type === "image" && !detected) return undefined;
-  const title = part.type === "file" ? outputFileName(part, opened) : undefined;
+  const title = part.type === "file" ? outputFileName(part, opened.filename) : undefined;
   const mediaType = detected ?? opened.mediaType ?? mediaTypeOfName(title) ?? "application/octet-stream";
   return { ...part, ...(title ? { title } : {}), src: `data:${mediaType};base64,${Buffer.from(opened.bytes).toString("base64")}` };
+}
+
+/** The name a sent file shows: its own title, the reader's name for it, or the last segment of its URI. */
+export function outputFileName(part: FilePart, filename?: string): string | undefined {
+  const own = part.title?.trim() ? part.title : undefined;
+  // A URI segment names the file only when it looks like one (an asset ID does not).
+  const segment = part.src?.split(/[?#]/, 1)[0]!.split("/").at(-1);
+  const source = segment && /\.[A-Za-z0-9]{1,10}$/.test(segment) ? segment : undefined;
+  for (const candidate of [own, filename, source]) {
+    const name = candidate?.split(/[\\/]/).at(-1)?.trim();
+    if (name && name !== "." && name !== ".." && !/[\0\r\n]/.test(name)) return name.slice(0, 200);
+  }
+  return undefined;
 }
 
 async function preparePart(
@@ -312,18 +362,6 @@ async function preparePart(
   if (!opened) return undefined;
   const materialized = materializeOutputPart(part, opened);
   return materialized ? { part: materialized, source: part } : undefined;
-}
-
-function outputFileName(part: FilePart, opened: ResourceOpenResult): string | undefined {
-  const own = part.title?.trim() ? part.title : undefined;
-  // A URI segment names the file only when it looks like one (an asset ID does not).
-  const segment = part.src?.split(/[?#]/, 1)[0]!.split("/").at(-1);
-  const source = segment && /\.[A-Za-z0-9]{1,10}$/.test(segment) ? segment : undefined;
-  for (const candidate of [own, opened.filename, source]) {
-    const name = candidate?.split(/[\\/]/).at(-1)?.trim();
-    if (name && name !== "." && name !== ".." && !/[\0\r\n]/.test(name)) return name.slice(0, 200);
-  }
-  return undefined;
 }
 
 function mediaTypeOfName(name: string | undefined): string | undefined {
