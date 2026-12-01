@@ -129,33 +129,61 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
 interface MemoryBindings {
   loaded: vue.Ref<boolean>;
   items: vue.Ref<{ id: string; content: string; visibility: string; revision: number }[]>;
-  edit(item: MemoryBindings["items"]["value"][number]): Promise<void>;
+  loading: vue.Ref<boolean>;
+  selected: vue.Ref<unknown>;
+  openList(): void;
+  edit(item: MemoryBindings["items"]["value"][number]): void;
+  back(): Promise<void>;
 }
 
-it("keeps memory names in the file list and puts their full content only in the dialog", async () => {
-  const content = "# 茶饮偏好\n\n喜欢红茶，不加糖。";
+it("shows memory as one entry and every memory in its dialog, editing one at a time", async () => {
+  const tea = "# 茶饮偏好\n\n喜欢红茶，不加糖。";
+  const morning = "喜欢安静的早晨。";
   const c = documentComponent<MemoryBindings>("MemoryPanel", {
-    "../lib/api": { api: vi.fn(async () => ({ memories: [{ id: "tea", content, visibility: "owner", revision: 1 }] })), ApiError },
+    "../lib/api": {
+      api: vi.fn(async () => ({
+        memories: [
+          { id: "tea", content: tea, visibility: "owner", revision: 1 },
+          { id: "morning", content: morning, visibility: "shared", revision: 2 },
+        ],
+        nextCursor: "more",
+      })),
+      ApiError,
+    },
   });
   try {
     await vi.waitFor(() => expect(c.state.loaded.value).toBe(true));
     const closed = await c.render();
-    expect(closed.list).toContain("茶饮偏好");
-    expect(closed.list).toContain("主人私有");
-    expect(closed.list).not.toContain("喜欢红茶");
-    expect(closed.list).not.toContain("textarea");
+    expect(closed.list).toContain("记忆");
+    expect(closed.list).toContain("2+");
+    expect(closed.list).not.toContain("茶饮偏好");
+    expect(closed.list).not.toContain("喜欢安静的早晨");
     expect(closed.dialog).toBe("");
-    await c.state.edit(c.state.items.value[0]!);
+
+    c.state.openList();
     expect(c.emit).toHaveBeenCalledWith("open");
+    // Opening reads every memory afresh.
+    await vi.waitFor(() => expect(c.state.loading.value).toBe(false));
     c.props.opened = true;
-    const opened = await c.render();
-    expect(opened.list).toContain("memory-file");
-    expect(opened.list).toContain("茶饮偏好");
-    expect(opened.list).not.toContain("喜欢红茶");
-    expect(opened.list).not.toContain("textarea");
-    expect(opened.dialog).toContain("记忆正文");
-    expect(opened.dialog).toContain("喜欢红茶，不加糖。");
-    expect(opened.dialog).not.toMatch(/<(details|summary)[\s>]/);
+    const listed = await c.render();
+    expect(listed.list).not.toContain("喜欢红茶");
+    expect(listed.dialog).toContain("喜欢红茶，不加糖。");
+    expect(listed.dialog).toContain("喜欢安静的早晨。");
+    expect(listed.dialog).toContain("主人私有");
+    expect(listed.dialog).toContain("公开共享");
+    expect(listed.dialog).toContain("加载更多记忆");
+    expect(listed.dialog).not.toContain("记忆正文");
+
+    c.state.edit(c.state.items.value[0]!);
+    const editing = await c.render();
+    expect(editing.dialog).toContain("记忆正文");
+    expect(editing.dialog).toContain("返回全部记忆");
+    expect(editing.dialog).not.toContain("喜欢安静的早晨。");
+    expect(editing.dialog).not.toMatch(/<(details|summary)[\s>]/);
+
+    await c.state.back();
+    expect(c.state.selected.value).toBeUndefined();
+    expect((await c.render()).dialog).toContain("喜欢安静的早晨。");
   } finally {
     c.dispose();
   }

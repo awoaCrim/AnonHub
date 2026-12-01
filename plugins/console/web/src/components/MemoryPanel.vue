@@ -1,71 +1,83 @@
 <template>
-  <section ref="fileList" class="intent-scope space-y-2" aria-label="记忆文件" @click.capture="rememberFocus">
-    <Alert v-if="error" variant="destructive"
-      >{{ error }}<Button variant="outline" size="sm" :disabled="loading || busy" @click="load()">重新读取</Button></Alert
-    >
-    <header class="flex items-center gap-1">
-      <h3 class="mr-auto text-lg font-semibold">记忆</h3>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class="intent-target rounded-full text-muted-foreground"
-        aria-label="刷新记忆文件"
-        :disabled="loading || busy"
-        @click="load()"
-        ><RefreshCw class="size-4" :class="{ 'animate-spin': loading }"
-      /></Button>
-    </header>
-    <LoadingRows v-if="loading && !loaded" label="正在读取记忆文件" />
-    <p v-else-if="loaded && !items.length && !error" class="arrive px-2 text-sm text-muted-foreground">暂无文档</p>
-    <div v-if="items.length" class="arrive-list grid gap-1">
-      <button v-for="item in items" :key="item.id" type="button" class="side-row memory-file" :disabled="busy" @click="edit(item)">
-        <span class="side-row-icon"><FileText class="size-4" /></span>
-        <strong class="side-row-title min-w-0 flex-1">{{ documentTitle(item.content) }}</strong>
-        <span
-          v-if="item.attachments?.length"
-          class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
-          :aria-label="`${item.attachments.length} 个附件`"
-          ><Paperclip class="size-3.5" />{{ item.attachments.length }}</span
-        >
-        <span class="shrink-0 text-xs text-muted-foreground">{{ labels[item.visibility] }}</span>
-      </button>
-    </div>
-    <Button v-if="cursor" variant="ghost" size="sm" class="w-full rounded-full" :disabled="loading || busy" @click="load(true)">{{
-      loading ? "正在读取…" : "加载更多记忆"
-    }}</Button>
-    <Dialog :open="!!opened && !!selected" @update:open="updateOpen">
-      <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
-        <template v-if="selected">
-          <DialogHeader class="pr-6">
-            <DialogTitle class="truncate leading-normal">{{ documentTitle(selected.content) }}</DialogTitle>
-          </DialogHeader>
-          <label class="grid gap-2 text-sm"
-            >记忆正文<Textarea
-              v-model="draft"
-              aria-label="记忆正文"
-              class="min-h-72 leading-relaxed"
-              :aria-invalid="!!problem"
-              @change="commit()"
-              @input="problem = ''"
-          /></label>
-          <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
-          <section v-if="selected.attachments?.length" class="grid gap-1 text-sm" aria-label="附件">
-            附件<ChatAttachments :attachments="attachmentsOf(selected)" @open="viewing = $event" />
+  <section aria-label="记忆" @click.capture="rememberFocus">
+    <button type="button" class="side-row memory-entry" :disabled="busy" @click="openList">
+      <span class="side-row-icon"><FileText class="size-4" /></span>
+      <strong class="side-row-title min-w-0 flex-1">记忆</strong>
+      <span v-if="loaded" class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ count }}</span>
+    </button>
+    <Dialog :open="!!opened && open" @update:open="updateOpen">
+      <DialogContent class="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
+        <DialogHeader class="shrink-0 px-6 pb-4 pr-14 pt-6 text-left">
+          <div class="flex min-w-0 items-center gap-2">
+            <Button v-if="selected" variant="ghost" size="icon-sm" class="-ml-2 shrink-0 rounded-full" aria-label="返回全部记忆" @click="back"
+              ><ArrowLeft class="size-4"
+            /></Button>
+            <DialogTitle class="min-w-0 truncate leading-normal"
+              >{{ selected ? documentTitle(selected.content) : "记忆"
+              }}<span v-if="!selected && loaded" class="ml-2 font-normal tabular-nums text-muted-foreground">{{ count }}</span></DialogTitle
+            >
+          </div>
+        </DialogHeader>
+        <div ref="content" class="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-6 pb-6">
+          <Alert v-if="error" variant="destructive" class="mb-4"
+            >{{ error }}<Button variant="outline" size="sm" :disabled="loading || busy" @click="load()">重新读取</Button></Alert
+          >
+          <section v-if="selected" class="space-y-5" aria-label="记忆详情">
+            <label class="grid gap-2 text-sm"
+              >记忆正文<Textarea
+                v-model="draft"
+                aria-label="记忆正文"
+                class="min-h-72 leading-relaxed"
+                :aria-invalid="!!problem"
+                @change="commit()"
+                @input="problem = ''"
+            /></label>
+            <p v-if="problem" class="text-sm text-destructive" role="alert">{{ problem }}</p>
+            <section v-if="selected.attachments?.length" class="grid gap-1 text-sm" aria-label="附件">
+              附件<ChatAttachments :attachments="attachmentsOf(selected)" @open="viewing = $event" />
+            </section>
+            <section class="space-y-4 rounded-lg border p-3 text-sm" aria-label="来源、范围与版本">
+              <h3 class="font-medium">来源、范围与版本</h3>
+              <PickerMenu :model-value="visibility" field label="可见范围" :options="visibilityOptions" @update:model-value="setVisibility" />
+              <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                <dt class="text-muted-foreground">来源</dt>
+                <dd class="break-all">{{ sourceOf(selected) }}</dd>
+                <dt class="text-muted-foreground">更新</dt>
+                <dd>{{ selected.updatedAt ? formatTime(selected.updatedAt) : "未记录" }}</dd>
+                <dt class="text-muted-foreground">版本</dt>
+                <dd>{{ selected.revision }}</dd>
+              </dl>
+              <Button variant="ghost" size="sm" class="text-destructive" :disabled="busy" @click="remove(selected)"><Trash2 class="size-4" />删除记忆</Button>
+            </section>
           </section>
-          <section class="space-y-4 rounded-lg border p-3 text-sm" aria-label="来源、范围与版本">
-            <h3 class="font-medium">来源、范围与版本</h3>
-            <PickerMenu :model-value="visibility" field label="可见范围" :options="visibilityOptions" @update:model-value="setVisibility" />
-            <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt class="text-muted-foreground">来源</dt>
-              <dd class="break-all">{{ sourceOf(selected) }}</dd>
-              <dt class="text-muted-foreground">更新</dt>
-              <dd>{{ selected.updatedAt ? formatTime(selected.updatedAt) : "未记录" }}</dd>
-              <dt class="text-muted-foreground">版本</dt>
-              <dd>{{ selected.revision }}</dd>
-            </dl>
-            <Button variant="ghost" size="sm" class="text-destructive" :disabled="busy" @click="remove(selected)"><Trash2 class="size-4" />删除记忆</Button>
-          </section>
-        </template>
+          <template v-else>
+            <LoadingRows v-if="loading && !loaded" label="正在读取记忆" />
+            <p v-else-if="loaded && !items.length && !error" class="py-12 text-center text-sm text-muted-foreground">暂无记忆</p>
+            <div v-if="items.length" class="arrive-list -mx-3 grid gap-1" aria-label="全部记忆">
+              <button
+                v-for="{ item, heading, body } in rows"
+                :key="item.id"
+                :data-memory-id="item.id"
+                type="button"
+                class="memory-row"
+                :disabled="busy"
+                @click="edit(item)"
+              >
+                <span v-if="heading" class="memory-heading">{{ heading }}</span>
+                <span v-if="body" class="memory-text" :class="{ 'text-muted-foreground': heading }">{{ body }}</span>
+                <span class="flex items-center gap-2 text-xs text-muted-foreground"
+                  >{{ labels[item.visibility] }}<template v-if="item.updatedAt"> · {{ formatTime(item.updatedAt) }}</template
+                  ><span v-if="item.attachments?.length" class="flex items-center gap-1" :aria-label="`${item.attachments.length} 个附件`"
+                    ><Paperclip class="size-3.5" />{{ item.attachments.length }}</span
+                  ></span
+                >
+              </button>
+            </div>
+            <Button v-if="cursor" variant="ghost" size="sm" class="mt-2 w-full rounded-full" :disabled="loading || busy" @click="load(true)">{{
+              loading ? "正在读取…" : "加载更多记忆"
+            }}</Button>
+          </template>
+        </div>
       </DialogContent>
     </Dialog>
     <AttachmentViewer :attachment="viewing" @close="viewing = undefined" />
@@ -73,13 +85,13 @@
 </template>
 <script setup lang="ts">
 import { platformLabel } from "@yesimbot/contracts/platforms";
-import { DocumentText as FileText, Paperclip, Refresh as RefreshCw, Trash2 } from "reicon-vue";
-import { computed, onBeforeUnmount, ref } from "vue";
+import { ArrowLeft, DocumentText as FileText, Paperclip, Trash2 } from "reicon-vue";
+import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 
 import type { ChatAttachment } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
-import { documentTitle } from "../lib/document-summary";
+import { documentPreview, documentTitle } from "../lib/document-summary";
 import { trackEditor } from "../lib/editor-guard";
 import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
@@ -106,7 +118,8 @@ interface Memory {
 const SHOWN_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 defineProps<{ opened?: boolean }>();
 const emit = defineEmits<{ open: []; close: [] }>();
-const fileList = ref<HTMLElement>(),
+const content = ref<HTMLElement>(),
+  open = ref(false),
   items = ref<Memory[]>([]),
   cursor = ref<string>(),
   loaded = ref(false),
@@ -121,6 +134,17 @@ const selected = ref<Memory>(),
 /** Text typed but not saved yet: it is saved when the box loses focus or the dialog closes. */
 const dirty = computed(() => !!selected.value && (draft.value !== selected.value.content || visibility.value !== selected.value.visibility));
 const labels = { owner: "主人私有", conversation: "原会话", shared: "公开共享" };
+/** How many memories are loaded; more exist while a cursor is left. */
+const count = computed(() => `${items.value.length}${cursor.value ? "+" : ""}`);
+/** Each memory as the list reads it: a Markdown heading on its own line, then the rest as plain text. */
+const rows = computed(() =>
+  items.value.map((item) => {
+    const lines = item.content.split(/\r?\n/);
+    const first = lines.findIndex((line) => line.trim());
+    const heading = first >= 0 && /^\s*#{1,6}\s+/.test(lines[first]!) ? documentPreview(lines[first]!) : "";
+    return { item, heading, body: documentPreview(heading ? lines.slice(first + 1).join("\n") : item.content) };
+  }),
+);
 const visibilityOptions = computed(() => ["owner", "conversation", "shared"].map((value) => ({ value, label: labels[value as Visibility] })));
 let disposed = false,
   queued = false,
@@ -164,11 +188,9 @@ async function load(more = false) {
       loaded.value = true;
       if (selected.value) {
         const current = items.value.find((item) => item.id === selected.value?.id);
+        // A memory deleted elsewhere leaves its page: the dialog goes back to the whole list.
         if (current) select(current);
-        else {
-          selected.value = undefined;
-          emit("close");
-        }
+        else selected.value = undefined;
       }
     }
   } catch (cause) {
@@ -193,18 +215,39 @@ function rememberFocus(event: MouseEvent) {
 
 function restoreFocus(event: Event) {
   event.preventDefault();
-  const target = lastTrigger?.isConnected ? lastTrigger : fileList.value?.querySelector<HTMLElement>("button:not(:disabled)");
-  target?.focus();
+  lastTrigger?.focus();
+}
+
+/** Opens every memory in one dialog, read afresh. */
+function openList() {
+  if (busy.value) return;
+  selected.value = undefined;
+  open.value = true;
+  emit("open");
+  void load();
 }
 
 function edit(item: Memory) {
   if (busy.value) return;
   select(item);
-  emit("open");
+  void nextTick(() => content.value?.scrollTo({ top: 0 }));
 }
 
-function updateOpen(open: boolean) {
-  if (!open) close();
+/** Back to the whole list: what was typed is saved, like closing, and the memory just left keeps the focus. */
+async function back() {
+  const id = selected.value?.id;
+  if (busy.value || !id) return;
+  if (dirty.value && draft.value.trim()) void commit();
+  selected.value = undefined;
+  problem.value = "";
+  await nextTick();
+  [...(content.value?.querySelectorAll<HTMLButtonElement>("[data-memory-id]") ?? [])]
+    .find((button) => button.dataset.memoryId === id)
+    ?.focus({ preventScroll: false });
+}
+
+function updateOpen(value: boolean) {
+  if (!value) close();
 }
 
 function setVisibility(value: string) {
@@ -217,6 +260,7 @@ function close() {
   if (busy.value) return;
   if (dirty.value && draft.value.trim()) void commit();
   selected.value = undefined;
+  open.value = false;
   emit("close");
 }
 
@@ -292,7 +336,6 @@ async function removeNow(item: Memory) {
     if (disposed) return;
     items.value = items.value.filter((row) => row.id !== item.id);
     selected.value = undefined;
-    emit("close");
     toast("记忆已删除。");
   } catch {
     if (!disposed) toast("没能删除，请稍后重试。", "danger");
@@ -302,3 +345,48 @@ async function removeNow(item: Memory) {
 }
 void load();
 </script>
+<style scoped>
+/* One memory in the list: its text first, a quiet line under it; no box around each. */
+.memory-row {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color var(--t-fast) ease;
+}
+.memory-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.memory-row:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.memory-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.memory-row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.memory-heading {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.memory-text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.memory-heading + .memory-text {
+  margin-top: -4px;
+}
+</style>
