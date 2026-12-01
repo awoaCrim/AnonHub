@@ -187,7 +187,7 @@ it("never puts an interface button into the web chat snapshot", async () => {
   expect(await f.chat.snapshot()).not.toHaveProperty("actions");
 });
 
-it("updates its own configuration through a real web-origin service task, and offers the main agent the same change", async () => {
+it("updates its own configuration through a real web-origin service task, and offers the main agent the same change once it reads the skill", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
@@ -210,7 +210,8 @@ it("updates its own configuration through a real web-origin service task, and of
   const store = new ConfigStore(f.host, { selfService: true });
   installInstanceManagement(f.host, new Set());
   let requested = false,
-    updated = false;
+    updated = false,
+    readSkill = false;
   const seen: { worker: boolean; tools: string[] }[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (request) => {
@@ -231,6 +232,10 @@ it("updates its own configuration through a real web-origin service task, and of
       } else if (worker) {
         name = "task_report";
         input = { status: "succeeded", result: "SELF_CONFIG_UPDATED" };
+      } else if (!readSkill) {
+        readSkill = true;
+        name = "read";
+        input = { uri: "skill://instance-admin/SKILL.md" };
       } else if (!requested) {
         requested = true;
         name = "task_create";
@@ -263,7 +268,10 @@ it("updates its own configuration through a real web-origin service task, and of
   expect(loader.config.plugins[path]).toEqual({ title: "after", apiKey: "saved-secret", future: { retained: true } });
   expect(writeConfig).toHaveBeenCalledTimes(1);
   expect(seen.some((request) => request.worker && request.tools.includes("instance_config_write"))).toBe(true);
-  expect(seen.filter((request) => !request.worker).every((request) => request.tools.includes("instance_config_write"))).toBe(true);
+  // The main agent gets the instance tools with the skill that explains them.
+  const main = seen.filter((request) => !request.worker);
+  expect(main[0]!.tools).not.toContain("instance_config_write");
+  expect(main[1]!.tools).toContain("instance_config_write");
 });
 
 it("runs the real Core agent with its registered role, memory plugin and retained private history", async () => {
@@ -1026,7 +1034,7 @@ it("shows clickable choices and the bot's reactions, and stops a reply on reques
   await f.call();
   await vi.waitFor(() => expect(f.handle).toHaveBeenCalledOnce());
   const userMessage = (f.handle.mock.calls[0] as unknown as [{ messageId: string }])[0].messageId;
-  const plugins = await f.core.agent.setup(webChatContext, f.bot as never);
+  const { plugins } = await f.core.agent.setup(webChatContext, f.bot as never);
   const tools = plugins.flatMap((plugin) => (typeof plugin.tools === "function" ? [] : (plugin.tools ?? [])));
   const react = tools.find((tool) => tool.name === "web_create_reaction")!;
   expect(react).toBeDefined();
@@ -1040,7 +1048,7 @@ it("shows clickable choices and the bot's reactions, and stops a reply on reques
   expect(snapshot.messages.find((message) => message.id === userMessage)?.reaction).toBe("❤️");
   expect(snapshot.messages.find((message) => message.id === botMessage)?.reaction).toBeUndefined();
   // Other platforms never get the web reaction tool.
-  const qq = await f.core.agent.setup({ type: "direct", platform: "onebot", selfId: "1", userId: "2", channelId: "private:2" }, f.bot as never);
+  const { plugins: qq } = await f.core.agent.setup({ type: "direct", platform: "onebot", selfId: "1", userId: "2", channelId: "private:2" }, f.bot as never);
   expect(qq.flatMap((plugin) => (typeof plugin.tools === "function" ? [] : (plugin.tools ?? []))).map((tool) => tool.name)).not.toContain(
     "web_create_reaction",
   );

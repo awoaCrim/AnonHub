@@ -10,7 +10,6 @@ export const WORKSPACE_ERRORS = defineErrors({
   workspace_identity_unavailable: { model: "当前会话的工作区身份不可用。", user: "当前会话的工作区身份不可用。", status: 500 },
   workspace_read_denied: { model: "当前会话没有读取工作区文件的权限。", user: "当前会话没有读取工作区文件的权限。", status: 403 },
   workspace_uri_invalid: { model: "文件地址格式不对。", user: "文件地址格式不对。", status: 400 },
-  workspace_skill_not_found: { model: "没有这个技能。", user: "没有这个技能。", status: 404 },
   workspace_path_escapes_root: { model: "路径超出了允许的目录。", user: "路径超出了允许的目录。", status: 400 },
   workspace_resource_not_file: { model: "这个路径不是文件。", user: "这个路径不是文件。", status: 400 },
   workspace_resource_too_large: { model: "文件超过读取上限。", user: "文件超过读取上限。", status: 413 },

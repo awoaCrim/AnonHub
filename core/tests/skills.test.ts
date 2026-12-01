@@ -1,0 +1,129 @@
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { ModelMessage } from "ai";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { createReadTool } from "../src/agents/tools.js";
+import { ChannelResources } from "../src/resources/index.js";
+import { loadDiskSkills } from "../src/skills/disk.js";
+import { createSkillsPlugin, openSkill, unreadSkillTools, type DiskSkill, type ModuleSkill } from "../src/skills/index.js";
+
+let root: string;
+beforeEach(async () => {
+  // The real path: a skill's directory is reported with every link followed (macOS keeps temp under a link).
+  root = await realpath(await mkdtemp(join(tmpdir(), "yesimbot-skills-")));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+const admin: ModuleSkill = {
+  name: "instance-admin",
+  description: "查看和管理实例",
+  instructions: "# 管理实例\n先读 schema。",
+  tools: ["instance_config_write", "instance_tasks"],
+};
+
+async function skillDir(name: string, frontmatter: string, files: Record<string, string> = {}) {
+  const dir = join(root, name);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "SKILL.md"), `---\n${frontmatter}\n---\n# ${name}`);
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(dir, path, ".."), { recursive: true });
+    await writeFile(join(dir, path), content);
+  }
+  return dir;
+}
+
+const readCall = (uri: string): ModelMessage => ({ role: "assistant", content: [{ type: "tool-call", toolCallId: uri, toolName: "read", input: { uri } }] });
+
+describe("skills on disk", () => {
+  it("finds a directory's SKILL.md and nested skills, first of a name winning", async () => {
+    await skillDir("csv", "name: csv\ndescription: 处理表格");
+    await skillDir("nested/deep", "name: deep\ndescription: 深处的技能");
+    await skillDir("other/csv", "name: csv\ndescription: 重名");
+    const { skills, diagnostics } = await loadDiskSkills([root], root);
+    expect(skills.map((skill) => skill.name).sort()).toEqual(["csv", "deep"]);
+    expect(skills.find((skill) => skill.name === "csv")).toMatchObject({ description: "处理表格", directory: join(root, "csv") });
+    expect(diagnostics.some((item) => item.message.includes("collision"))).toBe(true);
+  });
+
+  it("skips invalid names, missing descriptions, user-only skills and paths that do not exist", async () => {
+    await skillDir("Bad_Name", "name: Bad_Name\ndescription: 名字不对");
+    await skillDir("quiet", "name: quiet\ndescription: 只给人用\ndisable-model-invocation: true");
+    await skillDir("empty", "name: empty");
+    await skillDir("good", "name: good\ndescription: 好的");
+    const { skills, diagnostics } = await loadDiskSkills([join(root, "missing"), root], root);
+    expect(skills.map((skill) => skill.name)).toEqual(["good"]);
+    expect(diagnostics.some((item) => item.message === "skill path does not exist")).toBe(true);
+    expect(diagnostics.some((item) => item.message === "description is required")).toBe(true);
+  });
+
+  it("resolves relative paths against the instance directory and follows no link out of its root", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "yesimbot-skills-outside-"));
+    try {
+      await mkdir(join(outside, "leak"), { recursive: true });
+      await writeFile(join(outside, "leak", "SKILL.md"), "---\nname: leak\ndescription: 外面的\n---\n");
+      await mkdir(join(root, "skills"), { recursive: true });
+      await symlink(join(outside, "leak"), join(root, "skills", "leak"));
+      await skillDir("skills/inside", "name: inside\ndescription: 里面的");
+      const { skills } = await loadDiskSkills(["skills"], root);
+      expect(skills.map((skill) => skill.name)).toEqual(["inside"]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("reading a skill", () => {
+  it("gives a module skill's instructions as SKILL.md and nothing else of it", async () => {
+    const opened = await openSkill([admin], "skill://instance-admin/SKILL.md");
+    expect(new TextDecoder().decode(opened.bytes)).toBe(admin.instructions);
+    await expect(openSkill([admin], "skill://instance-admin/references/x.md")).rejects.toMatchObject({ code: "resource_not_found" });
+    await expect(openSkill([admin], "skill://nobody/SKILL.md")).rejects.toMatchObject({ code: "resource_not_found" });
+  });
+
+  it("reads a disk skill's files inside its directory only", async () => {
+    const directory = await skillDir("csv", "name: csv\ndescription: 处理表格", { "references/columns.md": "列说明" });
+    await writeFile(join(root, "secret.txt"), "不该读到");
+    const skill: DiskSkill = { name: "csv", description: "处理表格", file: join(directory, "SKILL.md"), directory };
+    expect(new TextDecoder().decode((await openSkill([skill], "skill://csv/references/columns.md")).bytes)).toBe("列说明");
+    expect(new TextDecoder().decode((await openSkill([skill], "skill://csv/SKILL.md")).bytes)).toContain("# csv");
+    await expect(openSkill([skill], "skill://csv/../secret.txt")).rejects.toMatchObject({ code: "resource_uri_invalid" });
+    await expect(openSkill([skill], "skill://csv/references")).rejects.toMatchObject({ code: "resource_not_found" });
+  });
+
+  it("is what read returns for skill:// in a conversation that has the skill", async () => {
+    const resources = new ChannelResources(root);
+    const execute = (tool: ReturnType<typeof createReadTool>, uri: string) => tool.execute({ uri }, { toolCallId: "c", messages: [] } as never);
+    const withSkill = createReadTool(resources, false, undefined, {}, [admin]);
+    expect(withSkill.description).toContain("skill://<技能名>/SKILL.md");
+    await expect(execute(withSkill, "skill://instance-admin/SKILL.md")).resolves.toMatchObject({ text: admin.instructions });
+    const without = createReadTool(resources, false);
+    expect(without.description).not.toContain("skill://");
+    await expect(execute(without, "skill://instance-admin/SKILL.md")).resolves.toMatchObject({ error: "resource_not_found" });
+  });
+});
+
+describe("a skill in the conversation", () => {
+  it("is listed by name and description, and the catalog is absent without skills", async () => {
+    const prompt = await createSkillsPlugin([admin]).appendSystemPrompt!({} as never);
+    expect(prompt).toContain("- instance-admin：查看和管理实例");
+    expect(prompt).toContain("skill://<技能名>/SKILL.md");
+    expect(await createSkillsPlugin([]).appendSystemPrompt!({} as never)).toBeUndefined();
+  });
+
+  it("keeps its tools out of a request until the model has read its SKILL.md there", () => {
+    const shared: ModuleSkill = { name: "work", description: "后台工作", instructions: "#", tools: ["instance_tasks"] };
+    expect([...unreadSkillTools([admin, shared], [])].sort()).toEqual(["instance_config_write", "instance_tasks"]);
+    // Another file of the skill is not its instructions.
+    expect(unreadSkillTools([admin], [readCall("skill://instance-admin/notes.md")])).toEqual(new Set(["instance_config_write", "instance_tasks"]));
+    expect(unreadSkillTools([admin], [{ role: "user", content: "skill://instance-admin/SKILL.md" }, readCall("skill://instance-admin/SKILL.md")])).toEqual(
+      new Set(),
+    );
+    // A tool two skills bring comes with either.
+    expect(unreadSkillTools([admin, shared], [readCall("skill://work/SKILL.md")])).toEqual(new Set(["instance_config_write"]));
+  });
+});

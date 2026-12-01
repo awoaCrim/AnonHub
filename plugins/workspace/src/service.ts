@@ -30,16 +30,14 @@ import { createHtmlRenderTool, RenderFileError, type WorkspaceFileReader } from 
 import { normalizeMounts, type NormalizedMountSpec } from "./mounts.js";
 import { formatBashInstructions, formatWorkspacePrompt } from "./prompt.js";
 import { realPath } from "./real-path.js";
-import { formatSkillsForPrompt, loadSkills, type Skill } from "./skills.js";
 import type { MountSpec, SandboxBashConfig, WorkspacePluginConfig } from "./types.js";
 import { type SandboxWorkspaceConfig, Workspace } from "./workspace.js";
 
-const SKILL_SCHEME_PROMPT = "读取已注册技能文件：skill://<skill-name>/<relative-path>。执行技能脚本请使用 /skills/<skill-name>/... 虚拟路径。";
 const WORKSPACE_SCHEME_PROMPT =
   'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应那台电脑的会话隔离目录。电脑文件工具使用相对路径；内置沙箱 readFile/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
 
 /** The part of Core's `ctx.yesimbot` the workspace uses. */
-export type WorkspaceHost = Pick<CoreService, "config" | "identity" | "devices" | "resource" | "model"> & {
+export type WorkspaceHost = Pick<CoreService, "config" | "identity" | "devices" | "resource" | "model" | "skills"> & {
   readonly agent: Pick<CoreService["agent"], "use">;
 };
 
@@ -52,8 +50,9 @@ export interface WorkspaceServiceDeps {
 }
 
 /**
- * The workspace capability, sandboxed bash files, device files and the computer tools, skills and
- * the `workspace://` / `skill://` readers. The extension gives it Core's service, the data directory and a clock.
+ * The workspace capability, sandboxed bash files, device files and the computer tools, the operator's skills mounted
+ * read-only at `/skills/<name>`, and the `workspace://` reader. The extension gives it Core's service, the data
+ * directory and a clock.
  */
 export class WorkspaceService implements ChannelPlugin {
   public readonly id = "yesimbot-workspace";
@@ -62,8 +61,6 @@ export class WorkspaceService implements ChannelPlugin {
   private readonly log: Logger;
 
   private workspaces = new Map<string, Workspace>();
-  private skills: Skill[] = [];
-  private skillCatalog: readonly Skill[] = [];
   private sandbox?: SandboxBashConfig;
   private normalizedMounts?: readonly NormalizedMountSpec[];
   private sharedWorkspaceRoot?: string;
@@ -100,35 +97,18 @@ export class WorkspaceService implements ChannelPlugin {
     const sharedWorkspaceRoot = shared && this.config.storage?.path ? resolve(this.deps.baseDir, this.config.storage.path) : undefined;
     if (shared && !sharedWorkspaceRoot) throw new AppError(WORKSPACE_ERRORS.workspace_shared_path_required, { effect: "none" });
     if (sharedWorkspaceRoot) await mkdir(sharedWorkspaceRoot, { recursive: true });
-    const skillPaths = (this.config.skillPaths ?? []).map((path) => resolve(this.deps.baseDir, path));
-    const loadResult = await loadSkills({ skillPaths, cwd: this.deps.baseDir });
-    for (const diagnostic of loadResult.diagnostics) {
-      this.log.warn("skills.diagnostic", { message: diagnostic.message, path: diagnostic.path });
-    }
-    this.skills.splice(0, this.skills.length, ...loadResult.skills);
-    const skillCatalog = this.skills.map((skill) => ({ ...skill }));
-    for (const skill of skillCatalog) {
-      this.log.info("skills.loaded", { name: skill.name, path: skill.filePath });
-    }
-
     const userMounts: MountSpec[] = [...(sandbox?.mounts ?? [])];
     assertNoSkillMountOverlap(userMounts);
-    const skillMounts: MountSpec[] = skillCatalog.map((skill) => ({ source: skill.baseDir, target: `/skills/${skill.name}`, mode: "ro" as const }));
+    // Core reads the skills (skill://); their scripts run from here.
+    const skillMounts: MountSpec[] = this.deps.host.skills
+      .list()
+      .map((skill) => ({ source: skill.directory, target: `/skills/${skill.name}`, mode: "ro" as const }));
     const requestedMounts = [...userMounts, ...skillMounts];
     this.normalizedMounts = await normalizeMounts(requestedMounts, this.deps.baseDir);
     this.log.info("sandbox.mounts", { mounts: this.normalizedMounts });
 
-    this.skillCatalog = skillCatalog;
     this.sandbox = sandbox;
     this.sharedWorkspaceRoot = sharedWorkspaceRoot;
-    if (skillCatalog.length > 0) {
-      const skillReader: ResourceReader = {
-        scheme: "skill",
-        prompt: SKILL_SCHEME_PROMPT,
-        setup: (resources, uri, options) => this.openSkillFromCatalog(skillCatalog, resources, uri, options),
-      };
-      this.disposeReaders.push(this.deps.host.resource.use(skillReader));
-    }
     const workspaceReader: ResourceReader = {
       scheme: "workspace",
       prompt: WORKSPACE_SCHEME_PROMPT,
@@ -241,7 +221,6 @@ export class WorkspaceService implements ChannelPlugin {
       ...computerTools.map((tool) => tool.name),
     ].map((name) => ({ name, pluginId: this.id, contexts: ["direct", "group"] }));
     const hooks = createToolPolicyHooks(conversation, descriptors);
-    const runtimeSkills = this.skillCatalog.map((skill) => ({ ...skill }));
     const runtimeMounts = this.normalizedMounts;
     const shared = this.sharedWorkspaceRoot !== undefined;
     return {
@@ -262,12 +241,12 @@ export class WorkspaceService implements ChannelPlugin {
       appendSystemPrompt: async () => {
         const workspace = await this.getOrCreateWorkspace(resources, sandbox, runtimeMounts);
         if (!hasAllowedTools(conversation, descriptors)) return [];
-        // The workspace and its skills are for bash; a conversation without it hears only about what it can use, and a
-        // service task never runs commands.
+        // The workspace is for bash; a conversation without it hears only about what it can use, and a service task
+        // never runs commands.
         const bash = granted("bash") && role !== "service";
         return bash || computerTools.length
           ? [
-              ...(bash ? [formatWorkspacePrompt(workspace, { shared }), formatSkillsForPrompt(runtimeSkills)] : []),
+              ...(bash ? [formatWorkspacePrompt(workspace, { shared })] : []),
               ...(computerTools.length ? [`电脑操作连接到明确绑定的用户设备。云端工作区与电脑磁盘是不同位置；文件不会自动同步。${screenGuidance}`] : []),
             ].filter(Boolean)
           : [];
@@ -282,7 +261,6 @@ export class WorkspaceService implements ChannelPlugin {
     this.disposeAgentPlugin = undefined;
     for (const dispose of this.disposeReaders.splice(0)) dispose();
     this.workspaces.clear();
-    this.skillCatalog = [];
     this.sandbox = undefined;
     this.sharedWorkspaceRoot = undefined;
     this.log.info("workspace.stopped");
@@ -339,24 +317,6 @@ export class WorkspaceService implements ChannelPlugin {
       enablePython: bash?.enablePython,
       enableJavascript: bash?.enableJavascript,
     };
-  }
-
-  private async openSkillFromCatalog(
-    skills: readonly Skill[],
-    resources: ChannelResources,
-    uri: URL,
-    options: { signal: AbortSignal; maxBytes: number; actorIds?: readonly string[] },
-  ): Promise<{ bytes: Uint8Array; mediaType?: string; filename?: string }> {
-    this.readableBinding(resources);
-    const parsed = parseSkillUri(uri.href);
-    if (!parsed) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "skill" });
-    const skill = skills.find((candidate) => candidate.name === parsed.name);
-    if (!skill) throw new AppError(WORKSPACE_ERRORS.workspace_skill_not_found, { effect: "none" });
-    const realRoot = await realPath(skill.baseDir);
-    const realFile = await resolveInside(skill.baseDir, parsed.relativePath, { links: "within" });
-    if (realFile === realRoot) throw new AppError(WORKSPACE_ERRORS.workspace_path_escapes_root, { effect: "none" });
-    const bytes = await readBoundedFile(realFile, options);
-    return { bytes, filename: basename(realFile) };
   }
 
   private readableBinding(resources: ChannelResources) {
@@ -464,15 +424,6 @@ function workspaceMountMaps(mounts: readonly NormalizedMountSpec[]): {
     if (mount.mode === "overlay") result.overlayPaths[mount.target] = mount.source;
   }
   return result;
-}
-
-function parseSkillUri(uri: string): { name: string; relativePath: string } | undefined {
-  const match = /^skill:\/\/([^/?#]+)\/([^?#]+)$/.exec(uri);
-  if (!match) return undefined;
-  const name = match[1]!;
-  const relativePath = match[2]!;
-  if (!/^[a-z0-9-]+$/.test(name) || !isSafeRelativePath(relativePath)) return undefined;
-  return { name, relativePath };
 }
 
 function parseWorkspaceUri(uri: string): string | undefined {

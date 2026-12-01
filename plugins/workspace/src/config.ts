@@ -46,10 +46,6 @@ const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "Bash 沙箱配置" }),
-    skillPaths: z
-      .array(z.string().meta({ widget: "path" }))
-      .default([])
-      .meta({ title: "技能文件或目录" }),
   }),
 );
 

@@ -32,6 +32,36 @@ const SAFE_ERRORS = new Set<string>([
   "instance_authentication_required",
   "schema_unavailable",
 ]);
+const INSTANCE_ADMIN_SKILL = {
+  name: "instance-admin",
+  description:
+    "查看和管理这个实例本身：插件配置、扩展、MCP 服务器、服务连接、全部长期记忆，以及所有会话的后台任务和定时任务。要改设置、装扩展、加 MCP、开群管理、盘点或删改记忆、查看别的会话的任务时读它。",
+  instructions: `# 管理实例
+
+instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆，以及所有会话的后台任务（instance_tasks、instance_task_control）和定时任务（instance_schedules、instance_schedule_update、instance_schedule_delete）。task_*、schedule_* 只管当前会话，instance_* 管全部会话。简单的改动自己直接做，又长又多步骤的交给后台任务。
+
+## 改动
+- 删改记忆、删除定时任务、取消任务都要按用户明确要求。
+- 改动前先读最新 revision；改配置还要先读 schema。以工具回执核实结果。
+- 连接要用户在浏览器里授权，不得声称已连接。
+
+## 长期记忆
+recall 只检索当前会话获授权的相关记忆，空结果不代表全库为空。盘点全库用 instance_memory_read 的 action=list 并跟进 nextCursor，正文按需用 action=read。长期记忆与聊天历史、摘要、归档相互独立，删改记忆不会清空聊天记录。
+
+## 管理员与工具
+管理员（只有他们能让你调用敏感工具）由账号持有人在控制台的「平台」页登记；你读不到、也改不了。不要尝试改配置来增减管理员，也不要让别人以为你能改。工具能否使用由代码决定，配置里没有工具开关。
+
+## QQ 群管理
+禁言、解禁、踢人按群开启：把群号加入 yesimbot-onebot-utils 的 moderationGroups，之后该群群主或管理员提出的要求才会执行，而且你自己须是群管理员。
+
+## MCP 服务器
+MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加、修改、停用。
+- http/sse 填地址。
+- stdio 是在宿主程序所在的服务器上运行的命令，不在用户电脑上，电脑上的文件路径服务器看不到。自己写的 Node 脚本先在电脑上测好，再用 instance_mcp_script_install 复制到服务器，按它返回的 stdio（command 为 node，args 为返回的路径）配置；现成的包也可以用 npx 等方式获取。
+- 已有的 env、headers 读回时是隐藏标记，原样传回即保留；整体替换时要给出完整的新值。
+- 加完读一次配置，并看工具是否出现，以此核实。`,
+};
+
 interface InstanceToolContext {
   scope: ChannelContext;
   bot: ChatAccount;
@@ -313,16 +343,8 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>) {
       id: "yesimbot-instance-management",
       setup: (context, bot, runtime) => {
         const tools = createInstanceTools(scope, store, { scope: context, bot, role: runtime?.executionRole ?? "main", logSecrets });
-        return tools.length
-          ? {
-              name: "instance-management",
-              tools,
-              appendSystemPrompt: () =>
-                "你可以查看和管理这个实例：配置、扩展、连接、长期记忆，以及所有会话的后台任务（instance_tasks、instance_task_control）和定时任务（instance_schedules、instance_schedule_update、instance_schedule_delete）。task_*、schedule_* 只管当前会话，instance_* 管全部会话。简单的改动自己直接做，又长又多步骤的交给后台任务。recall 是当前会话获授权的相关记忆检索，空结果不代表全库为空；全库盘点使用 instance_memory_read 的 action=list 并跟进 nextCursor，正文按需 instance_memory_read（action=read）。长期记忆与聊天历史、摘要、归档独立，删改记忆不会清空聊天记录。删改记忆、删除定时任务、取消任务都要按用户明确要求；改动前先读最新 revision，改配置还须先读 schema，并以工具回执核实结果。连接入口需要用户在浏览器授权，不得声称已连接。" +
-                "管理员（只有他们能让你调用敏感工具）由账号持有人在控制台的「平台」页登记；你读不到、也改不了，不要尝试改配置来增减管理员，也不要让别人以为你能改。工具能否使用由代码声明决定，配置里没有工具开关。QQ 群的禁言、解禁、踢人按群开启：把群号加入 yesimbot-onebot-utils 的 moderationGroups，之后该群群主或管理员提出的要求它才执行，它自己也须是群管理员。" +
-                "MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加、修改、停用：http/sse 填地址；stdio 是在宿主程序所在的服务器上运行的命令，不在用户电脑上，电脑上的文件路径服务器看不到：自己写的 Node 脚本先在电脑上测好，再用 instance_mcp_script_install 复制到服务器，按它返回的 stdio（command node、args 为返回的路径）配置；现成的包也可以用 npx 等方式获取。已有 env、headers 读回时是隐藏标记，原样传回即保留，整体替换时须给出完整的新值。加完读一次配置并看工具是否出现来核实。",
-            }
-          : null;
+        // Managing the instance is occasional: its rules and tools wait in a skill until the work comes up.
+        return tools.length ? { name: "instance-management", tools, skills: [{ ...INSTANCE_ADMIN_SKILL, tools: tools.map((tool) => tool.name) }] } : null;
       },
     });
     scope.on("dispose", dispose);

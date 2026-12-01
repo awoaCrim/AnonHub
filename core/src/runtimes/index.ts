@@ -151,7 +151,7 @@ export class Runtimes {
       let providerGeneration = 0;
       let frozen = false;
       let stickerProvider: ReplyStickerProvider | undefined;
-      const plugins = await this.agents
+      const { plugins, skills } = await this.agents
         .setup(botContext, bot, {
           imageProjection,
           nativeImageInput: readImagePolicy,
@@ -217,6 +217,7 @@ export class Runtimes {
         config: this.config,
         tasks: this.tasks,
         plugins,
+        skills,
         roleProfile,
         replyStillCurrent: stillCurrent,
         ...(stickerProvider ? { sticker: stickerProvider } : {}),

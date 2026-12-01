@@ -31,7 +31,7 @@ const LOCAL_HEARTBEAT =
 
 /** The owner's web conversation may look across the whole instance. */
 const INSTANCE_HEARTBEAT =
-  "这是主人的网页主对话，心跳可以巡查整个实例：用 instance_tasks、instance_schedules 看各会话的后台任务和定时任务有没有失败、卡住或在等主人处理；用 list_conversations、read_conversation 看各群聊和私聊的近况，有没有需要主人知道或处理的事（有人找主人、请求一直没人回应、出了问题）；查看已连接的邮箱和日历里需要主人处理的新事项。只把需要主人知道或处理的事告诉主人，转述只带必要信息；不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
+  "这是主人的网页主对话，心跳可以巡查整个实例：用 instance-admin 技能里的 instance_tasks、instance_schedules 看各会话的后台任务和定时任务有没有失败、卡住或在等主人处理；用 list_conversations、read_conversation 看各群聊和私聊的近况，有没有需要主人知道或处理的事（有人找主人、请求一直没人回应、出了问题）；查看已连接的邮箱和日历里需要主人处理的新事项。只把需要主人知道或处理的事告诉主人，转述只带必要信息；不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
 
 /** Explicit: the heartbeat wakes the conversation's bot, which acts in the conversation as usual. */
 const EXPLICIT_HEARTBEAT = "这是一次显式心跳：相当于在对话里把你叫醒，像平时一样在对话里活动。";

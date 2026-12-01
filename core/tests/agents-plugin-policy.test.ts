@@ -26,7 +26,7 @@ describe("shared plugin capability permissions", () => {
       setup: () => ({ name: "portable", tools: [tool("portable_read"), tool("web_only", ["web"]), tool("private_read", ["onebot"], true)] }),
     });
     agents.use({ setup: () => ({ name: "undeclared", tools: [{ ...tool("unknown"), capability: undefined }] }) });
-    const plugins = await agents.setup(scope, bot, setupRuntime());
+    const { plugins } = await agents.setup(scope, bot, setupRuntime());
     expect(plugins.map((plugin) => plugin.name)).toEqual(["xhk", "portable", "undeclared"]);
     const host = createPluginHost({ plugins, runtime });
     await host.init();
@@ -43,7 +43,7 @@ describe("shared plugin capability permissions", () => {
       id: "search",
       setup: () => ({ name: "search", tools: dynamic ? async () => tools : tools, beforeToolCall: guard, appendSystemPrompt: () => "search prompt", stop }),
     });
-    const host = createPluginHost({ plugins: await agents.setup(scope, bot, setupRuntime()), runtime });
+    const host = createPluginHost({ plugins: (await agents.setup(scope, bot, setupRuntime())).plugins, runtime });
     await host.init();
     expect(host.stableTools.map((entry) => entry.name)).toEqual(["public_search"]);
     expect(host.stablePromptBlocks).toContainEqual({ role: "system", content: "search prompt" });
@@ -78,7 +78,7 @@ describe("shared plugin capability permissions", () => {
       },
     };
     agents.use({ id: "stateful", setup: () => extension });
-    const host = createPluginHost({ plugins: await agents.setup(scope, bot, setupRuntime()), runtime });
+    const host = createPluginHost({ plugins: (await agents.setup(scope, bot, setupRuntime())).plugins, runtime });
     await host.init();
     expect(host.stableTools.map((entry) => entry.name)).toEqual(["stateful_search"]);
     expect(await host.helpers.beforeToolCall({ type: "allow" }, { toolName: "stateful_search" } as never, {} as never)).toEqual({ type: "allow" });
@@ -97,7 +97,7 @@ describe("shared plugin capability permissions", () => {
         },
       }),
     });
-    const host = createPluginHost({ plugins: await agents.setup(scope, bot, setupRuntime()), runtime });
+    const host = createPluginHost({ plugins: (await agents.setup(scope, bot, setupRuntime())).plugins, runtime });
     await host.init({ baseTools: [tool("base")] });
     expect(host.stableTools.map((entry) => entry.name)).toEqual(["base", "portable", "private"]);
     await host.stop();

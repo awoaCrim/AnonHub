@@ -11,6 +11,7 @@ import type { Channel } from "../channels/index.js";
 import type { Config } from "../config.js";
 import type { MessageBatchPlugin } from "../message-batches/index.js";
 import type { HistoryProjectionMode } from "../models/index.js";
+import type { Skill } from "../skills/index.js";
 import type { Tasks } from "../tasks/manager.js";
 
 export type RuntimeResult =
@@ -66,6 +67,8 @@ export interface ChannelRuntimeOptions {
   readonly config: Config;
   readonly tasks?: Tasks;
   readonly plugins: readonly AgentPlugin[];
+  /** The skills this conversation may read; a skill's tools stay out of a request until the model has read it. */
+  readonly skills?: readonly Skill[];
   /** Resolved once before plugin setup; Core owns its stable prompt placement. */
   readonly roleProfile?: MainAgentRoleProfile;
   readonly messageBatch?: MessageBatchPlugin;

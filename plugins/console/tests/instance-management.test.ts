@@ -136,6 +136,11 @@ it("registers the same instance service for every role, with writes for the main
   expect(computer.tools.every((tool) => tool.capability.executionKind === "read")).toBe(true);
   expect(computer.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_tasks", "instance_schedules"]));
   expect(worker.tools.every((tool) => tool.capability.platforms[0] === "web" && tool.capability.sensitive)).toBe(true);
+  // Its rules are a skill, read when instance work comes up; the tools come with it.
+  expect(main.appendSystemPrompt).toBeUndefined();
+  expect(main.skills).toEqual([
+    expect.objectContaining({ name: "instance-admin", instructions: expect.stringContaining("moderationGroups"), tools: main.tools.map((tool) => tool.name) }),
+  ]);
   f.expire();
   expect(plugin.setup(webChatContext, f.bot, { executionRole: "service" })).toBeNull();
 });

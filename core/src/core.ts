@@ -25,6 +25,7 @@ import type { Resources } from "./resources/index.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
 import type { PromptPreview } from "./runtimes/prompt.js";
+import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
@@ -100,6 +101,8 @@ export interface CoreService {
   /** One conversation's own role card and reply model (the web chat's choices). */
   readonly overrides: Pick<ChannelOverrides, "get" | "set">;
   readonly conversation: ConversationAccess;
+  /** The operator's skills on disk (`skillPaths`); a module's own skills come with its channel plugin. */
+  readonly skills: Pick<Skills, "list">;
 }
 
 /**
@@ -123,6 +126,7 @@ export class YesImBotCore implements CoreService {
   /** One conversation's own role card and reply model (the web chat's choices). */
   public readonly overrides: ChannelOverrides;
   public readonly conversation: ConversationAccess;
+  public readonly skills: Skills;
 
   private readonly network: Promise<() => void>;
   private stopped = false;
@@ -158,7 +162,8 @@ export class YesImBotCore implements CoreService {
       readTimeoutMs: config.resourceReadTimeout * 1000,
     });
     this.resource = this.channels;
-    this.agent = new Agents(config);
+    this.skills = new Skills(config.skillPaths, host.baseDir);
+    this.agent = new Agents(config, () => this.skills.list());
     this.message = new MessageBatchRegistry();
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
@@ -176,6 +181,7 @@ export class YesImBotCore implements CoreService {
   public async start(): Promise<void> {
     await this.identity.tenantId();
     await this.channels.start();
+    await this.skills.start();
     await this.tasks.start();
   }
 
@@ -253,7 +259,7 @@ export class YesImBotCore implements CoreService {
         const imageProjection = new EphemeralImageProjectionStore();
         const nativeImageInput = resolveReadImagePolicy(chat, undefined, config.imageInput);
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
-        const plugins = await this.agent.setup(scope, bot, {
+        const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
           executionRole: record.kind,
@@ -271,7 +277,7 @@ export class YesImBotCore implements CoreService {
           modelLimit: chat.entry.limit,
           config: {
             model: chat.model,
-            tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection)], "core", scope.platform),
+            tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
             // A task acts for the request that created it: its sensitive tools need that request to come from admins.
             toolBoundary: runtimeToolBoundary(
               { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" },
@@ -279,7 +285,8 @@ export class YesImBotCore implements CoreService {
               ["task_report"],
               () => adminSource(scope, config.admins, taskSource),
             ),
-            plugins: [createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"), ...plugins],
+            // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
+            plugins: [createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"), ...plugins, createSkillsPlugin(skills)],
             // A background task retries a failed model request like the chat does; without it one dropped
             // connection ended a task after dozens of steps (preview records, 2026-11-19).
             maxRetries: config.modelRetries,

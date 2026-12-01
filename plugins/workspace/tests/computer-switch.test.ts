@@ -71,6 +71,7 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
         ]),
       },
       agent: { use: vi.fn(() => vi.fn()) },
+      skills: { list: () => [] },
       resource: { use: vi.fn(() => vi.fn()), get: vi.fn(async () => ({ path: baseDir, assets: {}, artifacts: {} })) },
     },
   };

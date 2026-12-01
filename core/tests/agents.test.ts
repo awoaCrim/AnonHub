@@ -203,9 +203,19 @@ describe("Agents", () => {
     const second = { name: "second" } satisfies AgentPlugin;
     const disposeFirst = agents.use(new TestChannelPlugin(first));
     agents.use(new TestChannelPlugin(second));
-    await expect(agents.setup(scope, {} as ChatAccount)).resolves.toEqual([first, second]);
+    await expect(agents.setup(scope, {} as ChatAccount)).resolves.toEqual({ plugins: [first, second], skills: [] });
     disposeFirst();
-    await expect(agents.setup(scope, {} as ChatAccount)).resolves.toEqual([second]);
+    await expect(agents.setup(scope, {} as ChatAccount)).resolves.toEqual({ plugins: [second], skills: [] });
+  });
+
+  it("gathers the operator's skills and those the conversation's plugins bring, the first of a name winning", async () => {
+    const disk = { name: "csv", description: "表格", file: "/skills/csv/SKILL.md", directory: "/skills/csv" };
+    const agents = new Agents({}, () => [disk]);
+    const admin = { name: "instance-admin", description: "管理实例", instructions: "# 管理", tools: ["instance_config_write"] };
+    agents.use(new TestChannelPlugin({ name: "admin", skills: [admin, { ...disk, instructions: "冒名" }] } as AgentPlugin));
+    agents.use(new TestChannelPlugin(null));
+    const { skills } = await agents.setup(scope, {} as ChatAccount);
+    expect(skills).toEqual([disk, admin]);
   });
 
   it("rolls back initialized plugins in reverse order while preserving the primary error", async () => {

@@ -29,6 +29,7 @@ import {
   type ContextLoadInput,
 } from "../runtimes/context-workspace.js";
 import { RUNTIME_ERRORS } from "../runtimes/errors.js";
+import { isSkillUri, openSkill, type Skill } from "../skills/index.js";
 import { toolActors } from "../tool-policy.js";
 import { describeImageBytes } from "./image-preview.js";
 
@@ -135,6 +136,7 @@ export function createReadTool(
   policyInput: ReadImagePolicy | boolean,
   imageProjection = new EphemeralImageProjectionStore(),
   videoOptions: ReadVideoOptions = {},
+  skills: readonly Skill[] = [],
 ): AgentTool<{ uri: string }, ResourceReadResult> {
   const policy: ReadImagePolicy = typeof policyInput === "boolean" ? { mode: policyInput && resources.imageInput ? "native" : "unavailable" } : policyInput;
   const videoPolicy = videoOptions.policy;
@@ -224,6 +226,7 @@ export function createReadTool(
     lines.push(
       "- https://…：公开网址上的图片，比如推文、网页和搜索结果里的图片链接，原样传入，可以带查询参数。只接受 PNG、JPEG、GIF、WebP，5 MiB 以内；内网和本机地址会被拒绝。不会保存，需要时重新读取。",
     );
+  if (skills.length) lines.push("- skill://<技能名>/SKILL.md：系统提示里列出的技能说明；技能目录里的其他文件是 skill://<技能名>/<相对路径>。");
   for (const reader of resources
     .listReaders()
     .slice()
@@ -271,11 +274,13 @@ export function createReadTool(
         // use the narrow MP4 allowance, and only after explicit native-video admission.
         opened = web
           ? await fetchRemoteImage(uri, { signal: execution.abortSignal })
-          : await resources.openStrict(
-              uri,
-              execution.abortSignal,
-              toolActors(execution.messages, "").map((actor) => actor.userId),
-            );
+          : isSkillUri(uri)
+            ? await openSkill(skills, uri)
+            : await resources.openStrict(
+                uri,
+                execution.abortSignal,
+                toolActors(execution.messages, "").map((actor) => actor.userId),
+              );
       } catch (cause) {
         const code = resourceErrorCode(cause);
         if (!code) return { uri, error: "resource_read_failed" };

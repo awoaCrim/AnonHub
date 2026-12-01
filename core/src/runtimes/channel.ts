@@ -38,6 +38,7 @@ import {
   type Message,
   type MessageRecord,
 } from "../messages/index.js";
+import { createSkillsPlugin, unreadSkillTools } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
 import { declareBuiltinTools } from "../tool-policy.js";
 import { adminTurn } from "../tools/admins.js";
@@ -143,6 +144,7 @@ export class ChannelRuntime {
               projection: this.media.videos,
             }
           : undefined,
+        options.skills,
       ),
       createFinishTool({ innerThought: options.config.customInnerThought === true }),
     ];
@@ -180,10 +182,11 @@ export class ChannelRuntime {
       requestProjection: projection,
       beforeModelRequest: async (context) => {
         const messages = await this.contextWorkspace.guard(context);
-        if (context.historyMode !== "event") return messages;
+        const unread = unreadSkillTools(options.skills ?? [], messages);
+        if (context.historyMode !== "event" && !unread.size) return messages;
         return {
           messages,
-          activeTools: Object.keys(context.tools).filter((name) => !name.startsWith("ctx_")),
+          activeTools: Object.keys(context.tools).filter((name) => !unread.has(name) && (context.historyMode !== "event" || !name.startsWith("ctx_"))),
         };
       },
       maxOutputTokens: (model) => this.contextWorkspace.outputLimit(model),
@@ -269,6 +272,7 @@ export class ChannelRuntime {
         this.media.plugin(),
         this.ledger.silentTurnPlugin(),
         ...options.plugins,
+        createSkillsPlugin(options.skills ?? []),
         ...(options.tasks
           ? [
               options.tasks.plugin({
@@ -384,8 +388,11 @@ export class ChannelRuntime {
   public async promptPreview(): Promise<PromptPreview> {
     const snapshot = await this.agent.promptSnapshot();
     const profile = this.options.roleProfile;
+    // A skill's tools reach the model only after it reads the skill.
+    const unread = unreadSkillTools(this.options.skills ?? [], []);
     return buildPromptPreview({
       ...snapshot,
+      tools: snapshot.tools.filter((tool) => !unread.has(tool.name)),
       hasCard: Boolean(profile?.characterDefinition?.trim() || profile?.roleInstructions?.trim()),
       customInnerThought: this.options.config.customInnerThought === true,
       postHistoryInstructions: profile?.postHistoryInstructions,

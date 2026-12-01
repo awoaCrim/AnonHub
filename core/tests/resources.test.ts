@@ -386,7 +386,7 @@ describe("read tool resource errors", () => {
   it("returns unavailable for unregistered schemes", async () => {
     const resources = await createResources();
     const tool = createReadTool(resources, false);
-    await expect(tool.execute({ uri: "skill://csv/SKILL.md" }, { toolCallId: "c", abortSignal: undefined } as never)).resolves.toMatchObject({
+    await expect(tool.execute({ uri: "notes://csv/SKILL.md" }, { toolCallId: "c", abortSignal: undefined } as never)).resolves.toMatchObject({
       error: "resource_unavailable",
     });
   });

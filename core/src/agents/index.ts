@@ -4,6 +4,7 @@ import { AppError, logger, type Logger } from "@yesimbot/foundation";
 
 import type { ChatAccount } from "../accounts.js";
 import type { ChannelContext } from "../channels/index.js";
+import { mergeSkills, type Skill, type SkillfulPlugin } from "../skills/index.js";
 import type { TaskSource } from "../tasks/source.js";
 import { protectPluginTools } from "../tool-policy.js";
 import type { Awaitable } from "../types.js";
@@ -66,7 +67,13 @@ export interface ChannelPlugin {
   /** Stable plugin name, independent of runtime instance and tool names. */
   readonly id?: string;
   readonly roleProfile?: MainAgentRoleProvider;
-  setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Awaitable<AgentPlugin | null>;
+  setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Awaitable<SkillfulPlugin | null>;
+}
+
+/** What one conversation's agent is made of: its plugins and the skills it may read. */
+export interface ChannelSetup {
+  readonly plugins: AgentPlugin[];
+  readonly skills: Skill[];
 }
 
 export class Agents {
@@ -77,8 +84,11 @@ export class Agents {
   private revisionValue = 0;
 
   private readonly replyTriggers?: ReplyTriggerConfig;
-  /** Log levels follow the one logging configuration (convention 07). */
-  public constructor(config: { replyTriggers?: ReplyTriggerConfig } = {}) {
+  /** Log levels follow the one logging configuration (convention 07). `diskSkills` are the operator's, in every conversation. */
+  public constructor(
+    config: { replyTriggers?: ReplyTriggerConfig } = {},
+    private readonly diskSkills: () => readonly Skill[] = () => [],
+  ) {
     this.replyTriggers = config.replyTriggers;
   }
 
@@ -119,8 +129,9 @@ export class Agents {
     return selected;
   }
 
-  public async setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin[]> {
+  public async setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<ChannelSetup> {
     const initialized: AgentPlugin[] = [];
+    const skills: Skill[] = [...this.diskSkills()];
     try {
       for (const plugin of [...this.plugins]) {
         if (runtime?.executionRole && runtime.executionRole !== "main" && plugin.roleProfile) continue;
@@ -130,6 +141,7 @@ export class Agents {
           runtime ? { ...runtime, rolePromptsManaged: runtime.rolePromptsManaged === true && plugin.roleProfile !== undefined } : undefined,
         );
         if (!setup) continue;
+        skills.push(...(setup.skills ?? []));
         const kind = context.type === "direct" ? "direct" : "group";
         initialized.push(
           protectPluginTools(
@@ -145,7 +157,7 @@ export class Agents {
           ),
         );
       }
-      return initialized;
+      return { plugins: initialized, skills: mergeSkills(skills) };
     } catch (cause) {
       for (const plugin of initialized.reverse()) {
         try {

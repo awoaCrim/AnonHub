@@ -157,7 +157,7 @@ describe("RoleplayPlugin", () => {
     await plugin.start();
     const scope = direct("user");
     const profile = await agents.resolveRoleProfile(scope);
-    const plugins = await agents.setup(scope, {} as never, { rolePromptsManaged: true } as never);
+    const { plugins } = await agents.setup(scope, {} as never, { rolePromptsManaged: true } as never);
     const systemPrompt = vi.fn(() => buildCoreSystemPrompt({ channel: scope, selfId: "bot", roleProfile: profile }));
     const requests: string[] = [];
     const agent = createAgent({

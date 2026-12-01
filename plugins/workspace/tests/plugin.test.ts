@@ -21,7 +21,10 @@ const openPolicy = {
   actors: [{ kind: "any" as const, platform: "*", conversationId: "*" }],
 };
 
-async function createWorkspace(config?: WorkspacePluginConfig) {
+async function createWorkspace(
+  config?: WorkspacePluginConfig,
+  skills: ReadonlyArray<{ name: string; description: string; file: string; directory: string }> = [],
+) {
   const baseDir = await mkdtemp(join(tmpdir(), "yesimbot-workspace-test-"));
   const plugins: WorkspaceService[] = [];
   const readers: Array<{ scheme: string; setup: (...args: never[]) => unknown }> = [];
@@ -52,6 +55,7 @@ async function createWorkspace(config?: WorkspacePluginConfig) {
         }),
         get: vi.fn(async () => ({ path: baseDir, assets: {}, artifacts: {} })),
       },
+      skills: { list: () => skills },
     },
   };
   const resolvedConfig = config ?? { bash: { enableNetwork: false, mounts: [] } };
@@ -242,6 +246,27 @@ describe("WorkspacePlugin", () => {
     } finally {
       await fixture.plugin.stop();
       await rm(fixture.baseDir, { recursive: true, force: true });
+    }
+  });
+
+  it("mounts the operator's skills from Core read-only under /skills and says where their scripts run", async () => {
+    const skills = await mkdtemp(join(tmpdir(), "yesimbot-workspace-skill-"));
+    await writeFile(join(skills, "SKILL.md"), "---\nname: csv\ndescription: 表格\n---\n");
+    await writeFile(join(skills, "run.sh"), "echo ok");
+    const fixture = await createWorkspace(undefined, [{ name: "csv", description: "表格", file: join(skills, "SKILL.md"), directory: skills }]);
+    try {
+      await fixture.plugin.start();
+      const scope = { type: "direct" as const, platform: "onebot", channelId: "private:alice", userId: "alice" };
+      const agentPlugin = await fixture.plugins[0]!.setup(scope, { selfId: "bot" } as never);
+      const tools = typeof agentPlugin?.tools === "function" ? ((await agentPlugin.tools({} as never)) ?? []) : [];
+      const bash = tools.find((tool) => tool.name === "bash")!;
+      expect(bash.description).toContain("/skills/<skill-name>/");
+      expect(await bash.execute({ description: "看技能", command: "cat /skills/csv/run.sh" } as never, {} as never)).toMatchObject({ stdout: "echo ok" });
+      expect(String(await agentPlugin!.appendSystemPrompt!({} as never))).not.toContain("skill://");
+    } finally {
+      await fixture.plugin.stop();
+      await rm(fixture.baseDir, { recursive: true, force: true });
+      await rm(skills, { recursive: true, force: true });
     }
   });
 

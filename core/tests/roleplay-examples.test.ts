@@ -232,7 +232,7 @@ async function fixture(
   const projection = new EphemeralImageProjectionStore();
   let deliveries = 0;
   const bot = { selfId: "bot-1", platform: "test", sendMessage: vi.fn(async () => [`synthetic-platform-${++deliveries}`]) };
-  const plugins = await agents.setup(scope, bot as never, { rolePromptsManaged: true, imageProjection: projection });
+  const { plugins } = await agents.setup(scope, bot as never, { rolePromptsManaged: true, imageProjection: projection });
   const lookupExecute = vi.fn(options.lookup ?? (async () => "SYNTHETIC_LOOKUP_RESULT"));
   const lookup: AgentPlugin = {
     name: "role-history-wire-lookup",
