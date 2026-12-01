@@ -66,11 +66,11 @@ const MODE_OPTIONS: PickerOption[] = [
 ];
 const DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
   { value: "channel", label: "发送到所属会话" },
-  { value: "silent", label: "静默执行" },
+  { value: "silent", label: "后台执行，有事再通知" },
 ];
-// A heartbeat may always send what it found; silent only hides how it checked.
+// Silent runs in the background on the task model; the conversation's bot hears only what is worth telling.
 const HEARTBEAT_DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
-  { value: "silent", label: "静默：不显示检查过程，有事照常发消息" },
+  { value: "silent", label: "静默：后台检查，有事再通知" },
   { value: "channel", label: "显式：在对话里唤醒它" },
 ];
 const two = (value: number) => String(value).padStart(2, "0");

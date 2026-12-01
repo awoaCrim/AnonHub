@@ -1,0 +1,215 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createUserMessage, jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
+import { builtinToolCapability } from "@yesimbot/contracts";
+import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { EventRecord } from "../src/messages/index.js";
+import { Tasks, type TaskHost } from "../src/tasks/manager.js";
+import { executionAllowed } from "../src/tasks/tool-execution.js";
+
+const directories: string[] = [];
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+const origin = { channel: "direct-onebot-bot-u", session: "s.jsonl" };
+
+const due = {
+  eventType: "schedule.due",
+  platform: "onebot",
+  selfId: "bot",
+  timestamp: 1,
+  channel: { id: "private:u", type: 1 },
+  user: { id: "u" },
+  text: "Schedule is due.",
+  schedule: { id: "sched-1", title: "心跳", kind: "cron", scheduledFor: "2026-11-30T08:00:00.000Z" },
+} as EventRecord;
+
+function toolStream(name: string, input: unknown, id: string) {
+  return {
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
+      { type: "tool-call" as const, toolCallId: id, toolName: name, input: JSON.stringify(input) },
+      {
+        type: "finish" as const,
+        finishReason: { unified: "tool-calls" as const, raw: "tool-calls" },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+      },
+    ]),
+  };
+}
+
+/** A model request that never answers until it is aborted. */
+function hanging() {
+  return new MockLanguageModelV3({
+    doStream: (options) =>
+      new Promise((_resolve, reject) => {
+        options.abortSignal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      }),
+  });
+}
+
+async function fixture(model: MockLanguageModelV3, host: Partial<TaskHost> = {}) {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-scheduled-"));
+  directories.push(path);
+  const notify = vi.fn<TaskHost["notify"]>(async () => "delivered");
+  const overtime = vi.fn();
+  const scheduled = vi.fn<NonNullable<TaskHost["scheduled"]>>(async (_event, history) => ({
+    origin,
+    ...(history ? { history: createUserMessage("最近的聊天记录：对方在等演唱会开票。") } : {}),
+  }));
+  const manager = new Tasks(path, {
+    prepare: async () => ({ config: { model } }),
+    notify,
+    overtime,
+    scheduled,
+    diagnostic: vi.fn(),
+    changed() {},
+    ...host,
+  });
+  await manager.start();
+  return { manager, notify, overtime, scheduled };
+}
+
+it("keeps a silent schedule's run from the main conversation when the worker finds nothing worth telling", async () => {
+  const prompts: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      prompts.push(JSON.stringify(options.prompt));
+      // A schedule task's report must say whether the main conversation hears of it.
+      return toolStream(
+        "task_report",
+        prompts.length === 1 ? { status: "succeeded", result: "查了开票，还没开。" } : { status: "succeeded", result: "查了开票，还没开。", notify: false },
+        `r${prompts.length}`,
+      );
+    },
+  });
+  const { manager, notify, scheduled } = await fixture(model);
+  const onStart = vi.fn();
+  try {
+    const result = await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a", history: true, onStart });
+    expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", status: "succeeded", notification: "skipped", timeLimitMinutes: 60 } });
+    expect(notify).not.toHaveBeenCalled();
+    expect(scheduled).toHaveBeenCalledWith(due, true);
+    expect(onStart).toHaveBeenCalledWith({ taskId: result.kind === "run" ? result.task.id : "", startedAt: expect.any(Number) });
+    expect(prompts[0]).toContain("委派来源信息");
+    expect(prompts[0]).toContain("sched-1");
+    expect(prompts[0]).toContain("对方在等演唱会开票");
+    expect(prompts[0]).toContain("notify");
+    expect(prompts[1]).toContain("task_report_notify_invalid");
+
+    // The main conversation's task list leaves out a run that told nobody; the next run carries on from its report.
+    const status = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_status")!;
+    expect(await status.execute({}, {} as never)).toMatchObject({ tasks: [] });
+    const first = result.kind === "run" ? result.task.id : "";
+    await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:b", previous: first });
+    expect(prompts.at(-1)).toContain("这个计划上一次执行");
+    expect(prompts.at(-1)).toContain("查了开票，还没开。");
+    expect(prompts.at(-1)).toContain("没有通知对方");
+  } finally {
+    await manager.stop();
+  }
+});
+
+// Memory reads in a private chat take its user from a schedule.due event that leads the turn (memorizer `participants`).
+it("lets a schedule task's tools see its due event first", async () => {
+  let seen: unknown;
+  const probe: AgentTool = {
+    name: "probe",
+    inputSchema: jsonSchema({ type: "object", properties: {}, additionalProperties: false }),
+    execute: async (_input, execution) => {
+      seen = execution.messages[0];
+      return { ok: true };
+    },
+  };
+  let requests = 0;
+  const model = new MockLanguageModelV3({
+    doStream: async () =>
+      ++requests === 1 ? toolStream("probe", {}, "p") : toolStream("task_report", { status: "succeeded", result: "ok", notify: false }, "r"),
+  });
+  const { manager } = await fixture(model, { prepare: async () => ({ config: { model, tools: [probe] } }) });
+  try {
+    await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:probe", history: true });
+    expect(seen).toMatchObject({
+      role: "custom",
+      type: "yesimbot.event",
+      data: { eventType: "schedule.due", user: { id: "u" }, channel: { id: "private:u", type: 1 } },
+    });
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("hands a silent schedule's finding to the main conversation and settles once it was told", async () => {
+  const model = new MockLanguageModelV3({
+    doStream: async () => toolStream("task_report", { status: "succeeded", result: "演唱会今天开票了。", notify: true }, "r"),
+  });
+  const { manager, notify } = await fixture(model);
+  try {
+    const result = await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a" });
+    expect(notify).toHaveBeenCalledOnce();
+    expect(notify.mock.calls[0]![0]).toMatchObject({ kind: "schedule", result: expect.stringContaining("演唱会今天开票了。") });
+    expect(notify.mock.calls[0]![0]).not.toHaveProperty("notify");
+    expect(result).toMatchObject({ kind: "run", task: { notification: "delivered" } });
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("stops a silent schedule's run past its time limit instead of asking the main conversation", async () => {
+  const { manager, notify, overtime } = await fixture(hanging());
+  try {
+    const settled = manager.runScheduled(due, { instruction: "定时任务「签到」\n签到", key: "schedule:sched-2:a" });
+    let running: Awaited<ReturnType<typeof manager.store.list>>[number] | undefined;
+    await vi.waitFor(async () => {
+      running = (await manager.store.list()).find((task) => task.status === "running");
+      expect(running).toBeDefined();
+    });
+    expect(await manager.checkOvertime(running!.deadlineAt!)).toBe(1);
+    const result = await settled;
+    expect(result).toMatchObject({ kind: "run", task: { status: "cancelled", result: expect.stringContaining("超过 60 分钟仍未完成，已停止") } });
+    expect(overtime).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("resolves a scheduled run still going when Core stops", async () => {
+  const { manager } = await fixture(hanging());
+  const settled = manager.runScheduled(due, { instruction: "定时任务「签到」\n签到", key: "schedule:sched-3:a" });
+  await vi.waitFor(async () => expect((await manager.store.list())[0]?.status).toBe("running"));
+  await manager.stop();
+  await expect(settled).resolves.toEqual({ kind: "closed" });
+});
+
+it("gives a schedule task what the main conversation could do for it, except speaking and writing memory", () => {
+  const allowed = (plugin: string, name: string) =>
+    executionAllowed({ name, capability: builtinToolCapability(plugin, name), executionKind: undefined }, "schedule");
+  for (const [plugin, name] of [
+    ["yesimbot-workspace", "computer_browser"],
+    ["yesimbot-workspace", "bash"],
+    ["yesimbot-workspace", "render_html"],
+    ["yesimbot-google", "gmail"],
+    ["yesimbot-google", "gmail_send"],
+    ["yesimbot-schedule", "schedule_update"],
+    ["yesimbot-memorizer", "recall"],
+    ["yesimbot-memorizer", "query_memories"],
+    ["core", "read_conversation"],
+  ])
+    expect([name, allowed(plugin!, name!)]).toEqual([name, true]);
+  for (const [plugin, name] of [
+    ["core", "send_message"],
+    ["core", "task_create"],
+    ["yesimbot-memorizer", "remember"],
+    ["yesimbot-sticker-manager", "sticker_send"],
+    ["yesimbot-console", "relay_to_conversation"],
+  ])
+    expect([name, allowed(plugin!, name!)]).toEqual([name, false]);
+  // Other workers keep their own kind of work: no memory for a service task.
+  expect(executionAllowed({ name: "recall", capability: builtinToolCapability("yesimbot-memorizer", "recall") }, "service")).toBe(false);
+});

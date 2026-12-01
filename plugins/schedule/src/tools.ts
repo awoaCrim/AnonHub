@@ -10,7 +10,7 @@ import type { Schedule, ScheduleCreateInput, ScheduleProjection, ScheduleUpdateI
 const LIST_SCHEMA = z.strictObject({});
 
 const DELIVERY_DESCRIPTION =
-  "输出方式。普通任务：channel 发送到当前频道，silent 仅执行不发送消息。心跳：silent 为静默心跳，只隐藏检查过程，有值得告知的结论照常发消息；channel 为显式心跳，在对话里唤醒 bot。";
+  "输出方式。channel：到期时唤醒当前会话的你，普通任务把结果发到当前频道，心跳在对话里活动（显式心跳）。silent：交给后台任务模型执行，过程不打扰任何人，只有发现值得告诉对方的事才转给你，由你告诉对方（静默任务、静默心跳）。";
 
 type CreateToolInput = z.infer<ReturnType<typeof createSchema>>;
 
@@ -122,7 +122,7 @@ function createTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Pr
       (supportsHeartbeat(scope.platform, scope.type)
         ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建当前会话的心跳（例如 cron=*/30 * * * *）。`
         : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
-      "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，发送结果）或 silent（普通任务仅执行不发消息；心跳只隐藏检查过程，有结论照常发消息）。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
+      "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，唤醒你执行并发送结果）或 silent（交给后台任务模型执行，有值得告诉对方的事才转给你）。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
     inputSchema: createSchema(scope),
     execute: async (input) => {
       const createInput: ScheduleCreateInput =

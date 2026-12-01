@@ -258,8 +258,9 @@ export class ScheduleStore {
       const rule = ruleOfRow(row);
       const state: ScheduleState = rule.kind === "once" ? "completed" : "enabled";
       const next = rule.kind === "once" ? null : nextRunAt(rule, now);
-      if (row.purpose === "heartbeat" && row.lastResult?.status === "submitting") {
-        // Keep the running check's receipt; do not overwrite it or queue another check.
+      if ((row.purpose === "heartbeat" || row.delivery === "silent") && row.lastResult?.status === "submitting") {
+        // Keep the running check's receipt; do not overwrite it or queue another check. A silent schedule runs in the
+        // background, beside its conversation rather than in its queue, so it never overlaps itself either.
         const skipped = {
           ...newRun(row, occurrenceAt, now.toISOString(), false),
           status: "missed" as const,
@@ -277,8 +278,8 @@ export class ScheduleStore {
     });
   }
 
-  /** Core's actual turn.start, never inferred from successful admission or queueing. */
-  public started(id: string, occurrenceAt: string, turn: { turnId: string; startedAt: string }): Promise<void> {
+  /** Core's actual turn.start (or a silent schedule's task start), never inferred from successful admission or queueing. */
+  public started(id: string, occurrenceAt: string, turn: { turnId: string; startedAt: string } | { taskId: string; startedAt: string }): Promise<void> {
     return this.mutate(async () => {
       const row = (await this.table.get({ id }))[0];
       if (!row) return;
@@ -286,6 +287,14 @@ export class ScheduleStore {
       if (!run || run.startedAt) return;
       const runs = row.runs!.map((candidate) => (candidate.id === run.id ? { ...candidate, status: "running" as const, ...turn } : candidate));
       await this.table.set({ id }, { runs });
+    });
+  }
+
+  /** The background task of this schedule's latest run that had one: the run a new one carries on from. */
+  public latestTaskId(id: string): Promise<string | undefined> {
+    return this.mutate(async () => {
+      const runs = (await this.table.get({ id }))[0]?.runs ?? [];
+      return [...runs].sort((a, b) => b.sequence - a.sequence).find((run) => run.taskId)?.taskId;
     });
   }
 

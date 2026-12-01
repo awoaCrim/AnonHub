@@ -1,6 +1,6 @@
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
 import { errorFields, logger, type Clock, type Logger } from "@yesimbot/foundation";
-import { CHANNEL_TYPE, type EventRecord } from "koishi-plugin-yesimbot/kernel";
+import { CHANNEL_TYPE, type EventRecord, type ScheduledRun, type ScheduledRunResult } from "koishi-plugin-yesimbot/kernel";
 
 import { scheduleHostState } from "./host-state.js";
 import type { ScheduleRunReason } from "./run-history.js";
@@ -33,11 +33,23 @@ const LOCAL_HEARTBEAT =
 const INSTANCE_HEARTBEAT =
   "这是主人的网页主对话，心跳可以巡查整个实例：用 instance_tasks、instance_schedules 看各会话的后台任务和定时任务有没有失败、卡住或在等主人处理；用 list_conversations、read_conversation 看各群聊和私聊的近况，有没有需要主人知道或处理的事（有人找主人、请求一直没人回应、出了问题）；查看已连接的邮箱和日历里需要主人处理的新事项。只把需要主人知道或处理的事告诉主人，转述只带必要信息；不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
 
-/** Silent: the investigation is not shown, but a conclusion worth telling is still sent. */
-const SILENT_HEARTBEAT = "这是一次静默心跳：检查过程不会显示给对方，不要发“我去查一下”之类的过程消息；查到值得告诉对方的结论，照常发消息。";
-
 /** Explicit: the heartbeat wakes the conversation's bot, which acts in the conversation as usual. */
 const EXPLICIT_HEARTBEAT = "这是一次显式心跳：相当于在对话里把你叫醒，像平时一样在对话里活动。";
+
+/**
+ * A silent heartbeat runs in the background on the task model. The worker cannot speak: what is worth telling it
+ * reports with `notify`, and the conversation's bot tells it.
+ */
+const BACKGROUND_HEARTBEAT = `这是一次定时心跳检查，在后台进行：对方看不到检查过程，也不要求一定查出什么。
+开头给了这个会话最近的聊天记录，可能还有这个计划上一次执行的报告：先看上次查到哪一步、哪些已经告诉过对方、哪些还在等结果，接着往下查，不从头重复同样的检查。
+这次可以查两类事：
+1. 跟进：本会话聊过但还在等结果、结论或解决办法的事情。例如旧话题今天有了明确结论，或原先的问题找到实际可用的解决办法。
+2. 新动态：从当前会话有权读取的记忆和近期聊天里，找出对方关心的人和事、兴趣和在等的消息，挑一两件最可能有新进展的，去搜索或查看相关连接，看有没有真正新的、对方会想知道的消息。每次只挑少数几件，和上次查过的错开，不要漫无目的地广泛搜索。按具体事项定向、限量检索记忆，不要无条件读取整个记忆库。
+每次检查都以当前实际提供的工具和连接为准，不沿用上次“没有连接”的结论。需要检查相关服务时直接调用对应工具，由工具结果判断有没有可用连接。
+只有发现与对方相关、尚未告知、有依据且值得此时打断的新进展，或推进原事项确实需要对方补充信息时，task_report 的 notify 才填 true：result 里先写核实后的新结论，再写它和对方关心的事有什么联系、当前最直接的一种办法和主要来源，区分已核实的事实和不确定的信息。会话里的 bot 会以自己的身份简短自然地转告，你不用写成聊天消息。不为了通知而通知，不重复旧提醒，不因无人回应继续催促；遵守聊天记录里的免打扰和通知偏好。
+用聊天记录里实际发出的消息、上次的报告和已有 notes 去重，已经告诉过对方的不再通知。
+群聊只使用本群可见的信息，不检查或公开私人邮箱、其他会话或个人私密记忆。心跳只做检查，不代表获准替用户发送邮件或执行其他外部修改。
+没有值得告知的新进展，也没有推进原事项必需的新问题，notify 就填 false，result 简短写这次查了什么、查到哪一步，下次接着查。`;
 
 /** Starts a one-shot timer and returns its cancel; the host's timers go away with the plugin. */
 export type ScheduleTimer = (callback: () => void, milliseconds: number) => () => void;
@@ -50,9 +62,7 @@ type PostReport = { kind: string; outcome?: { status: "done" | "failed" | "abort
 type DueOptions = {
   trigger: true;
   ifBusy: "defer" | "reject";
-  delivery: Schedule["delivery"];
-  /** The process stays out of sight while what the turn sends is still delivered (a silent heartbeat). */
-  quiet?: true;
+  delivery: "channel";
   historyMode?: "conversation";
   onTurnStart?: (turn: { turnId: string; startedAt: string }) => Promise<void>;
 };
@@ -60,6 +70,8 @@ type DueOptions = {
 /** What the scheduler needs from its host besides the Store. */
 export interface ScheduleSchedulerDeps {
   readonly messenger: DuePoster;
+  /** Core's background tasks: a silent schedule runs there, on the task model. */
+  readonly tasks: BackgroundRunner;
   readonly timer: ScheduleTimer;
   readonly clock: Clock;
   /** Outlives plugin reloads (the Core messenger): turns it admitted stay owned across a schedule-only reload. */
@@ -70,6 +82,10 @@ export interface ScheduleSchedulerDeps {
 export interface DuePoster {
   post(event: EventRecord, options: DueOptions): Promise<unknown>;
   postAndReport?(event: EventRecord, options: DueOptions): Promise<PostReport>;
+}
+
+export interface BackgroundRunner {
+  runScheduled(event: EventRecord, request: ScheduledRun): Promise<ScheduledRunResult>;
 }
 
 interface LiveTrigger {
@@ -191,18 +207,16 @@ export class ScheduleScheduler {
   private async runTrigger(row: Schedule, occurrenceAt: string): Promise<void> {
     const event = buildDueEvent(row, occurrenceAt, this.deps.clock.now());
     const detail = { id: row.id, title: row.title, occurrenceAt };
-    this.logger.info("schedule.fired", detail);
+    this.logger.info("schedule.fired", { ...detail, ...(row.delivery === "silent" ? { background: true } : {}) });
+    if (row.delivery === "silent") return this.runInBackground(row, occurrenceAt, event, detail);
     const heartbeat = row.purpose === "heartbeat";
     const options: DueOptions = {
       trigger: true,
       ifBusy: heartbeat ? "reject" : "defer",
-      // A heartbeat may always speak:
-      // silent only hides its investigation; explicit wakes the conversation's bot as usual.
-      delivery: heartbeat ? "channel" : row.delivery,
-      ...(heartbeat && row.delivery === "silent" ? { quiet: true as const } : {}),
+      delivery: "channel",
       // Heartbeats need their own conversation to find follow-ups. Ordinary scheduled tasks keep
       // event-only history; Core still separates user messages from either background turn.
-      ...(row.purpose === "heartbeat" ? { historyMode: "conversation" as const } : {}),
+      ...(heartbeat ? { historyMode: "conversation" as const } : {}),
     };
     let status: Outcome;
     let notified: boolean | undefined;
@@ -216,7 +230,7 @@ export class ScheduleScheduler {
             onTurnStart: (turn) => this.store.started(row.id, occurrenceAt, turn),
           })
         : void (await messenger.post(event, options));
-      status = outcomeOf(report, row.delivery, row.purpose === "heartbeat");
+      status = outcomeOf(report, heartbeat);
       if (row.purpose === "heartbeat" && report?.outcome) notified = report.outcome.delivered;
       if (status === "failed") {
         error = { name: "TurnFailed", message: "turn_failed" };
@@ -227,6 +241,55 @@ export class ScheduleScheduler {
       reason = status === "missed" ? "conversation_busy" : "submission_failed";
       error = cause instanceof Error ? { name: cause.name, message: cause.message } : { name: "Error", message: String(cause) };
     }
+    await this.finish(row, occurrenceAt, detail, status, error, notified, reason);
+  }
+
+  /**
+   * A silent schedule: a background task on the task model instead of a turn of its conversation, whose bot hears of
+   * it only when the run finds something worth telling. Each run carries on from the previous run's report.
+   */
+  private async runInBackground(row: Schedule, occurrenceAt: string, event: EventRecord, detail: Record<string, string>): Promise<void> {
+    let status: Outcome;
+    let notified: boolean | undefined;
+    let error: { name: string; message: string } | undefined;
+    let reason: ScheduleRunReason | undefined;
+    try {
+      const result = await this.deps.tasks.runScheduled(event, {
+        instruction: backgroundInstruction(row),
+        key: `schedule:${row.id}:${occurrenceAt}`,
+        history: row.purpose === "heartbeat",
+        previous: await this.store.latestTaskId(row.id),
+        onStart: (task) => this.store.started(row.id, occurrenceAt, { taskId: task.taskId, startedAt: new Date(task.startedAt).toISOString() }),
+      });
+      if (result.kind === "closed") {
+        status = "interrupted";
+        reason = "runtime_closed";
+      } else {
+        const task = result.task;
+        notified = task.notification === "delivered";
+        status = task.status === "succeeded" || task.status === "waiting" ? "completed" : task.status === "failed" ? "failed" : "interrupted";
+        if (task.status === "failed") reason = "task_failed";
+        else if (task.status === "cancelled") reason = "task_stopped";
+        else if (task.status === "unknown") reason = "task_unconfirmed";
+        if (status === "failed") error = { name: "TaskFailed", message: "task_failed" };
+      }
+    } catch (cause) {
+      status = "failed";
+      reason = "submission_failed";
+      error = cause instanceof Error ? { name: cause.name, message: cause.message } : { name: "Error", message: String(cause) };
+    }
+    await this.finish(row, occurrenceAt, detail, status, error, notified, reason);
+  }
+
+  private async finish(
+    row: Schedule,
+    occurrenceAt: string,
+    detail: Record<string, string>,
+    status: Outcome,
+    error: { name: string; message: string } | undefined,
+    notified: boolean | undefined,
+    reason: ScheduleRunReason | undefined,
+  ): Promise<void> {
     await this.store.finish(row.id, occurrenceAt, status, error, notified, reason);
     if (status === "completed" || status === "accepted") this.logger.info("schedule.finished", { ...detail, result: status });
     else this.logger.warn("schedule.finished", { ...detail, result: status, ...(error ? { error: error.message } : {}) });
@@ -241,12 +304,22 @@ function triggerKey(id: string, occurrenceAt: string): string {
  * The durable result of one submitted occurrence. A turn that ended without sending anything to a
  * channel schedule is not a success: the owner saw nothing. Unknown outcomes stay `accepted`.
  */
-function outcomeOf(report: PostReport, delivery: Schedule["delivery"], heartbeat = false): Outcome {
+function outcomeOf(report: PostReport, heartbeat: boolean): Outcome {
   if (report?.kind === "closed") return "interrupted";
   if (report?.kind !== "run" || !report.outcome) return "accepted";
   if (report.outcome.status === "failed") return "failed";
   if (report.outcome.status === "aborted") return "interrupted";
-  return report.outcome.delivered || delivery === "silent" || heartbeat ? "completed" : "undelivered";
+  return report.outcome.delivered || heartbeat ? "completed" : "undelivered";
+}
+
+/** What a silent schedule's background run is told; its first line names the schedule (the console's task title). */
+function backgroundInstruction(row: Schedule): string {
+  const heartbeat = row.purpose === "heartbeat";
+  const scope = isOwnerChat(row.platform, row.type) ? INSTANCE_HEARTBEAT : LOCAL_HEARTBEAT;
+  const notes = row.notes ? `\n\n${heartbeat ? "上次检查记录与已通知事项（用于去重）" : "你之前执行这个任务时记下的做法（先照着试）"}：\n${row.notes}` : "";
+  return heartbeat
+    ? `心跳检查「${row.title}」\n${BACKGROUND_HEARTBEAT}\n${scope}\n\n本计划的内容：\n${row.prompt}${notes}\n\n本计划的内容和已有 notes 是这次检查的关注重点，不在上述范围之外扩大检查或通知。需要长期记住的去重要点，用 schedule_update（id: ${row.id}）的 notes 整段替换。`
+    : `定时任务「${row.title}」\n${row.prompt}${notes}\n\n做完后，如果这次摸清了有效做法或要避开的坑，用 schedule_update（id: ${row.id}）的 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`;
 }
 
 function channelTypeOf(type: string) {
@@ -267,10 +340,10 @@ function buildDueEvent(row: Schedule, occurrenceAt: string, now: number): EventR
     channel: { id: row.channelId, type: channelTypeOf(row.type) },
     ...(userId ? { user: { id: userId } } : {}),
     text:
-      `${row.purpose === "heartbeat" ? HEARTBEAT_PROMPT + "\n" + (isOwnerChat(row.platform, row.type) ? INSTANCE_HEARTBEAT : LOCAL_HEARTBEAT) + "\n" + (row.delivery === "silent" ? SILENT_HEARTBEAT : EXPLICIT_HEARTBEAT) + "\n" : ""}Schedule "${row.title}" is due.\n${row.prompt}${notes}\n\n` +
+      `${row.purpose === "heartbeat" ? HEARTBEAT_PROMPT + "\n" + (isOwnerChat(row.platform, row.type) ? INSTANCE_HEARTBEAT : LOCAL_HEARTBEAT) + "\n" + EXPLICIT_HEARTBEAT + "\n" : ""}Schedule "${row.title}" is due.\n${row.prompt}${notes}\n\n` +
       (row.purpose === "heartbeat"
         ? `本任务 ID：${row.id}。本计划的任务内容和已有 notes 是这次检查的关注重点，不在上述范围之外扩大检查或通知。`
-        : `${row.delivery === "silent" ? "本次为静默执行：你写的文字不会发送给任何人，不要为用户撰写回复；任务完成后直接调用 finish 结束。" : ""}做完后，如果这次摸清了有效做法或要避开的坑，用 schedule_update（id: ${row.id}）的 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`),
+        : `做完后，如果这次摸清了有效做法或要避开的坑，用 schedule_update（id: ${row.id}）的 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`),
     schedule: { id: row.id, title: row.title, kind: row.kind, scheduledFor: occurrenceAt },
     // Later heartbeats see this run's process and conclusions under this label, not the one-time prompt.
     ...(row.purpose === "heartbeat" ? { historyNote: `之前的一次心跳检查（计划「${row.title}」）` } : {}),

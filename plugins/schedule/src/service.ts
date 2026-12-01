@@ -4,7 +4,7 @@ import { protectPluginTools, type ChannelContext, type ChannelPlugin, type ChatA
 
 import type { Config } from "./config.js";
 import { isRejection } from "./errors.js";
-import { ScheduleScheduler, type DuePoster, type ScheduleTimer } from "./scheduler.js";
+import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
 import { createScheduleTools } from "./tools.js";
 import type { Schedule, ScheduleRunsSnapshot, ScheduleUpdateInput } from "./types.js";
@@ -22,6 +22,7 @@ export interface ScheduleHostApi {
   readonly agent: { use(plugin: ChannelPlugin): () => void };
   readonly identity: { conversation(scope: ChannelContext): Promise<Parameters<typeof protectPluginTools>[1]> };
   readonly messenger: DuePoster;
+  readonly tasks: BackgroundRunner;
 }
 
 export interface ScheduleServiceDeps {
@@ -68,6 +69,7 @@ export class ScheduleService implements ChannelPlugin {
     try {
       scheduler = new ScheduleScheduler(this.store, {
         messenger: this.deps.host.messenger,
+        tasks: this.deps.host.tasks,
         timer: this.deps.timer,
         clock: this.deps.clock,
         logger: this.log,

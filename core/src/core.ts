@@ -3,12 +3,12 @@ import { resolve } from "node:path";
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { isRetiredPlatform } from "@yesimbot/contracts/platforms";
-import { closeStateDb, configureStorage, errorFields, logger, parseConfig, systemClock } from "@yesimbot/foundation";
+import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, systemClock } from "@yesimbot/foundation";
 
 import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
 import { createReadTool } from "./agents/tools.js";
-import { Channels, type ChannelContext } from "./channels/index.js";
+import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
 import { moduleConfig, type Config } from "./config.js";
 import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.js";
 import type { ConversationReadOptions } from "./conversations/index.js";
@@ -16,6 +16,7 @@ import { Devices, RuntimeIdentity } from "./devices.js";
 import type { CoreEventBus } from "./events.js";
 import { MessageBatchRegistry } from "./message-batches/index.js";
 import { CHANNEL_TYPE, type MessageRecord } from "./messages/index.js";
+import { formatParts } from "./messages/parts.js";
 import { Messenger } from "./messengers/index.js";
 import { ModelService, type ModelServiceHost } from "./models/index.js";
 import { defaultNetworkPolicyFile, startNetworkPolicy } from "./network.js";
@@ -24,6 +25,7 @@ import type { Resources } from "./resources/index.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
 import type { PromptPreview } from "./runtimes/prompt.js";
+import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
 import { Tasks } from "./tasks/manager.js";
@@ -35,6 +37,9 @@ import { declareBuiltinTools } from "./tool-policy.js";
 import { adminSource } from "./tools/admins.js";
 
 const SYSTEM_CLOCK = systemClock();
+
+/** The latest messages of its conversation a heartbeat's background run reads first. */
+const SCHEDULE_HISTORY_MESSAGES = 60;
 
 const log = logger("yesimbot.core");
 
@@ -285,9 +290,28 @@ export class YesImBotCore implements CoreService {
           },
         };
       },
+      scheduled: async (event, history) => {
+        const scope = contextFromRecord(event);
+        if (!scope?.selfId || !this.host.account(scope.platform, scope.selfId)) return undefined;
+        const channel = await this.channels.resolve(scope);
+        const origin = { scope, channel: channelStorageDirectory(scope), session: `${channel.conversation.currentSessionId()}.jsonl` };
+        if (!history) return { origin };
+        const records = await channel.conversation.read({ limit: SCHEDULE_HISTORY_MESSAGES });
+        return { origin, history: conversationTaskContext(records.map((record) => conversationLine(record))) };
+      },
       notify: async (record) => {
         const scope = await this.taskScope(record);
         if (!scope) return "obsolete";
+        // A silent schedule's finding: the conversation's bot tells it in its own words, its process unseen.
+        if (record.kind === "schedule") {
+          const posted = await this.messenger.postAndReport(scheduledNotice(scope, record), {
+            trigger: true,
+            ifBusy: "defer",
+            historyMode: "conversation",
+            quiet: true,
+          });
+          return posted.kind === "run" && posted.outcome?.delivered ? "delivered" : "unknown";
+        }
         const posted = await this.messenger.postAndReport(
           {
             ...taskEventBase(scope),
@@ -367,6 +391,29 @@ export class YesImBotCore implements CoreService {
     const channel = await this.channels.resolve(scope);
     return `${channel.conversation.currentSessionId()}.jsonl` === record.session ? scope : undefined;
   }
+}
+
+/** One message of a conversation as a schedule's background run reads it. */
+function conversationLine(record: MessageRecord): string {
+  const who = record.whisper ? "主人（私下）" : record.user.id === record.selfId ? "你" : (record.user.name ?? record.user.id);
+  return `[${formatForModel(record.timestamp, SYSTEM_CLOCK)}] ${who}：${formatParts(record.parts)}`;
+}
+
+/** A silent schedule's background run found something worth telling: its conversation's bot tells it. */
+function scheduledNotice(scope: ChannelContext, record: TaskRecord) {
+  const title = record.instruction.split("\n")[0]?.trim() || "定时任务";
+  const result = record.result?.trim() ?? "";
+  const handoff = record.handoff?.state === "pending" ? record.handoff.instruction : undefined;
+  return {
+    ...taskEventBase(scope),
+    eventType: "task.result" as const,
+    task: { id: record.id, status: record.status },
+    text:
+      `${title}刚在后台按计划执行完，认为有件事值得告诉对方（这不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: "超过一天没有处理，任务会自动结束" } : {}) })}。` +
+      "以你的身份，接着当前对话自然地告诉对方：先说结论，通常一条短消息，更多细节等对方追问；不提后台任务和检查过程，不写成检查报告。区分已核实的事实和不确定的信息。" +
+      "对话里已经告诉过对方的就不再重复，直接用 finish 结束。带 handoff 的是需要对方亲自做的事：先核对它是不是真的只有对方能做（登录、验证码、扫码、实体操作、只有对方知道的信息），你或新的后台任务能做的就自己接着做或委派，不转给对方。",
+    historyNote: `${title}在后台执行后交给你转告的结果：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
+  };
 }
 
 /** Where a task's event goes: the chat it was delegated from. */

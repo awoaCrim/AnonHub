@@ -19,7 +19,8 @@ export const extension = defineExtension({
       async setup(scope, bot, runtime) {
         const conversation = await ctx.core.identity.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId });
         // The emoji list serves posting; a task that cannot post does not need it.
-        const posts = !runtime?.executionRole || runtime.executionRole === "main" || runtime.executionRole === "service";
+        const posts =
+          !runtime?.executionRole || runtime.executionRole === "main" || runtime.executionRole === "service" || runtime.executionRole === "schedule";
         return protectPluginTools(
           createXiaoheihePlugin(
             {

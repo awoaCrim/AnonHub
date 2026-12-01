@@ -20,14 +20,23 @@ import { z } from "zod/v4";
 
 import type { ChannelContext } from "../channels/index.js";
 import { operationFailed } from "../computer-activity.js";
+import { createEvent, type EventRecord } from "../messages/index.js";
 import { declareBuiltinTools } from "../tools/capabilities.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
 import { computerObservationAllowed } from "./computer-observation.js";
 import { computerOperationUnknown } from "./computer-recovery.js";
-import { afterTaskContext, INHERITED_CONTEXT_MAX_BYTES, inheritedTaskContext, previousTaskContext, workerTaskContext, workerTaskHistory } from "./context.js";
+import {
+  afterTaskContext,
+  INHERITED_CONTEXT_MAX_BYTES,
+  inheritedTaskContext,
+  previousRunContext,
+  previousTaskContext,
+  workerTaskContext,
+  workerTaskHistory,
+} from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
-import { MAX_RUNNING_TASKS, MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, TASK_MINUTES } from "./limits.js";
+import { MAX_RUNNING_TASKS, MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, SCHEDULE_TASK_MINUTES, TASK_MINUTES } from "./limits.js";
 import { selectTaskModel } from "./models.js";
 import { workerInputTokenLimit, workerRequestBudget, type WorkerModelLimit } from "./request-budget.js";
 import { dangerousCommand } from "./shell-command.js";
@@ -83,6 +92,8 @@ const PROFILES: Record<TaskKind, string> = {
   computer: "处理已授权的电脑、浏览器、桌面和命令操作。观察实际页面或工具结果核实成功；结果未知时先查询，不能重做可能已经成功的操作。",
   content: "处理文件、数据和文档，产物必须真实生成并提供可访问的资源位置。",
   service: "执行已授权的服务操作、定时任务和传话，核对工具回执，不把已接单当作已完成。",
+  schedule:
+    "按计划在后台执行一项静默定时任务：主对话这时不会醒来，这次的事由你做完。你不能给任何人发消息，task_report 的 notify 决定主对话会不会知道：只有发现值得对方此时知道的事（真正新的、对方关心的进展，推进原事项需要对方处理或补充的，或者任务出了对方需要知道的问题）才填 true，并在 result 里写清要告诉对方什么、依据是什么，主对话会以它的身份转告；没有就填 false，结果只留在记录里，不打扰任何人。",
 };
 
 type TaskOutcome = {
@@ -91,7 +102,26 @@ type TaskOutcome = {
   artifacts: string[];
   handoff?: string;
   pauseReason?: "context_budget";
+  /** A schedule task's choice: whether the main conversation hears of this result. */
+  notify?: boolean;
 };
+
+/** `closed`: Core stopped before the run settled. Otherwise the task once it stopped and its result was told or kept back. */
+export type ScheduledRunResult = { readonly kind: "closed" } | { readonly kind: "run"; readonly task: TaskRecord };
+
+/** A silent schedule's due occurrence, run as a `schedule` task (see `Tasks.runScheduled`). */
+export interface ScheduledRun {
+  /** What the worker does; its first line names the schedule, as the console's title. */
+  readonly instruction: string;
+  /** One per occurrence: the same key never starts a second run. */
+  readonly key: string;
+  /** Gives the run the conversation's recent messages first (a heartbeat). */
+  readonly history?: boolean;
+  /** The schedule's previous run, whose report this one carries on from. */
+  readonly previous?: string;
+  /** The task started: its ID and when. */
+  readonly onStart?: (task: { taskId: string; startedAt: number }) => Promise<unknown> | void;
+}
 
 export interface TaskOrigin {
   /** Core-owned snapshot; absent in old/direct host integrations. Never a model argument. */
@@ -128,6 +158,11 @@ export interface TaskHost {
   toolFailed?(taskId: string, toolName: string, error: string): void;
   /** Tells the main conversation that a task is still running past its time limit; `progress` is what it did so far. */
   overtime?(record: TaskRecord, progress: string): Promise<unknown> | void;
+  /**
+   * The conversation a schedule's due event belongs to, as a task origin, and with `history` its recent messages for
+   * the worker to read first. Undefined when the event's conversation or account is gone.
+   */
+  scheduled?(event: EventRecord, history: boolean): Promise<{ origin: TaskOrigin; history?: AgentMessage } | undefined>;
 }
 
 /**
@@ -192,6 +227,12 @@ export class Tasks {
     for (const record of await this.store.list()) {
       const due = record.deadlineAt;
       if (record.status !== "running" || due === undefined || now < due || !record.timeLimitMinutes) continue;
+      if (record.kind === "schedule") {
+        // Nobody watches a schedule's run to extend or end it: past its limit it stops.
+        told++;
+        void this.cancel(record.id, undefined, `超过 ${record.timeLimitMinutes} 分钟仍未完成，已停止`).catch((error) => this.host.diagnostic(error));
+        continue;
+      }
       const minutes = record.timeLimitMinutes;
       let moved = false;
       const updated = await this.store.update(record.id, (row) => {
@@ -285,7 +326,8 @@ export class Tasks {
         if (row.status === "waiting" && row.pauseReason === "context_budget") row.continuedBy = result.record.id;
       });
     if (result.created) {
-      const workerContext = workerTaskContext(context);
+      // A schedule run's context is Core's own (its due event first, which memory reads use for a private chat's user).
+      const workerContext = kind === "schedule" ? [...context] : workerTaskContext(context);
       const controller = new AbortController();
       this.controllers.set(result.record.id, controller);
       this.schedule(result.record.id, () => this.run(result.record, workerContext, controller, options.inherited));
@@ -293,7 +335,7 @@ export class Tasks {
     }
     return result.record;
   }
-  async cancel(id: string, channel?: string) {
+  async cancel(id: string, channel?: string, reason = "任务已取消") {
     const current = await this.owned(id, channel);
     if (terminalTask(current.status)) return current;
     const activity = this.activities.get(id);
@@ -305,7 +347,7 @@ export class Tasks {
       const report = row.status === "waiting" && row.result?.trim() ? row.result : undefined;
       row.result = report
         ? `${report}\n（主对话已结束这项任务；已完成的外部操作不会自动撤销。）`
-        : `任务已取消；已完成的外部操作不会自动撤销。${activity ? `\n${activity.summary()}${lastWordsNote(activity)}` : ""}`;
+        : `${reason}；已完成的外部操作不会自动撤销。${activity ? `\n${activity.summary()}${lastWordsNote(activity)}` : ""}`;
       row.status = "cancelled";
       row.pauseReason = undefined;
       if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
@@ -379,6 +421,60 @@ export class Tasks {
     await this.pumping;
     await Promise.all(this.running);
     await this.store.close();
+    // Scheduled runs still waiting for their task resolve as closed.
+    for (const listener of this.listeners) listener();
+  }
+  /**
+   * A silent schedule's due occurrence: a `schedule` task on the task model rather than a turn of the main
+   * conversation, which hears of it only when the worker finds something worth telling. Resolves once the task
+   * stopped and its result was told or kept back.
+   */
+  async runScheduled(event: EventRecord, request: ScheduledRun): Promise<ScheduledRunResult> {
+    if (this.stopped) return { kind: "closed" };
+    const target = await this.host.scheduled?.(event, request.history === true);
+    if (!target) throw taskError(TASK_ERRORS.task_conversation_missing);
+    const previous = request.previous ? await this.store.get(request.previous) : undefined;
+    const record = await this.create(
+      target.origin,
+      "schedule",
+      request.instruction,
+      request.key,
+      [
+        createEvent(event),
+        ...(target.history ? [target.history] : []),
+        ...(previous?.kind === "schedule" && previous.channel === target.origin.channel ? [previousRunContext(previous)] : []),
+      ],
+      { timeLimitMinutes: SCHEDULE_TASK_MINUTES },
+    );
+    return this.settled(record.id, request.onStart);
+  }
+  /** Resolves once the task stopped running and its result was handed over or kept back; `closed` when Core stops first. */
+  private settled(id: string, onStart?: ScheduledRun["onStart"]): Promise<ScheduledRunResult> {
+    return new Promise((resolve) => {
+      let started = false;
+      let done = false;
+      let unsubscribe = () => {};
+      const finish = (result: ScheduledRunResult) => {
+        done = true;
+        unsubscribe();
+        resolve(result);
+      };
+      const check = async () => {
+        const record = this.stopped ? undefined : await this.store.get(id);
+        if (done) return;
+        if (!record) return finish({ kind: "closed" });
+        if (!started && record.startedAt !== undefined) {
+          started = true;
+          void Promise.resolve()
+            .then(() => onStart?.({ taskId: id, startedAt: record.startedAt! }))
+            .catch((error) => this.host.diagnostic(error));
+        }
+        if (record.status === "queued" || record.status === "running" || record.notification === "pending" || record.notification === "claimed") return;
+        finish({ kind: "run", task: record });
+      };
+      unsubscribe = this.subscribe(() => void check().catch((error) => this.host.diagnostic(error)));
+      void check().catch((error) => this.host.diagnostic(error));
+    });
   }
   private schedule(id: string, start: () => Promise<void>) {
     this.pending.push({ id, start });
@@ -479,7 +575,9 @@ export class Tasks {
         description:
           "查看本会话的后台任务及其真实状态；无需频繁轮询，完成后会收到结果。不带 id 返回简表（未结束的全部，已结束的最近 10 个，说明和结果只取开头）；要看某个任务的完整说明、进度和结果，带上它的 id。",
         inputSchema: z.strictObject({ id: idSchema.optional() }),
-        execute: async ({ id }) => (id ? own(id) : taskOverview(await this.store.list(origin.channel))),
+        // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
+        execute: async ({ id }) =>
+          id ? own(id) : taskOverview((await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped")),
       },
       {
         name: "task_control",
@@ -611,6 +709,7 @@ export class Tasks {
       if (record.status !== "queued") return;
       record = await this.store.update(id, (row) => {
         row.status = "running";
+        row.startedAt = this.clock.now();
         // Each run gets its whole time limit; time spent queued or waiting for the user does not count.
         row.deadlineAt = row.timeLimitMinutes ? this.clock.now() + row.timeLimitMinutes * 60_000 : undefined;
       });
@@ -626,11 +725,15 @@ export class Tasks {
       const budget = workerRequestBudget(setup.modelLimit);
       let segmentFull = false;
       let outcome: TaskOutcome | undefined;
-      const report: AgentTool<{ status: "succeeded" | "failed" | "waiting"; result: string; artifacts?: string[]; handoff?: string }> = {
+      // A schedule task decides whether the main conversation hears of its result at all.
+      const scheduled = record.kind === "schedule";
+      const fields = ["status", "result", "handoff", "artifacts", ...(scheduled ? ["notify"] : [])];
+      const report: AgentTool<{ status: "succeeded" | "failed" | "waiting"; result: string; artifacts?: string[]; handoff?: string; notify?: boolean }> = {
         name: "task_report",
         terminal: (_input, output) => output?.ok === true,
         description:
-          "结束任务并提交真实结果。需要用户补充时用 waiting；失败必须说明已完成与未完成部分。artifacts 只列实际生成的资源。需要用户接管或完成登录/验证码时，status 用 waiting，并在 handoff 写清需要用户做什么；普通缺少信息不要填写 handoff。",
+          "结束任务并提交真实结果。需要用户补充时用 waiting；失败必须说明已完成与未完成部分。artifacts 只列实际生成的资源。需要用户接管或完成登录/验证码时，status 用 waiting，并在 handoff 写清需要用户做什么；普通缺少信息不要填写 handoff。" +
+          (scheduled ? "notify 必填：有值得对方此时知道的事才填 true，没有就填 false，主对话不会醒来；填了 handoff 时总会通知。" : ""),
         inputSchema: jsonSchema(
           {
             type: "object",
@@ -639,8 +742,9 @@ export class Tasks {
               result: { type: "string", minLength: 1, maxLength: 12000 },
               handoff: { type: "string", minLength: 1, maxLength: 2000 },
               artifacts: { type: "array", items: { type: "string", maxLength: 2048 }, maxItems: 30 },
+              ...(scheduled ? { notify: { type: "boolean" } } : {}),
             },
-            required: ["status", "result"],
+            required: ["status", "result", ...(scheduled ? ["notify"] : [])],
             additionalProperties: false,
           },
           // The report checks its own input below: a rejected report keeps its draft and tells the worker
@@ -658,8 +762,10 @@ export class Tasks {
           // Reject local report mistakes before string operations or state mutation; they have no side effects.
           if (!input || typeof input !== "object" || Array.isArray(input))
             return reject("task_report_input_invalid", "报告必须是包含 status/result 的对象；请修正后重新调用 task_report。");
-          if (Object.keys(input).some((key) => !["status", "result", "handoff", "artifacts"].includes(key)))
-            return reject("task_report_fields_invalid", "报告仅支持 status、result、handoff、artifacts 字段；请移除其他字段后重新调用 task_report。");
+          if (Object.keys(input).some((key) => !fields.includes(key)))
+            return reject("task_report_fields_invalid", `报告仅支持 ${fields.join("、")} 字段；请移除其他字段后重新调用 task_report。`);
+          if (scheduled && typeof input.notify !== "boolean")
+            return reject("task_report_notify_invalid", "notify 必须是 true 或 false：有值得对方此时知道的事才填 true；请修正后重新调用 task_report。");
           if (!["succeeded", "failed", "waiting"].includes(input.status))
             return reject("task_report_status_invalid", "status 必须是 succeeded、failed 或 waiting；请修正后重新调用 task_report。");
           if (typeof input.result !== "string" || !input.result.trim() || input.result.length > 12000)
@@ -683,6 +789,7 @@ export class Tasks {
             result: budgetPause ? `${input.result}\n本次因内部上下文预算暂停，无需用户接管；已执行操作不会自动重跑。` : input.result,
             artifacts: input.artifacts ?? [],
             ...(budgetPause ? { pauseReason: "context_budget" as const } : input.handoff ? { handoff: input.handoff.trim() } : {}),
+            ...(scheduled ? { notify: input.notify } : {}),
           };
           return { ok: true };
         },
@@ -805,7 +912,7 @@ export class Tasks {
       const handoffDevice = setup?.currentDeviceId?.() ?? setup?.deviceId;
       await this.store.update(id, (row) => {
         if (row.status !== "cancelled") {
-          const { handoff, ...report } = result;
+          const { handoff, notify, ...report } = result;
           Object.assign(row, report);
           row.result = `${report.result}${activity.changes()}`;
           row.pauseReason = result.pauseReason;
@@ -822,7 +929,8 @@ export class Tasks {
               requestedAt: this.clock.now(),
             };
           else if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
-          row.notification = "pending";
+          // A schedule task's result reaches the main conversation only when it chose so, or needs the user's hand.
+          row.notification = row.kind !== "schedule" || notify || row.handoff?.state === "pending" ? "pending" : "skipped";
         }
       });
     } catch (error) {
@@ -849,7 +957,8 @@ export class Tasks {
         if (rejectedReport?.result.trim()) row.result += `\n未被接受的报告草稿（${rejectedReport.code}，内容未验证，尚未完成纠正）：\n${rejectedReport.result}`;
         else if (workerActivity && !this.stopped && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
-        row.notification = "pending";
+        // A schedule task that failed before choosing tells nobody; its schedule records the failure.
+        row.notification = row.kind === "schedule" ? "skipped" : "pending";
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);
     } finally {

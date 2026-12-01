@@ -632,21 +632,36 @@ describe("ScheduleStore", () => {
   it("finishes every overlapping occurrence without overwriting the latest summary", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-01T00:00:00.000Z"));
-    const task = await store.create(sharedScope, { title: "run", prompt: "p", kind: "cron", cron: "*/15 * * * *" });
+    const task = await store.create(sharedScope, { title: "run", prompt: "p", delivery: "silent", kind: "cron", cron: "*/15 * * * *" });
     vi.setSystemTime(new Date(task.nextRunAt!));
     const first = await store.claim(task.id, task.nextRunAt!);
     vi.setSystemTime(new Date(first!.nextRunAt!));
-    await store.update(sharedScope, task.id, { delivery: "silent" });
+    await store.update(sharedScope, task.id, { delivery: "channel" });
     await store.claim(task.id, first!.nextRunAt!);
     await store.finish(task.id, first!.nextRunAt!, "failed", { name: "Error", message: "provider-secret" }, undefined, "turn_failed");
     await store.finish(task.id, task.nextRunAt!, "completed");
     const history = (await store.listRunsManaged(task.id)).runs;
     expect(history.map((run) => [run.occurrenceAt, run.status, run.delivery])).toEqual([
-      [first!.nextRunAt, "failed", "silent"],
-      [task.nextRunAt, "completed", "channel"],
+      [first!.nextRunAt, "failed", "channel"],
+      [task.nextRunAt, "completed", "silent"],
     ]);
     expect(JSON.stringify(history)).not.toContain("provider-secret");
     expect((await store.list(sharedScope))[0].lastResult).toMatchObject({ occurrenceAt: first!.nextRunAt, status: "failed" });
+  });
+
+  it("skips a silent schedule's occurrence while its previous background run is still going", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-01T00:00:00.000Z"));
+    const task = await store.create(sharedScope, { title: "run", prompt: "p", delivery: "silent", kind: "cron", cron: "*/15 * * * *" });
+    vi.setSystemTime(new Date(task.nextRunAt!));
+    const first = await store.claim(task.id, task.nextRunAt!);
+    vi.setSystemTime(new Date(first!.nextRunAt!));
+    expect(await store.claim(task.id, first!.nextRunAt!)).toBeNull();
+    const history = (await store.listRunsManaged(task.id)).runs;
+    expect(history.map((run) => [run.occurrenceAt, run.status, run.error?.code])).toEqual([
+      [first!.nextRunAt, "missed", "previous_running"],
+      [task.nextRunAt, "queued", undefined],
+    ]);
   });
 
   it("serializes an old Store's finish with a reloaded Store's claim through the same table", async () => {

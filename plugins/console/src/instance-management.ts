@@ -35,7 +35,7 @@ const SAFE_ERRORS = new Set<string>([
 interface InstanceToolContext {
   scope: ChannelContext;
   bot: ChatAccount;
-  role: "main" | "computer" | "content" | "service";
+  role: "main" | "computer" | "content" | "service" | "schedule";
   logSecrets: Set<string>;
 }
 
@@ -82,7 +82,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
         };
         authorize();
         // The main agent does simple changes itself, like Muse; a computer or content worker never changes the instance.
-        if (write && role !== "main" && role !== "service") throw Error("instance_authentication_required");
+        if (write && role !== "main" && role !== "service" && role !== "schedule") throw Error("instance_authentication_required");
         const result = await action(input(value, Object.keys(shape)), authorize, execution);
         authorize();
         return result;
@@ -198,7 +198,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   ];
   const work = createWorkTools(ctx, tool, () => store.permitted("yesimbot-schedule"));
   reads.push(...work.reads);
-  if (role !== "main" && role !== "service") return reads;
+  if (role !== "main" && role !== "service" && role !== "schedule") return reads;
   return [
     ...reads,
     ...work.writes,

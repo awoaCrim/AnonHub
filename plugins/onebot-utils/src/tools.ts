@@ -119,9 +119,9 @@ export class OnebotUtils {
       contexts: GROUP_TOOLS.includes(tool.name) ? ["group"] : ["direct", "group"],
     }));
     // A background task never talks in the chat: no quoting or reactions, and group management only for a service
-    // task, which may carry it out.
+    // or schedule task, which may carry it out.
     const role = runtime?.executionRole ?? "main";
-    const moderation = (role === "main" || role === "service") && tools.some((tool) => MODERATION_TOOLS.includes(tool.name));
+    const moderation = (role === "main" || role === "service" || role === "schedule") && tools.some((tool) => MODERATION_TOOLS.includes(tool.name));
     const reactions = role === "main" && !!this.config.encourageReactions && tools.some((tool) => tool.name === TOOLS.CREATE_REACTION);
     const hooks = createToolPolicyHooks(conversation, descriptors);
     const disposeChannelOutput = runtime?.channelOutput?.version === 1 ? runtime.channelOutput.registerTools([TOOLS.SEND_FORWARD_MESSAGE]) : undefined;

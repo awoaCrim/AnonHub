@@ -183,7 +183,7 @@ export class WorkspaceService implements ChannelPlugin {
     // Content and service tasks do not use the computer: no computer tools, and no screen guidance.
     const role = runtime?.executionRole ?? "main";
     const computerTools =
-      this.config.computer && (role === "main" || role === "computer")
+      this.config.computer && (role === "main" || role === "computer" || role === "schedule")
         ? createWorkspaceComputerTools(
             this.deps.host.devices,
             accessScope,

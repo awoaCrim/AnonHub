@@ -155,6 +155,8 @@ export { modelFetch } from "@yesimbot/foundation";
 
 export type { TaskRecord, TaskKind, TaskStatus } from "./tasks/store.js";
 
+export type { ScheduledRun, ScheduledRunResult } from "./tasks/manager.js";
+
 export type { TaskSource } from "./tasks/source.js";
 
 export { taskSourceMatchesScope } from "./tasks/source.js";

@@ -27,7 +27,7 @@ export interface MainAgentRoleProvider {
 }
 
 export interface ChannelPluginSetupContext {
-  readonly executionRole?: "main" | "computer" | "content" | "service";
+  readonly executionRole?: "main" | "computer" | "content" | "service" | "schedule";
   /** Validated host-captured task origin; never read from model instructions. */
   readonly taskSource?: TaskSource;
   readonly imageProjection: EphemeralImageProjectionStore;

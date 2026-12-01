@@ -85,10 +85,10 @@
                   {{
                     selected.purpose === "heartbeat"
                       ? selected.delivery === "silent"
-                        ? "静默（检查过程不显示）"
+                        ? "静默（后台检查）"
                         : "显式（在对话里唤醒）"
                       : selected.delivery === "silent"
-                        ? "静默执行"
+                        ? "后台执行"
                         : "发送到会话"
                   }}
                 </dd>
@@ -241,10 +241,12 @@ const results = {
 function outcome(task: ScheduledTask): string {
   const last = task.lastResult;
   if (!last) return "";
-  return task.purpose === "heartbeat" && last.status === "completed" && last.notified !== undefined
+  return (task.purpose === "heartbeat" || task.delivery === "silent") && last.status === "completed" && last.notified !== undefined
     ? last.notified
       ? "已通知"
-      : "检查完成，无需通知"
+      : task.purpose === "heartbeat"
+        ? "检查完成，无需通知"
+        : "完成，无需通知"
     : (results[last.status] ?? last.status);
 }
 function rule(task: ScheduledTask): string {

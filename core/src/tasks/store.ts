@@ -7,7 +7,7 @@ import { TASK_ERRORS, taskError } from "./errors.js";
 import { MAX_TASK_AFTER, TASK_MINUTES } from "./limits.js";
 import { isTaskSource, type TaskSource } from "./source.js";
 
-export type TaskKind = "computer" | "content" | "service";
+export type TaskKind = "computer" | "content" | "service" | "schedule";
 
 export type TaskStatus = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
 
@@ -47,7 +47,10 @@ export interface TaskRecord {
   /** Host-confirmed internal pause; this does not request human control of a device. */
   pauseReason?: "context_budget";
   artifacts?: string[];
-  notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete";
+  /** `skipped`: a schedule task found nothing worth telling, so the main conversation never heard of it. */
+  notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete" | "skipped";
+  /** When its latest run started. */
+  startedAt?: number;
   /** Carries on unfinished work: created in the turn that received that task's result (`depth` counts the chain). */
   continues?: { taskId: string; depth: number };
   /** A budget-paused task whose remaining work a later task took over; it no longer waits for anything. */
@@ -130,7 +133,8 @@ export class TaskStore {
           this.interrupted.push(record.id);
           record.status = "unknown";
           record.result = "进程中断，执行结果需要核实；未自动重新执行。";
-          record.notification ??= "pending";
+          // A silent schedule's run tells the main conversation only what it chose to; its schedule records the interruption.
+          record.notification ??= record.kind === "schedule" ? "skipped" : "pending";
         }
         if (record.notification === "claimed") record.notification = "unknown";
       }

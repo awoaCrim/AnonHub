@@ -5,8 +5,11 @@ import { PLATFORMS } from "./platforms.js";
 
 export const toolExecutionKindSchema = z.enum(["communication", "read", "computer", "content", "service"]);
 
-/** The kinds of background task; the main conversation is not one of them. */
-export const taskWorkerKindSchema = z.enum(["computer", "content", "service"]);
+/**
+ * The kinds of background task; the main conversation is not one of them. `schedule` runs a silent schedule in
+ * the background: whatever the main conversation could have done for it, except speaking.
+ */
+export const taskWorkerKindSchema = z.enum(["computer", "content", "service", "schedule"]);
 
 export type ToolExecutionKind = z.infer<typeof toolExecutionKindSchema>;
 
@@ -22,7 +25,7 @@ export const toolCapabilitySchema = z
     sensitive: z.boolean(),
     executionKind: toolExecutionKindSchema,
     contexts: z.array(conversationKind).min(1).max(2).optional(),
-    workers: z.array(taskWorkerKindSchema).max(3).optional(),
+    workers: z.array(taskWorkerKindSchema).max(4).optional(),
   })
   .strict();
 
@@ -33,7 +36,8 @@ export interface ToolCapability {
   readonly contexts?: readonly ("direct" | "group")[];
   /**
    * The background tasks that may use the tool. Absent, its execution kind decides: read tools go to every task,
-   * computer tools to computer tasks, content tools to computer and content tasks, service tools to service tasks.
+   * computer tools to computer tasks, content tools to computer and content tasks, service tools to service tasks;
+   * schedule tasks get every kind.
    */
   readonly workers?: readonly TaskWorkerKind[];
 }
@@ -141,18 +145,22 @@ register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service", true);
 // (workers were seen with stickers, Xiaoheihe and memory tools they never needed).
 // Reading other conversations, mail and communities is material for content and service tasks; rendering and image
 // generation are content work; chat itself (stickers, long-term memory) stays with the main conversation.
-onlyFor("core", ["list_conversations", "read_conversation"], ["content", "service"]);
-onlyFor("yesimbot-console", ["list_conversations", "read_conversation"], ["content", "service"]);
-onlyFor("yesimbot-search-service", ["import_image_reference"], ["content"]);
-onlyFor("yesimbot-workspace", ["render_html"], ["content"]);
-onlyFor("yesimbot-image-tools", ["generate_image", "edit_image"], ["content"]);
-onlyFor("yesimbot-google", ["gmail", "google_calendar", "google_drive"], ["content", "service"]);
-onlyFor("yesimbot-schedule", ["schedule_list"], ["service"]);
-onlyFor("yesimbot-xiaoheihe", ["xiaoheihe"], ["content", "service"]);
-onlyFor("yesimbot-onebot-utils", ["onebot_get_forward_message", "onebot_ocr_image"], ["content"]);
-onlyFor("yesimbot-instance-management", ["instance_memory_read"], ["service"]);
+onlyFor("core", ["list_conversations", "read_conversation"], ["content", "service", "schedule"]);
+onlyFor("yesimbot-console", ["list_conversations", "read_conversation"], ["content", "service", "schedule"]);
+onlyFor("yesimbot-search-service", ["import_image_reference"], ["content", "schedule"]);
+onlyFor("yesimbot-workspace", ["render_html"], ["content", "schedule"]);
+onlyFor("yesimbot-image-tools", ["generate_image", "edit_image"], ["content", "schedule"]);
+onlyFor("yesimbot-google", ["gmail", "google_calendar", "google_drive"], ["content", "service", "schedule"]);
+onlyFor("yesimbot-schedule", ["schedule_list"], ["service", "schedule"]);
+onlyFor("yesimbot-xiaoheihe", ["xiaoheihe"], ["content", "service", "schedule"]);
+onlyFor("yesimbot-onebot-utils", ["onebot_get_forward_message", "onebot_ocr_image"], ["content", "schedule"]);
+onlyFor("yesimbot-instance-management", ["instance_memory_read"], ["service", "schedule"]);
+// A schedule run speaks only through the main conversation, never into another one.
+onlyFor("yesimbot-console", ["relay_to_conversation"], ["service"]);
 onlyFor("yesimbot-sticker-manager", ["sticker_preview", "sticker_search", "sticker_steal", "sticker_manage"], []);
-onlyFor("yesimbot-memorizer", ["recall", "query_memories", "read_evidence", "remember"], []);
+// A silent schedule (a heartbeat above all) looks for what the person cares about in memory; writing it stays with the chat.
+onlyFor("yesimbot-memorizer", ["recall", "query_memories", "read_evidence"], ["schedule"]);
+onlyFor("yesimbot-memorizer", ["remember"], []);
 onlyFor("adapter-wechat-bridge", ["wechat_group_members"], []);
 onlyFor("yesimbot-roleplay", ["update_role_card"], []);
 

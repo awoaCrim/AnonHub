@@ -15,6 +15,9 @@ const runErrors: Record<string, string> = {
   previous_running: "上一次检查仍在执行，本次检查已跳过。",
   concurrency_limit: "同时执行的计划已达上限，本次已跳过。",
   overdue: "计划到期时运行环境不可用，已跳过。",
+  task_failed: "后台执行没有完成。",
+  task_stopped: "后台执行被取消，或超过时限已停止。",
+  task_unconfirmed: "后台执行有操作结果未确认，需要核实；未自动重新执行。",
 };
 
 /** The optional plugin serializes changes with scheduler claims and rearms its timer. */
@@ -173,6 +176,7 @@ export function projectRun(run: ScheduleRun): ScheduleRun {
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     turnId: run.turnId,
+    taskId: run.taskId,
     status: run.status,
     purpose: run.purpose,
     delivery: run.delivery,

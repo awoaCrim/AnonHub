@@ -43,6 +43,8 @@ export interface ScheduleRun {
   startedAt?: string;
   finishedAt?: string;
   turnId?: string;
+  /** The background task that ran a silent schedule. */
+  taskId?: string;
   status: "queued" | "running" | "accepted" | "completed" | "undelivered" | "failed" | "missed" | "interrupted";
   purpose: "task" | "heartbeat";
   delivery: "channel" | "silent";

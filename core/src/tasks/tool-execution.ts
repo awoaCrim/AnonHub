@@ -39,7 +39,7 @@ const DELEGATION_SUMMARY = "\n\n当前会话可委派的后台工具（已按本
 
 export type ToolExecutionKind = "communication" | "read" | "computer" | "content" | "service";
 
-export type ExecutionRole = "main" | "computer" | "content" | "service";
+export type ExecutionRole = "main" | "computer" | "content" | "service" | "schedule";
 
 /** What the execution boundary reads of a tool; a declaration alone is enough. */
 export type ExecutionSubject = Pick<AgentTool, "name" | "capability" | "executionKind">;
@@ -56,7 +56,8 @@ export function executionKind(tool: ExecutionSubject): ToolExecutionKind {
  * only for admins, checked by `capabilityBoundary`.
  *
  * A worker gets the tools of its own kind of work: a declaration's
- * `workers` names the tasks that may use it; otherwise its execution kind decides.
+ * `workers` names the tasks that may use it; otherwise its execution kind decides. A schedule task, a silent
+ * schedule run in the background, gets every kind: it does what the main conversation would have done for it.
  */
 export function executionAllowed(tool: ExecutionSubject, role: ExecutionRole): boolean {
   const kind = executionKind(tool);
@@ -64,7 +65,7 @@ export function executionAllowed(tool: ExecutionSubject, role: ExecutionRole): b
   if (kind === "communication") return false;
   const workers = tool.capability?.workers;
   if (workers) return workers.includes(role);
-  return kind === "read" || kind === role || (role === "computer" && kind === "content");
+  return role === "schedule" || kind === "read" || kind === role || (role === "computer" && kind === "content");
 }
 
 /** Gates the final catalog and executable closures, including tools added by extension hooks. */

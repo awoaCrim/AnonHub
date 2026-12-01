@@ -15,6 +15,8 @@ export type ScheduleRun = {
   /** Unknown outcomes do not claim that the turn finished. */
   finishedAt?: string;
   turnId?: string;
+  /** The background task that ran a silent schedule, in place of a turn of its conversation. */
+  taskId?: string;
   status: "queued" | "running" | "accepted" | "completed" | "undelivered" | "failed" | "missed" | "interrupted";
   purpose: "task" | "heartbeat";
   delivery: ScheduleDelivery;

@@ -1,6 +1,9 @@
 /** Bounds of the time limit the main conversation gives a task. */
 export const TASK_MINUTES = { min: 5, max: 480 } as const;
 
+/** A silent schedule's background run stops after this long: nobody watches it to extend or end it. */
+export const SCHEDULE_TASK_MINUTES = 60;
+
 /**
  * Tasks in a row that carry on unfinished work without the user (each created in the turn that received the
  * previous one's result). The bot keeps pushing,

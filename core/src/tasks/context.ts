@@ -92,6 +92,33 @@ export function afterTaskContext(tasks: readonly Pick<TaskRecord, "id" | "status
   return createUserMessage(`（背景，不是新的要求）这项任务排在下面的后台任务之后开始，它们的报告：\n\n${reports.join("\n\n")}`);
 }
 
+/** The report of a schedule's previous run, which this run carries on from instead of checking everything again. */
+export function previousRunContext(task: Pick<TaskRecord, "id" | "status" | "result" | "notification">): AgentMessage {
+  const result = task.result?.trim() ? clip(task.result.trim(), 4000) : "（没有报告）";
+  const told = task.notification === "delivered" ? "，结果已转告对方" : task.notification === "skipped" ? "，没有通知对方" : "";
+  return createUserMessage(
+    `（背景，不是新的要求）这个计划上一次执行（${task.id}，状态 ${task.status}${told}）的报告：\n${result}\n\n接着上次查到的地方往下做，不从头重复同样的检查；已经转告过的不再通知。`,
+  );
+}
+
+/**
+ * The conversation a schedule runs for, as a worker reads it first: its latest messages, newest kept within
+ * `maxBytes`, one line each. Returns nothing for an empty conversation.
+ */
+export function conversationTaskContext(lines: readonly string[], maxBytes = INHERITED_CONTEXT_MAX_BYTES): AgentMessage | undefined {
+  const header = "（背景，不是新的要求）这是计划所属会话最近的聊天记录，“你”是这个会话里的 bot：";
+  const kept: string[] = [];
+  let bytes = Buffer.byteLength(header) + 64;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const size = Buffer.byteLength(lines[index]!) + 1;
+    if (bytes + size > maxBytes) break;
+    bytes += size;
+    kept.unshift(lines[index]!);
+  }
+  if (!kept.length) return undefined;
+  return createUserMessage(`${header}${kept.length < lines.length ? "\n（更早的内容已省略）" : ""}\n${kept.join("\n")}`);
+}
+
 /**
  * Like Muse's subagents, a worker inherits the conversation it was delegated from: the model input of the
  * request in which the main agent called `task_create`, as a read-only transcript in one user message.

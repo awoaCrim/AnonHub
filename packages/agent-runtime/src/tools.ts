@@ -23,7 +23,7 @@ export type AgentTool<IN = any, OUT = any> = Omit<Tool<IN, OUT>, "execute"> & {
     readonly executionKind: "communication" | "read" | "computer" | "content" | "service";
     readonly contexts?: readonly ("direct" | "group")[];
     /** Background task kinds that may use the tool; absent, its execution kind decides. */
-    readonly workers?: readonly ("computer" | "content" | "service")[];
+    readonly workers?: readonly ("computer" | "content" | "service" | "schedule")[];
   };
   /**
    * Marks a successfully executed tool as able to end the current turn. A predicate may also

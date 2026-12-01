@@ -204,7 +204,7 @@ interface Task {
   updatedAt: number;
   result?: string;
   artifacts?: string[];
-  notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete";
+  notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete" | "skipped";
   pauseReason?: "context_budget";
   /** A later task carries on this paused task's work; it waits for nothing. */
   continuedBy?: string;
@@ -274,7 +274,7 @@ function interruptedNote(task: Task) {
   const handover =
     task.notification === "obsolete"
       ? "原来的对话已经结束，结果没有交给 bot。"
-      : task.notification === "unknown"
+      : task.notification === "unknown" || task.notification === "skipped"
         ? ""
         : "结果交给对话里的 bot 核实，不需要你处理。";
   return `任务停止时还有操作的结果没确认，没有自动重试。${handover}`;

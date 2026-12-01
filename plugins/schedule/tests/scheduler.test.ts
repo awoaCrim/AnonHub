@@ -2,7 +2,7 @@ import { configureLogging, systemClock, type LogRecord } from "@yesimbot/foundat
 import { CHANNEL_TYPE, type EventRecord } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-import { MAX_CONCURRENT_TRIGGERS, ScheduleScheduler, type DuePoster } from "../src/scheduler.js";
+import { MAX_CONCURRENT_TRIGGERS, ScheduleScheduler, type BackgroundRunner, type DuePoster } from "../src/scheduler.js";
 import { ScheduleStore, type ScheduleScope } from "../src/store.js";
 import type { Schedule } from "../src/types.js";
 import { disposeScheduleModels, scheduleModel, tableOf, type ScheduleModel } from "./support.js";
@@ -15,10 +15,30 @@ function newStore(model: ScheduleModel): ScheduleStore {
   return new ScheduleStore(tableOf(model), systemClock(), model);
 }
 
+/** A background run that finished at once and told nobody. */
+const quietTasks: BackgroundRunner = {
+  runScheduled: async (_event, request) => ({
+    kind: "run",
+    task: {
+      id: "task-1",
+      key: request.key,
+      channel: "c",
+      session: "s",
+      kind: "schedule",
+      instruction: request.instruction,
+      status: "succeeded",
+      createdAt: 0,
+      updatedAt: 0,
+      notification: "skipped",
+    },
+  }),
+};
+
 /** Fake timers drive both the clock and the one-shot timer. */
-function newScheduler(store: ScheduleStore, messenger: DuePoster): ScheduleScheduler {
+function newScheduler(store: ScheduleStore, messenger: DuePoster, tasks: BackgroundRunner = quietTasks): ScheduleScheduler {
   return new ScheduleScheduler(store, {
     messenger,
+    tasks,
     clock: systemClock(),
     timer: (callback, milliseconds) => {
       const handle = setTimeout(callback, milliseconds);
@@ -91,16 +111,31 @@ describe("ScheduleScheduler", () => {
     expect(records[0]).toMatchObject({ scope: "yesimbot.schedule", level: "info", title: "standup" });
   });
 
-  it("runs a silent schedule without channel delivery", async () => {
+  it("runs a silent schedule as a background task, never as a turn of its conversation", async () => {
     vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
-    await store.create(sharedScope, { title: "memory maintenance", prompt: "Update memory without replying.", delivery: "silent", kind: "once", at: T0 });
+    const created = await store.create(sharedScope, {
+      title: "memory maintenance",
+      prompt: "Update memory without replying.",
+      delivery: "silent",
+      kind: "once",
+      at: T0,
+    });
+    const runScheduled = vi.fn(quietTasks.runScheduled);
+    scheduler = newScheduler(store, { post: trigger }, { runScheduled });
 
     vi.setSystemTime(new Date(T0));
     await scheduler.start();
     await vi.advanceTimersByTimeAsync(60_000);
 
-    expect(trigger).toHaveBeenCalledTimes(1);
-    expect(trigger.mock.calls[0][1]).toEqual({ trigger: true, ifBusy: "defer", delivery: "silent" });
+    expect(trigger).not.toHaveBeenCalled();
+    expect(runScheduled).toHaveBeenCalledOnce();
+    const [event, request] = runScheduled.mock.calls[0]!;
+    expect(event).toMatchObject({ eventType: "schedule.due", schedule: { id: created.id, scheduledFor: T0 } });
+    expect(request).toMatchObject({ key: `schedule:${created.id}:${T0}`, history: false, previous: undefined });
+    expect(request.instruction.split("\n")[0]).toBe("定时任务「memory maintenance」");
+    expect(request.instruction).toContain("Update memory without replying.");
+    expect(request.instruction).toContain(`schedule_update（id: ${created.id}）`);
+    expect((await store.list(sharedScope))[0].lastResult).toMatchObject({ status: "completed", notified: false });
   });
 
   it("submits consecutive cron occurrences without overlap", async () => {
@@ -565,9 +600,9 @@ describe("ScheduleScheduler", () => {
       report.mockReset();
       scheduler = newScheduler(store, { post: trigger, postAndReport: report });
     });
-    const runOnce = async (delivery: "channel" | "silent" = "channel") => {
+    const runOnce = async () => {
       vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
-      await store.create(sharedScope, { title: "sign in", prompt: "Sign in.", delivery, kind: "once", at: T0 });
+      await store.create(sharedScope, { title: "sign in", prompt: "Sign in.", kind: "once", at: T0 });
       vi.setSystemTime(new Date(T0));
       await scheduler.start();
       await vi.advanceTimersByTimeAsync(60_000);
@@ -596,7 +631,7 @@ describe("ScheduleScheduler", () => {
     });
     it.each(["onebot", "web", "wechat-bridge", "xiaoheihe"])("keeps an ordinary %s task named heartbeat free of QQ heartbeat rules", async (platform) => {
       report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false } });
-      await store.create({ ...qq, platform }, { title: "心跳计划", prompt: "检查", delivery: "silent", kind: "cron", cron: "*/30 * * * *" });
+      await store.create({ ...qq, platform }, { title: "心跳计划", prompt: "检查", kind: "cron", cron: "*/30 * * * *" });
       await scheduler.start();
       await vi.advanceTimersByTimeAsync(30 * 60_000);
       expect(report).toHaveBeenCalledOnce();
@@ -604,8 +639,7 @@ describe("ScheduleScheduler", () => {
       expect(report.mock.calls[0][0].text).not.toContain("这是一次定时心跳检查");
       expect(report.mock.calls[0][0].text).not.toContain("通常用一条短消息说完");
       expect(report.mock.calls[0][1]).not.toHaveProperty("historyMode");
-      expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "defer", delivery: "silent" });
-      expect(report.mock.calls[0][1]).not.toHaveProperty("quiet");
+      expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "defer", delivery: "channel" });
       expect(report.mock.calls[0][0]).not.toHaveProperty("historyNote");
       scheduler.stop();
     });
@@ -624,40 +658,119 @@ describe("ScheduleScheduler", () => {
       expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
       scheduler.stop();
     });
-    it("never blocks a heartbeat's messages: silent only hides the investigation, explicit wakes the bot", async () => {
+    it("checks a silent heartbeat in the background; an explicit one wakes the conversation's bot", async () => {
       report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: true } });
+      const runScheduled = vi.fn<BackgroundRunner["runScheduled"]>(async (_event, request) => ({
+        kind: "run",
+        task: {
+          id: "task-9",
+          key: request.key,
+          channel: "c",
+          session: "s",
+          kind: "schedule",
+          instruction: request.instruction,
+          status: "succeeded",
+          createdAt: 0,
+          updatedAt: 0,
+          notification: "delivered",
+        },
+      }));
+      scheduler = newScheduler(store, { post: trigger, postAndReport: report }, { runScheduled });
       const web = { type: "direct", platform: "web", selfId: "bot", channelId: "owner.1", userId: "owner.1" } as ScheduleScope;
       await store.create(web, { title: "静默心跳", prompt: "检查", purpose: "heartbeat", delivery: "silent", kind: "cron", cron: "*/30 * * * *" });
       await store.create(qq, { title: "显式心跳", prompt: "检查", purpose: "heartbeat", delivery: "channel", kind: "cron", cron: "*/30 * * * *" });
       await scheduler.start();
       await vi.advanceTimersByTimeAsync(30 * 60_000);
-      const call = (title: string) => report.mock.calls.find((item) => (item[0].text as string).includes(`"${title}"`))!;
-      const [silentEvent, silentOptions] = call("静默心跳");
-      expect(silentOptions).toMatchObject({ delivery: "channel", quiet: true, ifBusy: "reject", historyMode: "conversation" });
-      expect(silentEvent.text).toContain("这是一次静默心跳");
-      expect(silentEvent.text).toContain("照常发消息");
-      const [explicitEvent, explicitOptions] = call("显式心跳");
+
+      expect(runScheduled).toHaveBeenCalledOnce();
+      const [, request] = runScheduled.mock.calls[0]!;
+      expect(request.history).toBe(true);
+      expect(request.instruction.split("\n")[0]).toBe("心跳检查「静默心跳」");
+      expect(request.instruction).toContain("在后台进行");
+      expect(request.instruction).toContain("notify");
+      expect(request.instruction).toContain("接着往下查");
+      expect(request.instruction).toContain("巡查整个实例");
+      expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
+
+      expect(report).toHaveBeenCalledOnce();
+      const [explicitEvent, explicitOptions] = report.mock.calls[0]!;
       expect(explicitOptions).toMatchObject({ delivery: "channel", historyMode: "conversation" });
       expect(explicitOptions).not.toHaveProperty("quiet");
       expect(explicitEvent.text).toContain("这是一次显式心跳");
       // Each run stays recognisable to later heartbeats, which continue from where it got to.
-      expect(silentEvent).toMatchObject({ historyNote: "之前的一次心跳检查（计划「静默心跳」）" });
-      expect(silentEvent.text).toContain("接着往下查");
-      expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
+      expect(explicitEvent).toMatchObject({ historyNote: "之前的一次心跳检查（计划「显式心跳」）" });
       scheduler.stop();
     });
-    it("tells a silent ordinary task that nothing it writes reaches anyone", async () => {
-      report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false } });
-      await store.create(qq, { title: "整理", prompt: "检查", delivery: "silent", kind: "cron", cron: "*/30 * * * *" });
-      await store.create({ ...qq, channelId: "private:other", userId: "other" }, { title: "普通", prompt: "检查", kind: "cron", cron: "*/30 * * * *" });
+    it("carries a silent schedule's run on from the previous run's task", async () => {
+      let next = 0;
+      const runScheduled = vi.fn<BackgroundRunner["runScheduled"]>(async (_event, request) => {
+        const id = `task-${++next}`;
+        await request.onStart?.({ taskId: id, startedAt: Date.now() });
+        return {
+          kind: "run",
+          task: {
+            id,
+            key: request.key,
+            channel: "c",
+            session: "s",
+            kind: "schedule",
+            instruction: request.instruction,
+            status: "succeeded",
+            createdAt: 0,
+            updatedAt: 0,
+            notification: "skipped",
+          },
+        };
+      });
+      scheduler = newScheduler(store, { post: trigger }, { runScheduled });
+      const created = await store.create(qq, { title: "整理", prompt: "检查", delivery: "silent", kind: "cron", cron: "*/30 * * * *" });
       await scheduler.start();
-      await vi.advanceTimersByTimeAsync(30 * 60_000);
-      const texts = report.mock.calls.map((call) => call[0].text as string);
-      const silent = texts.find((text) => text.includes("整理"))!;
-      expect(silent).toContain("静默执行");
-      expect(silent).toContain("finish");
-      expect(silent).toContain("schedule_update");
-      expect(texts.find((text) => text.includes("普通"))).not.toContain("静默执行");
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+
+      expect(runScheduled.mock.calls.map(([, request]) => request.previous)).toEqual([undefined, "task-1"]);
+      const runs = (await store.listRunsManaged(created.id)).runs;
+      expect(runs.map((run) => [run.taskId, run.status, run.notified])).toEqual([
+        ["task-2", "completed", false],
+        ["task-1", "completed", false],
+      ]);
+      expect(runs[0]!.startedAt).toBeDefined();
+      scheduler.stop();
+    });
+    it("records how a silent schedule's background run ended", async () => {
+      const ended = (status: "failed" | "cancelled" | "unknown" | "waiting") =>
+        vi.fn<BackgroundRunner["runScheduled"]>(async (_event, request) => ({
+          kind: "run",
+          task: {
+            id: "t",
+            key: request.key,
+            channel: "c",
+            session: "s",
+            kind: "schedule",
+            instruction: "",
+            status,
+            createdAt: 0,
+            updatedAt: 0,
+            notification: status === "waiting" ? "delivered" : "skipped",
+          },
+        }));
+      const outcomes: unknown[] = [];
+      for (const status of ["failed", "cancelled", "unknown", "waiting"] as const) {
+        const own = { ...qq, channelId: `private:${status}`, userId: status };
+        scheduler.stop();
+        scheduler = newScheduler(store, { post: trigger }, { runScheduled: ended(status) });
+        vi.setSystemTime(new Date(Date.now() + 60_000));
+        await store.create(own, { title: status, prompt: "检查", delivery: "silent", kind: "once", at: new Date(Date.now() + 60_000).toISOString() });
+        await scheduler.start();
+        await vi.advanceTimersByTimeAsync(120_000);
+        const [row] = await store.list(own);
+        outcomes.push([status, row!.lastResult?.status, row!.lastResult?.notified, (await store.listRunsManaged(row!.id)).runs[0]?.error?.code]);
+      }
+      expect(outcomes).toEqual([
+        ["failed", "failed", false, "task_failed"],
+        ["cancelled", "interrupted", false, "task_stopped"],
+        ["unknown", "interrupted", false, "task_unconfirmed"],
+        ["waiting", "completed", true, undefined],
+      ]);
       scheduler.stop();
     });
     it("skips a heartbeat when the conversation is busy", async () => {
@@ -700,14 +813,11 @@ describe("ScheduleScheduler", () => {
       expect(await runOnce()).toMatchObject({ status: "completed" });
       expect(trigger).not.toHaveBeenCalled();
     });
-    it("records a turn that sent nothing as undelivered, unless the schedule is silent", async () => {
+    it("records a turn that sent nothing as undelivered", async () => {
       report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false } });
       expect(await runOnce()).toMatchObject({ status: "undelivered" });
     });
-    it("records a silent turn that finished as completed", async () => {
-      report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false } });
-      expect(await runOnce("silent")).toMatchObject({ status: "completed" });
-    });
+
     it("records a failed turn as failed", async () => {
       report.mockResolvedValueOnce({ kind: "run", outcome: { status: "failed", delivered: false } });
       expect(await runOnce()).toMatchObject({ status: "failed", error: { name: "TurnFailed", message: "turn_failed" } });
