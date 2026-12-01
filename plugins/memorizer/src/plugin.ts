@@ -140,8 +140,8 @@ export function createChannelTools(context: ChannelContext, store: MemoryStore, 
   };
   const remember: AgentTool<RememberToolInput, Awaited<ReturnType<typeof rememberMemory>> | Awaited<ReturnType<typeof updateMemory>> | ToolFailure> = {
     name: "remember",
-    description:
-      "写入或修改长期记忆，返回成功才算记住。action=create 把一条新记忆直接写进记忆库：一次只记一件事，必填 content、sources（支持它的消息 messageId）、type；图片或文件要一起记住时（比如某人的照片、立绘、要留着的文档）放进 attachments，以后在能看到这条记忆的地方用返回的 memory:// 地址读、当参考图或发出去。action=update 修改或忘掉一条已有记忆（情况变了、记错了、已取消）：必填 id；改内容时要给出新的 content 和支持它的 sources；forget=true 表示这条已不成立，忘掉它。",
+    // When and what to remember is the system prompt's (CHANNEL_MEMORY_PROMPT); the fields describe themselves.
+    description: "写入（action=create）或修改（action=update）一条长期记忆。",
     inputSchema: REMEMBER_SCHEMA,
     execute: guarded(async (input: RememberToolInput, execution: unknown) => {
       const { action, ...rest } = input;
