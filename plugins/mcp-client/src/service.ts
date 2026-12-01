@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { jsonSchema, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import { AppError, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
+import { AppError, decodeBase64, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
 import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS } from "koishi-plugin-yesimbot/kernel";
 import type { ArtifactStore, ChannelContext, ChatAccount, ModuleSkill, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
 
@@ -538,9 +538,8 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
 
 function decodeInlineImage(data: string): Uint8Array | null {
   if (data.length === 0 || data.length > Math.ceil(MCP_IMAGE_MAX_BYTES / 3) * 4) return null;
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) return null;
-  const bytes = Buffer.from(data, "base64");
-  return bytes.byteLength > 0 && bytes.byteLength <= MCP_IMAGE_MAX_BYTES ? bytes : null;
+  const bytes = decodeBase64(data);
+  return bytes && bytes.byteLength > 0 && bytes.byteLength <= MCP_IMAGE_MAX_BYTES ? bytes : null;
 }
 
 function describeBlockType(type: string): string {

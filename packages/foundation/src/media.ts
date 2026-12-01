@@ -13,6 +13,16 @@ export function detectImageType(bytes: Uint8Array): ImageType | undefined {
   return undefined;
 }
 
+/**
+ * The bytes of canonical, padded base64 text, or undefined for anything else. It decodes and encodes again instead
+ * of matching a pattern: `/^(?:[A-Za-z0-9+/]{4})*…$/` overflows V8's regex stack from about 4 MB of text, which made
+ * every larger file look unreadable.
+ */
+export function decodeBase64(text: string): Buffer | undefined {
+  const bytes = Buffer.from(text, "base64");
+  return bytes.toString("base64") === text ? bytes : undefined;
+}
+
 /** Width and height of a PNG, JPEG, GIF or WebP image; undefined for anything else or unreadable headers. */
 export function imageDimensions(bytes: Uint8Array): { width: number; height: number } | undefined {
   if (!detectImageType(bytes)) return undefined;

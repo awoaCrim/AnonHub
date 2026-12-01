@@ -1,6 +1,6 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import type { DeviceView, OperationResult } from "@yesimbot/contracts";
-import { AppError, contentHash, newId, systemClock, type Clock } from "@yesimbot/foundation";
+import { AppError, contentHash, decodeBase64, newId, systemClock, type Clock } from "@yesimbot/foundation";
 import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -416,7 +416,7 @@ function sha256(bytes: Uint8Array): string {
 
 function decodeFile(output: unknown): Buffer {
   const data = (output as { data?: unknown } | undefined)?.data;
-  if (typeof data !== "string" || data.length > 12 * 1024 * 1024 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data))
-    throw new AppError("workspace_device_file_invalid", { effect: "none" });
-  return Buffer.from(data, "base64");
+  const bytes = typeof data === "string" && data.length <= 12 * 1024 * 1024 ? decodeBase64(data) : undefined;
+  if (!bytes) throw new AppError("workspace_device_file_invalid", { effect: "none" });
+  return bytes;
 }

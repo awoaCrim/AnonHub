@@ -1,7 +1,7 @@
 import { lstat, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { contentHash, writeFileAtomic } from "@yesimbot/foundation";
+import { contentHash, decodeBase64, writeFileAtomic } from "@yesimbot/foundation";
 
 /**
  * MCP scripts the bot wrote on its computer, copied into this instance so a stdio server can run them
@@ -61,7 +61,9 @@ export async function installMcpScript(baseDir: string, name: string, bytes: Uin
 /** The device's file read answer, `{ data: base64 }`. */
 export function deviceFileBytes(output: unknown): Buffer {
   const data = (output as { data?: unknown } | undefined)?.data;
-  if (typeof data !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw Error("mcp_script_read_failed");
+  if (typeof data !== "string") throw Error("mcp_script_read_failed");
   if (data.length > Math.ceil(MCP_SCRIPT_MAX_BYTES / 3) * 4) throw Error("mcp_script_too_large");
-  return Buffer.from(data, "base64");
+  const bytes = decodeBase64(data);
+  if (!bytes) throw Error("mcp_script_read_failed");
+  return bytes;
 }

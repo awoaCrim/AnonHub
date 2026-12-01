@@ -1,6 +1,7 @@
 import type { GoogleGenerativeAIProvider } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { ImageModelV3 } from "@ai-sdk/provider";
+import { decodeBase64 } from "@yesimbot/foundation";
 import { APICallError, generateImage, NoImageGeneratedError } from "ai";
 import { imageTransportError, MODEL_ERRORS, modelFetch, type ImageEditor, type ImageModelAdapter } from "koishi-plugin-yesimbot/kernel";
 
@@ -53,7 +54,7 @@ export function createOpenAIImageEditor(options: OpenAIImageConnection): ImageEd
     const data = isRecord(value) && Array.isArray(value.data) ? value.data : [];
     if (data.length === 0) throw imageTransportError(MODEL_ERRORS.image_result_empty, true);
     const encoded = readImageBase64(data[0]);
-    const bytes = decodeBase64(encoded, maxBytes);
+    const bytes = imageBytes(encoded, maxBytes);
     return { images: [{ uint8Array: bytes }], totalImages: data.length };
   };
 }
@@ -184,12 +185,11 @@ function readImageBase64(value: unknown): string {
   throw imageTransportError(MODEL_ERRORS.image_result_empty, true);
 }
 
-function decodeBase64(value: string, maxBytes: number): Uint8Array {
+function imageBytes(value: string, maxBytes: number): Uint8Array {
   if (value.length > Math.ceil(maxBytes / 3) * 4 + 4) throw imageTransportError(MODEL_ERRORS.image_too_large, false);
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
-    throw imageTransportError(MODEL_ERRORS.image_data_invalid, true);
-  }
-  const bytes = new Uint8Array(Buffer.from(value, "base64"));
+  const decoded = decodeBase64(value);
+  if (!decoded) throw imageTransportError(MODEL_ERRORS.image_data_invalid, true);
+  const bytes = new Uint8Array(decoded);
   if (bytes.byteLength > maxBytes) throw imageTransportError(MODEL_ERRORS.image_too_large, false);
   return bytes;
 }

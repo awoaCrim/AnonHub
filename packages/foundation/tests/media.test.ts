@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AppError, detectImageType, encodePng, imageDimensions, readPngChunks } from "../src/index.js";
+import { AppError, decodeBase64, detectImageType, encodePng, imageDimensions, readPngChunks } from "../src/index.js";
 
 const PNG_1X1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=", "base64");
 const GIF_1X1 = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
@@ -24,6 +24,17 @@ describe("detectImageType and imageDimensions", () => {
     expect(imageDimensions(WEBP_1X1)).toEqual({ width: 1, height: 1 });
     expect(imageDimensions(JPEG_HEAD)).toEqual({ width: 3, height: 2 });
     expect(imageDimensions(Buffer.from('<svg width="10" height="10"/>'))).toBeUndefined();
+  });
+});
+
+describe("decodeBase64", () => {
+  it("decodes canonical padded base64 of any size and refuses anything else", () => {
+    // Several megabytes: the old pattern threw a RangeError from about 4 MB of text.
+    const large = Buffer.alloc(6 * 1024 * 1024, 7);
+    expect(decodeBase64(large.toString("base64"))?.equals(large)).toBe(true);
+    expect(decodeBase64("YQ==")?.toString()).toBe("a");
+    expect(decodeBase64("")?.length).toBe(0);
+    for (const bad of ["YQ", "YQ===", "YQ==\n", "YR==", "Y Q==", "YQ-_", "@@@@"]) expect(decodeBase64(bad)).toBeUndefined();
   });
 });
 
