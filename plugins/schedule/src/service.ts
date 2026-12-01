@@ -1,6 +1,5 @@
-import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import { AppError, logger, type Clock, type Logger } from "@yesimbot/foundation";
-import { protectPluginTools, type ChannelContext, type ChannelPlugin, type ChatAccount } from "koishi-plugin-yesimbot/kernel";
+import { protectPluginTools, type ChannelContext, type ChannelPlugin, type ChatAccount, type SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
 import { isRejection } from "./errors.js";
@@ -8,6 +7,18 @@ import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type Schedule
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
 import { createScheduleTools } from "./tools.js";
 import type { Schedule, ScheduleRunsSnapshot, ScheduleUpdateInput } from "./types.js";
+
+/** Changing a plan is rarer than making one: schedule_update comes with this skill. */
+const SCHEDULE_EDIT_SKILL = {
+  name: "schedule-edit",
+  description: "修改、暂停、恢复或取消当前会话已有的定时任务和心跳，或替换它们的做法记录（notes）。",
+  instructions: `# 修改定时任务
+
+- 先用 schedule_list 找到计划的 id，再用 schedule_update 改。
+- 标题和提示词是用户定的，只在用户要求时改；notes 是你自己的做法记录，整段替换，不记密码、cookie、token 或验证码。
+- 暂停用 state=paused，恢复用 state=enabled；cancelled 不可逆，只在确定不要了时用。`,
+  tools: ["schedule_update"],
+};
 
 /** What the console's schedule pages call; the glue publishes it as the `yesimbotSchedule` service. */
 export interface ScheduleManager {
@@ -93,14 +104,15 @@ export class ScheduleService implements ChannelPlugin {
     }
   }
 
-  public async setup(scope: ChannelContext, bot: ChatAccount): Promise<AgentPlugin | null> {
+  public async setup(scope: ChannelContext, bot: ChatAccount): Promise<SkillfulPlugin | null> {
     if (!this.scheduler) return null;
     const scheduleScope = { ...scope, selfId: bot.selfId } as ScheduleScope;
     return protectPluginTools(
       {
         name: "schedule",
         tools: () => createScheduleTools(scheduleScope, this.store, () => this.scheduler?.rearm() ?? Promise.resolve()),
-      } satisfies AgentPlugin,
+        skills: [SCHEDULE_EDIT_SKILL],
+      } satisfies SkillfulPlugin,
       await this.deps.host.identity.conversation(scheduleScope),
       this.id,
     );

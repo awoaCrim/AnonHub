@@ -38,7 +38,7 @@ import {
   type Message,
   type MessageRecord,
 } from "../messages/index.js";
-import { createSkillsPlugin, unreadSkillTools } from "../skills/index.js";
+import { createSkillsPlugin, readSkillInstead, unreadSkillTools } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
 import { declareBuiltinTools } from "../tool-policy.js";
 import { adminTurn } from "../tools/admins.js";
@@ -189,6 +189,7 @@ export class ChannelRuntime {
           activeTools: Object.keys(context.tools).filter((name) => !unread.has(name) && (context.historyMode !== "event" || !name.startsWith("ctx_"))),
         };
       },
+      repairUnavailableToolCall: (call) => readSkillInstead(options.skills ?? [], call.toolName),
       maxOutputTokens: (model) => this.contextWorkspace.outputLimit(model),
       onModelUsage: ({ turnId, stepNumber, inputTokens }) => {
         this.longTurn.observe(turnId, inputTokens);

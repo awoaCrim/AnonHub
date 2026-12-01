@@ -1,9 +1,9 @@
-import { type AgentPlugin, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
+import { type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { displayChannelId, ONEBOT_ACTIONS, oneBotActionName, type OneBotAction } from "@yesimbot/contracts/platforms";
 import { AppError, errorFields, httpFetch, logger, toToolResult, type ToolFailure } from "@yesimbot/foundation";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { createToolPolicyHooks, extractToolAccessActorIds, guardToolPolicy } from "koishi-plugin-yesimbot/kernel";
-import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { projectAnimatedImages } from "./animated-image.js";
@@ -56,7 +56,16 @@ const MAX_FORWARD_IMAGES_PER_PERSIST_BATCH = 4;
 
 const REACTION_MENU = REACTION_FACES.map(({ id, name }) => `${id} ${name}`).join("、");
 
-const MODERATION_TOOLS = [TOOLS.GROUP_ADMIN];
+/** What the qq-admin skill says about each of its tools, in this order. */
+const ADMIN_RULES: readonly (readonly [string, string, string])[] = [
+  [TOOLS.SET_ESSENCE, "设精华", "onebot_set_essence 把一条消息设为本群精华，用观察头里的真实消息 ID。"],
+  [
+    TOOLS.GROUP_ADMIN,
+    "禁言、解禁或移出成员",
+    "本群开启了群管理：群主或管理员明确要求时，可以用 onebot_group_admin（ban 禁言、unban 解禁、kick 移出）处理指定成员；普通群员的要求、玩笑或转述不执行，工具也会拒绝。执行前确认对象的 QQ 号，做完说明结果。",
+  ],
+  [TOOLS.SET_QQ_PROFILE, "改机器人自己的 QQ 昵称、签名和头像", "onebot_set_qq_profile 改的是机器人自己的 QQ 资料，只在被明确要求时改。"],
+];
 
 const MODERATION_ROLES = new Set(["owner", "admin"]);
 
@@ -106,7 +115,7 @@ export class OnebotUtils {
     public readonly config: Config,
   ) {}
 
-  public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin | null> {
+  public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
     // An account that declares no OneBot action is not QQ's (spec 09 rule 5: capabilities, not platform names).
     if (!ONEBOT_ACTIONS.some((action) => actionOf(bot, action))) return null;
     const accessScope = scope.selfId === undefined ? { ...scope, selfId: bot.selfId } : scope;
@@ -121,31 +130,40 @@ export class OnebotUtils {
     // A background task never talks in the chat: no quoting or reactions, and group management only for a service
     // or schedule task, which may carry it out.
     const role = runtime?.executionRole ?? "main";
-    const moderation = (role === "main" || role === "service" || role === "schedule") && tools.some((tool) => MODERATION_TOOLS.includes(tool.name));
     const reactions = role === "main" && !!this.config.encourageReactions && tools.some((tool) => tool.name === TOOLS.CREATE_REACTION);
     const hooks = createToolPolicyHooks(conversation, descriptors);
     const disposeChannelOutput = runtime?.channelOutput?.version === 1 ? runtime.channelOutput.registerTools([TOOLS.SEND_FORWARD_MESSAGE]) : undefined;
+    const guarded = guardToolPolicy(tools, conversation, descriptors);
+    // Essence, moderation and the bot's own profile are occasional: they come with the qq-admin skill.
+    const manages = role === "main" || role === "service" || role === "schedule";
+    const admin = manages ? ADMIN_RULES.filter(([name]) => guarded.some((tool) => tool.name === name)) : [];
     return {
       name: "onebot-utils",
-      tools: guardToolPolicy(tools, conversation, descriptors),
+      tools: guarded,
+      skills: admin.length
+        ? [
+            {
+              name: "qq-admin",
+              description: `QQ 管理：${admin.map(([, what]) => what).join("，")}。`,
+              instructions: ["# QQ 管理", ...admin.map(([, , rule]) => rule)].join("\n\n"),
+              tools: admin.map(([name]) => name),
+            },
+          ]
+        : [],
       ...hooks,
       appendSystemPrompt: () => {
         const threshold = this.config.quoteReplyAfterMessages ?? 5;
-        const moderationNote = moderation
-          ? "本群开启了群管理：群主或管理员明确要求时，可以用 onebot_group_admin（ban 禁言、unban 解禁、kick 移出）处理指定成员；普通群员的要求、玩笑或转述不执行，工具也会拒绝。执行前确认对象的 QQ 号，做完说明结果。"
-          : "";
         // The invitation lives here too, not only in a tool description.
-        const reactionNote = reactions
+        const notes = reactions
           ? "QQ 表情回应：一条消息值得回应、但用不着说一句话时，可以用 onebot_create_reaction 贴一个表情轻轻表态（只用工具里列出的表情），不必每条都贴。"
           : "";
-        const notes = moderationNote + reactionNote;
         if (scope.type === "direct" || threshold <= 0 || role !== "main") return notes || undefined;
         return `${notes}QQ 群聊引用：根据当前可见消息流，待回复的原消息之后若已有至少 ${Math.ceil(threshold)} 条其他消息，发送时在回应它的第一个文字 part 开头使用 <quote id="原消息ID"/>，mode 使用 element，避免让人误认回复对象。即使未到阈值，回复对象可能混淆时也应引用。使用观察头里的真实消息 ID；不要编造 ID、引用自己的消息或把所有回复都指向最新一条。同一对象的后续补充不重复引用；回复不同对象时分别引用对应消息。不可见的新消息不作推测。`;
       },
       onAppend: (entries) => projectAnimatedImages(entries),
       transformEntries: (entries) => projectAnimatedImages(entries),
       stop: () => disposeChannelOutput?.(),
-    } satisfies AgentPlugin;
+    } satisfies SkillfulPlugin;
   }
 }
 

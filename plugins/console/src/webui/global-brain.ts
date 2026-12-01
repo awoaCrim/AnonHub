@@ -1,7 +1,7 @@
 import { type AgentMessage, type AgentPlugin, type AgentTool } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { directChannelId, isRetiredPlatform, WEB_CHAT } from "@yesimbot/contracts/platforms";
-import type { ChannelContext, WhisperResult } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelContext, SkillfulPlugin, WhisperResult } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { AdminAuth } from "../admin-auth.js";
@@ -39,6 +39,19 @@ const RELAY_SCHEMA = z.strictObject({
 const NAMES_MS = 60_000;
 
 const ONLINE = 1;
+
+/** Seeing and acting in the bot's other conversations; its tools come with it. */
+const CROSS_CHAT_SKILL = {
+  name: "cross-chat",
+  description: "看你在各平台群聊和私聊里的近况，替主人把话转达给那边的你；要在别的会话里办事（建计划等）也只能经它转达。",
+  instructions: `# 跨会话
+
+- list_conversations 列出会话，read_conversation 读某个会话最近的记录，relay_to_conversation 把主人的话转达给那个会话里的你，并立即唤醒它。
+- 后台任务仍绑定发起它的会话；在 instruction 写入另一个会话的 ID 不会改变 schedule_* 等会话工具的归属。用户要求另一会话里的你执行操作、例如在该会话创建或管理计划时，用 relay_to_conversation 把完整请求转给指定会话，由目标会话自己执行。
+- 转达须保留事项、限制、执行时机和回复方式；用户要求原样传递的正文要完整原样转达，不得自行追加改变执行时机或限制范围的文字，不把问题与目标会话应执行的步骤拆给网页任务。
+- relay 会立即唤醒目标，因此暂不查询、等待心跳后核实、只用 reply_owner 私下返回等约束必须随正文送达。仅转达已授权范围，不自行扩大目标、检查范围或创建额外计划。
+- status=done 只表示目标本轮结束，不代表目标后台操作完成；queued/accepted 也不是完成回执。创建计划须核对实际计划 ID、nextRunAt 和所属会话；创建心跳还须核对 purpose=heartbeat，不得为绕过会话限制省略 purpose 或降级为普通 task。未取得回执时如实说明。`,
+};
 
 /** What the bot did in the turn a private word started: its private answers and what it said in the chat. */
 export interface WhisperOutputs {
@@ -146,9 +159,9 @@ export function installGlobalBrain(ctx: Host, auth: AdminAuth) {
 
   const dispose = ctx.yesimbot.agent.use({
     id: "yesimbot-console",
-    setup: (context: ChannelContext, _bot: unknown, runtime?: { readonly executionRole?: string }): AgentPlugin | null =>
+    setup: (context: ChannelContext): SkillfulPlugin | null =>
       context.platform === WEB_CHAT.platform
-        ? brainPlugin(conversations, !runtime?.executionRole || runtime.executionRole === "main" || runtime.executionRole === "service")
+        ? brainPlugin(conversations)
         : context.type === "direct" || context.type === "channel" || context.type === "guild"
           ? whisperPlugin()
           : null,
@@ -256,8 +269,8 @@ function whisperPlugin(): AgentPlugin {
   };
 }
 
-/** In a web conversation: see every chat conversation of this bot and relay to its bot there. */
-function brainPlugin(conversations: Conversations, relays: boolean): AgentPlugin {
+/** In a web conversation: see every chat conversation of this bot and relay to its bot there, with the cross-chat skill. */
+function brainPlugin(conversations: Conversations): SkillfulPlugin {
   const list: AgentTool<z.infer<typeof LIST_CONVERSATIONS_SCHEMA>> = {
     name: "list_conversations",
     description: "列出你在各聊天平台上的会话（群聊和私聊），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
@@ -312,17 +325,5 @@ function brainPlugin(conversations: Conversations, relays: boolean): AgentPlugin
       return { ok: status === "done", status, privateReplies: outputs?.privateReplies ?? [], chatMessages: outputs?.chatMessages ?? [] };
     },
   };
-  return {
-    name: "global-brain",
-    tools: [list, read, relay],
-    // The main agent and a service task can relay, so both need this guidance; other tasks only read conversations.
-    appendSystemPrompt: () =>
-      !relays
-        ? undefined
-        : "后台任务仍绑定发起它的会话；在 instruction 写入另一个会话的 ID 不会改变 schedule_* 等会话工具的归属。" +
-          "用户要求另一会话里的你执行操作、例如在该会话创建或管理计划时，调用 relay_to_conversation 把完整请求转给指定会话，由目标会话自己执行。" +
-          "转达须保留事项、限制、执行时机和回复方式；用户要求原样传递的正文要完整原样转达，不得自行追加改变执行时机或限制范围的文字，不把问题与目标会话应执行的步骤拆给网页任务。" +
-          "relay 会立即唤醒目标，因此暂不查询、等待心跳后核实、只用 reply_owner 私下返回等约束必须随正文送达。仅转达已授权范围，不自行扩大目标、检查范围或创建额外计划。" +
-          "status=done 只表示目标本轮结束，不代表目标后台操作完成；queued/accepted 也不是完成回执。创建计划须核对实际计划 ID、nextRunAt 和所属会话；创建心跳还须核对 purpose=heartbeat，不得为绕过会话限制省略 purpose 或降级为普通 task。未取得回执时如实说明。",
-  };
+  return { name: "global-brain", tools: [list, read, relay], skills: [{ ...CROSS_CHAT_SKILL, tools: [list.name, read.name, relay.name] }] };
 }

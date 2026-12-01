@@ -15,5 +15,5 @@ export function rolePicturesPrompt(pictures: RoleCardPictures): string {
     pictures.turnaround ? `三视图 ${ROLE_PICTURE_URIS.turnaround}` : "",
   ].filter(Boolean);
   if (!named.length) return "";
-  return `你的${named.join("、")}。要自拍、画你自己，或有人想看你长什么样时，把${named.length > 1 ? "它们" : "它"}放进 generate_image 的 referenceUris（subjectType=specific），不用再上网找；只固定你的长相，衣服、姿势和背景按需要变。想确认自己的样子，先用 read 看。`;
+  return `你的${named.join("、")}。要自拍、画你自己，或有人想看你长什么样时，用 draw 技能画，把${named.length > 1 ? "它们" : "它"}放进 generate_image 的 referenceUris（subjectType=specific），不用再上网找；只固定你的长相，衣服、姿势和背景按需要变。想确认自己的样子，先用 read 看。`;
 }

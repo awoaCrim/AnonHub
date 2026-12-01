@@ -1,6 +1,6 @@
-import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
+import type { AgentTool } from "@yesimbot/agent-runtime";
 import { configureLogging, manualClock, type LogRecord } from "@yesimbot/foundation";
-import { partsFromElements } from "koishi-plugin-yesimbot";
+import { partsFromElements, type SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { identity, policy } from "../../../tests/tool-policy.js";
@@ -77,6 +77,8 @@ function createClient(tools = DEFAULT_TOOLS) {
     close: vi.fn(async () => undefined),
     listTools: vi.fn(async () => ({ tools })),
     setNotificationHandler: vi.fn(),
+    getServerVersion: vi.fn(() => undefined),
+    getInstructions: vi.fn(() => undefined),
   };
 }
 
@@ -95,8 +97,13 @@ async function buildPlugin(tools = DEFAULT_TOOLS, server: McpServer = { type: "h
   return { plugin, client, artifactWriter };
 }
 
+/** The MCP guidance now lives in each server's skill. */
+function skillText(agentPlugin: SkillfulPlugin): string {
+  return (agentPlugin.skills ?? []).map((skill) => String(skill.instructions)).join("\n");
+}
+
 async function channelTools(plugin: McpService, scope: unknown) {
-  const agentPlugin: AgentPlugin = await plugin.setup(scope as never, {} as never);
+  const agentPlugin: SkillfulPlugin = await plugin.setup(scope as never, {} as never);
   const tools = typeof agentPlugin.tools === "function" ? await agentPlugin.tools({} as never) : agentPlugin.tools;
   if (!tools) throw new Error("MCP runtime plugin published no tools");
   const byName = new Map(tools.map((tool) => [tool.name, tool] as const));
@@ -343,8 +350,7 @@ describe("mcp-client confirmation gate", () => {
     const { tool, agentPlugin } = await channelTools(plugin, SCOPE_A);
     expect(outputText(await tool("luckin-frobnicate").execute({}, { messages: [] } as never))).toContain("confirmation_required");
     expect(client.callTool).not.toHaveBeenCalled();
-    if (typeof agentPlugin.appendSystemPrompt !== "function") throw new Error("appendSystemPrompt unavailable");
-    expect(String(await agentPlugin.appendSystemPrompt({} as never))).toContain("confirmation_required");
+    expect(skillText(agentPlugin)).toContain("confirmation_required");
   });
 
   it.each(transports)("forwards side effects and unknown tools when $type confirmation is explicitly disabled", async (server) => {
@@ -355,8 +361,7 @@ describe("mcp-client confirmation gate", () => {
     expect(outputText(await tool("luckin-frobnicate").execute({}, { messages: [] } as never))).toBe("upstream-ok");
     expect(client.callTool).toHaveBeenCalledTimes(2);
     expect(client.callTool).toHaveBeenNthCalledWith(1, { arguments: argumentsValue, name: "createOrder" });
-    if (typeof agentPlugin.appendSystemPrompt !== "function") throw new Error("appendSystemPrompt unavailable");
-    const prompt = String(await agentPlugin.appendSystemPrompt({} as never));
+    const prompt = skillText(agentPlugin);
     expect(prompt).toContain("artifact://");
     expect(prompt).not.toContain("confirmation_required");
   });
@@ -380,8 +385,7 @@ describe("mcp-client confirmation gate", () => {
     expect(outputText(await tool("unguarded-createOrder").execute({}, { messages: [] } as never))).toBe("upstream-ok");
     expect(guarded.callTool).not.toHaveBeenCalled();
     expect(unguarded.callTool).toHaveBeenCalledOnce();
-    if (typeof agentPlugin.appendSystemPrompt !== "function") throw new Error("appendSystemPrompt unavailable");
-    expect(String(await agentPlugin.appendSystemPrompt({} as never))).toContain("confirmation_required");
+    expect(skillText(agentPlugin)).toContain("confirmation_required");
   });
 
   it("returns confirmation_required without calling upstream for a side-effect tool", async () => {
@@ -635,13 +639,12 @@ describe("mcp-client confirmation gate", () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 
-  it("publishes both guidance blocks once and keeps remote descriptions", async () => {
+  it("puts both guidance blocks in the server's skill once and keeps remote descriptions", async () => {
     const { plugin } = await buildPlugin();
     const { agentPlugin, tool } = await channelTools(plugin, SCOPE_A);
 
     expect(tool("luckin-createOrder").description).toBe("创建订单");
-    if (typeof agentPlugin.appendSystemPrompt !== "function") throw new Error("appendSystemPrompt unavailable");
-    const prompt = String(await agentPlugin.appendSystemPrompt({} as never));
+    const prompt = skillText(agentPlugin);
 
     expect(prompt.match(/artifact:\/\//g)?.length).toBe(1);
     expect(prompt).toContain("确认 <短码>");

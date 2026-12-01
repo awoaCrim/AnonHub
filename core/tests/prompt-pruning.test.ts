@@ -1,6 +1,7 @@
 import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
 import { describe, expect, it, vi } from "vitest";
 
+import type { SkillfulPlugin } from "../src/skills/index.js";
 import { protectPluginTools, unavailableBuiltinTools, withoutUnavailableTools } from "../src/tool-policy.js";
 describe("one table decides which tools a conversation has, and prompts follow it", () => {
   it("lists what a QQ group and a QQ private chat cannot use (sensitive tools are no longer in the list)", () => {
@@ -66,6 +67,18 @@ describe("one table decides which tools a conversation has, and prompts follow i
     const direct = protectPluginTools(plugin, { platform: "onebot", kind: "direct" }, "yesimbot-workspace");
     await (typeof direct.tools === "function" ? direct.tools({} as never) : direct.tools);
     expect(await direct.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render_html 渲染网页。");
+  });
+
+  it("offers a skill only where some of its tools can be used", () => {
+    const tool = (name: string): AgentTool => ({ name, description: name, inputSchema: { type: "object" } as never, execute: vi.fn() });
+    const skill = (name: string, tools?: string[]) => ({ name, description: name, instructions: `# ${name}`, ...(tools ? { tools } : {}) });
+    const plugin: SkillfulPlugin = {
+      name: "mixed",
+      tools: [tool("readFile"), tool("instance_memory_read")],
+      skills: [skill("files", ["readFile"]), skill("memory", ["instance_memory_read"]), skill("howto")],
+    };
+    const group = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "yesimbot-workspace");
+    expect(group.skills?.map((item) => item.name)).toEqual(["files", "howto"]);
   });
 
   it("also prunes a plugin that brings no tools of its own", async () => {

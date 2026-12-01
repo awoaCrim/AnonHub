@@ -1,5 +1,6 @@
-import type { AgentPlugin } from "@yesimbot/agent-runtime";
+import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
 import { configureLogging } from "@yesimbot/foundation";
+import type { SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { identity, policy } from "../../../tests/tool-policy.js";
@@ -45,18 +46,20 @@ function createContext() {
   return { ctx, disposers, plugins, artifactForTool, artifactPut };
 }
 
-function createClient(toolNames: string[] = ["listSnapshots"]) {
+function createClient(toolNames: string[] = ["listSnapshots"], server: { version?: object; instructions?: string } = {}) {
   return {
     callTool: vi.fn(),
     close: vi.fn(async () => undefined),
     listTools: vi.fn(async () => ({ tools: toolNames.map((name) => ({ name, description: "take a screenshot", inputSchema: { type: "object" } })) })),
     setNotificationHandler: vi.fn(),
+    getServerVersion: vi.fn(() => server.version),
+    getInstructions: vi.fn(() => server.instructions),
   };
 }
 
-async function buildPlugin(serverName = "tools", toolNames: string[] = ["listSnapshots"]) {
+async function buildPlugin(serverName = "tools", toolNames: string[] = ["listSnapshots"], server: { version?: object; instructions?: string } = {}) {
   const { ctx, plugins, artifactForTool, artifactPut } = createContext();
-  const client = createClient(toolNames);
+  const client = createClient(toolNames, server);
   mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn(async () => undefined) } });
   const plugin = createService(ctx as never, {
     mcpServers: { [serverName]: { type: "http", url: "https://example.test/mcp" } },
@@ -67,7 +70,7 @@ async function buildPlugin(serverName = "tools", toolNames: string[] = ["listSna
     {} as never,
   );
   if (!agentPlugin) throw new Error("MCP runtime plugin was not created");
-  return { client, agentPlugin, artifactForTool, artifactPut };
+  return { client, agentPlugin: agentPlugin as SkillfulPlugin, artifactForTool, artifactPut };
 }
 
 describe("mcp-client media outputs", () => {
@@ -134,13 +137,28 @@ describe("mcp-client media outputs", () => {
     expect(value).not.toContain("https://example.test");
   });
 
-  it("keeps remote tool descriptions untouched and adds one prompt block", async () => {
-    const { agentPlugin } = await buildPlugin();
+  it("keeps remote tool descriptions untouched and makes the server a skill that brings its tools", async () => {
+    const { agentPlugin } = await buildPlugin("Web Tools", ["listSnapshots", "openPage"]);
 
-    expect(agentPlugin.tools![0]!.description).toBe("take a screenshot");
-    if (typeof agentPlugin.appendSystemPrompt !== "function") throw new Error("appendSystemPrompt unavailable");
-    const prompt = await agentPlugin.appendSystemPrompt({} as never);
-    expect(String(prompt)).toContain("artifact://");
-    expect(String(prompt)).toContain("read");
+    expect((agentPlugin.tools as AgentTool[])[0]!.description).toBe("take a screenshot");
+    expect(agentPlugin.appendSystemPrompt).toBeUndefined();
+    const [skill] = agentPlugin.skills!;
+    expect(skill).toMatchObject({
+      name: "web-tools",
+      description: "MCP 服务器 Web Tools 的工具：listSnapshots、openPage",
+      tools: ["Web_Tools-listSnapshots", "Web_Tools-openPage"],
+    });
+    expect(skill!.instructions).toContain("artifact://");
+    expect(skill!.instructions).toContain("read");
+  });
+
+  it("describes the skill with what the server says about itself", async () => {
+    const { agentPlugin } = await buildPlugin("tweets", ["get"], {
+      version: { name: "fx", version: "1", title: "推文", description: "读取公开推文" },
+      instructions: "先 get 再引用。\n第二行",
+    });
+    const [skill] = agentPlugin.skills!;
+    expect(skill).toMatchObject({ name: "tweets", description: "读取公开推文" });
+    expect(skill!.instructions).toMatch(/^# 推文\n\n先 get 再引用。\n第二行/);
   });
 });

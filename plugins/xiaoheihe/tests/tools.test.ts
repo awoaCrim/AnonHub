@@ -1,6 +1,6 @@
-import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
+import type { AgentTool } from "@yesimbot/agent-runtime";
 import { AppError, configForm, observeLogs, parseConfig, type LogRecord } from "@yesimbot/foundation";
-import { protectPluginTools } from "koishi-plugin-yesimbot";
+import { protectPluginTools, type SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Account } from "../src/account.js";
@@ -229,8 +229,13 @@ describe("xiaoheihe extension tools", () => {
   });
 });
 
-describe("prompt", () => {
-  const prompt = async (plugin: AgentPlugin) => (await plugin.appendSystemPrompt!({} as never)) as string;
+describe("skill", () => {
+  const prompt = async (plugin: SkillfulPlugin) => {
+    expect(plugin.appendSystemPrompt).toBeUndefined();
+    const [skill] = plugin.skills!;
+    expect(skill).toMatchObject({ name: "xiaoheihe", tools: ["xiaoheihe", "xiaoheihe_publish"] });
+    return typeof skill!.instructions === "string" ? skill!.instructions : skill!.instructions();
+  };
 
   it("is short and platform-neutral", () => {
     const text = xiaoheihePrompt();
@@ -239,7 +244,7 @@ describe("prompt", () => {
     expect(text).not.toMatch(/QQ|微信|send_message|finish/);
   });
 
-  it("keeps the publishing sentence in groups and in private chats", async () => {
+  it("holds the rules and the publishing sentence in groups and in private chats", async () => {
     const group = await prompt(setup("onebot", "group").plugin);
     expect(group).toContain("xiaoheihe");
     expect(group).toContain("外部内容");

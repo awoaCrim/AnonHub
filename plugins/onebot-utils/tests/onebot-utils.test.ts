@@ -232,7 +232,11 @@ describe("onebot-utils plugin", () => {
       await plugin.start();
       const runtime = await plugins[0]!.setup(createChannelContext() as never, qq() as never, role ? ({ executionRole: role } as never) : undefined);
       const guidance = (await runtime?.appendSystemPrompt?.({} as never)) ?? "";
-      seen[String(role)] = { quote: guidance.includes("QQ 群聊引用"), reaction: guidance.includes("QQ 表情回应"), moderation: guidance.includes("群管理") };
+      // Moderation is told in the qq-admin skill, which brings its tool.
+      const skill = (runtime as { skills?: { name: string; instructions: string; tools: string[] }[] } | null)?.skills?.[0];
+      const moderation = !!skill?.instructions.includes("群管理") && skill.tools.includes("onebot_group_admin");
+      expect(guidance).not.toContain("群管理");
+      seen[String(role)] = { quote: guidance.includes("QQ 群聊引用"), reaction: guidance.includes("QQ 表情回应"), moderation };
     }
     const chat = { quote: true, reaction: true, moderation: true };
     expect(seen).toEqual({

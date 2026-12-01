@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createReadTool } from "../src/agents/tools.js";
 import { ChannelResources } from "../src/resources/index.js";
 import { loadDiskSkills } from "../src/skills/disk.js";
-import { createSkillsPlugin, openSkill, unreadSkillTools, type DiskSkill, type ModuleSkill } from "../src/skills/index.js";
+import { createSkillsPlugin, openSkill, readSkillInstead, unreadSkillTools, type DiskSkill, type ModuleSkill } from "../src/skills/index.js";
 
 let root: string;
 beforeEach(async () => {
@@ -113,6 +113,11 @@ describe("a skill in the conversation", () => {
     expect(prompt).toContain("- instance-admin：查看和管理实例");
     expect(prompt).toContain("skill://<技能名>/SKILL.md");
     expect(await createSkillsPlugin([]).appendSystemPrompt!({} as never)).toBeUndefined();
+  });
+
+  it("turns a call to one of its tools, made before reading it, into the read of the skill", () => {
+    expect(readSkillInstead([admin], "instance_config_write")).toEqual({ toolName: "read", input: JSON.stringify({ uri: "skill://instance-admin/SKILL.md" }) });
+    expect(readSkillInstead([admin], "no_such_tool")).toBeUndefined();
   });
 
   it("keeps its tools out of a request until the model has read its SKILL.md there", () => {

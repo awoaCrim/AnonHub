@@ -1,6 +1,6 @@
-import { EphemeralImageProjectionStore, type AgentPlugin } from "@yesimbot/agent-runtime";
+import { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { errorFields, logger, parseConfig } from "@yesimbot/foundation";
-import { type CoreService, defineExtension, protectPluginTools, type ImageModelAdapter } from "koishi-plugin-yesimbot/kernel";
+import { type CoreService, defineExtension, protectPluginTools, type ImageModelAdapter, type SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 
 import { moduleConfig } from "./config.js";
 import { createEditImageTool } from "./image-edit.js";
@@ -18,6 +18,18 @@ export const extension = defineExtension({
 const IMAGE_REQUEST_TIMEOUT_MS = 120_000;
 
 const log = logger("yesimbot.image-tools");
+
+/** Drawing comes up now and then: the tools come with this skill. */
+const DRAW_SKILL = {
+  name: "draw",
+  description: "画图和改图：按描述生成新图片，或在已有图片上修改（换背景、加字、改风格等）。用户要画、生成或修改图片时读它。",
+  instructions: `# 画图
+
+- 全新创作用 generate_image，修改已有图片用 edit_image；两者每轮合计最多出 3 张。
+- 具体人物、角色或商品要有核对过的参考图：先用频道里已有的图，没有就用图片搜索找，用 import_image_reference 导入并核对后再生成。私人或自定义对象缺图时请用户提供。
+- 生成或修改后先看结果，符合要求再用 send_message 发出；局部问题用 edit_image 修，构图或概念错了再重新生成。`,
+  tools: ["generate_image", "edit_image"],
+};
 
 function registerTools(core: CoreService): (() => void) | undefined {
   const selectedModel = core.config?.imageModel;
@@ -45,6 +57,7 @@ function registerTools(core: CoreService): (() => void) | undefined {
       return protectPluginTools(
         {
           name: "image-tools",
+          skills: [DRAW_SKILL],
           tools: () => [
             createGenerateImageTool({
               imageModel: generation.model,
@@ -75,7 +88,7 @@ function registerTools(core: CoreService): (() => void) | undefined {
             budget.clearAll();
             imageProjection.clearAll();
           },
-        } satisfies AgentPlugin,
+        } satisfies SkillfulPlugin,
         await core.identity.conversation({ ...scope, selfId: scope.selfId ?? _bot.selfId }),
         moduleConfig.id,
       );

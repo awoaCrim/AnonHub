@@ -47,7 +47,7 @@ export function createStickerPreviewTool(options: StickerPreviewToolOptions): Ag
     description: [
       "查看已有表情包的实际画面；分类、描述和搜索结果仅为元数据。",
       "可传精确 sticker_id，或按 category/index 选择；不传参数随机挑选供查看。",
-      "看过之后，没有描述的可以用 sticker_manage 的 describe 写上一句。",
+      "看过之后，没有描述的可以用 sticker-library 技能里的 sticker_manage describe 写上一句。",
       "返回画面或视觉描述及精确 ID，可用于 send_message 的 sticker parts；预览不是发送前置条件。",
       "只查看，不发送或增加使用次数；动图采样帧不能代表完整动画。",
     ].join("\n"),
@@ -146,7 +146,7 @@ export function createStickerPreviewTool(options: StickerPreviewToolOptions): Ag
           frames: preview.frames.map((frame) => frame.label),
           ...(description ? { description } : {}),
           caption: sticker.description,
-          message: `请根据提供的画面/描述判断是否适合当前语境；需要发送时使用本结果的 id。采样不代表完整动画。${sticker.description ? "" : "这张还没有描述（caption 为空），看过后可用 sticker_manage 的 describe 写一句。"}`,
+          message: `请根据提供的画面/描述判断是否适合当前语境；需要发送时使用本结果的 id。采样不代表完整动画。${sticker.description ? "" : "这张还没有描述（caption 为空），看过后可用 sticker-library 技能里的 sticker_manage describe 写一句。"}`,
         };
       } catch {
         return stickerFailure(execution.abortSignal?.aborted ? "request_aborted" : "sticker_preview_unavailable");

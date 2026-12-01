@@ -449,7 +449,7 @@ describe("WorkspacePlugin", () => {
     try {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", channelId: "private:user", userId: "user", selfId: "bot" };
-      const seen: Record<string, { computer: boolean; files: boolean; screen: boolean }> = {};
+      const seen: Record<string, { computer: boolean; files: boolean; screen: boolean; skill?: string }> = {};
       for (const role of [undefined, "computer", "content", "service"] as const) {
         const plugin = await fixture.plugin.setup(
           scope,
@@ -460,15 +460,23 @@ describe("WorkspacePlugin", () => {
           (tool) => tool.name,
         );
         const prompt = String(await plugin!.appendSystemPrompt?.({} as never));
+        const skill = (plugin as { skills?: { name: string; instructions: string; tools: string[] }[] }).skills?.[0];
         seen[String(role)] = {
           computer: names.includes("computer_exec"),
           files: names.includes("readFile") && prompt.includes("会话目录里的文件用相对路径"),
-          screen: prompt.includes("屏幕"),
+          // The main conversation reads how to use the screen in the computer skill; a computer task has it in its prompt.
+          screen: (skill?.instructions ?? prompt).includes("不要用命令行截图再 read"),
+          ...(skill ? { skill: `${skill.name}:${skill.tools.includes("computer_exec")}` } : {}),
         };
       }
       const withComputer = { computer: true, files: true, screen: true };
       const withoutComputer = { computer: false, files: true, screen: false };
-      expect(seen).toEqual({ undefined: withComputer, computer: withComputer, content: withoutComputer, service: withoutComputer });
+      expect(seen).toEqual({
+        undefined: { ...withComputer, skill: "computer:true" },
+        computer: withComputer,
+        content: withoutComputer,
+        service: withoutComputer,
+      });
     } finally {
       await fixture.plugin.stop();
       await rm(fixture.baseDir, { recursive: true, force: true });

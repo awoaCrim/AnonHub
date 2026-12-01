@@ -1,7 +1,7 @@
-import { EphemeralImageProjectionStore, type AgentPlugin } from "@yesimbot/agent-runtime";
+import { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { errorFields, logger, type Logger } from "@yesimbot/foundation";
 import { protectPluginTools, toolAllowed } from "koishi-plugin-yesimbot/kernel";
-import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, RuntimeIdentity } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, RuntimeIdentity, SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 
 import type { StickerConfig } from "./config.js";
 import { StickerDeliveryService } from "./delivery.js";
@@ -13,6 +13,18 @@ import type { StickerStore } from "./store.js";
 import { createStickerTools, stickerSendMessageBlockReason } from "./tools.js";
 import { scopeKeyFor } from "./types.js";
 
+/** Tidying the library is occasional: sticker_manage comes with this skill. */
+const STICKER_LIBRARY_SKILL = {
+  name: "sticker-library",
+  description: "整理表情包库：给表情包写描述、改分类、停用或启用、删除，分类改名或合并。",
+  instructions: `# 整理表情包
+
+- sticker_manage 整理当前可见的库：describe 写一句描述（画面、情绪、适合的场合），move 改分类，disable / enable 停用或启用，delete 删除（进回收站，管理员可在控制台恢复），rename_category、merge_category 整类改名或合并。
+- 按需要做，不必每次对话都整理。只做单张或整类改名、合并，不要循环单张删除来模拟批量清理。
+- 改完用 sticker_search 重新查询当前状态；disabled=true 只列已停用的。`,
+  tools: ["sticker_manage"],
+};
+
 type ConversationIdentity = Awaited<ReturnType<RuntimeIdentity["conversation"]>>;
 
 /** What the plugin needs from the host: the channel resources and who is talking. */
@@ -21,7 +33,7 @@ export interface StickerHost {
   conversation(scope: ChannelContext): Promise<ConversationIdentity>;
 }
 
-/** Which optional tools are eligible in this conversation; the prompt only mentions those. */
+/** Which optional tools are eligible in this conversation; the prompt and skills only mention those. */
 interface StickerPromptGrants {
   steal: boolean;
   manage: boolean;
@@ -53,7 +65,7 @@ export class StickerManager {
     }
   }
 
-  public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin | null> {
+  public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
     if (!this.started) return null;
     const resources = await this.host.resources(scope);
     const conversation = await this.host.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId });
@@ -109,7 +121,7 @@ export class StickerManager {
     resources: ChannelResources,
     runtime: ChannelPluginSetupContext | undefined,
     granted: StickerPromptGrants = { steal: false, manage: false },
-  ): AgentPlugin {
+  ): SkillfulPlugin {
     const artifactIds = new Map<string, string>();
     const sendSlot = new StickerSendSlot();
     const previewGate = new StickerPreviewGate();
@@ -198,7 +210,8 @@ export class StickerManager {
           artifactIds,
         }),
       appendSystemPrompt: () => formatStickerPrompt(granted),
-    } satisfies AgentPlugin;
+      skills: granted.manage ? [STICKER_LIBRARY_SKILL] : [],
+    } satisfies SkillfulPlugin;
   }
 
   private get capabilityRevision(): number {
@@ -217,6 +230,5 @@ function formatStickerPrompt(granted: StickerPromptGrants): string {
     "表情包是语气的一部分，偶尔用就好：多数回复不带。一张表情包本身也可以是一条回复，send_message 的 parts 只放这一张，不配文字。",
     "想发之前用 sticker_search 按意思找，一句话写想表达的情绪或场合，别凭印象选。最近发过的换一张，或者这次不发。",
     ...(granted.steal ? ["sticker_steal 收藏看过的聊天图片，要写一句描述。"] : []),
-    ...(granted.manage ? ["sticker_manage 整理库：改描述、改分类、停用、删除。"] : []),
   ].join("\n");
 }

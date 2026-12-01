@@ -31,7 +31,7 @@ const LOCAL_HEARTBEAT =
 
 /** The owner's web conversation may look across the whole instance. */
 const INSTANCE_HEARTBEAT =
-  "这是主人的网页主对话，心跳可以巡查整个实例：用 instance-admin 技能里的 instance_tasks、instance_schedules 看各会话的后台任务和定时任务有没有失败、卡住或在等主人处理；用 list_conversations、read_conversation 看各群聊和私聊的近况，有没有需要主人知道或处理的事（有人找主人、请求一直没人回应、出了问题）；查看已连接的邮箱和日历里需要主人处理的新事项。只把需要主人知道或处理的事告诉主人，转述只带必要信息；不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
+  "这是主人的网页主对话，心跳可以巡查整个实例：用 instance-admin 技能里的 instance_tasks、instance_schedules 看各会话的后台任务和定时任务有没有失败、卡住或在等主人处理；用 cross-chat 技能里的 list_conversations、read_conversation 看各群聊和私聊的近况，有没有需要主人知道或处理的事（有人找主人、请求一直没人回应、出了问题）；用 google 技能查看已连接的邮箱和日历里需要主人处理的新事项。只把需要主人知道或处理的事告诉主人，转述只带必要信息；不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
 
 /** Explicit: the heartbeat wakes the conversation's bot, which acts in the conversation as usual. */
 const EXPLICIT_HEARTBEAT = "这是一次显式心跳：相当于在对话里把你叫醒，像平时一样在对话里活动。";
@@ -343,7 +343,7 @@ function buildDueEvent(row: Schedule, occurrenceAt: string, now: number): EventR
       `${row.purpose === "heartbeat" ? HEARTBEAT_PROMPT + "\n" + (isOwnerChat(row.platform, row.type) ? INSTANCE_HEARTBEAT : LOCAL_HEARTBEAT) + "\n" + EXPLICIT_HEARTBEAT + "\n" : ""}Schedule "${row.title}" is due.\n${row.prompt}${notes}\n\n` +
       (row.purpose === "heartbeat"
         ? `本任务 ID：${row.id}。本计划的任务内容和已有 notes 是这次检查的关注重点，不在上述范围之外扩大检查或通知。`
-        : `做完后，如果这次摸清了有效做法或要避开的坑，用 schedule_update（id: ${row.id}）的 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`),
+        : `做完后，如果这次摸清了有效做法或要避开的坑，用 schedule-edit 技能里的 schedule_update（id: ${row.id}）把 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`),
     schedule: { id: row.id, title: row.title, kind: row.kind, scheduledFor: occurrenceAt },
     // Later heartbeats see this run's process and conclusions under this label, not the one-time prompt.
     ...(row.purpose === "heartbeat" ? { historyNote: `之前的一次心跳检查（计划「${row.title}」）` } : {}),

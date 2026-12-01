@@ -61,6 +61,21 @@ describe("web chat in the console", () => {
     expect(tools(turn.at(-1)!)).toContain("instance_config_write");
   });
 
+  it("reads the skill for the model when it calls a skill's tool first, then lets the call through", async () => {
+    const before = (await owner.botMessages()).length;
+    model.script = callThenReport("list_conversations", () => ({}));
+    await owner.send("列一下各个会话");
+    await waitUntil(async () => (await owner.botMessages()).length > before, 20_000, debug);
+    const turn = model.turns().filter((request) => request.prompt.includes("[CURRENT_MESSAGE]\\n列一下各个会话"));
+    const tools = (request: ModelRequest) => request.tools.map((tool) => tool.function.name);
+    const calls = turn.at(-1)!.messages.flatMap((message) => (message.tool_calls ?? []).map((call) => call.function.name));
+    // The first call became the read of the skill; the model called again once the tool was offered.
+    expect(tools(turn[0]!)).not.toContain("list_conversations");
+    expect(calls).toEqual(expect.arrayContaining(["read", "list_conversations"]));
+    expect(tools(turn.at(-1)!)).toContain("list_conversations");
+    expect((await owner.botMessages()).at(-1)!.text).toContain('"conversations"');
+  });
+
   it("refuses a send without the owner's session", async () => {
     expect(await WebChatClient.anonymousSend(host.url, "陌生人")).toBe(401);
     await new Promise((resolve) => setTimeout(resolve, 1000));

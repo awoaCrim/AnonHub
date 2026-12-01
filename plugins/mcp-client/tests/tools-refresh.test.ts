@@ -59,6 +59,8 @@ function createClient(toolBatches: string[][]) {
     setNotificationHandler: vi.fn<(schema: unknown, handler: ToolListChangedHandler) => void>((_schema, handler) => {
       toolListChanged = handler;
     }),
+    getServerVersion: vi.fn(() => undefined),
+    getInstructions: vi.fn(() => undefined),
   };
 
   return {

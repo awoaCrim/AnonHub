@@ -60,7 +60,14 @@ describe("a local device", () => {
     }));
     await owner.send("在我的电脑上算一下 321 乘 654，存到 result.txt");
     await waitUntil(async () => (await owner.botMessages()).length === 1, 20_000, debug);
-    expect(model.turns()[0]!.tools.map((tool) => tool.function.name)).toContain("computer_exec");
+    // The computer tools come with the computer skill: the first call read it, the next one ran.
+    expect(model.turns()[0]!.tools.map((tool) => tool.function.name)).not.toContain("computer_exec");
+    expect(
+      model
+        .turns()
+        .at(-1)!
+        .tools.map((tool) => tool.function.name),
+    ).toContain("computer_exec");
     expect((await owner.botMessages())[0]!.text).toContain("209934");
     expect(await findFile(join(host.stateDir, "device/workspace"), "result.txt")).toBe("209934\n");
 

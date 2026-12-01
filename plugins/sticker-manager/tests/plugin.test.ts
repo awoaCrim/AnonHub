@@ -12,7 +12,7 @@ import { configureLogging, systemClock, type LogRecord } from "@yesimbot/foundat
 import { contentHash } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
-import type { ChannelContext, ChannelPluginSetupContext, ReplyStickerProvider } from "koishi-plugin-yesimbot";
+import type { ChannelContext, ChannelPluginSetupContext, ReplyStickerProvider, SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { PNG } from "pngjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -161,13 +161,15 @@ describe("sticker-manager extension", () => {
     const all = await (await createHarness()).start();
     expect(await toolNames(all)).toContain("sticker_manage");
     expect(await toolNames(all)).toContain("sticker_steal");
-    expect(await pluginPrompt(all)).toContain("sticker_manage");
+    // Management is read about in the sticker-library skill, not in the prompt.
+    expect(await pluginPrompt(all)).not.toContain("sticker_manage");
+    expect((all as SkillfulPlugin).skills).toEqual([expect.objectContaining({ name: "sticker-library", tools: ["sticker_manage"] })]);
   });
 
   it("offers sticker management in groups even with a legacy named grant", async () => {
     const named = await (await createHarness({})).start();
     expect(await toolNames(named)).toContain("sticker_manage");
-    expect(await pluginPrompt(named)).toContain("sticker_manage");
+    expect((named as SkillfulPlugin).skills?.map((skill) => skill.name)).toEqual(["sticker-library"]);
   });
 
   it("does not expose sticker tools or delivery on an undeclared platform", async () => {
@@ -188,7 +190,7 @@ describe("sticker-manager extension", () => {
   it.each([false, true])("offers private management independently of the retired enableManage=%s switch", async (enableManage) => {
     const plugin = await (await createHarness({ enableManage, enableSteal: false })).start({ selfId: "bot" }, directScope);
     expect(await toolNames(plugin)).toContain("sticker_manage");
-    expect(await pluginPrompt(plugin)).toContain("sticker_manage");
+    expect((plugin as SkillfulPlugin).skills?.map((skill) => skill.name)).toEqual(["sticker-library"]);
   });
 
   it("registers one disposable delivery capability and has no standalone send tool", async () => {
@@ -295,7 +297,7 @@ describe("sticker-manager extension", () => {
     expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("send_message");
     expect(prompt).toContain("sticker_steal");
-    expect(prompt).toContain("sticker_manage");
+    expect(prompt).not.toContain("sticker_manage");
     expect(prompt).not.toContain("标签");
     expect(names).not.toContain("sticker_send");
     expect(names).toContain("sticker_steal");

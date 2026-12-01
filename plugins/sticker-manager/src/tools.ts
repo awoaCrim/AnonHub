@@ -127,7 +127,7 @@ export function createStickerTools(options: StickerToolsOptions): AgentTool[] {
     description: [
       "按意思找表情包：query 写一句话，说想表达的情绪或场合（例如「无语又想笑」「表示感谢」），在描述和分类名里匹配，返回带描述的候选，不必逐张预览。",
       "排序：相关度优先；最近在本会话发过的（recentlyUsed 为 true，发不出去）和总共用得多的排在后面。",
-      "category 限定分类（完整名称）；disabled=true 只列已停用的，可用 sticker_manage 重新启用。",
+      "category 限定分类（完整名称）；disabled=true 只列已停用的，可用 sticker-library 技能里的 sticker_manage 重新启用。",
       "不带任何参数时返回分类及每类数量。",
       "描述只是文字记录，不代表你已经看过画面；拿不准时用 sticker_preview 看实际画面。返回的 id 直接用于 send_message 的 sticker 单元，不要拼成 artifact:// 等资源 URI。",
     ].join("\n"),

@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChannelContext, Channels } from "../../../core/src/channels/index.js";
 import { WHISPER_SENDER } from "../../../core/src/messages/index.js";
+import type { SkillfulPlugin } from "../../../core/src/skills/index.js";
 import { AdminAuth } from "../src/admin-auth.js";
 import { buildConversationIndex, readConversationDetail } from "../src/conversation-history.js";
 import type { PromptOverview } from "../src/shared/prompt.js";
@@ -239,9 +240,10 @@ it.each(["web-first", "chat-first"])("isolates web guidance across real platform
       .map((segment) => segment.text ?? "")
       .join("\n");
     const web = context.platform === "web";
-    for (const marker of ["每一项显示为一条 Markdown 消息", "只在等待动画旁作为临时状态显示", "后台任务仍绑定发起它的会话"])
+    for (const marker of ["每一项显示为一条 Markdown 消息", "只在等待动画旁作为临时状态显示", "- cross-chat："])
       expect(text.includes(marker), `${context.platform}/${context.type}: ${marker}`).toBe(web);
-    expect(preview.segments.some((segment) => segment.key === "plugin:global-brain")).toBe(web);
+    // The relay rules are in the cross-chat skill, read when needed.
+    expect(text).not.toContain("后台任务仍绑定发起它的会话");
     expect(preview.tools.some((tool) => tool.name === "send_message")).toBe(true);
     expect(text.includes("文字消息使用 send_message")).toBe(!web);
     const role = preview.segments.find((segment) => segment.key === "role")?.text ?? "";
@@ -251,7 +253,7 @@ it.each(["web-first", "chat-first"])("isolates web guidance across real platform
   expect(roleSections.size).toBe(1);
 });
 
-it("keeps cross-conversation guidance visible to the real web main and service worker across the tool boundary", async () => {
+it("offers the cross-chat skill to the real web main and service worker across the tool boundary", async () => {
   let delegated = false;
   const f = await fixture((request) => {
     if (request.tools.includes("task_report")) return { tool: "task_report", input: { status: "succeeded", result: "RELAY_GUIDANCE_CHECKED" } };
@@ -278,15 +280,11 @@ it("keeps cross-conversation guidance visible to the real web main and service w
   const workers = f.requests.filter((request) => request.tools.includes("task_report"));
   expect(main.length).toBeGreaterThan(0);
   expect(workers.length).toBeGreaterThan(0);
-  for (const request of [...main, ...workers]) {
-    expect(request.prompt).toContain("后台任务仍绑定发起它的会话");
-    expect(request.prompt).toContain("由目标会话自己执行");
-    expect(request.prompt).toContain("事项、限制、执行时机和回复方式");
-    expect(request.prompt).toContain("status=done 只表示目标本轮结束");
-  }
-  // Like Muse, the main agent relays directly and a background task inherits the conversation it came from.
+  for (const request of [...main, ...workers]) expect(request.prompt).toContain("- cross-chat：");
+  // Like Muse, the main agent relays directly once it has read the skill, and a background task, which has the skill's
+  // tools from the start, inherits the conversation it came from.
   expect(main[0].tools).toContain("task_create");
-  expect(main[0].tools).toContain("relay_to_conversation");
+  expect(main[0].tools).not.toContain("relay_to_conversation");
   expect(workers[0].tools).toContain("relay_to_conversation");
   expect(workers[0].prompt).toContain("以下是委派这项任务时主对话的上下文");
   expect(workers[0].prompt).toContain("PARENT_BODY_NOT_FOR_WORKER");
@@ -443,15 +441,17 @@ it("does not claim result delivery when the main bot finishes without sending a 
   expect(f.bot.sent).toEqual([]);
 });
 
-// Only the main conversation and a service task can relay.
-it("gives the relay guidance only to the main conversation and service tasks", async () => {
+it("carries the relay rules in the cross-chat skill, which brings the conversation tools", async () => {
   const f = await fixture();
   const plugin = f.plugins.find((plugin) => (plugin as { id?: string }).id === "yesimbot-console")!;
   const web = { type: "direct" as const, platform: "web", channelId: "owner", selfId: "bot", userId: "owner" };
-  const guided: Record<string, boolean> = {};
-  for (const role of [undefined, "main", "service", "content", "computer"] as const) {
-    const brain = await plugin.setup(web, {} as never, role ? ({ executionRole: role } as never) : undefined);
-    guided[String(role)] = !!(await brain!.appendSystemPrompt?.({} as never));
-  }
-  expect(guided).toEqual({ undefined: true, main: true, service: true, content: false, computer: false });
+  const brain = (await plugin.setup(web, {} as never)) as SkillfulPlugin;
+  expect(brain.appendSystemPrompt).toBeUndefined();
+  expect(brain.skills).toEqual([
+    expect.objectContaining({
+      name: "cross-chat",
+      tools: ["list_conversations", "read_conversation", "relay_to_conversation"],
+      instructions: expect.stringContaining("status=done 只表示目标本轮结束"),
+    }),
+  ]);
 });

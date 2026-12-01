@@ -9,6 +9,7 @@ import {
 } from "@yesimbot/contracts";
 import { AppError } from "@yesimbot/foundation";
 
+import type { SkillfulPlugin } from "./skills/index.js";
 import { executionAllowed, type ExecutionRole } from "./tasks/tool-execution.js";
 import { declareBuiltinTools } from "./tools/capabilities.js";
 import { TOOL_ERRORS } from "./tools/errors.js";
@@ -130,12 +131,12 @@ export function withoutUnavailableTools(value: SystemPromptAppend, names: readon
 
 /** Protect dynamic catalogs while preserving plugin-specific confirmations and lifecycle hooks. */
 export function protectPluginTools(
-  plugin: AgentPlugin,
+  plugin: SkillfulPlugin,
   conversation: ToolCapabilityScope,
   pluginId: string,
   onPromptPruned?: (removed: string[]) => void,
   role?: ExecutionRole,
-): AgentPlugin {
+): SkillfulPlugin {
   const descriptors = new Map<string, ToolDescriptor>();
   // Names this plugin offered that this conversation (or this background task) may not use, plus every built-in tool
   // it may not use. A background task keeps only its own kind's tools, and the prompt only what they are about.
@@ -159,8 +160,16 @@ export function protectPluginTools(
     return guarded;
   };
   const hooks = createToolPolicyHooks(conversation, () => [...descriptors.values()]);
+  const tools: SkillfulPlugin["tools"] =
+    typeof plugin.tools === "function"
+      ? async (runtime) => protect((await (plugin.tools as Exclude<AgentPlugin["tools"], readonly AgentTool[] | undefined>)(runtime)) ?? [])
+      : plugin.tools
+        ? protect(plugin.tools)
+        : undefined;
   return {
     ...plugin,
+    // A static catalog is already checked: a skill whose tools this conversation cannot use is not offered.
+    ...(plugin.skills ? { skills: plugin.skills.filter((skill) => !skill.tools?.length || skill.tools.some((name) => !unavailable.has(name))) } : {}),
     ...(plugin.init ? { init: plugin.init.bind(plugin) } : {}),
     ...(plugin.onAppend ? { onAppend: plugin.onAppend.bind(plugin) } : {}),
     ...(plugin.transformEntries ? { transformEntries: plugin.transformEntries.bind(plugin) } : {}),
@@ -170,12 +179,7 @@ export function protectPluginTools(
     ...(plugin.onTurnFinish ? { onTurnFinish: plugin.onTurnFinish.bind(plugin) } : {}),
     ...(plugin.prepareStep ? { prepareStep: plugin.prepareStep.bind(plugin) } : {}),
     ...(plugin.stop ? { stop: plugin.stop.bind(plugin) } : {}),
-    tools:
-      typeof plugin.tools === "function"
-        ? async (runtime) => protect((await (plugin.tools as Exclude<AgentPlugin["tools"], readonly AgentTool[] | undefined>)(runtime)) ?? [])
-        : plugin.tools
-          ? protect(plugin.tools)
-          : undefined,
+    tools,
     ...(plugin.extendTools
       ? {
           extendTools: async (tools, context) => {

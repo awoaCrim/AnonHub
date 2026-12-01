@@ -1,9 +1,9 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
-import { jsonSchema, type AgentPlugin, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
+import { jsonSchema, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { AppError, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
 import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS } from "koishi-plugin-yesimbot/kernel";
-import type { ArtifactStore, ChannelContext, ChatAccount, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
+import type { ArtifactStore, ChannelContext, ChatAccount, ModuleSkill, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
 import {
@@ -37,6 +37,11 @@ const MCP_MAX_BLOCK_TYPE_CHARS = 64;
 
 const SUPPORTED_IMAGE_MIMES: Record<string, true> = { "image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true };
 
+/** Bounds what a server says about itself in the skill catalog and in its SKILL.md. */
+const MCP_SKILL_DESCRIPTION_CHARS = 200;
+
+const MCP_SKILL_INSTRUCTIONS_CHARS = 4000;
+
 const MCP_ARTIFACT_GUIDANCE =
   "MCP 工具可能返回 artifact:// 媒体引用。这些是工具产生的不可变工件，不是内联媒体；" +
   "需要媒体内容时请调用 Core 的 read 工具。媒体不会是 Base64，远端 URL 也不会被自动下载；结果里公开的 https 图片网址可以直接交给 read 查看。";
@@ -62,7 +67,14 @@ export interface McpHost {
   conversation(scope: ChannelContext): Promise<Parameters<typeof hasAllowedTools>[0]>;
   resources(scope: ChannelContext): Promise<{ artifacts: ArtifactStore }>;
   /** Publishes the service's per-channel plugin; the result withdraws it. */
-  publish(plugin: { readonly id: string; setup(scope: ChannelContext, account: ChatAccount): Promise<AgentPlugin> }): () => void;
+  publish(plugin: { readonly id: string; setup(scope: ChannelContext, account: ChatAccount): Promise<SkillfulPlugin> }): () => void;
+}
+
+/** What a server says about itself when it connects. */
+interface McpServerInfo {
+  readonly title?: string;
+  readonly description?: string;
+  readonly instructions?: string;
 }
 
 interface McpToolEntry {
@@ -80,6 +92,7 @@ export class McpService {
   private transports: Map<string, McpClientTransport> = new Map();
   private clients: Map<string, Client> = new Map();
   private registeredTools: McpToolEntry[] = [];
+  private servers = new Map<string, McpServerInfo>();
   private disposeAgentPlugin?: () => void;
 
   public constructor(
@@ -88,7 +101,7 @@ export class McpService {
     private readonly clock: Clock,
   ) {}
 
-  public async setup(scope: ChannelContext, account: ChatAccount): Promise<AgentPlugin> {
+  public async setup(scope: ChannelContext, account: ChatAccount): Promise<SkillfulPlugin> {
     const accessScope = scope.selfId === undefined ? { ...scope, selfId: account.selfId } : scope;
     const conversation = await this.host.conversation(accessScope);
     // Same check as the tool gate: platform settings, chat kind and the enabled switch.
@@ -117,18 +130,45 @@ export class McpService {
       contexts: ["direct", "group"],
       capability: tool.capability,
     }));
-    const hasConfirmationTools = this.registeredTools.some((entry) => entry.requiresConfirmation);
-    const appendSystemPrompt = () => (hasConfirmationTools ? `${MCP_ARTIFACT_GUIDANCE}\n${MCP_CONFIRMATION_GUIDANCE}` : MCP_ARTIFACT_GUIDANCE);
+    const tools = guardToolPolicy(channelTools, conversation, descriptors);
     return {
       name: "mcp-client",
-      tools: guardToolPolicy(channelTools, conversation, descriptors),
+      tools,
+      skills: this.serverSkills(new Set(tools.map((tool) => tool.name))),
       ...createToolPolicyHooks(conversation, descriptors),
-      appendSystemPrompt,
       stop: () => {
         confirmations.clear();
         this.confirmationStores.delete(confirmations);
       },
-    } satisfies AgentPlugin;
+    } satisfies SkillfulPlugin;
+  }
+
+  /** One skill per server with a tool this conversation may use: its tools, and what the server says about itself. */
+  private serverSkills(offered: ReadonlySet<string>): ModuleSkill[] {
+    const byServer = new Map<string, McpToolEntry[]>();
+    for (const entry of this.registeredTools) {
+      if (offered.has(entry.tool.name)) byServer.set(entry.serverName, [...(byServer.get(entry.serverName) ?? []), entry]);
+    }
+    return [...byServer].map(([server, entries]) => {
+      const info = this.servers.get(server) ?? {};
+      const label = info.title?.trim() || server;
+      const summary = info.description?.trim() || info.instructions?.trim().split("\n")[0]?.trim();
+      return {
+        name: mcpSkillName(server),
+        description: bounded(
+          summary || `MCP 服务器 ${label} 的工具：${entries.map((entry) => entry.upstreamToolName).join("、")}`,
+          MCP_SKILL_DESCRIPTION_CHARS,
+        ),
+        instructions: [
+          `# ${label}`,
+          ...(info.instructions?.trim() ? [bounded(info.instructions.trim(), MCP_SKILL_INSTRUCTIONS_CHARS)] : []),
+          `工具：${entries.map((entry) => entry.tool.name).join("、")}`,
+          MCP_ARTIFACT_GUIDANCE,
+          ...(entries.some((entry) => entry.requiresConfirmation) ? [MCP_CONFIRMATION_GUIDANCE] : []),
+        ].join("\n\n"),
+        tools: entries.map((entry) => entry.tool.name),
+      };
+    });
   }
   public async start(): Promise<void> {
     log.info("service.starting", { servers: Object.keys(this.config.mcpServers).length });
@@ -167,6 +207,13 @@ export class McpService {
     };
 
     const refreshServerTools = async (name: string, client: Client) => {
+      const version = client.getServerVersion();
+      const instructions = client.getInstructions();
+      this.servers.set(name, {
+        ...(version?.title ? { title: version.title } : {}),
+        ...(version?.description ? { description: version.description } : {}),
+        ...(instructions ? { instructions } : {}),
+      });
       const resp = await client.listTools();
       const tools = resp.tools;
       log.info("server.tools_listed", { server: name, tools: tools.map((t) => t.name) });
@@ -398,6 +445,22 @@ function confirmationUnavailableOutput(toolName: string, reason: ConfirmationBlo
 function safeToolName(name: string): string {
   const normalized = name.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "");
   return normalized || "mcp";
+}
+
+/** A skill name (lowercase letters, digits, single hyphens) from a server's configured name. */
+function mcpSkillName(server: string): string {
+  const name = server
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 64)
+    .replace(/-+$/, "");
+  return name || "mcp";
+}
+
+function bounded(text: string, max: number): string {
+  const chars = [...text];
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
 }
 
 function uniqueToolName(base: string, used: Set<string>): string {

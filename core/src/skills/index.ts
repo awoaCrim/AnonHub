@@ -25,8 +25,8 @@ export interface ModuleSkill {
   readonly name: string;
   /** What it is for and when to read it: the model picks a skill by this line alone. */
   readonly description: string;
-  /** SKILL.md. */
-  readonly instructions: string;
+  /** SKILL.md, or what makes it when the skill is read (for text that has to be fetched). */
+  readonly instructions: string | (() => Promise<string>);
   /** Tools that come with the skill: the conversation's model sees them only after reading the skill. */
   readonly tools?: readonly string[];
 }
@@ -109,6 +109,15 @@ export function unreadSkillTools(skills: readonly Skill[], messages: readonly Mo
   return new Set(skills.flatMap((skill) => ("tools" in skill && !read.has(skill.name) ? (skill.tools ?? []) : [])).filter((name) => !kept.has(name)));
 }
 
+/**
+ * A call to a tool of a skill not yet read becomes the read of that skill: the model gets the instructions now and the
+ * tool from its next step.
+ */
+export function readSkillInstead(skills: readonly Skill[], toolName: string): { toolName: string; input: string } | undefined {
+  const skill = skills.find((candidate) => "tools" in candidate && candidate.tools?.includes(toolName));
+  return skill ? { toolName: "read", input: JSON.stringify({ uri: `skill://${skill.name}/SKILL.md` }) } : undefined;
+}
+
 export function isSkillUri(uri: string): boolean {
   return uri.startsWith("skill://");
 }
@@ -123,7 +132,8 @@ export async function openSkill(skills: readonly Skill[], uri: string): Promise<
   if (!skill) throw resourceError(RESOURCE_ERRORS.resource_not_found);
   if ("instructions" in skill) {
     if (path !== "SKILL.md") throw resourceError(RESOURCE_ERRORS.resource_not_found);
-    return { bytes: new TextEncoder().encode(skill.instructions), mediaType: "text/markdown", filename: "SKILL.md" };
+    const text = typeof skill.instructions === "string" ? skill.instructions : await skill.instructions();
+    return { bytes: new TextEncoder().encode(text), mediaType: "text/markdown", filename: "SKILL.md" };
   }
   let file: string;
   try {
