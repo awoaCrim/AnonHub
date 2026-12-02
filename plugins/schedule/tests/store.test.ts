@@ -221,6 +221,14 @@ describe("ScheduleStore", () => {
     await expect(store.deleteManaged(created.id, first.revision)).rejects.toThrow("schedule_changed");
     await store.update(sharedScope, created.id, { prompt: "代理更新" });
     await expect(store.updateManaged(created.id, updated.revision, { title: "覆盖" })).rejects.toThrow("schedule_changed");
+    // The console pauses and resumes it by the same revision-checked path; fields go first, then the state.
+    const before = (await store.listAll())[0];
+    await store.updateManaged(created.id, before.revision, { title: "暂停的早报", state: "paused" });
+    const paused = (await store.listAll())[0];
+    expect(paused).toMatchObject({ title: "暂停的早报", state: "paused", nextRunAt: null });
+    await expect(store.updateManaged(created.id, paused.revision, { state: "paused" })).rejects.toMatchObject({ code: "invalid_schedule_state" });
+    await store.updateManaged(created.id, paused.revision, { state: "enabled" });
+    expect((await store.listAll())[0]).toMatchObject({ state: "enabled", nextRunAt: expect.any(String) });
     const latest = (await store.listAll())[0];
     await store.deleteManaged(created.id, latest.revision);
     expect(await store.listEnabled()).toEqual([]);

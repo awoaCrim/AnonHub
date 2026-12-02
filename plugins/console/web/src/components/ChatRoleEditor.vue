@@ -4,8 +4,9 @@
       >{{ state.error }}<Button variant="outline" size="sm" :disabled="state.loading" @click="view.load()">重新读取</Button></Alert
     >
     <header class="flex items-center gap-1">
-      <h3 class="mr-auto text-lg font-semibold">
-        角色卡 <span v-if="state.snapshot" class="ml-1 font-normal text-muted-foreground">{{ cards.length }}</span>
+      <h3 class="file-head mr-auto">
+        <FileText class="size-4 shrink-0" /><span class="file-name">SOUL.md</span><span>人设</span
+        ><span v-if="state.snapshot" class="tabular-nums">{{ cards.length }}</span>
       </h3>
       <!-- Built-in cards are added from here as copies. -->
       <DropdownMenu v-if="entry && presets.length">
@@ -96,7 +97,7 @@
 </template>
 <script setup lang="ts">
 import { ROLE_CARD_PICTURE_MAX_BYTES, type RoleCardPictureKey } from "@yesimbot/contracts/role-cards";
-import { Add as Plus, User as UserRound } from "reicon-vue";
+import { Add as Plus, User as UserRound, DocumentText as FileText } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 

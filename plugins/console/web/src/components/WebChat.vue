@@ -166,7 +166,7 @@
           :disabled="(!draft.trim() && !files.length) || uploading || state.unavailable"
           aria-label="发送"
         >
-          <Icon name="send" /><span class="sr-only">发送</span>
+          <ArrowUp class="size-4" /><span class="sr-only">发送</span>
         </Button>
       </div>
       <p v-if="state.error" class="composer-error" role="alert">{{ state.error }}</p>
@@ -175,7 +175,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { ArrowDown, Loader as LoaderCircle, Microphone as Mic, Add as Plus, Stars as Sparkles, Stop as Square } from "reicon-vue";
+import { ArrowDown, ArrowUp, Loader as LoaderCircle, Microphone as Mic, Add as Plus, Stars as Sparkles, Stop as Square } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
 
 import type { ChatAttachment, ChatMessage, ChatSnapshot, ChatUploadReply, ChatUploadStatus } from "../../../src/shared/chat";
@@ -1004,9 +1004,8 @@ watch(
   margin: 4px;
   padding: 0;
 }
-/* Nothing to send yet: a grey circle rather than a faded accent one. */
+/* Black whether or not there is something to send yet (user's layout, 2026-12-02). */
 .send:disabled {
-  @apply bg-muted text-muted-foreground;
   opacity: 1;
 }
 .send .icon {

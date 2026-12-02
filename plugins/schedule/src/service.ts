@@ -6,7 +6,7 @@ import { isRejection } from "./errors.js";
 import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
 import { createScheduleTools } from "./tools.js";
-import type { Schedule, ScheduleRunsSnapshot, ScheduleUpdateInput } from "./types.js";
+import type { ManagedScheduleUpdate, Schedule, ScheduleRunsSnapshot } from "./types.js";
 
 /** Changing a plan is rarer than making one: schedule_update comes with this skill. */
 const SCHEDULE_EDIT_SKILL = {
@@ -24,7 +24,7 @@ const SCHEDULE_EDIT_SKILL = {
 export interface ScheduleManager {
   list(): Promise<Array<Schedule & { revision: string }>>;
   runs(id: string, before?: string): Promise<ScheduleRunsSnapshot>;
-  update(id: string, revision: string, input: ScheduleUpdateInput): Promise<void>;
+  update(id: string, revision: string, input: ManagedScheduleUpdate): Promise<void>;
   delete(id: string, revision: string): Promise<void>;
 }
 

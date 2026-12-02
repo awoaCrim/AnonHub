@@ -26,6 +26,7 @@ import type {
   ScheduleRow,
   ScheduleRunsSnapshot,
   ScheduleState,
+  ManagedScheduleUpdate,
   ScheduleUpdateInput,
 } from "./types.js";
 export type ScheduleScope = ChannelContext & { readonly selfId: string; readonly channelId: string };
@@ -123,10 +124,16 @@ export class ScheduleStore {
     );
   }
 
-  public updateManaged(id: string, revision: string, input: ScheduleUpdateInput): Promise<void> {
+  public updateManaged(id: string, revision: string, input: ManagedScheduleUpdate): Promise<void> {
     return this.mutate(async () => {
-      const row = await this.managedRow(id, revision);
-      await this.updateRow(row, input);
+      const { state, ...fields } = input;
+      let row = await this.managedRow(id, revision);
+      if (Object.keys(fields).length) {
+        await this.updateRow(row, fields as ScheduleUpdateInput);
+        row = (await this.table.get({ id }))[0] ?? row;
+      }
+      if (state === "paused") await this.pauseRow(row);
+      else if (state === "enabled") await this.resumeRow(row);
     });
   }
 
@@ -207,30 +214,32 @@ export class ScheduleStore {
   }
 
   public pause(scope: ScheduleScope, id: string): Promise<Schedule> {
-    return this.mutate(async () => {
-      const row = await this.fetchRow(scope, id);
-      if (row.state !== "enabled") throw reject("invalid_schedule_state", `schedule ${id} is not enabled`);
-      const updatedAt = this.now().toISOString();
-      await this.table.set({ ...scopeQuery(scope), id }, { state: "paused", nextRunAt: null, updatedAt });
-      return toSchedule({ ...row, state: "paused", nextRunAt: null, updatedAt });
-    });
+    return this.mutate(async () => this.pauseRow(await this.fetchRow(scope, id)));
   }
 
   public resume(scope: ScheduleScope, id: string): Promise<Schedule> {
-    return this.mutate(async () => {
-      const row = await this.fetchRow(scope, id);
-      if (row.state !== "paused") throw reject("invalid_schedule_state", `schedule ${id} is not paused`);
-      await this.assertEnabledCapacity(scope);
-      const now = this.now();
-      const rule = ruleOfRow(row);
-      if (rule.kind === "once" && Date.parse(rule.at) <= now.getTime()) {
-        throw reject("invalid_schedule_state", `schedule ${id} has no future occurrence`);
-      }
-      const next = nextRunAt(rule, now);
-      const updatedAt = this.now().toISOString();
-      await this.table.set({ ...scopeQuery(scope), id }, { state: "enabled", nextRunAt: next, updatedAt });
-      return toSchedule({ ...row, state: "enabled", nextRunAt: next, updatedAt });
-    });
+    return this.mutate(async () => this.resumeRow(await this.fetchRow(scope, id)));
+  }
+
+  private async pauseRow(row: ScheduleRow): Promise<Schedule> {
+    if (row.state !== "enabled") throw reject("invalid_schedule_state", `schedule ${row.id} is not enabled`);
+    const updatedAt = this.now().toISOString();
+    await this.table.set({ id: row.id }, { state: "paused", nextRunAt: null, updatedAt });
+    return toSchedule({ ...row, state: "paused", nextRunAt: null, updatedAt });
+  }
+
+  private async resumeRow(row: ScheduleRow): Promise<Schedule> {
+    if (row.state !== "paused") throw reject("invalid_schedule_state", `schedule ${row.id} is not paused`);
+    await this.assertEnabledCapacity({ type: row.type, platform: row.platform, selfId: row.selfId, channelId: row.channelId } as ScheduleScope);
+    const now = this.now();
+    const rule = ruleOfRow(row);
+    if (rule.kind === "once" && Date.parse(rule.at) <= now.getTime()) {
+      throw reject("invalid_schedule_state", `schedule ${row.id} has no future occurrence`);
+    }
+    const next = nextRunAt(rule, now);
+    const updatedAt = this.now().toISOString();
+    await this.table.set({ id: row.id }, { state: "enabled", nextRunAt: next, updatedAt });
+    return toSchedule({ ...row, state: "enabled", nextRunAt: next, updatedAt });
   }
 
   public cancel(scope: ScheduleScope, id: string): Promise<Schedule> {

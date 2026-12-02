@@ -55,7 +55,7 @@
   --t-mid: 0.24s;
   --t-slow: 0.32s;
   --sidebar-width: 232px;
-  --rail-width: 64px;
+  --rail-width: 54px;
   --control-h: 36px;
   /* Geist everywhere; Chinese falls back to the system's own face. */
   --font: "Geist Variable", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;

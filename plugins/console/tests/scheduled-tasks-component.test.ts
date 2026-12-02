@@ -73,6 +73,7 @@ function harness(platform = "web") {
         "./LoadingRows.vue": { default: {} },
         "./ScheduleEditor.vue": { default: {} },
         "./ScheduleRunHistory.vue": { default: {} },
+        "./SubBotAvatar.vue": { default: {} },
         "../lib/schedule-runs": scheduleRuns,
         "@yesimbot/contracts/platforms": platforms,
       })[name] ?? ui(name),

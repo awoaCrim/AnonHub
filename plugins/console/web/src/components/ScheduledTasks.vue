@@ -29,25 +29,34 @@
       :dialog-title="`全部计划 · ${tasks.length}`"
     >
       <template #row="{ item: task }">
-        <button v-if="layout === 'list'" type="button" class="plan-row" :disabled="!!deleting" @click="openTask(task, $event)">
-          <span class="grid min-w-0 flex-1 gap-1"
-            ><strong class="truncate text-sm font-medium">{{ task.title }}</strong
-            ><span class="truncate text-xs text-muted-foreground"
-              >{{ task.agent ?? destination(task) }} · {{ task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt) : rule(task) }}</span
-            ></span
-          ><span class="plan-state">{{ states[task.state] ?? task.state }}</span>
-        </button>
-        <button v-else type="button" class="side-row" :disabled="!!deleting" @click="openTask(task, $event)">
-          <span class="side-row-icon"><component :is="task.purpose === 'heartbeat' ? HeartPulse : CalendarClock" class="size-4" /></span>
-          <span class="min-w-0 flex-1"
-            ><strong class="side-row-title">{{ task.title }}</strong
+        <div v-if="layout === 'list'" class="plan-row">
+          <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
+            <strong class="truncate text-sm font-medium">{{ task.title }}</strong
+            ><span class="truncate text-xs text-muted-foreground">负责：{{ task.agent ?? destination(task) }} · 下次：{{ when(task) }}</span>
+          </button>
+          <button v-if="switchable(task)" type="button" class="plan-state" :disabled="!enabled || switching === task.id" @click="toggle(task)">
+            {{ states[task.state] }}
+          </button>
+          <span v-else class="plan-state">{{ states[task.state] ?? task.state }}</span>
+        </div>
+        <div v-else class="side-row plain-plan">
+          <button type="button" class="min-w-0 flex-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
+            <strong class="side-row-title">{{ task.title }}</strong
             ><span class="side-row-meta"
-              ><span v-if="task.agent" class="truncate">{{ task.agent }}</span
-              ><span>{{ states[task.state] ?? task.state }}</span
-              ><span class="truncate">{{ task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt) : rule(task) }}</span></span
-            ><span v-if="instanceWide" class="side-row-meta truncate">{{ destination(task) }}</span></span
-          >
-        </button>
+              ><template v-if="task.agent"
+                ><SubBotAvatar :name="task.agent" :avatar="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{ task.agent }}</span
+                ><span aria-hidden="true">·</span></template
+              ><span class="truncate">{{ switchable(task) ? when(task) : (states[task.state] ?? task.state) }}</span></span
+            >
+          </button>
+          <Switch
+            v-if="switchable(task)"
+            :model-value="task.state === 'enabled'"
+            :disabled="!enabled || switching === task.id"
+            :aria-label="`启用${task.title}`"
+            @update:model-value="toggle(task)"
+          />
+        </div>
       </template>
     </LimitedList>
     <p v-if="tasks.length" class="px-2 text-xs text-muted-foreground">时间为北京时间（UTC+8）</p>
@@ -145,7 +154,7 @@
 </template>
 <script setup lang="ts">
 import { displayChannelId, platformLabel } from "@yesimbot/contracts/platforms";
-import { Calendar as CalendarClock, HeartPulse, History, Refresh as RefreshCw } from "reicon-vue";
+import { History, Refresh as RefreshCw } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import type { ScheduledTask, SchedulesSnapshot } from "../../../src/shared/schedules";
@@ -157,9 +166,11 @@ import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import ScheduleEditor from "./ScheduleEditor.vue";
 import ScheduleRunHistory from "./ScheduleRunHistory.vue";
+import SubBotAvatar from "./SubBotAvatar.vue";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Switch } from "./ui/switch";
 
 /** `agents` keeps only the schedules given to these 子 bot (a group's sidebar). */
 const props = withDefaults(
@@ -167,6 +178,8 @@ const props = withDefaults(
     enabled?: boolean;
     scope: { platform: string; selfId?: string; channelId: string; type: string };
     agents?: string[];
+    /** 子 bot pictures by name, for the rows. */
+    avatars?: Record<string, string | undefined>;
     /** `list` is the page's own layout: rows parted by hairlines, the state at the right, no heading. */
     layout?: "list";
   }>(),
@@ -321,6 +334,33 @@ watch(
   { immediate: true },
 );
 
+const switchable = (task: ScheduledTask) => task.state === "enabled" || task.state === "paused";
+/** When it runs: its rule if it repeats, else its one time; a paused plan has no next run. */
+const when = (task: ScheduledTask) => (task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt) : rule(task));
+const switching = ref("");
+/** Pauses an enabled plan or resumes a paused one, from its row. */
+async function toggle(task: ScheduledTask) {
+  if (switching.value || !switchable(task)) return;
+  switching.value = task.id;
+  try {
+    const result = await api<{ ok: boolean; task?: ScheduledTask }>("/yesimbot/api/v1/schedules/update", {
+      id: task.id,
+      revision: task.revision,
+      patch: { state: task.state === "enabled" ? "paused" : "enabled" },
+    });
+    const list = snapshot.value?.tasks;
+    const index = list ? list.findIndex((item) => item.id === task.id) : -1;
+    if (result.task && list && index >= 0) list[index] = result.task;
+    else await load();
+    error.value = "";
+  } catch (cause) {
+    error.value = cause instanceof ApiError && cause.code === "schedule_changed" ? "计划刚被改过，已重新读取。" : "没有改成，请重试。";
+    await load();
+  } finally {
+    switching.value = "";
+  }
+}
+
 async function saved(task?: ScheduledTask) {
   editing.value = "";
   // The dialog closes once the plan is saved.
@@ -410,6 +450,9 @@ async function remove(task: ScheduledTask) {
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
+}
+.plain-plan {
+  gap: 12px;
 }
 .plan-state {
   flex: none;

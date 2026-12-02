@@ -125,7 +125,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
           throw new Error("invalid_schedule");
         const keys = operation === "update" ? ["id", "revision", "patch"] : ["id", "revision"];
         if (Object.keys(input).some((key) => !keys.includes(key))) throw new Error("invalid_schedule");
-        const patch = operation === "update" ? validatePatch(input.patch) : undefined;
+        const patch = operation === "update" ? validatePatch(input.patch, true) : undefined;
         if (!authorized()) return;
         const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
         if (!manager) throw new Error("schedules_unavailable");
@@ -185,12 +185,15 @@ export function projectRun(run: ScheduleRun): ScheduleRun {
   };
 }
 
-export function validatePatch(value: unknown): Record<string, unknown> {
+/** `state` lets the page pause and resume a plan; the bot's own tool does not take it. */
+export function validatePatch(value: unknown, state = false): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_schedule");
   const patch = value as Record<string, unknown>;
   if (
     !Object.keys(patch).length ||
-    Object.keys(patch).some((key) => !["title", "prompt", "notes", "agent", "purpose", "delivery", "kind", "at", "cron"].includes(key))
+    Object.keys(patch).some(
+      (key) => ![...(state ? ["state"] : []), "title", "prompt", "notes", "agent", "purpose", "delivery", "kind", "at", "cron"].includes(key),
+    )
   )
     throw new Error("invalid_schedule");
   // Notes may be cleared with an empty string.
@@ -205,6 +208,8 @@ export function validatePatch(value: unknown): Record<string, unknown> {
   ] as const) {
     if (key in patch && (typeof patch[key] !== "string" || !patch[key].trim() || patch[key].length > limit)) throw new Error("invalid_schedule");
   }
+  // Pausing and resuming; cancelling is 删除.
+  if ("state" in patch && patch.state !== "enabled" && patch.state !== "paused") throw new Error("invalid_schedule");
   if ("purpose" in patch && patch.purpose !== "task" && patch.purpose !== "heartbeat") throw new Error("invalid_schedule");
   if ("delivery" in patch && patch.delivery !== "channel" && patch.delivery !== "silent") throw new Error("invalid_schedule");
   if ("kind" in patch || "at" in patch || "cron" in patch) {

@@ -524,3 +524,16 @@
     transform: translateY(4px);
   }
 }
+
+/* A section named as the file it stands for (the chat panel's 文件): icon, the name in the code face, what it holds. */
+.file-head {
+  @apply text-xs font-normal text-muted-foreground;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.file-head .file-name {
+  @apply font-mono text-foreground;
+  font-size: 13px;
+}

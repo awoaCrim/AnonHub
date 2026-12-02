@@ -313,3 +313,14 @@ it("validates history cursors and distinguishes absent, unavailable and empty hi
   h.model.available = false;
   expect((await h.history()).status).toBe(503);
 });
+
+// User, 2026-12-02: a plan's row has a switch; the page pauses and resumes it through the same checked update.
+it("lets the page pause and resume a plan, and refuses any other state", async () => {
+  const h = setup();
+  h.origin.value = true;
+  const base = { id: "task", revision: "a".repeat(64) };
+  expect((await h.write("update", { ...base, patch: { state: "paused" } })).status).toBe(200);
+  expect(h.model.update).toHaveBeenCalledWith("task", base.revision, { state: "paused" });
+  expect((await h.write("update", { ...base, patch: { state: "enabled" } })).status).toBe(200);
+  expect((await h.write("update", { ...base, patch: { state: "cancelled" } })).status).toBe(400);
+});

@@ -91,6 +91,9 @@ export type ScheduleUpdateInput = {
   purpose?: "task" | "heartbeat";
 } & ({ kind?: "once"; at?: string; cron?: never } | { kind?: "cron"; cron?: string; at?: never });
 
+/** What the console may change: the fields, and pausing or resuming (fields first, then the state). */
+export type ManagedScheduleUpdate = ScheduleUpdateInput & { state?: "enabled" | "paused" };
+
 /**
  * The compact, tool-facing view of a Schedule: identity, lifecycle, and next
  * execution only. Raw scope coordinates, rule, prompt, and audit fields are

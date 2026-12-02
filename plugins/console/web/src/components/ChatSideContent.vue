@@ -1,8 +1,8 @@
 <template>
   <!-- Each panel fades in when it is shown again (a v-show restart replays the animation). -->
   <div v-show="panel === 'tasks'" class="arrive space-y-8">
-    <TaskPanel :conversation="conversation" :agents="group?.members" />
-    <ScheduledTasks v-if="conversation" :scope="scheduleScope" :agents="group?.members" />
+    <TaskPanel :conversation="conversation" :agents="group?.members" :avatars="avatars" />
+    <ScheduledTasks v-if="conversation" :scope="scheduleScope" :agents="group?.members" :avatars="avatars" />
   </div>
   <!-- The computer window has one bar: back, the computer and its tools, settings and close; the screen takes the rest. -->
   <div v-show="panel === 'computer'" class="arrive flex h-full min-h-0 flex-col gap-3">
@@ -85,6 +85,7 @@ const props = defineProps<{
   bots: Record<string, SubBot | undefined>;
 }>();
 const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "manage-group": [] }>();
+const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot?.avatar])));
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
 const conversationId = computed(() => props.conversation?.id ?? "");
 const scheduleScope = computed(() => ({ platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser(conversationId.value) }));

@@ -3,8 +3,9 @@
     <!-- A heading like 角色卡 above it; the memories themselves open in the dialog. -->
     <h3>
       <button type="button" class="memory-entry" :disabled="busy" @click="openList">
-        <span class="mr-auto text-lg font-semibold"
-          >记忆 <span v-if="loaded" class="ml-1 font-normal tabular-nums text-muted-foreground">{{ count }}</span></span
+        <span class="file-head mr-auto"
+          ><FileText class="size-4 shrink-0" /><span class="file-name">MEMORY.md</span><span>记忆</span
+          ><span v-if="loaded" class="tabular-nums">{{ count }}</span></span
         ><span class="grid size-8 place-items-center text-muted-foreground"><ChevronRight class="size-4" /></span>
       </button>
     </h3>
@@ -88,7 +89,7 @@
 </template>
 <script setup lang="ts">
 import { platformLabel } from "@yesimbot/contracts/platforms";
-import { ArrowLeft, ChevronRight, Paperclip, Trash2 } from "reicon-vue";
+import { ArrowLeft, ChevronRight, Paperclip, Trash2, DocumentText as FileText } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 
 import type { ChatAttachment } from "../../../src/shared/chat";

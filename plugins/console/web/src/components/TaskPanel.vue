@@ -31,9 +31,9 @@
           @update:open="(value: boolean) => (listOpen = value ? group.label : '')"
         >
           <template #row="{ item: task }">
-            <button type="button" class="side-row" :disabled="!!busy" @click="openTask(task, $event)">
+            <button type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
               <span
-                class="side-row-icon"
+                class="plain-icon"
                 :class="{
                   'text-destructive': task.status === 'failed',
                   'text-primary': active(task),
@@ -43,8 +43,12 @@
               <span class="min-w-0 flex-1">
                 <strong class="side-row-title">{{ title(task) }}</strong>
                 <span class="side-row-meta"
-                  ><span v-if="task.agent" class="truncate">{{ task.agent }}</span
-                  ><span>{{ statusLabel(task) }}</span
+                  ><template v-if="task.agent"
+                    ><SubBotAvatar :name="task.agent" :avatar="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{
+                      task.agent
+                    }}</span
+                    ><span aria-hidden="true">·</span></template
+                  ><span v-if="task.status !== 'succeeded'">{{ statusLabel(task) }}</span
                   ><time>{{ formatTime(task.updatedAt) }}</time></span
                 >
               </span>
@@ -186,6 +190,7 @@ import { describeStep, stepIcon } from "../lib/work-steps";
 import ChatMarkdown from "./ChatMarkdown.vue";
 import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
+import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { Textarea } from "./ui/textarea";
@@ -213,7 +218,7 @@ interface Task {
   continuedBy?: string;
 }
 /** `agents` shows these 子 bot's tasks instead of one conversation's (a group's sidebar). */
-const props = defineProps<{ conversation?: { channel: string; session?: string }; agents?: string[] }>();
+const props = defineProps<{ conversation?: { channel: string; session?: string }; agents?: string[]; avatars?: Record<string, string | undefined> }>();
 const labels: Record<Status, string> = {
   queued: "等待执行",
   running: "执行中",
@@ -704,5 +709,18 @@ onBeforeUnmount(() => {
   .task-back {
     display: inline-flex;
   }
+}
+/* A row as in a plain list: the state as a bare mark at the title's line, no disc. */
+.plain-row {
+  align-items: flex-start;
+  gap: 8px;
+}
+.plain-icon {
+  @apply text-muted-foreground;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 20px;
 }
 </style>

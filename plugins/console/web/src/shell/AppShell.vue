@@ -533,8 +533,10 @@ footer .btn :deep(.icon) {
   }
   .sidebar {
     align-items: center;
-    padding: 16px 0 12px;
+    padding: 14px 0;
     overflow: visible;
+    /* The rail and the chat's side panel share one quiet grey (user's layout, 2026-12-02). */
+    --sidebar: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
   }
   .brand {
     padding: 0 0 20px;
@@ -551,6 +553,8 @@ footer .btn :deep(.icon) {
   }
   .logo {
     position: relative;
+    width: 32px;
+    height: 32px;
   }
   .logo-dot {
     @apply rounded-full bg-muted-foreground;
@@ -571,15 +575,15 @@ footer .btn :deep(.icon) {
     gap: 8px;
   }
   .nav-item {
-    @apply rounded-full;
+    @apply rounded-xl;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
     padding: 0;
   }
   .nav-item :deep(.icon) {
-    width: 19px;
-    height: 19px;
+    width: 17px;
+    height: 17px;
   }
   .nav-label {
     position: absolute;
