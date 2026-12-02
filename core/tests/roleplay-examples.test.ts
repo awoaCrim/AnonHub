@@ -224,7 +224,11 @@ async function fixture(
   vi.stubGlobal("fetch", fetch);
   const model = service.resolveChatModel(`role-history-wire:${modelId}`);
   const agents = new Agents();
-  const core = { agent: agents, resource: { get: async () => ({}), use: () => () => {} } } as unknown as ConstructorParameters<typeof Roleplay>[0];
+  const core = {
+    agent: agents,
+    resource: { get: async () => ({}), use: () => () => {} },
+    tasks: { useCharacters: () => () => {} },
+  } as unknown as ConstructorParameters<typeof Roleplay>[0];
   const roleplay = new Roleplay(core, parseConfig(roleplayConfig, { characterCard: "fixture" }), root);
   roleplays.push(roleplay);
   await roleplay.start();

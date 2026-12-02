@@ -46,7 +46,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
-import type { SubBotsSnapshot } from "../../../src/shared/agents";
+import type { BotsSnapshot } from "../../../src/shared/agents";
 import type { ScheduledTask } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { trackEditor } from "../lib/editor-guard";
@@ -78,10 +78,10 @@ const HEARTBEAT_DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
   { value: "silent", label: "静默：后台检查，有事再通知" },
   { value: "channel", label: "显式：在对话里唤醒它" },
 ];
-const agents = useTopic<SubBotsSnapshot>("agents");
+const agents = useTopic<BotsSnapshot>("agents");
 /** The conversation's own bot first; a 子 bot that is gone stays listed as what the schedule is set to. */
 const agentOptions = computed((): PickerOption[] => {
-  const names = (agents.data?.items ?? []).map((item) => item.name);
+  const names = (agents.data?.items ?? []).filter((item) => !item.main).map((item) => item.name);
   const current = props.task.agent && !names.includes(props.task.agent) ? [props.task.agent] : [];
   return [{ value: "", label: "主 Bot" }, ...[...names, ...current].map((name) => ({ value: name, label: name }))];
 });

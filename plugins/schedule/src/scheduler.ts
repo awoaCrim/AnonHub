@@ -76,8 +76,8 @@ export interface DuePoster {
 
 export interface BackgroundRunner {
   runScheduled(event: EventRecord, request: ScheduledRun): Promise<ScheduledRunResult>;
-  /** The instance's 子 bot, which a schedule can be given to. */
-  readonly agents?: { get(name: string): Promise<unknown> };
+  /** One of the instance's bots by name, which a schedule can be given to. */
+  bot?(name: string): Promise<unknown>;
 }
 
 interface LiveTrigger {

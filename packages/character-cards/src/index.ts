@@ -125,6 +125,12 @@ export async function readRoleCard(baseDir: string, id: string): Promise<StoredR
   return { id, dir: dirname(file), bytes, card: decodeRoleCard(bytes) };
 }
 
+/** The IDs of the cards under `baseDir`, every directory of the library; one whose card cannot be read is in it too. */
+export async function listRoleCardIds(baseDir: string): Promise<string[]> {
+  const entries = await readdir(join(baseDir, ROLE_CARDS_DIR), { withFileTypes: true }).catch(() => []);
+  return entries.flatMap((entry) => (entry.isDirectory() && isRoleCardId(entry.name) ? [entry.name] : [])).sort();
+}
+
 /** A picture of a card that was read, or undefined when the card has none. */
 export async function readRoleCardPicture(stored: Pick<StoredRoleCard, "dir" | "card">, key: RoleCardPictureKey): Promise<RoleCardPicture | undefined> {
   const file = stored.card.pictures[key];

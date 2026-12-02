@@ -3,7 +3,15 @@
     <div class="view-enter mx-auto grid w-full max-w-4xl gap-7">
       <header class="flex items-center justify-between gap-4">
         <h1 class="text-xl font-semibold tracking-tight">Bot 与计划</h1>
-        <Button v-if="tab === 'bots'" variant="outline" size="sm" class="rounded-lg" @click="list?.create()"><Plus class="size-3.5" />新建 Bot</Button>
+        <DropdownMenu v-if="tab === 'bots'">
+          <DropdownMenuTrigger as-child
+            ><Button variant="outline" size="sm" class="rounded-lg"><Plus class="size-3.5" />新建 Bot</Button></DropdownMenuTrigger
+          >
+          <DropdownMenuContent align="end" :side-offset="8" class="rounded-xl p-2">
+            <DropdownMenuItem @select="list?.create('bot')">普通 Bot</DropdownMenuItem>
+            <DropdownMenuItem @select="list?.create('sub')">子 Bot</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </header>
       <nav class="hub-tabs" role="tablist" aria-label="Bot 与计划">
         <button
@@ -33,6 +41,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import BotCards from "../components/BotCards.vue";
 import ScheduledTasks from "../components/ScheduledTasks.vue";
 import { Button } from "../components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { loadDevices } from "../lib/devices";
 import { fullPage } from "../shell/page-width";
 
@@ -46,7 +55,7 @@ const TABS = [
   { id: "schedules", label: "定时计划" },
 ] as const;
 const tab = ref<(typeof TABS)[number]["id"]>("bots");
-const list = ref<{ create: () => void }>();
+const list = ref<{ create: (kind: "bot" | "sub") => void }>();
 const devices = ref<DeviceView[]>([]);
 const computers = computed(() => devices.value.filter((device) => !device.revokedAt));
 onMounted(async () => {

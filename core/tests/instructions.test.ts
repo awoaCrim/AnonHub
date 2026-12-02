@@ -18,7 +18,9 @@ async function fixture() {
   dirs.push(dir);
   const release = vi.fn();
   const use = vi.fn(() => release);
-  return { instructions: new Instructions(join(dir, "data", "AGENTS.md"), use), use, release };
+  const state = { main: undefined as string | undefined, lessons: "" };
+  const path = (character = state.main) => join(dir, "data", character ?? "", "AGENTS.md");
+  return { instructions: new Instructions({ path, lessons: async () => state.lessons }, use), state, use, release };
 }
 
 it("puts the main bot's AGENTS.md into its prompt, and gives a background task neither it nor the tool", async () => {
@@ -46,4 +48,22 @@ it("applies the bot's own rewrite when its turn ends, so the turn's replies stil
   await plugin.onTurnFinish!({} as never, {} as never);
   await plugin.onTurnFinish!({} as never, {} as never);
   expect(use).toHaveBeenCalledTimes(2);
+});
+
+// User, 2026-12-02: every 普通 bot has the same files, and any of them can be made the main bot.
+it("keeps one AGENTS.md per 普通 bot, and gives conversations the main one's with what it learned", async () => {
+  const { instructions, state, use } = await fixture();
+  state.main = "rin";
+  await instructions.write("先查再改", "rin");
+  expect(use).toHaveBeenCalledTimes(2);
+  // Another bot's file is in no conversation's prompt.
+  await instructions.write("话少", "aoi");
+  expect(use).toHaveBeenCalledTimes(2);
+  state.lessons = "面板在 8080。";
+  const prompt = async () => (await instructions.setup(scope, {}))!.appendSystemPrompt!({} as never);
+  expect(await prompt()).toBe("# 做事约定（AGENTS.md）\n\n先查再改\n\n# 你在后台做事时积累的经验（MEMORY.md）\n\n面板在 8080。");
+  state.main = "aoi";
+  state.lessons = "";
+  expect(await prompt()).toBe("# 做事约定（AGENTS.md）\n\n话少");
+  expect(await instructions.read("rin")).toBe("先查再改");
 });

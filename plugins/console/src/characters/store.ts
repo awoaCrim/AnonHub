@@ -3,6 +3,7 @@ import {
   deleteRoleCard,
   editRoleCard,
   isRoleCardId,
+  listRoleCardIds,
   listRoleCardPresets,
   readRoleCard,
   readRoleCardPicture,
@@ -35,8 +36,8 @@ export class CardError extends Error {
 }
 
 /**
- * Per-runtime library: the roleplay config owns which cards are in it and which one is the default, each card's
- * directory owns its content (`@yesimbot/character-cards`). A card's etag is the hash of its card.json, which also
+ * The instance's characters, each a 普通 bot: the directories of the library (`@yesimbot/character-cards`). The roleplay
+ * config only names the main bot's. A card's etag is the hash of its card.json, which also
  * names its pictures, so any change to the card changes it.
  */
 export class CharacterCards {
@@ -44,7 +45,8 @@ export class CharacterCards {
 
   /** A picture of a listed card. */
   async picture(path: string, id: string, key: RoleCardPictureKey): Promise<RoleCardPicture & { etag: string }> {
-    if (!this.ids(this.entry(path).value).includes(id)) throw new CardError(404, "card_not_found");
+    this.entry(path);
+    if (!(await this.ids()).includes(id)) throw new CardError(404, "card_not_found");
     const stored = await this.read(id);
     const picture = await readRoleCardPicture(stored, key).catch(() => undefined);
     if (!picture) throw new CardError(404, "picture_not_found");
@@ -54,11 +56,11 @@ export class CharacterCards {
   async snapshot(path: string, selected?: string): Promise<CardsSnapshot> {
     const revision = this.config.revision(),
       value = structuredClone(this.entry(path).value);
-    const active = typeof value.characterCard === "string" ? value.characterCard : "";
+    const active = isRoleCardId(value.characterCard) ? value.characterCard : "";
     const cards: CardsSnapshot["cards"] = [];
     let selection: CardsSnapshot["selected"];
     const wanted = selected ?? active;
-    for (const id of this.ids(value)) {
+    for (const id of await this.ids()) {
       try {
         const { bytes, card } = await this.read(id);
         const { pictures, ...fields } = card;
@@ -75,13 +77,13 @@ export class CharacterCards {
   }
 
   /**
-   * One change to the library. A card's own text or picture is written under its etag; adding, removing or choosing
-   * the default card changes the config in the same transaction. `create` with `preset` adds a copy of that preset.
+   * One change to the library. A card's own text or picture is written under its etag; the first card, and choosing the
+   * main bot's, change the config in the same transaction. `create` with `preset` adds a copy of that preset.
    */
   async mutate(revision: string, path: string, action: CardAction, input: Record<string, unknown>): Promise<CardsSnapshot> {
     return this.config.transaction(revision, async () => {
       const value = structuredClone(this.entry(path).value);
-      const ids = this.ids(value);
+      const ids = await this.ids();
       const id = typeof input.id === "string" ? input.id : "";
       const active = typeof value.characterCard === "string" ? value.characterCard : "";
       if (action !== "create" && !ids.includes(id)) throw new CardError(404, "card_not_found");
@@ -104,22 +106,15 @@ export class CharacterCards {
             ? createRoleCard(this.config.ctx.baseDir, created, preset.card, preset.files)
             : createRoleCard(this.config.ctx.baseDir, created, { ...this.text(input.fields), pictures: {} }),
         );
-        value.characterCards = [...ids, created];
-        if (!active) value.characterCard = created;
-        await this.apply(path, value, () => deleteRoleCard(this.config.ctx.baseDir, created));
+        if (!active) await this.apply(path, { ...value, characterCard: created }, () => deleteRoleCard(this.config.ctx.baseDir, created));
         return this.snapshot(path, created);
       }
       if (action === "switch") {
-        value.characterCards = ids;
-        value.characterCard = id;
-        await this.apply(path, value);
+        await this.apply(path, { ...value, characterCard: id });
         return this.snapshot(path, id);
       }
       if (id === active) throw new CardError(409, "active_card");
-      value.characterCards = ids.filter((item) => item !== id);
-      await this.apply(path, value);
-      // The library no longer names it; a card that cannot be deleted now is only a leftover directory.
-      await deleteRoleCard(this.config.ctx.baseDir, id).catch(() => undefined);
+      await deleteRoleCard(this.config.ctx.baseDir, id);
       return this.snapshot(path, active);
     });
   }
@@ -130,9 +125,8 @@ export class CharacterCards {
     return entry;
   }
 
-  private ids(config: Config): string[] {
-    const values = [config.characterCard, ...(Array.isArray(config.characterCards) ? config.characterCards : [])];
-    return [...new Set(values.filter(isRoleCardId))].slice(0, MAX_CARDS);
+  private ids(): Promise<string[]> {
+    return listRoleCardIds(this.config.ctx.baseDir);
   }
 
   private async read(id: string) {

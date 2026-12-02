@@ -76,7 +76,7 @@ it("reads the default card and saves every box in place, leaving the config alon
 it("creates cards in their own directory, switches the default and deletes the others", async () => {
   const f = await fixture();
   const created = await f.mutate("create", { fields: fields("第二张") });
-  expect(created.cards.map((card) => card.name)).toEqual(["第一张", "第二张"]);
+  expect(created.cards.map((card) => card.name).sort()).toEqual(["第一张", "第二张"]);
   expect(created.active).toBe("first");
   const id = created.selected!.id;
   expect((await readRoleCard(f.dir, id)).card).toEqual({ ...fields("第二张"), pictures: {} });
@@ -93,7 +93,7 @@ it("adds a copy of a built-in card, pictures included, and refuses a preset that
   const f = await fixture();
   expect((await f.snapshot()).presets).toContainEqual({ id: "chihaya-anon", name: "千早爱音" });
   const added = await f.mutate("create", { preset: "chihaya-anon" });
-  expect(added.cards.map((card) => card.name)).toEqual(["第一张", "千早爱音"]);
+  expect(added.cards.map((card) => card.name).sort()).toEqual(["千早爱音", "第一张"]);
   expect(added.active).toBe("first");
   expect(Object.keys(added.selected!.pictures).sort()).toEqual(["reference", "turnaround"]);
   const copy = await readRoleCard(f.dir, added.selected!.id);
@@ -119,24 +119,27 @@ it("rejects stale card and config edits, including competing saves with an uncha
 
 it("puts the config back and removes a created card again when the config cannot be written", async () => {
   const f = await fixture();
+  // Only the first card, which becomes the main bot's, is written into the config.
+  f.loader.config.plugins[f.path] = { characterCard: undefined as never };
   f.loader.writeConfig.mockRejectedValueOnce(new Error("failed"));
   await expect(f.mutate("create", { fields: fields("不能生效") })).rejects.toMatchObject({ code: "card_apply_failed", restored: true });
   expect(await readdir(join(f.dir, CARDS))).toEqual(["first"]);
-  expect((await f.snapshot()).cards).toHaveLength(1);
+  f.loader.config.plugins[f.path] = { characterCard: "first" };
   const second = await f.mutate("create", { fields: fields("第二张") });
   f.loader.writeConfig.mockRejectedValueOnce(new Error("failed"));
   await expect(f.mutate("switch", { id: second.selected!.id })).rejects.toMatchObject({ code: "card_apply_failed", restored: true });
   expect((await f.snapshot()).active).toBe("first");
 });
 
-it("lists only ids that are plain names, and reports a card it cannot read", async () => {
-  const f = await fixture({ characterCards: ["first", "../outside", "broken", "a/b"] });
+it("lists every directory of the library, and reports a card it cannot read", async () => {
+  const f = await fixture();
+  await writeFile(join(f.dir, CARDS, "stray.png"), "");
   await mkdir(join(f.dir, CARDS, "broken"));
   await writeFile(join(f.dir, CARDS, "broken", "card.json"), "{");
   const snapshot = await f.snapshot();
   expect(snapshot.cards.map((card) => [card.id, card.error ?? false])).toEqual([
-    ["first", false],
     ["broken", true],
+    ["first", false],
   ]);
   await expect(f.mutate("switch", { id: "../outside" })).rejects.toMatchObject({ code: "card_not_found" });
   await expect(f.cards.snapshot("~yesimbot:core")).rejects.toBeDefined();

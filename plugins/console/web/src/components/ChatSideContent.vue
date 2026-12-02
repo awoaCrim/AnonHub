@@ -39,7 +39,7 @@ import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
 import { ArrowLeft, Monitor, Setting2 as Settings2, X } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
-import type { BotGroup, SubBot } from "../../../src/shared/agents";
+import type { BotGroup, BotView } from "../../../src/shared/agents";
 import type { ChatPanel } from "./ChatSidebar.vue";
 import ComputerScreen from "./ComputerScreen.vue";
 import ScheduledTasks from "./ScheduledTasks.vue";
@@ -57,7 +57,7 @@ const props = defineProps<{
   group?: BotGroup;
   /** The bot is answering: what it did to its schedules shows when it is done. */
   busy?: boolean;
-  bots: Record<string, SubBot | undefined>;
+  bots: Record<string, BotView | undefined>;
 }>();
 const emit = defineEmits<{ back: []; close: [] }>();
 const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot?.avatar])));

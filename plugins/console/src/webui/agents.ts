@@ -1,14 +1,15 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-import { roleCardPictureType } from "@yesimbot/character-cards";
+import { readRoleCard, readRoleCardPicture, roleCardPictureType } from "@yesimbot/character-cards";
 import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, newId, readJson, toHttp, withPathLock, writeFileAtomic, writeJsonAtomic } from "@yesimbot/foundation";
+import type { CharacterBot } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
-import type { BotGroup, BotGroupMessages, SubBot, SubBotsSnapshot } from "../shared/agents.js";
+import type { BotGroup, BotGroupMessages, BotsSnapshot, BotView } from "../shared/agents.js";
 import { readRaw } from "./chat-uploads.js";
 import { authorizeOwner } from "./plugins.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
@@ -83,7 +84,7 @@ class BotGroups {
   }
 }
 
-/** The instance's 子 bot: the account holder sees what the main bot set up, and sets up or changes them too. */
+/** The instance's bots: the account holder sees what the main bot set up, and sets up or changes them too. */
 export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
   const signal = new ChangeSignal();
   let core: Host["yesimbot"] | undefined;
@@ -105,19 +106,41 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
   });
   /** A 子 bot's picture, kept by the console beside its own data: the bot never sees it. */
   const avatarPath = (name: string) => join(resolve(ctx.baseDir, "data/console-admin/bot-avatars"), encodeURIComponent(name));
-  const view = async (name: string): Promise<SubBot | undefined> => {
+  /** A 普通 bot's picture is its card's 参考图. */
+  const characterView = async (bot: CharacterBot): Promise<BotView> => {
+    const { card } = await readRoleCard(ctx.baseDir, bot.id);
+    return {
+      name: bot.name,
+      character: bot.id,
+      ...(bot.id === tasks().characters?.main ? { main: true } : {}),
+      duty: bot.about,
+      persona: bot.soul,
+      tools: [],
+      ...(card.pictures.reference ? { avatar: card.pictures.reference } : {}),
+      instructions: await runtime().instructions.read(bot.id),
+      lessons: await tasks().memory.read({ name: bot.name, character: bot.id }),
+      updatedAt: 0,
+    };
+  };
+  const view = async (name: string): Promise<BotView | undefined> => {
     const agent = await tasks().agents.get(name);
     if (!agent) return undefined;
     const { sessions: _sessions, createdAt: _createdAt, tools, ...shown } = agent;
     const picture = await readFile(avatarPath(name)).catch(() => undefined);
-    return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(name) };
+    return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(agent) };
   };
   const groups = new BotGroups(resolve(ctx.baseDir, "data/console-admin/bot-groups.json"));
-  const snapshot = async (): Promise<SubBotsSnapshot> => ({
-    items: (await Promise.all((await tasks().agents.list()).map((agent) => view(agent.name)))).filter((item) => !!item),
+  const snapshot = async (): Promise<BotsSnapshot> => ({
+    items: (
+      await Promise.all([
+        // One character that cannot be read right now never hides the others.
+        ...((await tasks().characters?.list()) ?? []).map((bot) => characterView(bot).catch(() => undefined)),
+        ...(await tasks().agents.list()).map((agent) => view(agent.name)),
+      ])
+    ).filter((item) => !!item),
     tools: toolChoices(),
     groups: await groups.list(),
-    instructions: await runtime().instructions.read(),
+    instructions: tasks().characters?.main ? "" : await runtime().instructions.read(),
   });
   const unregister = topics.register({
     name: "agents",
@@ -148,7 +171,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
         return;
       }
       if (Object.keys(input.change).length || !(await tasks().agents.get(input.name))) await tasks().saveAgent(input.name, input.change);
-      if (input.lessons !== undefined) await tasks().memory.write(input.name, input.lessons);
+      if (input.lessons !== undefined) await tasks().memory.write({ name: input.name }, input.lessons);
       signal.emit();
       http.body = await view(input.name);
     } catch (error) {
@@ -157,8 +180,8 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** `{ text }`: the main bot's AGENTS.md, whole. */
-  ctx.server.post("/yesimbot/api/v1/agents/instructions", async (http) => {
+  /** `BotFilesRequest`: a 普通 bot's AGENTS.md or MEMORY.md, whole. */
+  ctx.server.post("/yesimbot/api/v1/agents/files", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
     let body: Record<string, unknown>;
     try {
@@ -167,13 +190,27 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
       body = {};
     }
     if (!authorizeOwner(http, auth, true)) return;
-    if (!text(body?.text, LIMITS.instructions) || Object.keys(body).length !== 1) {
+    const { character, agents, lessons, ...rest } = body ?? {};
+    const known = character === undefined || (await tasks().characters?.list())?.some((bot) => bot.id === character);
+    if (
+      Object.keys(rest).length ||
+      !known ||
+      (agents === undefined && lessons === undefined) ||
+      (agents !== undefined && !text(agents, LIMITS.instructions)) ||
+      (lessons !== undefined && (character === undefined || !text(lessons, LIMITS.text)))
+    ) {
       http.status = 400;
       http.body = { message: "invalid_agent_request" };
       return;
     }
     try {
-      await runtime().instructions.write(body.text as string);
+      // MEMORY.md first: writing the main bot's AGENTS.md is what makes its next message read both.
+      if (lessons !== undefined) await tasks().memory.write({ name: "", character: character as string }, lessons as string);
+      await runtime().instructions.write(
+        (agents as string | undefined) ?? (await runtime().instructions.read(character as string)),
+        character as string | undefined,
+      );
+      signal.emit();
       http.body = { ok: true };
     } catch {
       http.status = 503;
@@ -236,7 +273,24 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
   ctx.server.get("/yesimbot/api/v1/agents/avatar", async (http) => {
     if (!authorizeOwner(http, auth)) return;
     const name = http.query.name;
-    const bytes = typeof name === "string" && name ? await readFile(avatarPath(name)).catch(() => undefined) : undefined;
+    const character =
+      typeof name === "string" && name
+        ? (
+            await tasks()
+              .bot(name)
+              .catch(() => undefined)
+          )?.character
+        : undefined;
+    const bytes = character
+      ? (
+          await readRoleCard(ctx.baseDir, character).then(
+            (stored) => readRoleCardPicture(stored, "reference"),
+            () => undefined,
+          )
+        )?.bytes
+      : typeof name === "string" && name
+        ? await readFile(avatarPath(name)).catch(() => undefined)
+        : undefined;
     const mediaType = bytes && roleCardPictureType(bytes);
     if (!authorizeOwner(http, auth)) return;
     if (!bytes || !mediaType) {
@@ -248,7 +302,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
     http.set("Cache-Control", "private, max-age=86400");
     http.set("X-Content-Type-Options", "nosniff");
     http.type = mediaType;
-    http.body = bytes;
+    http.body = Buffer.from(bytes);
   });
   // The raw image is the body; `remove=1` with an empty body removes the picture.
   ctx.server.post("/yesimbot/api/v1/agents/avatar", async (http) => {
@@ -281,4 +335,10 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
       http.body = { message: "agents_unavailable" };
     }
   });
+  return {
+    characterSaved: async (id: string) => {
+      await core?.tasks.characterSaved(id);
+      signal.emit();
+    },
+  };
 }

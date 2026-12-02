@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 
+import { createRoleCard } from "@yesimbot/character-cards";
+import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Instructions } from "../../../core/src/agents/instructions.js";
@@ -28,7 +30,7 @@ async function fixture() {
     changed: vi.fn(),
     computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
   });
-  const instructions = new Instructions(join(path, "AGENTS.md"), () => () => {});
+  const instructions = new Instructions({ path: (character = "") => join(path, character, "AGENTS.md"), lessons: async () => "" }, () => () => {});
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
   const topics = new TopicRegistry();
@@ -42,9 +44,11 @@ async function fixture() {
       get: (route: string, handler: (http: unknown) => unknown) => routes.set(`GET ${route}`, handler),
     },
   };
-  installAgents(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => true } as never, topics);
+  const saved = installAgents(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => true } as never, topics).characterSaved;
   return {
+    path,
     tasks,
+    saved,
     current,
     topics,
     post: async (body: unknown, route = "/yesimbot/api/v1/agents", query: Record<string, string> = {}) => {
@@ -82,10 +86,10 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
   // Only the named fields change; the lessons are the bot's own file, which the holder may correct.
   expect((await h.post({ name: "运维", lessons: "改配置前先备份。" })).body).toMatchObject({ persona: "谨慎", lessons: "改配置前先备份。" });
   expect((await h.post({ name: "运维", computer: null })).body).not.toHaveProperty("computer");
-  expect(await h.tasks.memory.read("运维")).toBe("改配置前先备份。");
+  expect(await h.tasks.memory.read({ name: "运维" })).toBe("改配置前先备份。");
   expect((await h.post({ name: "运维", remove: true })).body).toEqual({ removed: true });
   expect(await h.tasks.agents.list()).toEqual([]);
-  expect(await h.tasks.memory.read("运维")).toBe("");
+  expect(await h.tasks.memory.read({ name: "运维" })).toBe("");
 });
 
 it("refuses malformed requests and anyone but the account holder", async () => {
@@ -152,14 +156,45 @@ it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
 // User, 2026-12-02: the main bot has the same three files; AGENTS.md is how it works.
 it("keeps the main bot's AGENTS.md and shows the bot's own rewrite", async () => {
   const f = await fixture();
-  const route = "/yesimbot/api/v1/agents/instructions";
+  const route = "/yesimbot/api/v1/agents/files";
   const shown = async () => ((await f.topics.get("agents")!.get({ role: "owner" } as never)) as { instructions: string }).instructions;
   expect(await shown()).toBe("");
-  expect((await f.post({ text: "# 分工\n- 运维的事交给运维 Bot" }, route)).status).toBe(200);
+  expect((await f.post({ agents: "# 分工\n- 运维的事交给运维 Bot" }, route)).status).toBe(200);
   expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
-  expect((await f.post({ text: "x".repeat(8001) }, route)).status).toBe(400);
-  expect((await f.post({ text: "a", extra: 1 }, route)).status).toBe(400);
+  expect((await f.post({ agents: "x".repeat(8001) }, route)).status).toBe(400);
+  expect((await f.post({ agents: "a", extra: 1 }, route)).status).toBe(400);
   f.current.session = { role: "member" };
-  expect((await f.post({ text: "member" }, route)).status).not.toBe(200);
+  expect((await f.post({ agents: "member" }, route)).status).not.toBe(200);
   expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
+});
+
+// User, 2026-12-02: 普通 bots have the main bot's files; the console shows both kinds and writes a 普通 bot's AGENTS.md and MEMORY.md.
+it("shows the 普通 bots before the 子 bots and writes their files", async () => {
+  const f = await fixture();
+  const route = "/yesimbot/api/v1/agents/files";
+  await f.post({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"] });
+  const cards = { rin: "凛", aoi: "葵" };
+  for (const [id, name] of Object.entries(cards)) await createRoleCard(f.path, id, { ...blankRoleCardText(name), identity: `${name}的身份`, pictures: {} });
+  const saved = vi.fn(async () => {});
+  f.tasks.useCharacters({
+    main: "rin",
+    list: async () => Object.entries(cards).map(([id, name]) => ({ id, name, about: `${name}的身份`, soul: `# 身份\n${name}的身份` })),
+    create: vi.fn(),
+    write: vi.fn(),
+    saved,
+    folder: (id) => join(f.path, id),
+  });
+  expect((await f.post({ character: "aoi", agents: "话少", lessons: "面板在 8080。" }, route)).status).toBe(200);
+  expect((await f.post({ character: "nobody", agents: "x" }, route)).status).toBe(400);
+  expect((await f.post({ character: "aoi" }, route)).status).toBe(400);
+  const { items } = (await f.topics.get("agents")!.get({ role: "owner" } as never)) as { items: object[] };
+  expect(items).toMatchObject([
+    { name: "凛", character: "rin", main: true, duty: "凛的身份", instructions: "", lessons: "" },
+    { name: "葵", character: "aoi", instructions: "话少", lessons: "面板在 8080。" },
+    { name: "运维", tools: ["computer_exec"] },
+  ]);
+  expect(items[1]).not.toHaveProperty("main");
+  expect((await f.post({ name: "葵", duty: "x", tools: ["bash"] })).body).toEqual({ message: "task_agent_name_taken" });
+  await f.saved("rin");
+  expect(saved).toHaveBeenCalledWith("rin");
 });

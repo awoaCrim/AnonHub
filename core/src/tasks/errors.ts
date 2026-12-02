@@ -32,8 +32,8 @@ export const TASK_ERRORS = defineErrors({
     status: 409,
   },
   task_agent_unknown: {
-    model: "没有叫这个名字的子 bot，没有创建任务。先用 task_status 看已有的子 bot；没有合适的，先用 task_agent 配置一个再委派。",
-    user: "没有这个子 bot。",
+    model: "没有叫这个名字的 bot，没有创建任务。先用 task_status 看已有的 bot；没有合适的，先用 task_agent 配置一个再委派。",
+    user: "没有这个 bot。",
     status: 404,
   },
   task_agent_config_required: {
@@ -44,6 +44,31 @@ export const TASK_ERRORS = defineErrors({
   task_agent_limit: {
     model: `已经有 ${MAX_AGENTS} 个子 bot，没有再新建。把这件事交给职责最接近的已有子 bot（可以用 task_agent 改写它的职责和工具），先用 task_status 看它们。`,
     user: "子 bot 已经太多了。",
+    status: 409,
+  },
+  task_agent_name_taken: {
+    model: "已经有另一种类型的 bot 叫这个名字，没有保存。换一个名字。",
+    user: "已经有 bot 叫这个名字。",
+    status: 409,
+  },
+  task_character_unavailable: {
+    model: "现在不能配置普通 bot（角色扮演没有开启），没有保存。可以改用子 bot，或请主人在网页里开启角色扮演。",
+    user: "角色扮演没有开启，不能配置普通 Bot。",
+    status: 409,
+  },
+  task_character_config: {
+    model: "普通 bot 新建时要写 persona（它的 SOUL.md），不配 tools 和 computer：它在后台能用各类工作的全部工具。没有保存。",
+    user: "普通 Bot 要写人设，不单独配工具和电脑。",
+    status: 400,
+  },
+  task_character_main: {
+    model: "这就是你自己，不能这样委派或修改。改人设用 update_role_card，改做事约定用 update_instructions。",
+    user: "这是主 Bot。",
+    status: 409,
+  },
+  task_character_remove: {
+    model: "普通 bot 只能由主人在网页的「Bot 与计划」里删除，没有删除。",
+    user: "普通 Bot 在网页里删除。",
     status: 409,
   },
   task_agent_computer_unknown: {
@@ -96,6 +121,11 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_agent_unknown,
   TASK_ERRORS.task_agent_config_required,
   TASK_ERRORS.task_agent_limit,
+  TASK_ERRORS.task_agent_name_taken,
+  TASK_ERRORS.task_character_unavailable,
+  TASK_ERRORS.task_character_config,
+  TASK_ERRORS.task_character_main,
+  TASK_ERRORS.task_character_remove,
   TASK_ERRORS.task_agent_computer_unknown,
   TASK_ERRORS.task_agent_no_computer,
   TASK_ERRORS.task_model_not_allowed,

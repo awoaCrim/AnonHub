@@ -24,7 +24,7 @@
       </Teleport>
       <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
       <WebChat v-show="!group" :chat="chat" />
-      <BotGroupView v-if="group" :group="group" :bot-name="bot.name" :bots="bots" :revision="agents.data" @edit-bot="editingBot = $event" />
+      <BotGroupView v-if="group" :group="group" :bot-name="bot.name" :bots="bots" :revision="agents.data" @edit-bot="editBot" />
     </div>
     <ChatSidebar
       :group="sidebarGroup"
@@ -57,15 +57,8 @@
       />
     </ChatSidebar>
     <!-- After the sidebar: on a phone that is a sheet, and these open over it. -->
-    <MainBotEditor :open="!!mainFile" :file="mainFile" @close="closeFile" />
-    <SubBotEditor
-      :open="!!editingBot && !!bots[editingBot]"
-      :bot="bots[editingBot]"
-      :names="[]"
-      :tools="agents.data?.tools ?? []"
-      :computers="computers"
-      @close="editingBot = ''"
-    />
+    <CharacterEditor :open="editing === 'bot'" :bot="character" :file="file" @close="closeEditor" />
+    <SubBotEditor :open="editing === 'sub'" :bot="subBot" :names="[]" :tools="agents.data?.tools ?? []" :computers="computers" @close="closeEditor" />
     <BotGroupEditor
       :open="creatingGroup || editingGroup"
       :group="editingGroup ? group : undefined"
@@ -83,14 +76,14 @@ import { SidebarRight as PanelRight } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import type { SubBotsSnapshot } from "../../../src/shared/agents";
+import type { BotsSnapshot } from "../../../src/shared/agents";
 import type { ChatSnapshot } from "../../../src/shared/chat";
 import BotGroupEditor from "../components/BotGroupEditor.vue";
 import BotGroupView from "../components/BotGroupView.vue";
 import ChannelSwitcher from "../components/ChannelSwitcher.vue";
+import CharacterEditor, { type CharacterFile } from "../components/CharacterEditor.vue";
 import ChatSidebar, { type ChatPanel } from "../components/ChatSidebar.vue";
 import ChatSideContent from "../components/ChatSideContent.vue";
-import MainBotEditor, { type MainBotFile } from "../components/MainBotEditor.vue";
 import SubBotEditor from "../components/SubBotEditor.vue";
 import { Button } from "../components/ui/button";
 import WebChat from "../components/WebChat.vue";
@@ -110,25 +103,36 @@ const bot = injectBotIdentity();
 const route = useRoute(),
   router = useRouter();
 /**
- * What the page shows: the one private chat with the bot, or a group of 子 bot to follow their work (user, 2026-12-02).
+ * What the page shows: the one private chat with the bot, or a group of bots to follow their work (user, 2026-12-02).
  * `?g=<id>` names the group; one that is gone leaves the private chat.
  */
-const agents = useTopic<SubBotsSnapshot>("agents");
+const agents = useTopic<BotsSnapshot>("agents");
 const groups = computed(() => agents.data?.groups ?? []);
 const group = computed(() => groups.value.find((item) => item.id === route.query.g));
 const bots = computed(() => Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot])));
 const sidebarGroup = computed(
   () => group.value && { title: group.value.title, members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar })) },
 );
-/** The 子 bot whose files are open, from a group's message. */
-const editingBot = ref("");
-/** The main bot's file that is open, from the sidebar's avatar or from a link (`?document=role|memory`). */
-const mainFile = ref<MainBotFile>();
-function openFile(file: MainBotFile) {
-  mainFile.value = file;
+/** Which bot's files are open: the main one's from the sidebar's avatar or a link (`?document=role|memory`), any from a group's message. */
+const editing = ref<"bot" | "sub">(),
+  editedName = ref(""),
+  file = ref<CharacterFile>();
+const character = computed(() => (agents.data?.items ?? []).find((item) => (editedName.value ? item.name === editedName.value && item.character : item.main)));
+const subBot = computed(() => (bots.value[editedName.value]?.character ? undefined : bots.value[editedName.value]));
+function openFile(name: CharacterFile) {
+  editedName.value = "";
+  file.value = name;
+  editing.value = "bot";
 }
-function closeFile() {
-  mainFile.value = undefined;
+function editBot(name: string) {
+  const bot = bots.value[name];
+  if (!bot) return;
+  editedName.value = bot.main ? "" : name;
+  file.value = undefined;
+  editing.value = bot.character ? "bot" : "sub";
+}
+function closeEditor() {
+  editing.value = undefined;
   if (route.query.document) void router.replace({ query: { ...route.query, document: undefined }, hash: route.hash });
 }
 watch(

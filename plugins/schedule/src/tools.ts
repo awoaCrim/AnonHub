@@ -10,9 +10,9 @@ import type { Schedule, ScheduleCreateInput, ScheduleProjection, ScheduleUpdateI
 
 const LIST_SCHEMA = z.strictObject({});
 
-const AGENT_DESCRIPTION = "交给哪个子 bot 做：写它的名字，到期时由它在后台执行（delivery 即为 silent），只用它配置的工具和电脑。不填由你自己做。";
+const AGENT_DESCRIPTION = "交给哪个 bot 做：写它的名字，到期时由它在后台执行（delivery 即为 silent），子 bot 只用它配置的工具和电脑。不填由你自己做。";
 
-type AgentLookup = NonNullable<BackgroundRunner["agents"]>;
+type AgentLookup = NonNullable<BackgroundRunner["bot"]>;
 
 const DELIVERY_DESCRIPTION =
   "输出方式。channel：到期时唤醒当前会话的你，普通任务把结果发到当前频道，心跳在对话里活动（显式心跳）。silent：交给后台任务模型执行，过程不打扰任何人，只有发现值得告诉对方的事才转给你，由你告诉对方（静默任务、静默心跳）。";
@@ -36,9 +36,9 @@ export function createScheduleTools(scope: ScheduleScope, store: ScheduleStore, 
   return [createTool(scope, store, rearm, agents), listTool(scope, store), updateTool(scope, store, rearm, agents)];
 }
 
-/** Refuses a 子 bot that does not exist; without a lookup none does. */
+/** Refuses a bot that does not exist; without a lookup none does. */
 async function knownAgent(agents: AgentLookup | undefined, name: string | undefined): Promise<void> {
-  if (name?.trim() && !(await agents?.get(name.trim()))) throw reject("schedule_agent_invalid", "unknown agent");
+  if (name?.trim() && !(await agents?.(name.trim()))) throw reject("schedule_agent_invalid", "unknown agent");
 }
 
 /** Flat create input: title, prompt, and exactly one canonical rule form. */

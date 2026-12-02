@@ -8,7 +8,8 @@ import type { Host } from "../host.js";
 import { readRaw } from "./chat-uploads.js";
 import { authorizeOwner, type HttpContext } from "./plugins.js";
 
-export function installCharacters(ctx: Host, auth: AdminAuth, store: ConfigStore) {
+/** `saved`: a character's files were written or removed. */
+export function installCharacters(ctx: Host, auth: AdminAuth, store: ConfigStore, saved: (id: string) => Promise<void>) {
   const cards = new CharacterCards(store);
   const failure = (http: HttpContext, error: unknown) => {
     if (error instanceof CardError || error instanceof ConfigError) {
@@ -66,6 +67,7 @@ export function installCharacters(ctx: Host, auth: AdminAuth, store: ConfigStore
       if (remove === "1" ? bytes.length : !mediaType) throw new CardError(400, "invalid_picture");
       const picture = remove === "1" ? null : { bytes: new Uint8Array(bytes), mediaType };
       const result = await cards.mutate(revision, path, "picture", { id, etag, key, picture });
+      await saved(id);
       if (authorizeOwner(http, auth, true)) http.body = result;
     } catch (error) {
       if (authorizeOwner(http, auth, true)) failure(http, error);
@@ -78,6 +80,8 @@ export function installCharacters(ctx: Host, auth: AdminAuth, store: ConfigStore
         const input = (await readAdminLoginBody(http, 1024 * 1024)) as Record<string, unknown>;
         if (typeof input.path !== "string" || typeof input.revision !== "string") throw new CardError(400, "invalid_card");
         const result = await cards.mutate(input.revision, input.path, action, input);
+        // Choosing the main bot reloads roleplay with its config; anything else it has to be told.
+        if (action !== "switch") await saved(typeof input.id === "string" ? input.id : "");
         if (authorizeOwner(http, auth, true)) http.body = result;
       } catch (error) {
         if (authorizeOwner(http, auth, true)) failure(http, error);

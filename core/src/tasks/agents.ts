@@ -30,6 +30,36 @@ export interface TaskAgent {
   readonly sessions: Readonly<Record<string, string>>;
   readonly createdAt: number;
   readonly updatedAt: number;
+  /** A 普通 bot's character ID (`CharacterBots`); absent on a 子 bot. */
+  readonly character?: string;
+}
+
+/**
+ * A 普通 bot (user, 2026-12-02): a character of its own, with everything the main bot has, so any of them can be made
+ * the main bot. Its folder holds its card (SOUL.md), AGENTS.md and MEMORY.md. Unlike a 子 bot it has no tool list: in
+ * the background it has every tool its kind of task offers, and the conversation's computer.
+ */
+export interface CharacterBot {
+  readonly id: string;
+  readonly name: string;
+  /** One line on who it is, for choosing whom to hand work to. */
+  readonly about: string;
+  /** Its SOUL.md. */
+  readonly soul: string;
+}
+
+/** The module that keeps the characters (roleplay) hands them to Core's tasks. */
+export interface CharacterBots {
+  /** The character the conversations speak as: the main bot. Undefined: the built-in persona. */
+  readonly main?: string;
+  list(): Promise<CharacterBot[]>;
+  /** Makes a character from a SOUL.md; it does not become the main bot. */
+  create(name: string, soul: string): Promise<CharacterBot>;
+  /** Rewrites a character's SOUL.md. */
+  write(id: string, soul: string): Promise<void>;
+  /** A character's files changed elsewhere: the main bot's take effect with its next message. */
+  saved(id: string): Promise<void>;
+  folder(id: string): string;
 }
 
 /** What a save changes; `computer: null` takes its computer away. */
@@ -104,12 +134,21 @@ export class AgentRegistry {
   }
 }
 
-/** Each 子 bot's lessons (its AGENTS.md), one Markdown file per name under the tasks directory. */
+/** Whose lessons: a 子 bot by name, a 普通 bot by its character. */
+export type LessonsOwner = Pick<TaskAgent, "name" | "character">;
+
+/**
+ * What each bot learned (its MEMORY.md): a 子 bot's is one Markdown file per name under the tasks directory, a 普通 bot's
+ * is in its character's folder.
+ */
 export class AgentMemory {
-  constructor(private readonly directory: string) {}
-  async read(name: string): Promise<string> {
+  constructor(
+    private readonly directory: string,
+    private readonly folder: (character: string) => string = () => directory,
+  ) {}
+  async read(agent: LessonsOwner): Promise<string> {
     try {
-      return (await readFile(this.path(name), "utf8")).trim();
+      return (await readFile(this.path(agent), "utf8")).trim();
     } catch {
       return "";
     }
@@ -118,20 +157,20 @@ export class AgentMemory {
    * Replaces the lessons with `text`. When another task of the same 子 bot rewrote them after this one read `seen`,
    * both are kept: the next task reads the two and rewrites them as one. Without `seen` the text simply replaces them.
    */
-  async write(name: string, text: string, seen?: string): Promise<void> {
-    const path = this.path(name);
+  async write(agent: LessonsOwner, text: string, seen?: string): Promise<void> {
+    const path = this.path(agent);
     // Its own key: writeFileAtomic locks the file's path itself.
     await withPathLock(`${path}#lessons`, async () => {
-      await mkdir(this.directory, { recursive: true });
-      const current = await this.read(name);
+      await mkdir(dirname(path), { recursive: true });
+      const current = await this.read(agent);
       await writeFileAtomic(path, seen === undefined || current === seen ? `${text.trim()}\n` : `${current}\n\n${text.trim()}\n`);
     });
   }
-  async remove(name: string): Promise<void> {
-    await rm(this.path(name), { force: true });
+  async remove(agent: LessonsOwner): Promise<void> {
+    await rm(this.path(agent), { force: true });
   }
-  private path(name: string) {
-    return join(this.directory, `${encodeURIComponent(name)}.md`);
+  private path({ name, character }: LessonsOwner) {
+    return character ? join(this.folder(character), "MEMORY.md") : join(this.directory, `${encodeURIComponent(name)}.md`);
   }
 }
 

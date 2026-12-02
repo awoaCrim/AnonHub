@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
@@ -103,7 +103,7 @@ export interface CoreService {
   readonly identity: RuntimeIdentity;
   readonly devices: Devices;
   readonly tasks: Tasks;
-  /** The main bot's AGENTS.md. */
+  /** The bots' AGENTS.md; without a character, the main bot's. */
   readonly instructions: Pick<Instructions, "read" | "write" | "subscribe">;
   /** One conversation's own reply model (the web chat's choice). */
   readonly overrides: Pick<ChannelOverrides, "get" | "set">;
@@ -172,10 +172,14 @@ export class YesImBotCore implements CoreService {
     this.resource = this.channels;
     this.skills = new Skills(config.skillPaths, host.baseDir);
     this.agent = new Agents(config, () => this.skills.list());
-    this.instructions = new Instructions(resolve(dataRoot, "AGENTS.md"), (plugin) => this.agent.use(plugin));
     this.message = new MessageBatchRegistry();
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
+    const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
+    this.instructions = new Instructions(
+      { path: (character) => join(folder(character), "AGENTS.md"), lessons: async () => (await this.tasks.mainLessons()) ?? "" },
+      (plugin) => this.agent.use(plugin),
+    );
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
     this.messenger = new Messenger({
       allowedChannels: () => config.allowedChannels,
@@ -237,6 +241,7 @@ export class YesImBotCore implements CoreService {
     const config = this.config;
     return {
       changed: () => {},
+      instructions: { read: (character) => this.instructions.read(character), write: (text, character) => this.instructions.write(text, character) },
       modelChoices: (origin) => this.modelChoices(origin.scope),
       validateModel: async (record, origin) => {
         const scope = origin?.scope ?? (await this.channels.storedContext(record.channel));
@@ -272,9 +277,9 @@ export class YesImBotCore implements CoreService {
         const imageProjection = new EphemeralImageProjectionStore();
         const nativeImageInput = resolveReadImagePolicy(chat, undefined, config.imageInput);
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
-        // A 子 bot works on the computer it was given, or on none; other tasks use the conversation's.
-        const agent = record.agent ? await this.tasks.agents.get(record.agent) : undefined;
-        const computer = agent ? (agent.computer ?? null) : undefined;
+        // A 子 bot works on the computer it was given, or on none; a 普通 bot and other tasks use the conversation's.
+        const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
+        const computer = agent && !agent.character ? (agent.computer ?? null) : undefined;
         const device = () => (computer === undefined ? this.devices.workspaceDevice(scope) : (computer ?? undefined));
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,

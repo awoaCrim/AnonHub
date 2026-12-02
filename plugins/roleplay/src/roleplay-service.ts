@@ -1,8 +1,28 @@
+import { join } from "node:path";
+
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
-import { editRoleCard, readRoleCard, readRoleCardPicture, writeRoleCardEdit, type StoredRoleCard } from "@yesimbot/character-cards";
-import { ROLE_CARD_PICTURES, ROLE_CARD_TEXT_KEYS, type RoleCardPictureKey } from "@yesimbot/contracts/role-cards";
-import { AppError, errorFields, logger } from "@yesimbot/foundation";
-import type { CoreService } from "koishi-plugin-yesimbot/kernel";
+import {
+  createRoleCard,
+  editRoleCard,
+  listRoleCardIds,
+  readRoleCard,
+  readRoleCardPicture,
+  ROLE_CARDS_DIR,
+  writeRoleCardEdit,
+  type StoredRoleCard,
+} from "@yesimbot/character-cards";
+import {
+  blankRoleCardText,
+  parseSoul,
+  ROLE_CARD_PICTURES,
+  ROLE_CARD_TEXT_KEYS,
+  roleCardAbout,
+  soulOf,
+  type RoleCard,
+  type RoleCardPictureKey,
+} from "@yesimbot/contracts/role-cards";
+import { AppError, errorFields, logger, newId } from "@yesimbot/foundation";
+import type { CharacterBot, CharacterBots, CoreService } from "koishi-plugin-yesimbot/kernel";
 import { protectPluginTools, RESOURCE_ERRORS, resourceError } from "koishi-plugin-yesimbot/kernel";
 import type { ChannelContext, MainAgentRoleProfile, MainAgentRoleProvider, ChatAccount } from "koishi-plugin-yesimbot/kernel";
 
@@ -17,7 +37,7 @@ export const ROLEPLAY_PLUGIN_NAME = "yesimbot-roleplay";
 const log = logger("yesimbot.roleplay");
 
 /** What roleplay needs from Core's service. */
-export type RoleplayHost = Pick<CoreService, "agent" | "resource">;
+export type RoleplayHost = Pick<CoreService, "agent" | "resource"> & { readonly tasks: Pick<CoreService["tasks"], "useCharacters"> };
 
 interface LoadedCard {
   readonly stored: StoredRoleCard;
@@ -25,7 +45,10 @@ interface LoadedCard {
   readonly profile: MainAgentRoleProfile;
 }
 
-/** Role cards: the main Agent's role profile, `role://self/…` pictures and the bot's own card edits. */
+/**
+ * Role cards: the main Agent's role profile, `role://self/…` pictures and the bot's own card edits. Every card is a 普通
+ * bot (user, 2026-12-02), which Core's tasks get from here; the configured one is the main bot.
+ */
 export class Roleplay {
   public readonly name = ROLEPLAY_PLUGIN_NAME;
   public readonly roleProfile: MainAgentRoleProvider = { resolve: () => this.resolve() };
@@ -34,6 +57,7 @@ export class Roleplay {
   private active?: LoadedCard;
   private disposeAgentPlugin: (() => void) | undefined;
   private disposeReader: (() => void) | undefined;
+  private disposeCharacters: (() => void) | undefined;
   /** The bot's own card edits, one at a time. */
   private edits: Promise<unknown> = Promise.resolve();
 
@@ -68,6 +92,8 @@ export class Roleplay {
     }
     if (generation !== this.loadGeneration) return;
     this.active = loaded;
+    this.disposeCharacters?.();
+    this.disposeCharacters = this.host.tasks.useCharacters(this.characters(loaded?.stored.id));
     if (!loaded) {
       log.warn("roleplay.no_character");
       return;
@@ -117,6 +143,34 @@ export class Roleplay {
     this.disposeAgentPlugin = undefined;
     this.disposeReader?.();
     this.disposeReader = undefined;
+    this.disposeCharacters?.();
+    this.disposeCharacters = undefined;
+  }
+
+  /** The cards as bots; read from disk each time, since the console and a bot's own edits write them too. */
+  private characters(main: string | undefined): CharacterBots {
+    const bot = (id: string, card: RoleCard): CharacterBot => ({ id, name: card.name.trim() || "未命名角色", about: roleCardAbout(card), soul: soulOf(card) });
+    return {
+      main,
+      list: async () => {
+        const cards = await Promise.all((await listRoleCardIds(this.baseDir)).map((id) => readRoleCard(this.baseDir, id).catch(() => undefined)));
+        return cards.flatMap((stored) => (stored ? [bot(stored.id, stored.card)] : [])).sort((a, b) => a.name.localeCompare(b.name, "zh"));
+      },
+      create: async (name, soul) => {
+        const id = newId();
+        const card = { ...blankRoleCardText(), ...parseSoul(soul), name, pictures: {} };
+        await createRoleCard(this.baseDir, id, card);
+        return bot(id, card);
+      },
+      write: async (id, soul) => {
+        const stored = await readRoleCard(this.baseDir, id);
+        await writeRoleCardEdit(stored, editRoleCard(stored.card, parseSoul(soul)));
+      },
+      saved: async (id) => {
+        if (id === this.active?.stored.id) await this.start();
+      },
+      folder: (id) => join(this.baseDir, ROLE_CARDS_DIR, id),
+    };
   }
 
   /** A picture of the bot's card, read when asked for. */

@@ -25,8 +25,8 @@ export const SCHEDULE_ERRORS = defineErrors({
     status: 400,
   },
   schedule_agent_invalid: {
-    model: "agent 要写一个已有的子 bot 的名字（先用 task_status 看），交给子 bot 的计划在后台执行，delivery 不能是 channel；没有保存。",
-    user: "没有这个子 Bot，或它的计划不能直接在对话里执行。",
+    model: "agent 要写一个已有的 bot 的名字（先用 task_status 看），交给别的 bot 的计划在后台执行，delivery 不能是 channel；没有保存。",
+    user: "没有这个 Bot，或它的计划不能直接在对话里执行。",
     status: 400,
   },
   invalid_purpose: { model: "purpose 只能是 task 或 heartbeat。", user: "任务用途不正确。", status: 400 },

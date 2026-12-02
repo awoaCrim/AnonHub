@@ -155,6 +155,8 @@ export { modelFetch } from "@yesimbot/foundation";
 
 export type { TaskRecord, TaskKind, TaskStatus } from "./tasks/store.js";
 
+export type { CharacterBot, CharacterBots } from "./tasks/agents.js";
+
 export type { ScheduledRun, ScheduledRunResult } from "./tasks/manager.js";
 
 export type { DiskSkill, ModuleSkill, Skill, SkillfulPlugin } from "./skills/index.js";

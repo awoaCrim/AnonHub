@@ -4,7 +4,13 @@
       >{{ error }}<Button variant="outline" size="sm" :disabled="loading || busy" @click="load">重新读取</Button></Alert
     >
     <LoadingRows v-if="loading && !loaded" class="px-5" label="正在读取记忆" />
-    <p v-else-if="loaded && !items.length" class="px-5 py-1 font-mono text-[13px] text-muted-foreground">暂无记忆</p>
+    <section v-if="lessons || lessonsShown" class="entry">
+      <div class="entry-text" :data-text="`${lessons} `">
+        <textarea v-model="lessons" rows="1" maxlength="4000" spellcheck="false" aria-label="后台经验" :disabled="busy" @focus="lessonsShown = true"></textarea>
+      </div>
+      <div class="entry-meta">后台经验</div>
+    </section>
+    <p v-if="loaded && !items.length && !lessons && !lessonsShown" class="px-5 py-1 font-mono text-[13px] text-muted-foreground">暂无记忆</p>
     <section v-for="item in items" :key="item.id" class="entry" :data-memory-id="item.id">
       <div class="entry-text" :data-text="`${drafts[item.id]} `">
         <textarea v-model="drafts[item.id]" rows="1" spellcheck="false" :aria-label="documentTitle(item.content)" :disabled="busy"></textarea>
@@ -58,8 +64,12 @@ interface Memory {
 /**
  * The main bot's MEMORY.md (user, 2026-12-02): every memory one after another as one text, each edited in place. They
  * stay separate records underneath, with their own source, range and revision, so `save` writes only the changed ones.
+ * What the bot learned in its background work (`lessons`) comes first; the window saves it.
  */
 const emit = defineEmits<{ state: [value: { dirty: boolean; text: string }] }>();
+const lessons = defineModel<string>("lessons", { default: "" });
+/** Emptied while being edited, it stays in place. */
+const lessonsShown = ref(false);
 const LABELS: Record<Visibility, string> = { owner: "主人私有", conversation: "原会话", shared: "公开共享" };
 const RANGES = (["owner", "conversation", "shared"] as const).map((value) => ({ value, label: LABELS[value] }));
 /** Pictures a browser shows in place; anything else opens as a file. */
@@ -73,9 +83,13 @@ const items = ref<Memory[]>([]),
   busy = ref(false),
   error = ref("");
 const changed = computed(() => items.value.filter((item) => drafts[item.id] !== item.content || ranges[item.id] !== item.visibility));
-watch([() => changed.value.length > 0, () => items.value.map((item) => drafts[item.id]).join("\n\n")], ([dirty, text]) => emit("state", { dirty, text }), {
-  immediate: true,
-});
+watch(
+  [() => changed.value.length > 0, () => [lessons.value, ...items.value.map((item) => drafts[item.id])].filter(Boolean).join("\n\n")],
+  ([dirty, text]) => emit("state", { dirty, text }),
+  {
+    immediate: true,
+  },
+);
 let disposed = false;
 onBeforeUnmount(() => (disposed = true));
 

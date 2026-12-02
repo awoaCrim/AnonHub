@@ -1,7 +1,6 @@
 import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
+import { parseSoul, soulOf } from "@yesimbot/contracts/role-cards";
 import { expect, it } from "vitest";
-
-import { parseSoul, soulOf } from "../web/src/lib/soul";
 
 it("shows a role card as one file and reads the edited file back into the same boxes", () => {
   const card = {

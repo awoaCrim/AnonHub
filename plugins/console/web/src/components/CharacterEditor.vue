@@ -2,27 +2,53 @@
   <BotFileWindow
     v-model:tab="tab"
     :open="open"
-    :title="identity.name"
+    :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
-    :text="{ persona: soul, memory: memory.text, agents, config: undefined }[tab]"
+    :text="{ persona: soul, memory: main ? memory.text : lessons, agents, config: undefined }[tab]"
     :error="error || state.error"
     :busy="busy || state.busy || state.loading"
-    :valid="!cardDirty || !!name.trim()"
+    :valid="!!preset || !cardDirty || !!name.trim()"
+    :creating="create"
     @close="emit('close')"
     @save="save"
     @reset="reset"
     @avatar="setPicture('reference', $event)"
   >
-    <template #avatar><BotAvatar class="rounded-full" style="--avatar-size: 28px" /></template>
+    <template v-if="!create" #avatar>
+      <BotAvatar v-if="main" class="rounded-full" style="--avatar-size: 28px" />
+      <SubBotAvatar v-else :name="bot!.name" :avatar="bot!.avatar" style="--avatar-size: 28px" />
+    </template>
+    <template v-if="bot && !main" #actions>
+      <Button variant="ghost" size="sm" class="rounded-full" :disabled="locked || busy || changed" @click="makeMain">设为主 Bot</Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="rounded-full text-destructive hover:text-destructive"
+        aria-label="删除 Bot"
+        title="删除 Bot"
+        :disabled="locked || busy"
+        @click="remove"
+        ><Trash2
+      /></Button>
+    </template>
     <textarea v-show="tab === 'persona'" v-model="soul" class="bot-file-text" spellcheck="false" aria-label="SOUL.md" :disabled="locked"></textarea>
-    <MemoryFile v-if="open" v-show="tab === 'memory'" ref="memoryFile" @state="memory = $event" />
+    <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" v-model:lessons="lessons" @state="memory = $event" />
+    <textarea
+      v-else-if="!create"
+      v-show="tab === 'memory'"
+      v-model="lessons"
+      class="bot-file-text"
+      maxlength="4000"
+      spellcheck="false"
+      aria-label="MEMORY.md"
+    ></textarea>
     <textarea v-show="tab === 'agents'" v-model="agents" class="bot-file-text" maxlength="8000" spellcheck="false" aria-label="AGENTS.md"></textarea>
-    <div v-show="tab === 'config'" class="grid min-h-0 gap-6 overflow-y-auto px-5 py-4">
-      <div v-if="roles.length > 1" class="field">
-        <span class="field-name">角色</span>
-        <PickerMenu field label="角色" :model-value="state.id" :options="roles" :disabled="locked || cardDirty" @update:model-value="pickRole" />
+    <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
+      <div v-if="create && state.snapshot?.presets.length" class="field">
+        <span class="field-name">模板</span>
+        <PickerMenu v-model="preset" field label="模板" :options="templates" :disabled="locked" />
       </div>
-      <div class="pair">
+      <div v-if="!preset" class="pair">
         <label class="field"><span class="field-name">名字</span><Input v-model="name" :maxlength="ROLE_CARD_NAME_MAX" :disabled="locked" /></label>
         <label class="field"
           ><span class="field-name">自称</span><Input v-model="nickname" :maxlength="ROLE_CARD_NAME_MAX" :placeholder="name" :disabled="locked"
@@ -45,21 +71,23 @@
 <script setup lang="ts">
 import {
   blankRoleCardText,
+  parseSoul,
   ROLE_CARD_NAME_MAX,
   ROLE_CARD_PICTURE_MAX_BYTES,
   ROLE_CARD_PICTURES,
+  soulOf,
   type RoleCardPictureKey,
 } from "@yesimbot/contracts/role-cards";
-import { GalleryAdd as ImagePlus } from "reicon-vue";
+import { GalleryAdd as ImagePlus, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import type { SubBotsSnapshot } from "../../../src/shared/agents";
+import type { BotFilesRequest, BotsSnapshot, BotView } from "../../../src/shared/agents";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
+import type { PickerOption } from "../lib/picker";
 import { addPluginInstance } from "../lib/plugin-actions";
 import { flattenPlugins, pluginError } from "../lib/plugin-config";
-import { parseSoul, soulOf } from "../lib/soul";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { injectBotIdentity } from "../shell/bot-identity";
@@ -68,69 +96,91 @@ import { cardPictureUrl, createRoleEditor } from "../state/role-editor";
 import BotFileWindow from "./BotFileWindow.vue";
 import MemoryFile from "./MemoryFile.vue";
 import PickerMenu from "./PickerMenu.vue";
+import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-export type MainBotFile = "persona" | "memory" | "agents" | "config";
+export type CharacterFile = "persona" | "memory" | "agents" | "config";
 
 /**
- * The main bot as its files, in the same window as the other bots (user, 2026-12-02; the roles follow Muse): SOUL.md is
- * its role card's text, MEMORY.md its memories, AGENTS.md how it works, which it rewrites itself too. 配置 holds the
- * card's names and pictures, and which card it is when there are more. Pictures and the choice apply at once, the rest
- * with 保存; without a card, 保存 makes one.
+ * A 普通 bot as its files, the main one and the others alike (user, 2026-12-02; the roles follow Muse): SOUL.md is its
+ * role card's text, AGENTS.md how it works, MEMORY.md what it learned, for the main bot with the instance's memories.
+ * 配置 holds the card's names and pictures. Pictures apply at once, the rest with 保存. Without `bot` it is the main bot
+ * that has no card yet, which 保存 makes; with `create` a new bot, blank or a copy of a built-in card.
  */
-const props = defineProps<{ open: boolean; file?: MainBotFile }>();
+const props = defineProps<{ open: boolean; bot?: BotView; create?: boolean; file?: CharacterFile }>();
 const emit = defineEmits<{ close: [] }>();
 const identity = injectBotIdentity();
 const plugins = useTopic<PluginsSnapshot>("plugins");
-const bots = useTopic<SubBotsSnapshot>("agents");
+const bots = useTopic<BotsSnapshot>("agents");
 const entry = computed(() => flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot-roleplay"));
 const view = createRoleEditor(),
   state = view.state;
-const tab = ref<MainBotFile>("persona"),
+const tab = ref<CharacterFile>("persona"),
   soul = ref(""),
   name = ref(""),
   nickname = ref(""),
   agents = ref(""),
+  lessons = ref(""),
+  preset = ref(""),
   memory = ref({ dirty: false, text: "" }),
   memoryFile = ref<InstanceType<typeof MemoryFile>>(),
   pictureInput = ref<HTMLInputElement>(),
   busy = ref(false),
   error = ref("");
+const main = computed(() => !props.create && (!props.bot || !!props.bot.main));
 const locked = computed(() => state.loading || !plugins.data?.writable || !!entry.value?.locked);
 /** The card in the editor; absent while the bot has none. */
-const card = computed(() => state.snapshot?.cards.find((item) => item.id === state.id));
+const card = computed(() => (props.create ? undefined : state.snapshot?.cards.find((item) => item.id === state.id)));
 const savedSoul = computed(() => soulOf(card.value ? state.saved : blankRoleCardText()));
-const savedName = computed(() => (card.value ? state.saved.name : identity.value.name));
-const namesDirty = computed(() => name.value !== savedName.value || nickname.value !== state.saved.nickname);
+const savedName = computed(() => (card.value ? state.saved.name : props.create ? "" : identity.value.name));
+const savedNickname = computed(() => (card.value ? state.saved.nickname : ""));
+const namesDirty = computed(() => name.value !== savedName.value || nickname.value !== savedNickname.value);
 const cardDirty = computed(() => soul.value !== savedSoul.value || namesDirty.value);
-const savedAgents = computed(() => bots.data?.instructions ?? "");
-const tabs = computed(() => [
-  { id: "persona" as const, label: "SOUL.md", note: "人设", dirty: soul.value !== savedSoul.value },
-  { id: "memory" as const, label: "MEMORY.md", note: "记忆", dirty: memory.value.dirty },
-  { id: "agents" as const, label: "AGENTS.md", note: "约定", dirty: agents.value !== savedAgents.value },
-  { id: "config" as const, label: "配置", dirty: namesDirty.value },
-]);
+const savedAgents = computed(() => (props.create ? "" : props.bot ? (props.bot.instructions ?? "") : (bots.data?.instructions ?? "")));
+const savedLessons = computed(() => props.bot?.lessons ?? "");
+const tabs = computed(() => {
+  const config = { id: "config" as const, label: "配置", dirty: !!preset.value || namesDirty.value };
+  if (preset.value) return [config];
+  return [
+    { id: "persona" as const, label: "SOUL.md", note: "人设", dirty: soul.value !== savedSoul.value },
+    ...(props.create
+      ? []
+      : [
+          {
+            id: "memory" as const,
+            label: "MEMORY.md",
+            note: main.value ? "记忆" : "经验",
+            dirty: lessons.value !== savedLessons.value || (main.value && memory.value.dirty),
+          },
+        ]),
+    { id: "agents" as const, label: "AGENTS.md", note: "约定", dirty: agents.value !== savedAgents.value },
+    config,
+  ];
+});
+const changed = computed(() => tabs.value.some((item) => item.dirty));
 const pictures = computed(
   () =>
     Object.fromEntries(ROLE_CARD_PICTURES.map(({ key }) => [key, card.value && cardPictureUrl(state.path, card.value, key)])) as Partial<
       Record<RoleCardPictureKey, string>
     >,
 );
-const roles = computed(() => {
-  const cards = (state.snapshot?.cards ?? []).filter((item) => !item.error).map((item) => ({ value: item.id, label: item.name }));
-  return [...cards, ...(state.snapshot?.presets ?? []).map((item, index) => ({ value: `preset:${item.id}`, label: item.name, note: "内置", divider: !index }))];
-});
+const templates = computed((): PickerOption[] => [
+  { value: "", label: "空白" },
+  ...(state.snapshot?.presets ?? []).map((item, index) => ({ value: item.id, label: item.name, divider: !index })),
+]);
 
 function resetCard() {
   soul.value = savedSoul.value;
   name.value = savedName.value;
-  nickname.value = state.saved.nickname;
+  nickname.value = savedNickname.value;
 }
 function reset() {
   error.value = state.error = "";
+  preset.value = "";
   resetCard();
   agents.value = savedAgents.value;
+  lessons.value = savedLessons.value;
   memoryFile.value?.reset();
 }
 /** Opening reads the card afresh; a path that is only known later is read then. */
@@ -139,10 +189,10 @@ watch(
   async ([open, path], [wasOpen]) => {
     if (!open) return;
     if (!wasOpen) {
-      tab.value = props.file ?? "persona";
+      tab.value = props.create ? "config" : (props.file ?? "persona");
       reset();
     }
-    if (path && (!wasOpen || path !== state.path) && (await view.load(path))) resetCard();
+    if (path && (!wasOpen || path !== state.path) && (await view.load(path, props.bot?.character))) resetCard();
   },
   { immediate: true },
 );
@@ -150,12 +200,15 @@ watch(
 watch(savedName, (now, before) => {
   if (name.value === before) name.value = now;
 });
-// AGENTS.md follows the bot's own rewrites until it is being edited here.
+// AGENTS.md and MEMORY.md follow the bot's own rewrites until they are being edited here.
 watch(savedAgents, (now, before) => {
   if (agents.value === before) agents.value = now;
 });
+watch(savedLessons, (now, before) => {
+  if (lessons.value === before) lessons.value = now;
+});
 
-/** Writes SOUL.md and the names into the card; without one, a first card is made and switched on. */
+/** Writes SOUL.md and the names into the card; without one it is made, from the chosen template, and roleplay switched on. */
 async function saveCard(): Promise<boolean> {
   const fields = { ...parseSoul(soul.value), name: name.value.trim(), nickname: nickname.value.trim() };
   if (!entry.value) {
@@ -167,25 +220,44 @@ async function saveCard(): Promise<boolean> {
       return false;
     }
   }
-  if (!card.value) view.create();
-  view.edit({ ...state.value, ...fields });
-  if (!(await view.save())) return false;
-  resetCard();
+  if (preset.value) {
+    if (!(await view.addPreset(preset.value))) return false;
+  } else {
+    if (!card.value) view.create();
+    view.edit({ ...state.value, ...fields });
+    if (!(await view.save())) return false;
+    if (!props.create) resetCard();
+  }
   return !entry.value || entry.value.enabled || (await view.setEnabled(true));
 }
 
 async function save() {
   if (busy.value) return;
+  const called = preset.value ? templates.value.find((item) => item.value === preset.value)!.label : name.value.trim();
+  if (cardDirty.value || preset.value) {
+    if ((bots.data?.items ?? []).some((item) => item.name === called && (!props.bot || item.character !== props.bot.character))) {
+      error.value = "已经有这个名字的 Bot。";
+      return;
+    }
+  }
   busy.value = true;
   error.value = "";
   try {
-    if (cardDirty.value && !(await saveCard())) return;
-    if (agents.value !== savedAgents.value) await api("/yesimbot/api/v1/agents/instructions", { text: agents.value });
-    if (memory.value.dirty && !(await memoryFile.value?.save())) {
+    const made = !card.value && (!!props.create || cardDirty.value);
+    if ((made || cardDirty.value) && !(await saveCard())) return;
+    // A card made here has no files yet: what the bot went by until now goes with it.
+    const character = props.bot?.character ?? (made ? state.id : undefined);
+    const files: BotFilesRequest = {
+      ...(character ? { character } : {}),
+      ...(agents.value !== savedAgents.value || (made && agents.value) ? { agents: agents.value } : {}),
+      ...(character && lessons.value !== savedLessons.value ? { lessons: lessons.value } : {}),
+    };
+    if (files.agents !== undefined || files.lessons !== undefined) await api("/yesimbot/api/v1/agents/files", files);
+    if (main.value && memory.value.dirty && !(await memoryFile.value?.save())) {
       tab.value = "memory";
       return;
     }
-    toast("已保存");
+    toast(props.create ? "已创建" : "已保存");
     emit("close");
   } catch {
     error.value = "没有保存，请重试。";
@@ -194,13 +266,19 @@ async function save() {
   }
 }
 
-async function pickRole(value: string) {
-  if (value === state.id) return;
-  const preset = value.startsWith("preset:");
-  if (preset && !(await view.addPreset(value.slice("preset:".length)))) return;
-  if (!(await view.switchCard(preset ? state.id : value))) return;
-  resetCard();
-  toast("已切换");
+/** Every conversation speaks as it from the next message on. */
+async function makeMain() {
+  const bot = props.bot!;
+  if (!(await confirmDialog({ title: `让「${bot.name}」当主 Bot？`, confirmLabel: "设为主 Bot" }))) return;
+  if (await view.switchCard(bot.character!)) toast("已设为主 Bot");
+}
+
+async function remove() {
+  const bot = props.bot!;
+  if (!(await confirmDialog({ title: `删除「${bot.name}」？`, confirmLabel: "删除", danger: true }))) return;
+  if (!(await view.remove(bot.character!))) return;
+  toast("已删除");
+  emit("close");
 }
 
 let picking: RoleCardPictureKey = "reference";

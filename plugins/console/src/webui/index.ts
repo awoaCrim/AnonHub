@@ -61,13 +61,13 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   installUsageRead(ctx, auth, topics);
   installDefaultHeartbeat(ctx, installChat(ctx, auth, topics).context);
   installTasks(ctx, auth, topics);
-  installAgents(ctx, auth, topics);
+  const agents = installAgents(ctx, auth, topics);
   installExtensions(ctx, auth);
   const { store, catalog, logSecrets } = installPlugins(ctx, auth, topics);
   installInstanceManagement(ctx, logSecrets);
   installSystem(ctx, auth, topics, catalog, logSecrets, options.features.tenant);
   installFiles(ctx, auth);
-  installCharacters(ctx, auth, store);
+  installCharacters(ctx, auth, store, agents.characterSaved);
   installToolCatalog(ctx, auth);
   installMemory(ctx, auth);
   installContacts(ctx, auth);

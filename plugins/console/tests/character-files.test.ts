@@ -10,7 +10,6 @@ import * as vue from "vue";
 import { api as realApi, ApiError } from "../web/src/lib/api";
 import * as summary from "../web/src/lib/document-summary";
 import * as pluginConfig from "../web/src/lib/plugin-config";
-import * as soul from "../web/src/lib/soul";
 import { cardPictureUrl, createRoleEditor } from "../web/src/state/role-editor";
 import { ui } from "./fixtures/ui";
 
@@ -106,79 +105,147 @@ interface EditorBindings {
   soul: vue.Ref<string>;
   name: vue.Ref<string>;
   agents: vue.Ref<string>;
+  lessons: vue.Ref<string>;
+  preset: vue.Ref<string>;
+  error: vue.Ref<string>;
   tabs: vue.ComputedRef<{ id: string; dirty: boolean }[]>;
-  roles: vue.ComputedRef<{ value: string }[]>;
   save(): Promise<void>;
+  makeMain(): Promise<void>;
+  remove(): Promise<void>;
 }
 
-function editor(active: string) {
-  const fields = { ...roleCards.blankRoleCardText("爱音"), identity: "高中生" };
-  let cards = active ? [{ id: active, name: fields.name, fields, pictures: {}, etag: "e" }] : [];
-  let current = active;
-  const request = vi.fn(async (path: string, body?: { fields?: typeof fields }) => {
-    if (body?.fields) {
-      current ||= "made";
-      cards = [{ id: current, name: body.fields.name, fields: structuredClone(body.fields), pictures: {}, etag: "e2" }];
+const AINO = { name: "爱音", character: "aino", main: true, duty: "高中生", persona: "", tools: [], instructions: "先查再改", lessons: "", updatedAt: 0 };
+const AOI = { name: "葵", character: "aoi", duty: "吉他手", persona: "", tools: [], instructions: "话少", lessons: "面板在 8080。", updatedAt: 0 };
+
+/** The editor over a library of 爱音 (the main bot) and 葵, or over an empty one. */
+function editor(props: { bot?: object; create?: boolean }, empty = false) {
+  const entry = (id: string, name: string, identity: string) => ({
+    id,
+    name,
+    fields: { ...roleCards.blankRoleCardText(name), identity },
+    pictures: {},
+    etag: "e",
+  });
+  let cards = empty ? [] : [entry("aino", "爱音", "高中生"), entry("aoi", "葵", "吉他手")];
+  let active = empty ? "" : "aino";
+  const request = vi.fn(async (path: string, body?: { id?: string; preset?: string; fields?: (typeof cards)[number]["fields"] }) => {
+    let selected = new URLSearchParams(path.split("?")[1] ?? "").get("id") ?? body?.id ?? active;
+    if (path.endsWith("/create")) {
+      selected = "made";
+      cards = [...cards, { ...entry("made", "模板角色", ""), ...(body!.fields ? { name: body!.fields.name, fields: structuredClone(body!.fields) } : {}) }];
+      active ||= "made";
     }
-    return structuredClone({ revision: "r", active: current, cards, ...(cards[0] ? { selected: cards[0] } : {}), presets: [] });
+    if (path.endsWith("/switch")) active = body!.id!;
+    if (path.endsWith("/remove")) cards = cards.filter((card) => card.id !== body!.id);
+    return structuredClone({
+      revision: "r",
+      active,
+      cards,
+      selected: cards.find((card) => card.id === selected),
+      presets: [{ id: "anon", name: "模板角色" }],
+    });
   });
   const view = createRoleEditor(request as unknown as typeof realApi);
   const api = vi.fn(async () => ({ ok: true }));
   const topics: Record<string, unknown> = {
     plugins: vue.reactive({ data: { revision: "r", writable: true, tree: [{ name: "yesimbot-roleplay", path: "role", enabled: true }] } }),
-    agents: vue.reactive({ data: { instructions: "先查再改" } }),
+    agents: vue.reactive({ data: { instructions: empty ? "先查再改" : "", items: empty ? [] : [AINO, AOI, { name: "运维" }] } }),
   };
   const h = setup<EditorBindings>(
-    "MainBotEditor.vue",
+    "CharacterEditor.vue",
     {
       vue: { ...vue, onBeforeUnmount() {} },
       "@yesimbot/contracts/role-cards": roleCards,
       "../lib/api": { api },
       "../lib/dialog": { confirmDialog: vi.fn(async () => true) },
       "../lib/plugin-config": pluginConfig,
-      "../lib/soul": soul,
       "../lib/toast": { toast() {} },
       "../lib/use-topic": { useTopic: (name: string) => topics[name] },
       "../shell/bot-identity": { injectBotIdentity: () => vue.ref({ name: "AnonHub" }) },
       "../state/role-editor": { createRoleEditor: () => view, cardPictureUrl },
     },
-    { open: true },
+    { open: true, ...props },
   );
-  return { ...h, request, api, view };
+  const writes = () => request.mock.calls.filter(([, body]) => body).map(([path, body]) => ({ ...body, path: path.split("/").at(-1) }));
+  return { ...h, writes, api, view };
 }
 
+const FILES = "/yesimbot/api/v1/agents/files";
 const dirty = (h: ReturnType<typeof editor>) => h.state.tabs.value.filter((tab) => tab.dirty).map((tab) => tab.id);
 
 it("opens the main bot's card and AGENTS.md as files and writes only what changed", async () => {
-  const h = editor("aino");
+  const h = editor({ bot: AINO });
   await vi.waitFor(() => expect(h.state.soul.value).toContain("高中生"));
   expect(h.state.agents.value).toBe("先查再改");
   expect(dirty(h)).toEqual([]);
   h.state.agents.value = "先备份再改";
   expect(dirty(h)).toEqual(["agents"]);
   await h.state.save();
-  expect(h.api).toHaveBeenCalledWith("/yesimbot/api/v1/agents/instructions", { text: "先备份再改" });
-  expect(h.request.mock.calls.filter(([, body]) => body)).toEqual([]);
+  expect(h.api.mock.calls).toEqual([[FILES, { character: "aino", agents: "先备份再改" }]]);
+  expect(h.writes()).toEqual([]);
   h.state.soul.value = h.state.soul.value.replace("高中生", "大学生");
   await h.state.save();
-  const [path, body] = h.request.mock.calls.filter(([, value]) => value)[0]!;
-  expect(path).toBe("/yesimbot/api/v1/characters/save");
-  expect(body!.fields).toMatchObject({ name: "爱音", identity: "大学生" });
+  expect(h.writes()).toMatchObject([{ path: "save", id: "aino", fields: { name: "爱音", identity: "大学生" } }]);
   expect(h.emit).toHaveBeenCalledWith("close");
   h.dispose();
 });
 
-it("makes the first card from SOUL.md when the bot has none", async () => {
-  const h = editor("");
+it("makes the first card from SOUL.md when the bot has none, and takes its AGENTS.md along", async () => {
+  const h = editor({}, true);
   await vi.waitFor(() => expect(h.view.state.snapshot).toBeTruthy());
   await vi.waitFor(() => expect(h.view.state.loading).toBe(false));
   expect(h.state.name.value).toBe("AnonHub");
+  expect(h.state.agents.value).toBe("先查再改");
   expect(dirty(h)).toEqual([]);
   h.state.soul.value = "# 身份\n新角色";
   await h.state.save();
-  const [path, body] = h.request.mock.calls.filter(([, value]) => value)[0]!;
-  expect(path).toBe("/yesimbot/api/v1/characters/create");
-  expect(body!.fields).toMatchObject({ name: "AnonHub", identity: "新角色" });
+  expect(h.writes()).toMatchObject([{ path: "create", fields: { name: "AnonHub", identity: "新角色" } }]);
+  expect(h.api.mock.calls).toEqual([[FILES, { character: "made", agents: "先查再改" }]]);
   expect(h.emit).toHaveBeenCalledWith("close");
   h.dispose();
+});
+
+// User, 2026-12-02: a 普通 bot has the main bot's fields and can be made the main bot.
+it("edits another 普通 bot's files, makes it the main bot and removes it", async () => {
+  const h = editor({ bot: AOI });
+  await vi.waitFor(() => expect(h.state.soul.value).toContain("吉他手"));
+  expect([h.state.agents.value, h.state.lessons.value]).toEqual(["话少", "面板在 8080。"]);
+  h.state.lessons.value = "面板在 9090。";
+  expect(dirty(h)).toEqual(["memory"]);
+  await h.state.save();
+  expect(h.api.mock.calls).toEqual([[FILES, { character: "aoi", lessons: "面板在 9090。" }]]);
+  h.state.name.value = "爱音";
+  await h.state.save();
+  expect(h.state.error.value).toBe("已经有这个名字的 Bot。");
+  await h.state.makeMain();
+  await h.state.remove();
+  expect(h.writes()).toMatchObject([
+    { path: "switch", id: "aoi" },
+    { path: "remove", id: "aoi" },
+  ]);
+  h.dispose();
+});
+
+it("makes a new 普通 bot, blank or from a template", async () => {
+  const h = editor({ create: true });
+  await vi.waitFor(() => expect(h.view.state.loading).toBe(false));
+  expect([h.state.name.value, dirty(h), h.state.tabs.value.map((tab) => tab.id)]).toEqual(["", [], ["persona", "agents", "config"]]);
+  h.state.name.value = "运维";
+  await h.state.save();
+  expect(h.state.error.value).toBe("已经有这个名字的 Bot。");
+  h.state.name.value = "小编";
+  h.state.soul.value = "# 身份\n编辑";
+  h.state.agents.value = "先列提纲";
+  await h.state.save();
+  expect(h.writes()).toMatchObject([{ path: "create", fields: { name: "小编", identity: "编辑" } }]);
+  expect(h.api.mock.calls).toEqual([[FILES, { character: "made", agents: "先列提纲" }]]);
+  h.dispose();
+  const other = editor({ create: true });
+  await vi.waitFor(() => expect(other.view.state.loading).toBe(false));
+  other.state.preset.value = "anon";
+  expect(other.state.tabs.value.map((tab) => tab.id)).toEqual(["config"]);
+  await other.state.save();
+  expect(other.writes()).toMatchObject([{ path: "create", preset: "anon" }]);
+  expect(other.emit).toHaveBeenCalledWith("close");
+  other.dispose();
 });

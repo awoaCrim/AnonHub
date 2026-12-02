@@ -7,7 +7,7 @@ type Field = { hidden?: boolean };
 
 describe("roleplay configuration", () => {
   it("needs nothing: an empty config is valid", () => {
-    expect(parseConfig(moduleConfig, {})).toEqual({ characterCards: [] });
+    expect(parseConfig(moduleConfig, {})).toEqual({});
   });
 
   it("retains the default card and unknown keys", () => {

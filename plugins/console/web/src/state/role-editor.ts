@@ -13,7 +13,7 @@ export function cardError(error: unknown) {
       card_changed: "这张角色卡已被修改。当前输入仍保留在页面中；关闭后会读取最新内容，再打开修改。",
       invalid_card: "角色卡文件读不了。",
       card_not_found: "角色卡已不在列表中，请刷新页面。",
-      active_card: "这是全平台默认角色，先把默认换成别的角色再删除。",
+      active_card: "这是主 Bot，先让别的 Bot 当主 Bot 再删除。",
       too_many_cards: "最多可保存 100 张角色卡。",
       invalid_picture: "图片要 PNG、JPEG 或 WebP，5 MB 以内。",
       card_apply_failed: error.restored ? "应用失败，已恢复原来的角色卡和设置。" : "应用失败，请刷新页面并检查角色卡。",

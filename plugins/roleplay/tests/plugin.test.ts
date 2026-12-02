@@ -7,6 +7,7 @@ import { readRoleCard } from "@yesimbot/character-cards";
 import { blankRoleCardText, ROLE_SETTINGS, type RoleCardPictureKey, type RoleCardText } from "@yesimbot/contracts/role-cards";
 import { contentHash, parseConfig } from "@yesimbot/foundation";
 import { asSchema } from "ai";
+import type { CharacterBots } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Agents } from "../../../core/src/agents/index.js";
@@ -82,9 +83,11 @@ function fakeCore(root: string, assets: Record<string, Uint8Array> = {}) {
       .get(channelId)!;
   let reader: { scheme: string; setup: (resources: object, uri: URL) => Promise<unknown> } | undefined;
   const use = vi.fn(() => () => {});
+  const useCharacters = vi.fn((_characters: CharacterBots) => () => {});
   const ctx = {
     baseDir: root,
     yesimbot: {
+      tasks: { useCharacters },
       agent: { use },
       resource: {
         get: vi.fn(async (scope: { channelId: string }) => resourcesOf(scope.channelId)),
@@ -95,6 +98,7 @@ function fakeCore(root: string, assets: Record<string, Uint8Array> = {}) {
   return {
     ctx,
     use,
+    useCharacters,
     reader: () => reader,
     open: (channelId: string, uri = "role://self/appearance") => reader!.setup(resourcesOf(channelId), new URL(uri)),
   };
@@ -114,6 +118,7 @@ describe("RoleplayPlugin", () => {
     const registered: RoleplayPlugin[] = [];
     const disposed = vi.fn();
     const core = {
+      tasks: { useCharacters: () => () => {} },
       resource: { get: async () => ({}), use: () => () => {} },
       agent: {
         use: (plugin: RoleplayPlugin) => {
@@ -151,7 +156,10 @@ describe("RoleplayPlugin", () => {
       reminder: "REMINDER_SENTINEL",
     });
     const agents = new Agents();
-    const ctx = { baseDir: root, yesimbot: { resource: { get: async () => ({}), use: () => () => {} }, agent: agents } } as unknown as TestHost;
+    const ctx = {
+      baseDir: root,
+      yesimbot: { tasks: { useCharacters: () => () => {} }, resource: { get: async () => ({}), use: () => () => {} }, agent: agents },
+    } as unknown as TestHost;
     const plugin = new RoleplayPlugin(ctx, { characterCard: "athena" });
     await plugin.start();
     const scope = direct("user");
@@ -208,10 +216,37 @@ describe("RoleplayPlugin", () => {
     const broken = await writeCard(root, "athena");
     await writeFile(join(broken, "card.json"), "{");
     const { ctx, use } = fakeCore(root);
-    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena", characterCards: ["athena"] });
+    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena" });
     await plugin.start();
     expect(use).not.toHaveBeenCalled();
     expect(plugin.resolve()).toBeUndefined();
+    await plugin.stop();
+  });
+
+  // User, 2026-12-02: every card is a 普通 bot; the configured one is the main bot.
+  it("hands Core every card as a bot, makes and rewrites them from a SOUL.md, and rereads the main one when it was saved", async () => {
+    const root = await stateDir();
+    await writeCard(root, "rin", { name: "凛", identity: "**高中生**\n吉他手" });
+    await writeCard(root, "aoi", { name: "葵" });
+    const core = fakeCore(root);
+    const plugin = new RoleplayPlugin(core.ctx, { characterCard: "rin" });
+    await plugin.start();
+    const characters = core.useCharacters.mock.calls.at(-1)![0];
+    expect(characters.main).toBe("rin");
+    expect(await characters.list()).toMatchObject([
+      { id: "aoi", name: "葵", about: "" },
+      { id: "rin", name: "凛", about: "高中生" },
+    ]);
+    const made = await characters.create("小编", "# 身份\n编辑\n\n# 性格\n细致");
+    expect((await readRoleCard(root, made.id)).card).toMatchObject({ name: "小编", identity: "编辑", personality: "细致" });
+    await characters.write("rin", "# 身份\n大学生");
+    expect((await readRoleCard(root, "rin")).card).toMatchObject({ name: "凛", identity: "大学生" });
+    const before = core.use.mock.calls.length;
+    await characters.saved(made.id);
+    expect(core.use).toHaveBeenCalledTimes(before);
+    await characters.saved("rin");
+    expect(core.use).toHaveBeenCalledTimes(before + 1);
+    expect(plugin.resolve()?.characterDefinition).toContain("大学生");
     await plugin.stop();
   });
 
@@ -303,7 +338,10 @@ describe("RoleplayPlugin", () => {
     await writeCard(root, "athena");
     const dispose = vi.fn();
     const use = vi.fn(() => dispose);
-    const ctx = { baseDir: root, yesimbot: { resource: { get: async () => ({}), use: () => () => {} }, agent: { use } } } as unknown as TestHost;
+    const ctx = {
+      baseDir: root,
+      yesimbot: { tasks: { useCharacters: () => () => {} }, resource: { get: async () => ({}), use: () => () => {} }, agent: { use } },
+    } as unknown as TestHost;
     const plugin = new RoleplayPlugin(ctx, { characterCard: "athena" });
     const loading = plugin.start();
     await plugin.stop();

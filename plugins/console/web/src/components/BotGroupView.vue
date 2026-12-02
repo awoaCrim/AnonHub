@@ -39,7 +39,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 
-import type { BotGroup, BotGroupMessage, BotGroupMessages, SubBot } from "../../../src/shared/agents";
+import type { BotGroup, BotGroupMessage, BotGroupMessages, BotView } from "../../../src/shared/agents";
 import { api } from "../lib/api";
 import { formatTime } from "../lib/format";
 import BotAvatar from "../shell/BotAvatar.vue";
@@ -51,7 +51,7 @@ import { Alert } from "./ui/alert";
  * A group of 子 bot, read only (user, 2026-12-02): what the main bot handed its members and what they reported, in
  * order. Nobody speaks here; `revision` changes whenever the bots' work did, and the messages are read again.
  */
-const props = defineProps<{ group: BotGroup; botName: string; bots: Record<string, SubBot | undefined>; revision: unknown }>();
+const props = defineProps<{ group: BotGroup; botName: string; bots: Record<string, BotView | undefined>; revision: unknown }>();
 const emit = defineEmits<{ "edit-bot": [name: string] }>();
 const STATUS: Record<string, string> = { failed: "没有完成", waiting: "等你处理", cancelled: "已取消", unknown: "结果未确认" };
 const messages = ref<BotGroupMessage[]>();

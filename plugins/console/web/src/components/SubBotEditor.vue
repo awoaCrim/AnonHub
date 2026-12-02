@@ -3,7 +3,7 @@
     v-if="draft"
     v-model:tab="tab"
     :open="open"
-    :title="bot ? bot.name : '新建 Bot'"
+    :title="bot ? bot.name : '新建子 Bot'"
     :tabs="tabs"
     :text="tab === 'config' ? undefined : draft[tab]"
     :error="error"
@@ -16,7 +16,22 @@
     @avatar="setAvatar"
   >
     <template v-if="bot" #avatar><SubBotAvatar :name="draft.name" :avatar="avatar" style="--avatar-size: 28px" /></template>
-    <div v-show="tab === 'config'" class="grid min-h-0 gap-6 overflow-y-auto px-5 py-4">
+    <template v-if="bot" #actions>
+      <Button v-if="avatar" variant="ghost" size="icon-sm" class="rounded-full" aria-label="移除头像" title="移除头像" :disabled="busy" @click="setAvatar(null)"
+        ><GalleryRemove
+      /></Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="rounded-full text-destructive hover:text-destructive"
+        aria-label="删除 Bot"
+        title="删除 Bot"
+        :disabled="busy"
+        @click="remove"
+        ><Trash2
+      /></Button>
+    </template>
+    <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
       <div class="field">
         <span class="field-name">电脑</span>
@@ -34,10 +49,6 @@
           <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{ tool }}</ToggleGroupItem>
         </ToggleGroup>
       </div>
-      <div v-if="bot" class="flex items-center gap-2">
-        <Button v-if="avatar" type="button" variant="outline" size="sm" :disabled="busy" @click="setAvatar(null)">移除头像</Button>
-        <Button variant="ghost" size="sm" class="text-destructive" :disabled="busy" @click="remove">删除</Button>
-      </div>
     </div>
     <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="SOUL.md"></textarea>
     <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" maxlength="500" spellcheck="false" aria-label="AGENTS.md"></textarea>
@@ -47,9 +58,10 @@
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
+import { Trash2, GalleryRemove } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
-import type { SubBot, SubBotRequest } from "../../../src/shared/agents";
+import type { BotView, SubBotRequest } from "../../../src/shared/agents";
 import { api, ApiError } from "../lib/api";
 import { isComputerDevice } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
@@ -67,16 +79,17 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
  * is responsible for, MEMORY.md what its tasks learned, which it rewrites itself. 配置 holds what is no text: the
  * computer and the tools. Nothing is written until 保存; without `bot` it makes a new one.
  */
-const props = defineProps<{ open: boolean; bot?: SubBot; names: string[]; tools: string[]; computers: DeviceView[]; file?: Tab }>();
+const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; computers: DeviceView[]; file?: Tab }>();
 const emit = defineEmits<{ close: [] }>();
 type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
   task_agent_config_required: "要写明 AGENTS.md，并至少选一个工具。",
+  task_agent_name_taken: "已经有这个名字的 Bot。",
   task_agent_limit: "Bot 已经太多了。",
   task_agent_computer_unknown: "这台电脑已经不在了，请重新选择。",
 };
 const tab = ref<Tab>("persona");
-const draft = ref<SubBot>();
+const draft = ref<BotView>();
 const avatar = ref<string>();
 const busy = ref(false),
   error = ref("");
@@ -181,7 +194,7 @@ async function setAvatar(picture: File | null) {
   }
   busy.value = true;
   try {
-    const result = await api<SubBot>(`/yesimbot/api/v1/agents/avatar?name=${encodeURIComponent(bot.name)}${picture ? "" : "&remove=1"}`, undefined, {
+    const result = await api<BotView>(`/yesimbot/api/v1/agents/avatar?name=${encodeURIComponent(bot.name)}${picture ? "" : "&remove=1"}`, undefined, {
       rawBody: picture ?? new Blob([]),
     });
     avatar.value = result.avatar;

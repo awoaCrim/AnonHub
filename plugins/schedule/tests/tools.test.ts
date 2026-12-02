@@ -55,7 +55,7 @@ describe("schedule agent tools", () => {
     const store = createStoreDouble();
     store.create.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent" }));
     store.update.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent" }));
-    const agents = { get: vi.fn(async (name: string) => (name === "运维" ? {} : undefined)) };
+    const agents = vi.fn(async (name: string) => (name === "运维" ? {} : undefined));
     const [create, , update] = createScheduleTools(scope, store as unknown as ScheduleStore, undefined, agents);
     const input = { title: "巡检", prompt: "看节点", cron: "0 9 * * *" };
     expect(await execute(create!, { ...input, agent: "没有的" })).toMatchObject({ ok: false, error: { code: "schedule_agent_invalid" }, changed: false });

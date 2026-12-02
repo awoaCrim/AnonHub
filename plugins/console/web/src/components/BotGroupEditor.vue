@@ -37,7 +37,7 @@
 import { Trash2 } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
-import type { BotGroup, BotGroupRequest, SubBot } from "../../../src/shared/agents";
+import type { BotGroup, BotGroupRequest, BotView } from "../../../src/shared/agents";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { toast } from "../lib/toast";
@@ -47,15 +47,15 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "./ui/input";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
-/** A group's name and which 子 bot are in it; without `group` it makes a new one. */
-const props = defineProps<{ open: boolean; group?: BotGroup; bots: SubBot[] }>();
+/** A group's name and which bots are in it; without `group` it makes a new one. */
+const props = defineProps<{ open: boolean; group?: BotGroup; bots: BotView[] }>();
 const emit = defineEmits<{ close: []; created: [id: string]; removed: [] }>();
 const title = ref(""),
   members = ref<string[]>([]),
   busy = ref(false),
   error = ref("");
-/** A member whose 子 bot was removed stays listed, so it can be taken out. */
-const choices = computed(() => [...new Set([...props.bots.map((bot) => bot.name), ...(props.group?.members ?? [])])]);
+/** The main bot is in every group. A member whose bot was removed stays listed, so it can be taken out. */
+const choices = computed(() => [...new Set([...props.bots.filter((bot) => !bot.main).map((bot) => bot.name), ...(props.group?.members ?? [])])]);
 watch(
   () => props.open,
   (open) => {
