@@ -31,7 +31,7 @@ it("refuses a delegation that carries a whole HTML document and says how to rend
       "请渲染下面的早报，宽度 1000：\n<!DOCTYPE html>\n<html><head><style>body{margin:0}</style></head><body>早报</body></html>",
       '渲染：<html lang="zh-CN"><body><h1>早报</h1></body></html>',
     ].entries())
-      refused.push(await create.execute({ kind: "content", timeLimitMinutes: 30, instruction }, execution(`html-${index}`)));
+      refused.push(await create.execute({ agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction }, execution(`html-${index}`)));
     expect(refused).toEqual([
       expect.objectContaining({ ok: false, executionStatus: "not_started", error: expect.objectContaining({ code: "task_instruction_html" }) }),
       expect.objectContaining({ ok: false, executionStatus: "not_started", error: expect.objectContaining({ code: "task_instruction_html" }) }),
@@ -41,7 +41,7 @@ it("refuses a delegation that carries a whole HTML document and says how to rend
     expect(prepare).not.toHaveBeenCalled();
     // A file path, a tool name or a single tag is not a document.
     const created = await create.execute(
-      { kind: "content", timeLimitMinutes: 30, instruction: "用 render_html 渲染工作目录里的 briefing.html，标题保留 <h1>" },
+      { agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "用 render_html 渲染工作目录里的 briefing.html，标题保留 <h1>" },
       execution("path"),
     );
     expect(created).toMatchObject({ kind: "content", instruction: "用 render_html 渲染工作目录里的 briefing.html，标题保留 <h1>" });

@@ -26,7 +26,14 @@ export interface TaskRecord {
   channel: string;
   session: string;
   kind: TaskKind;
+  /** The 职能 it was delegated to (`TaskAgent.name`); absent on schedule runs and on records from before 职能. */
+  agent?: string;
   instruction: string;
+  /**
+   * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
+   * done since; cleared once that run ends.
+   */
+  followUp?: string;
   /** Pinned canonical model reference. Absent on records created before model selection existed. */
   modelRef?: string;
   /**
@@ -87,6 +94,8 @@ export class TaskStore {
       for (const row of rows) {
         if (row.modelRef !== undefined && (typeof row.modelRef !== "string" || !row.modelRef || row.modelRef.length > 512))
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "modelRef" });
+        if (row.agent !== undefined && typeof row.agent !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "agent" });
+        if (row.followUp !== undefined && typeof row.followUp !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "followUp" });
         if (row.source !== undefined && !isTaskSource(row.source)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "source" });
         if (
           row.continues !== undefined &&
@@ -163,7 +172,7 @@ export class TaskStore {
   }
   async create(
     input: Pick<TaskRecord, "key" | "channel" | "session" | "kind" | "instruction"> &
-      Pick<Partial<TaskRecord>, "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after">,
+      Pick<Partial<TaskRecord>, "agent" | "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after">,
   ): Promise<{ record: TaskRecord; created: boolean }> {
     await this.load();
     return this.mutate((rows) => {

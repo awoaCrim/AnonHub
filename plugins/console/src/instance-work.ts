@@ -128,7 +128,7 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory, schedulesP
   const writes = [
     tool(
       "instance_task_control",
-      "管理本实例任一会话的后台任务：cancel 取消（已经发生的外部操作不会撤销）；update 把补充说明交给它（instruction）；resolve_handoff 在用户说已完成人工处理后继续（handoffId 取自 instance_tasks，instruction 可写处理说明）。先用 instance_tasks 看清是哪个任务。",
+      "管理本实例任一会话的后台任务：cancel 取消（已经发生的外部操作不会撤销）；update 把补充或后续要求交给它（instruction），已经结束的会带着之前的完整经过接着做；resolve_handoff 在用户说已完成人工处理后继续（handoffId 取自 instance_tasks，instruction 可写处理说明）。先用 instance_tasks 看清是哪个任务。",
       true,
       {
         id: z.string().max(36),

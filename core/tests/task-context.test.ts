@@ -122,11 +122,14 @@ it("passes delegated context as current-turn authorization carriers while the mo
   await manager.start();
   try {
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
-    const created = await create.execute({ kind: "computer", timeLimitMinutes: 30, instruction: "Only render provided HTML" }, {
-      turnId: "turn",
-      toolCallId: "delegate",
-      messages: [parentMessage()],
-    } as never);
+    const created = await create.execute(
+      { agent: "电脑", duty: "电脑上的工作", kind: "computer", timeLimitMinutes: 30, instruction: "Only render provided HTML" },
+      {
+        turnId: "turn",
+        toolCallId: "delegate",
+        messages: [parentMessage()],
+      } as never,
+    );
     await vi.waitFor(async () => expect((await manager.store.get(created.id))?.notification).toBe("delivered"));
     expect((await manager.store.get(created.id))?.source).toMatchObject({ actorIds: ["owner"], messageIds: ["native-id"] });
     expect(execute).toHaveBeenCalledTimes(1);
@@ -134,11 +137,14 @@ it("passes delegated context as current-turn authorization carriers while the mo
     expect(prompts.join("\n")).toContain("asset://" + attachmentId);
     expect(prompts.join("\n")).not.toMatch(/PARENT_CHAT_INSTRUCTION|PARENT_QUOTE_INSTRUCTION/);
 
-    const eventTask = await create.execute({ kind: "computer", timeLimitMinutes: 30, instruction: "Only render second HTML" }, {
-      turnId: "event-turn",
-      toolCallId: "delegate",
-      messages: [parentEvent()],
-    } as never);
+    const eventTask = await create.execute(
+      { agent: "电脑二", duty: "电脑上的工作", kind: "computer", timeLimitMinutes: 30, instruction: "Only render second HTML" },
+      {
+        turnId: "event-turn",
+        toolCallId: "delegate",
+        messages: [parentEvent()],
+      } as never,
+    );
     await vi.waitFor(async () => expect((await manager.store.get(eventTask.id))?.notification).toBe("delivered"));
     expect((await manager.store.get(eventTask.id))?.source).toBeUndefined();
     expect(prompts.join("\n")).toContain("Only render second HTML");
@@ -344,7 +350,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
       { role: "tool", content: [{ type: "tool-result", toolCallId: "w1", toolName: "writeFile", output: { type: "json", value: { ok: true } } }] },
     ];
     await plugin.prepareStep!(parent as never, { turnId: "turn", stepNumber: 0 } as never);
-    const created = await create.execute({ kind: "content", timeLimitMinutes: 30, instruction: "Render report.html" }, {
+    const created = await create.execute({ agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "Render report.html" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
@@ -359,7 +365,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
     expect(first).not.toContain("PARENT_CHAT_INSTRUCTION");
 
     // A task created in a later turn does not inherit an earlier request.
-    const later = await create.execute({ kind: "content", timeLimitMinutes: 30, instruction: "Second task" }, {
+    const later = await create.execute({ agent: "资料二", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "Second task" }, {
       turnId: "later",
       toolCallId: "delegate",
       messages: [],

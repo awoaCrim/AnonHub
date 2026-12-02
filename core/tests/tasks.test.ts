@@ -339,7 +339,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
       row.pauseReason = "context_budget";
     });
     // In the turn that received its result, a new task carries on its work.
-    const next = (await create.execute({ kind: "content", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
+    const next = (await create.execute({ agent: "接续", duty: "接着做剩余步骤", kind: "content", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
       turnId: "result-1",
       toolCallId: "c",
       messages: [resultOf(paused.id)],
@@ -347,7 +347,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     expect(next.continues).toEqual({ taskId: paused.id, depth: 1 });
     expect((await manager.store.get(paused.id))?.continuedBy).toBe(next.id);
     // A user's own request starts a new chain.
-    const fresh = (await create.execute({ kind: "content", timeLimitMinutes: 30, instruction: "新的请求" }, {
+    const fresh = (await create.execute({ agent: "新请求", duty: "处理新的请求", kind: "content", timeLimitMinutes: 30, instruction: "新的请求" }, {
       turnId: "user",
       toolCallId: "c",
       messages: [],
@@ -356,14 +356,14 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     // A chain longer than the limit stops and reports instead of looping.
     let previous = next;
     for (let depth = 2; depth <= MAX_TASK_CONTINUATIONS; depth++) {
-      previous = (await create.execute({ kind: "content", timeLimitMinutes: 30, instruction: `续做 ${depth}` }, {
+      previous = (await create.execute({ agent: `续做 ${depth}`, duty: "续做", kind: "content", timeLimitMinutes: 30, instruction: `续做 ${depth}` }, {
         turnId: `result-${depth}`,
         toolCallId: "c",
         messages: [resultOf(previous.id)],
       } as never)) as TaskRecord;
       expect(previous.continues?.depth).toBe(depth);
     }
-    const refused = (await create.execute({ kind: "content", timeLimitMinutes: 30, instruction: "再续做" }, {
+    const refused = (await create.execute({ agent: "再续做", duty: "续做", kind: "content", timeLimitMinutes: 30, instruction: "再续做" }, {
       turnId: "result-last",
       toolCallId: "c",
       messages: [resultOf(previous.id)],

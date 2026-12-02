@@ -241,7 +241,13 @@ it("updates its own configuration through a real web-origin service task, and of
       } else if (!requested) {
         requested = true;
         name = "task_create";
-        input = { kind: "service", timeLimitMinutes: 30, instruction: "将本实例定时任务插件 title 改为 after，保留原秘密和其他字段，检查实际回执。" };
+        input = {
+          agent: "服务",
+          duty: "服务上的操作",
+          kind: "service",
+          timeLimitMinutes: 30,
+          instruction: "将本实例定时任务插件 title 改为 after，保留原秘密和其他字段，检查实际回执。",
+        };
       }
       return {
         stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
@@ -370,7 +376,13 @@ it("delegates from web chat and returns the worker result", async () => {
         created = true;
         step = {
           name: "task_create",
-          input: { kind: "computer", timeLimitMinutes: 30, instruction: "Perform the isolated test operation and verify its result." },
+          input: {
+            agent: "电脑",
+            duty: "电脑上的工作",
+            kind: "computer",
+            timeLimitMinutes: 30,
+            instruction: "Perform the isolated test operation and verify its result.",
+          },
         };
       }
       const parts: LanguageModelV3StreamPart[] = [{ type: "stream-start", warnings: [] }];

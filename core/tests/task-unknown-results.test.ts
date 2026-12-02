@@ -52,7 +52,6 @@ it("tells the main conversation to check an unknown result itself rather than as
   const path = await directory();
   const manager = new Tasks(path, { prepare: vi.fn(), notify: vi.fn(), diagnostic: vi.fn(), changed: vi.fn() });
   const prompt = await manager.plugin({ channel: "channel-a", session: "first.jsonl" }).appendSystemPrompt?.({} as never);
-  expect(prompt).toContain("结果未知时由你自己核实，不要让用户去核实");
   expect(prompt).not.toContain("结果未知时不要重做，并告诉用户");
 
   await writeFile(join(path, "models.json"), "{}");

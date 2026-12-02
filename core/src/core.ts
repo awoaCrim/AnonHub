@@ -44,6 +44,10 @@ const SCHEDULE_HISTORY_MESSAGES = 60;
 
 const log = logger("yesimbot.core");
 
+/** What a background run asks the user to do by hand is checked before it is passed on: most of it the bot can do. */
+const HANDOFF_CHECK =
+  "带 handoff 的是后台想请对方亲自做的事，转达前先核对它是不是委派的那件事、是不是真的只有对方能做（登录、验证码、扫码、实体操作、只有对方知道的信息）；你或新的后台任务能做的（打开开关或面板选项、查日志、装软件、改配置、换下载源）就自己接着做或委派，不转给对方。";
+
 export interface ConversationArchiveRequest {
   readonly channel: string;
   readonly session: string;
@@ -324,7 +328,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: "超过一天没有处理，任务会自动结束" } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的，用 task_create 委派，写清已完成的内容、剩余步骤和约束（比如只查看不改动），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。只有需要用户本人操作、缺少只有用户能提供的信息或需要新的授权时，才请用户处理。带 handoff 的结果是后台任务想请用户做的事，转达前先核对：它是不是委派的那件事，是不是真的只有用户能做（登录、验证码、扫码、实体操作、只有用户知道的信息）。你或新的后台任务能做的（打开开关或面板选项、查日志、装软件、改配置、换下载源），就用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销），自己接着做或重新委派，不要转给用户。`,
+            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: "超过一天没有处理，任务会自动结束" } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让这个任务带着之前的完整经过接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -418,7 +422,7 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord) {
     text:
       `${title}刚在后台按计划执行完，认为有件事值得告诉对方（这不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: "超过一天没有处理，任务会自动结束" } : {}) })}。` +
       "以你的身份，接着当前对话自然地告诉对方：先说结论，通常一条短消息，更多细节等对方追问；不提后台任务和检查过程，不写成检查报告。区分已核实的事实和不确定的信息。" +
-      "对话里已经告诉过对方的就不再重复，直接用 finish 结束。带 handoff 的是需要对方亲自做的事：先核对它是不是真的只有对方能做（登录、验证码、扫码、实体操作、只有对方知道的信息），你或新的后台任务能做的就自己接着做或委派，不转给对方。",
+      `对话里已经告诉过对方的就不再重复，直接用 finish 结束。${HANDOFF_CHECK}`,
     historyNote: `${title}在后台执行后交给你转告的结果：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
   };
 }

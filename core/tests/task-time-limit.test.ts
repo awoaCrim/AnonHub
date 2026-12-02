@@ -50,18 +50,20 @@ it("needs a time limit for every delegation, within its bounds", async () => {
   try {
     const create = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     expect(((await asSchema(create.inputSchema).jsonSchema) as { required: string[] }).required).toContain("timeLimitMinutes");
-    expect(await create.execute({ kind: "content", instruction: "整理资料" }, execution("none"))).toMatchObject({
+    expect(await create.execute({ agent: "资料", duty: "整理资料", kind: "content", instruction: "整理资料" }, execution("none"))).toMatchObject({
       ok: false,
       executionStatus: "not_started",
       error: { code: "task_time_limit_required" },
     });
     for (const [index, timeLimitMinutes] of [3, 12.5, 481, "30"].entries())
-      expect(await create.execute({ kind: "content", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`))).toMatchObject({
+      expect(
+        await create.execute({ agent: "资料", duty: "整理资料", kind: "content", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`)),
+      ).toMatchObject({
         ok: false,
         error: { code: "task_time_limit_invalid" },
       });
     expect(await manager.store.list()).toEqual([]);
-    const created = await create.execute({ kind: "content", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
+    const created = await create.execute({ agent: "资料", duty: "整理资料", kind: "content", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
     expect(created).toMatchObject({ kind: "content", timeLimitMinutes: 45 });
     expect(await manager.store.get((created as TaskRecord).id)).toMatchObject({ timeLimitMinutes: 45 });
   } finally {
@@ -164,14 +166,12 @@ it("offers the main conversation task_control, and no worker", async () => {
   expect(worker.map((tool) => tool.name)).not.toContain("task_control");
 });
 
-it("tells the main conversation how to handle the time limit", async () => {
+it("says in the time limit field that a task is never stopped for it", async () => {
   const path = await directory();
   const manager = new Tasks(path, { prepare: vi.fn(), notify: vi.fn(), diagnostic: vi.fn(), changed: vi.fn() });
-  const prompt = String(await manager.plugin(origin).appendSystemPrompt?.({} as never));
-  expect(prompt).toContain("timeLimitMinutes");
-  expect(prompt).toContain("任务不会因为超时或步数被停下");
-  for (const word of ["task_control", "extend", "update", "cancel"]) expect(prompt).toContain(word);
-  expect(prompt).toContain("超时提醒只给你看，不需要转告用户");
+  const create = manager.plugin(origin).tools!.find((tool) => tool.name === "task_create")!;
+  const fields = (create.inputSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
+  expect(fields.timeLimitMinutes?.description).toContain("超过时任务不会被停下");
 });
 
 it("posts an overtime notice that is neither a user request nor a result, and only to the conversation that delegated", async () => {

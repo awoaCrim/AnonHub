@@ -1,5 +1,6 @@
 import { AppError, defineErrors, errorEntry, type ErrorEffect } from "@yesimbot/foundation";
 
+import { MAX_AGENTS_PER_CONVERSATION } from "./agents.js";
 import { MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, TASK_MINUTES } from "./limits.js";
 
 /** Background tasks: delegations refused before anything ran, task operations, and why a worker stopped. */
@@ -28,6 +29,16 @@ export const TASK_ERRORS = defineErrors({
   task_continuation_limit: {
     model: `这项工作已经连续接续 ${MAX_TASK_CONTINUATIONS} 次仍未完成。不要再委派；向用户说明已完成的部分、卡在哪里和建议的下一步。`,
     user: `这项工作已经连续接续 ${MAX_TASK_CONTINUATIONS} 次仍未完成。`,
+    status: 409,
+  },
+  task_agent_duty_required: {
+    model: "这是一个新职能：委派时用 duty 写清它负责什么，没有创建任务。要交给已有的职能，先用 task_status 看它们的名字。",
+    user: "新职能要写明职责。",
+    status: 400,
+  },
+  task_agent_limit: {
+    model: `这个会话已经有 ${MAX_AGENTS_PER_CONVERSATION} 个职能，没有再新建。把这件事交给职责最接近的已有职能（可以用 duty 改写它的职责），先用 task_status 看它们。`,
+    user: "职能已经太多了。",
     status: 409,
   },
   task_after_invalid: {
@@ -67,6 +78,8 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_instruction_html,
   TASK_ERRORS.task_continuation_limit,
   TASK_ERRORS.task_after_invalid,
+  TASK_ERRORS.task_agent_duty_required,
+  TASK_ERRORS.task_agent_limit,
   TASK_ERRORS.task_model_not_allowed,
   TASK_ERRORS.task_model_unavailable,
 ]);
