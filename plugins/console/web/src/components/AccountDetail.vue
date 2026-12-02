@@ -59,7 +59,7 @@
 
     <Dialog :open="state.pluginsId === account.id" @update:open="!$event && (state.pluginsId = '')">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" @close-auto-focus="restoreDialogFocus">
-        <DialogHeader class="pr-6">
+        <DialogHeader>
           <DialogTitle>{{ account.username }} · 功能授权</DialogTitle>
           <DialogDescription class="sr-only">选择这位好友能使用的功能</DialogDescription>
         </DialogHeader>
@@ -68,7 +68,7 @@
     </Dialog>
     <Dialog :open="state.resetId === account.id" @update:open="!$event && !state.busy && closeReset()">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-lg" @close-auto-focus="restoreDialogFocus">
-        <DialogHeader class="pr-6">
+        <DialogHeader>
           <DialogTitle>{{ account.username }} · 重置密码</DialogTitle>
           <DialogDescription class="sr-only">设置新的登录密码</DialogDescription>
         </DialogHeader>
@@ -100,7 +100,7 @@
     </Dialog>
     <Dialog v-model:open="managementOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-lg" @close-auto-focus="restoreDialogFocus">
-        <DialogHeader class="pr-6">
+        <DialogHeader>
           <DialogTitle>{{ account.username }} · 账号管理</DialogTitle>
           <DialogDescription class="sr-only">停用、重新启用或删除这个账号</DialogDescription>
         </DialogHeader>

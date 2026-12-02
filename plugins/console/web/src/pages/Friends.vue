@@ -40,7 +40,7 @@
       </div>
       <Dialog :open="creating" @update:open="!state.busy && (creating = $event)">
         <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" @close-auto-focus="restoreCreateFocus">
-          <DialogHeader class="pr-6">
+          <DialogHeader>
             <DialogTitle>添加好友</DialogTitle>
             <DialogDescription class="sr-only">新好友的账号与功能授权</DialogDescription>
           </DialogHeader>

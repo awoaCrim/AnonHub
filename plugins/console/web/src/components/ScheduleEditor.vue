@@ -36,10 +36,10 @@
       }}<PickerMenu v-model="form.delivery" field :options="form.purpose === 'heartbeat' ? HEARTBEAT_DELIVERY_OPTIONS : DELIVERY_OPTIONS" :disabled="busy"
     /></label>
     <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
-    <div class="editor-actions">
+    <DialogFooter>
       <Button type="button" variant="outline" :disabled="busy" @click="cancel">取消</Button
       ><Button type="submit" variant="default" :disabled="busy || !dirty">{{ busy ? "保存中…" : "保存" }}</Button>
-    </div>
+    </DialogFooter>
   </form>
 </template>
 
@@ -55,6 +55,7 @@ import { useTopic } from "../lib/use-topic";
 import PickerMenu from "./PickerMenu.vue";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
+import { DialogFooter } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 
@@ -238,11 +239,6 @@ defineExpose({ cancel });
 }
 .colon {
   @apply text-muted-foreground font-semibold;
-}
-.editor-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .schedule-editor .muted {
   @apply text-xs;

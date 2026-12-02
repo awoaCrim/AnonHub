@@ -425,11 +425,22 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+/* A plain list's title: one line, the window it opens has all of it. */
+.plain-title {
+  @apply text-foreground;
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .side-row-meta {
   @apply text-xs text-muted-foreground;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   margin-top: 4px;
 }
 
@@ -538,4 +549,57 @@
   font-size: 13px;
   line-height: 1.75;
   outline: none;
+}
+
+/*
+ * A dialog is a window (user, 2026-12-02): its title and its buttons stay in place, only what is between them scrolls.
+ * Windows with a layout of their own (p-0) bring their own bars.
+ */
+[data-slot="dialog-body"]:not(.p-0) > [data-slot="dialog-header"] {
+  position: sticky;
+  z-index: 1;
+  top: -24px;
+  margin: -24px -24px -12px;
+  padding: 24px 56px 12px 24px;
+  background: inherit;
+}
+[data-slot="dialog-header"] {
+  user-select: none;
+}
+/* Content scrolls under the buttons there; a window with a bar of its own shows that behind them. */
+[data-slot="dialog-body"]:not(.p-0) + [data-slot="dialog-actions"] {
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+}
+[data-slot="dialog-content"]:has([data-slot="dialog-actions"] > :nth-child(3)) [data-slot="dialog-header"] {
+  padding-right: 132px;
+}
+[data-slot="dialog-body"]:not(.p-0) [data-slot="dialog-footer"] {
+  position: sticky;
+  z-index: 1;
+  bottom: -24px;
+  margin: -8px -24px -24px;
+  padding: 12px 24px 24px;
+  background: var(--bg);
+}
+/* Made taller by hand, the content stays at the top and the buttons go to the bottom edge. */
+[data-slot="dialog-body"][style*="height"]:not(.p-0) {
+  display: flex;
+  flex-direction: column;
+}
+[data-slot="dialog-body"][style*="height"]:not(.p-0) > * {
+  flex-shrink: 0;
+}
+[data-slot="dialog-body"][style*="height"]:not(.p-0) > form {
+  flex-grow: 1;
+  align-content: start;
+}
+[data-slot="dialog-body"][style*="height"]:not(.p-0) > [data-slot="dialog-footer"] {
+  margin-top: auto;
+}
+/* While a window is moved or resized nothing under the pointer reacts or is selected. */
+.window-moving {
+  user-select: none;
+}
+.window-moving iframe {
+  pointer-events: none;
 }

@@ -1,6 +1,6 @@
 <template>
   <div class="grid min-w-0 gap-5">
-    <DialogHeader class="pr-6">
+    <DialogHeader>
       <DialogTitle>{{ login.reason === "created" ? `${login.username} 的登录信息` : `${login.username} 的新登录信息` }}</DialogTitle>
       <DialogDescription class="sr-only">登录地址、用户名和密码</DialogDescription>
     </DialogHeader>
@@ -22,10 +22,10 @@
       >
     </SettingsGroup>
     <p v-if="failed" class="text-sm text-muted-foreground" role="status">无法自动复制，请手动选中上面的文字复制。</p>
-    <div class="flex flex-wrap justify-end gap-2">
+    <DialogFooter>
       <Button type="button" variant="outline" class="rounded-full" @click="emit('close')">关闭</Button>
       <Button type="button" variant="default" class="rounded-full" @click="copy">{{ copied ? "已复制" : "复制全部" }}</Button>
-    </div>
+    </DialogFooter>
   </div>
 </template>
 <script setup lang="ts">
@@ -36,7 +36,7 @@ import type { FriendLogin } from "../state/accounts-state";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import { Button } from "./ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
 /** The login a friend needs, ready to paste into a chat; shown inside a dialog. */
 const props = defineProps<{ login: FriendLogin }>();

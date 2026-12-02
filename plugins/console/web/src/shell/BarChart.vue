@@ -35,7 +35,7 @@
     <div class="chart-data"><Button type="button" variant="ghost" size="sm" @click="dataOpen = true">查看图表数据</Button></div>
     <Dialog v-model:open="dataOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader class="pr-6"
+        <DialogHeader
           ><DialogTitle>图表数据</DialogTitle><DialogDescription>{{ label }}</DialogDescription></DialogHeader
         >
         <div class="chart-table-wrap">

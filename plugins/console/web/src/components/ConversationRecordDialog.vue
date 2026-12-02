@@ -2,7 +2,7 @@
   <Dialog :open="!!record" @update:open="(open) => !open && emit('close')">
     <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl" @close-auto-focus="emit('close-auto-focus', $event)">
       <template v-if="record">
-        <DialogHeader class="pr-6">
+        <DialogHeader>
           <DialogTitle>记录详情</DialogTitle>
           <DialogDescription class="break-words [overflow-wrap:anywhere]">{{ record.label }} · {{ formatTime(record.timestamp, "second") }}</DialogDescription>
         </DialogHeader>

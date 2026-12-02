@@ -194,7 +194,8 @@ defineExpose({ save, reset });
 .entry {
   padding: 8px 20px;
 }
-.entry:focus-within {
+.entry:focus-within,
+.entry:has([data-state="open"]) {
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 /* The hidden copy of the text sizes the box, also while the tab is not shown. */
@@ -223,7 +224,10 @@ defineExpose({ save, reset });
   background: transparent;
   outline: none;
 }
-/* Where it came from, its range and 删除 open under the entry being worked on; the rest reads as one text. */
+/*
+ * Where it came from, its range and 删除 open under the entry being worked on; the rest reads as one text. An open menu
+ * has the focus itself, and the row it hangs on stays.
+ */
 .entry-meta {
   @apply text-xs text-muted-foreground;
   display: none;
@@ -231,7 +235,8 @@ defineExpose({ save, reset });
   gap: 8px;
   min-height: 32px;
 }
-.entry:focus-within .entry-meta {
+.entry:focus-within .entry-meta,
+.entry:has([data-state="open"]) .entry-meta {
   display: flex;
 }
 </style>

@@ -12,7 +12,7 @@
       ></DialogTrigger
     >
     <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl" v-bind="description ? {} : { 'aria-describedby': undefined }">
-      <DialogHeader class="pr-6"
+      <DialogHeader
         ><DialogTitle>{{ title }}</DialogTitle
         ><DialogDescription v-if="description">{{ description }}</DialogDescription></DialogHeader
       >

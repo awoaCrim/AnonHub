@@ -34,10 +34,10 @@
       </GroupRow>
     </SettingsGroup>
     <PluginGrants v-model="grant" :disabled="state.busy" />
-    <div class="flex flex-wrap justify-end gap-2">
+    <DialogFooter>
       <Button type="button" variant="outline" class="rounded-full" :disabled="state.busy" @click="emit('close')">取消</Button>
       <Button variant="default" class="rounded-full" :disabled="state.busy">添加好友</Button>
-    </div>
+    </DialogFooter>
   </form>
 </template>
 
@@ -51,6 +51,7 @@ import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import PluginGrants from "./PluginGrants.vue";
 import { Button } from "./ui/button";
+import { DialogFooter } from "./ui/dialog";
 import { Input } from "./ui/input";
 
 const props = defineProps<{ view: ReturnType<typeof createAccountsState> }>();

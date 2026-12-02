@@ -1,7 +1,19 @@
 <template>
   <Dialog :open="open" @update:open="!$event && emit('close')">
     <DialogContent class="sm:max-w-md" :aria-describedby="undefined">
-      <DialogHeader class="pr-6">
+      <template v-if="group" #actions>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          class="rounded-full text-destructive hover:text-destructive"
+          aria-label="删除群聊"
+          title="删除群聊"
+          :disabled="busy"
+          @click="remove"
+          ><Trash2
+        /></Button>
+      </template>
+      <DialogHeader>
         <DialogTitle class="truncate leading-normal">{{ group ? group.title : "新建群聊" }}</DialogTitle>
       </DialogHeader>
       <Alert v-if="error" variant="destructive" role="alert">{{ error }}</Alert>
@@ -14,15 +26,15 @@
             <ToggleGroupItem v-for="name in choices" :key="name" :value="name" class="px-3">{{ name }}</ToggleGroupItem>
           </ToggleGroup>
         </div>
-        <div class="flex items-center gap-2">
-          <Button v-if="group" type="button" variant="ghost" size="sm" class="text-destructive" :disabled="busy" @click="remove">删除</Button>
-          <Button type="submit" class="ml-auto" :disabled="busy || !title.trim()">{{ group ? "保存" : "创建" }}</Button>
-        </div>
+        <DialogFooter>
+          <Button type="submit" :disabled="busy || !title.trim()">{{ group ? "保存" : "创建" }}</Button>
+        </DialogFooter>
       </form>
     </DialogContent>
   </Dialog>
 </template>
 <script setup lang="ts">
+import { Trash2 } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
 import type { BotGroup, BotGroupRequest, SubBot } from "../../../src/shared/agents";
@@ -31,7 +43,7 @@ import { confirmDialog } from "../lib/dialog";
 import { toast } from "../lib/toast";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 

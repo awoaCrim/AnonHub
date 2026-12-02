@@ -1,18 +1,17 @@
 <template>
   <Dialog :open="true" @update:open="(open) => !open && emit('close')">
     <DialogContent class="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl" @close-auto-focus="emit('close-auto-focus', $event)">
-      <DialogHeader class="shrink-0 border-b px-5 py-4 pr-12 text-left sm:px-6">
+      <template #actions>
+        <Button v-if="selected" variant="ghost" size="icon-sm" class="rounded-full" aria-label="全部记录" title="全部记录" @click="back"><ArrowLeft /></Button>
+        <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="刷新执行记录" title="刷新" :disabled="state.loading" @click="refresh"
+          ><RefreshCw :class="{ 'animate-spin': state.loading }"
+        /></Button>
+      </template>
+      <DialogHeader class="shrink-0 border-b px-5 py-4 pr-32 text-left sm:px-6">
         <DialogTitle>{{ selected ? "执行详情" : "执行记录" }}</DialogTitle>
         <DialogDescription class="break-words text-sm [overflow-wrap:anywhere]">{{ task.title }}</DialogDescription>
       </DialogHeader>
       <div ref="content" class="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
-        <div class="mb-4 flex items-center justify-between gap-3">
-          <Button v-if="selected" variant="ghost" size="sm" @click="back"><ArrowLeft class="size-4" />全部记录</Button>
-          <span v-else />
-          <Button variant="ghost" size="icon-sm" aria-label="刷新执行记录" :disabled="state.loading" @click="refresh">
-            <RefreshCw class="size-4" :class="{ 'animate-spin': state.loading }" />
-          </Button>
-        </div>
         <Alert v-if="state.error" variant="destructive" class="mb-4">
           <div class="min-w-0 flex-1 space-y-2">
             <p role="alert">{{ state.error }}<span v-if="state.runs.length"> 以下保留上次读取的记录。</span></p>
