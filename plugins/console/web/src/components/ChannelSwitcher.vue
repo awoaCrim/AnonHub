@@ -2,61 +2,71 @@
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
       <button type="button" class="switcher" aria-label="切换会话">
-        <h1 class="truncate">{{ title }}</h1>
+        <Menu class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span class="truncate">{{ current ? current.title : botName }}</span>
         <ChevronDown class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" class="w-64">
-      <DropdownMenuLabel>单聊</DropdownMenuLabel>
-      <DropdownMenuCheckboxItem :model-value="!selected" @select="emit('select', '')">{{ botName }}</DropdownMenuCheckboxItem>
+    <DropdownMenuContent align="start" :side-offset="8" class="w-64 rounded-2xl p-2">
+      <DropdownMenuLabel class="text-xs font-medium text-muted-foreground">单聊</DropdownMenuLabel>
+      <DropdownMenuItem class="channel" :class="{ chosen: !current }" @select="emit('select', '')">
+        <BotAvatar style="--avatar-size: 20px" /><span class="truncate">{{ botName }}</span>
+      </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>群聊</DropdownMenuLabel>
-      <DropdownMenuCheckboxItem v-for="group in groups" :key="group.id" :model-value="group.id === selected" @select="emit('select', group.id)">
-        <span class="truncate">{{ group.title }}</span>
-      </DropdownMenuCheckboxItem>
-      <DropdownMenuItem @select="emit('create')"><Plus class="size-4" />新建群聊</DropdownMenuItem>
+      <div class="flex items-center justify-between pr-1">
+        <DropdownMenuLabel class="text-xs font-medium text-muted-foreground">群聊</DropdownMenuLabel>
+        <DropdownMenuItem class="h-6 gap-1 rounded-full px-2 text-xs text-muted-foreground" @select="emit('create')"
+          ><Plus class="size-3" />新建</DropdownMenuItem
+        >
+      </div>
+      <DropdownMenuItem v-for="group in groups" :key="group.id" class="channel" :class="{ chosen: group.id === selected }" @select="emit('select', group.id)">
+        <Hashtag class="size-4 shrink-0 text-muted-foreground" /><span class="min-w-0 flex-1 truncate">{{ group.title }}</span
+        ><span class="shrink-0 text-xs text-muted-foreground">{{ group.members.length }}</span>
+      </DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>
 </template>
 <script setup lang="ts">
-import { Add as Plus, ChevronDown } from "reicon-vue";
+import { Add as Plus, ChevronDown, Hashtag, Menu } from "reicon-vue";
 import { computed } from "vue";
 
 import type { BotGroup } from "../../../src/shared/agents";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
+import BotAvatar from "../shell/BotAvatar.vue";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./ui/dropdown-menu";
 
-/** The chat's title, which opens the list of what can be shown here: the one private chat with the bot, and the groups of 子 bot. */
+/**
+ * The pill at the chat's top left (user's layout, 2026-12-02): it names what is shown and opens the list of what can
+ * be, the one private chat with the bot and the groups of 子 bot.
+ */
 const props = defineProps<{ botName: string; groups: BotGroup[]; selected: string }>();
 const emit = defineEmits<{ select: [id: string]; create: [] }>();
-const title = computed(() => props.groups.find((group) => group.id === props.selected)?.title ?? props.botName);
+const current = computed(() => props.groups.find((group) => group.id === props.selected));
 </script>
 <style scoped>
+@reference "../styles/app.css";
 .switcher {
+  @apply bg-muted text-foreground;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  max-width: calc(100% - 48px);
-  margin: 0 0 16px -8px;
-  padding: 0 8px;
-  border-radius: 10px;
-  color: var(--text);
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
   transition: background-color var(--t-fast) ease;
 }
 .switcher:hover {
-  background: color-mix(in srgb, var(--text) 4%, transparent);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
-.switcher h1 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 28px;
+.channel {
+  gap: 8px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+.channel.chosen {
+  @apply bg-muted font-medium;
 }
 </style>

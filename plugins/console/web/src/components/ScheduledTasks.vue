@@ -153,9 +153,13 @@ import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 
-const props = withDefaults(defineProps<{ enabled?: boolean; scope: { platform: string; selfId?: string; channelId: string; type: string } }>(), {
-  enabled: true,
-});
+/** `agents` keeps only the schedules given to these 子 bot (a group's sidebar). */
+const props = withDefaults(
+  defineProps<{ enabled?: boolean; scope: { platform: string; selfId?: string; channelId: string; type: string }; agents?: string[] }>(),
+  {
+    enabled: true,
+  },
+);
 const emit = defineEmits<{ dirty: [value: boolean] }>();
 const taskList = ref<HTMLElement>(),
   selectedId = ref(""),
@@ -182,6 +186,7 @@ const instanceWide = computed(() => props.scope.platform === "web");
 const recentness = (task: ScheduledTask) => Date.parse(task.createdAt ?? task.updatedAt ?? "") || 0;
 const tasks = computed(() =>
   (snapshot.value?.tasks ?? [])
+    .filter((task) => !props.agents || (!!task.agent && props.agents.includes(task.agent)))
     .filter(
       (task) =>
         instanceWide.value ||

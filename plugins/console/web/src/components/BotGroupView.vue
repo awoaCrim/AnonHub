@@ -1,22 +1,26 @@
 <template>
   <section class="group-view" :aria-label="group.title">
     <div ref="scroller" class="group-scroll" role="log" aria-label="群消息">
-      <div class="group-head">
-        <slot name="top" />
-        <Button variant="ghost" size="sm" class="ml-auto rounded-full text-muted-foreground" @click="emit('edit')"
-          ><Users class="size-4" />{{ group.members.length }}</Button
-        >
-      </div>
       <Alert v-if="failed" variant="warn" as="p">暂时无法读取群消息，稍后会自动重试。</Alert>
       <LoadingRows v-else-if="!messages" :count="3" label="正在读取群消息" />
       <div v-else-if="!messages.length" class="grid min-h-64 place-items-center text-sm text-muted-foreground">暂无消息</div>
       <ol v-else class="grid gap-8">
         <li v-for="(message, index) in messages" :key="index" class="flex items-start gap-3">
-          <BotAvatar v-if="message.from === 'main'" class="shrink-0" style="--avatar-size: 36px" />
-          <SubBotAvatar v-else :name="message.agent" :avatar="avatars[message.agent]" />
+          <BotAvatar v-if="message.from === 'main'" class="shrink-0 rounded-full" style="--avatar-size: 36px" />
+          <button
+            v-else
+            type="button"
+            class="shrink-0 rounded-full"
+            :aria-label="`打开${message.agent}`"
+            :disabled="!bots[message.agent]"
+            @click="emit('edit-bot', message.agent)"
+          >
+            <SubBotAvatar :name="message.agent" :avatar="bots[message.agent]?.avatar" />
+          </button>
           <div class="min-w-0 flex-1">
             <p class="flex items-baseline gap-2">
-              <strong class="truncate text-sm font-semibold">{{ message.from === "main" ? botName : message.agent }}</strong>
+              <strong class="shrink-0 text-sm font-semibold">{{ message.from === "main" ? botName : message.agent }}</strong>
+              <span v-if="message.from === 'agent' && bots[message.agent]" class="truncate text-xs text-muted-foreground">{{ bots[message.agent]!.duty }}</span>
               <time class="shrink-0 text-xs text-muted-foreground" :datetime="new Date(message.at).toISOString()">{{ formatTime(message.at) }}</time>
               <span v-if="message.from === 'agent' && message.status && message.status !== 'succeeded'" class="shrink-0 text-xs text-muted-foreground">{{
                 STATUS[message.status] ?? message.status
@@ -33,24 +37,22 @@
   </section>
 </template>
 <script setup lang="ts">
-import { Users } from "reicon-vue";
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 
-import type { BotGroup, BotGroupMessage, BotGroupMessages } from "../../../src/shared/agents";
+import type { BotGroup, BotGroupMessage, BotGroupMessages, SubBot } from "../../../src/shared/agents";
 import { api } from "../lib/api";
 import { formatTime } from "../lib/format";
 import BotAvatar from "../shell/BotAvatar.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Alert } from "./ui/alert";
-import { Button } from "./ui/button";
 
 /**
  * A group of 子 bot, read only (user, 2026-12-02): what the main bot handed its members and what they reported, in
  * order. Nobody speaks here; `revision` changes whenever the bots' work did, and the messages are read again.
  */
-const props = defineProps<{ group: BotGroup; botName: string; avatars: Record<string, string | undefined>; revision: unknown }>();
-const emit = defineEmits<{ edit: [] }>();
+const props = defineProps<{ group: BotGroup; botName: string; bots: Record<string, SubBot | undefined>; revision: unknown }>();
+const emit = defineEmits<{ "edit-bot": [name: string] }>();
 const STATUS: Record<string, string> = { failed: "没有完成", waiting: "等你处理", cancelled: "已取消", unknown: "结果未确认" };
 const messages = ref<BotGroupMessage[]>();
 const failed = ref(false);
@@ -116,11 +118,6 @@ watch(
   .group-scroll {
     padding: 12px 16px 32px;
   }
-}
-.group-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
 }
 .group-text {
   margin-top: 4px;

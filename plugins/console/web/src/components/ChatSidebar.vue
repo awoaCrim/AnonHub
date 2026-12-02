@@ -26,9 +26,24 @@
         <Button variant="ghost" size="icon-sm" class="identity-close rounded-full" aria-label="收起右栏" @click="emit('update:open', false)"
           ><X class="size-4"
         /></Button>
-        <BotAvatar class="identity-avatar" style="--avatar-size: 84px" />
-        <DialogTitle class="identity-name">{{ botName }}</DialogTitle>
-        <p class="identity-status" :class="{ busy: !!status }" aria-live="polite">
+        <template v-if="group">
+          <div class="identity-members" aria-hidden="true">
+            <SubBotAvatar
+              v-for="member in group.members.slice(0, 5)"
+              :key="member.name"
+              :name="member.name"
+              :avatar="member.avatar"
+              style="--avatar-size: 48px"
+            />
+          </div>
+          <DialogTitle class="identity-name">{{ group.title }}</DialogTitle>
+          <p class="text-sm text-muted-foreground">{{ group.members.length }} 位成员</p>
+        </template>
+        <template v-else>
+          <BotAvatar class="identity-avatar" style="--avatar-size: 84px" />
+          <DialogTitle class="identity-name">{{ botName }}</DialogTitle>
+        </template>
+        <p v-if="!group" class="identity-status" :class="{ busy: !!status }" aria-live="polite">
           <span class="identity-status-text" :title="status || undefined" :aria-hidden="status ? undefined : 'true'"
             ><span class="pulse" aria-hidden="true"></span>{{ shownStatus }}</span
           >
@@ -63,7 +78,10 @@
         <Button variant="ghost" size="sm" class="w-full justify-start rounded-xl" @click="emit('select', 'computer')">
           <Monitor class="size-4" />打开电脑<ArrowUpRight class="ml-auto size-4" />
         </Button>
-        <Button variant="ghost" size="sm" class="w-full justify-start rounded-xl" :disabled="startingSession" @click="emit('new-session')">
+        <Button v-if="group" variant="ghost" size="sm" class="w-full justify-start rounded-xl" @click="emit('new-group')">
+          <SquarePen class="size-4" />新建群聊
+        </Button>
+        <Button v-else variant="ghost" size="sm" class="w-full justify-start rounded-xl" :disabled="startingSession" @click="emit('new-session')">
           <SquarePen class="size-4" />{{ startingSession ? "正在开始新对话…" : "开始新对话" }}
         </Button>
       </footer>
@@ -71,15 +89,25 @@
   </DialogRoot>
 </template>
 <script setup lang="ts">
-import { ArrowRightUp as ArrowUpRight, Files, Checklist as ListTodo, Monitor, PenSquare as SquarePen, X } from "reicon-vue";
+import { ArrowRightUp as ArrowUpRight, Files, Checklist as ListTodo, Monitor, PenSquare as SquarePen, Users, X } from "reicon-vue";
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
 
 import { provideDialogLayers } from "../lib/dialog-layers";
 import BotAvatar from "../shell/BotAvatar.vue";
+import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 export type ChatPanel = "tasks" | "computer" | "files";
-const props = defineProps<{ open: boolean; desktop: boolean; panel: ChatPanel; startingSession: boolean; botName: string; status?: string }>();
+/** With `group` the panel is that group's: its members in place of the bot, 成员 in place of 文件 (user's layout, 2026-12-02). */
+const props = defineProps<{
+  open: boolean;
+  desktop: boolean;
+  panel: ChatPanel;
+  startingSession: boolean;
+  botName: string;
+  status?: string;
+  group?: { title: string; members: { name: string; avatar?: string }[] };
+}>();
 const inline = computed(() => props.desktop && props.panel !== "computer");
 const layers = provideDialogLayers();
 const layerInline = ref(inline.value);
@@ -90,7 +118,7 @@ watch(
   },
   { flush: "post" },
 );
-const emit = defineEmits<{ "update:open": [value: boolean]; select: [value: ChatPanel]; "new-session": [] }>();
+const emit = defineEmits<{ "update:open": [value: boolean]; select: [value: ChatPanel]; "new-session": []; "new-group": [] }>();
 /** The last thing it said it was doing stays while the line closes, so the line shrinks away instead of emptying at once. */
 const shownStatus = ref(props.status ?? "");
 watch(
@@ -120,10 +148,13 @@ watch(
 );
 onBeforeUnmount(() => clearTimeout(settle));
 const titles = { tasks: "任务", computer: "电脑", files: "角色与记忆" };
-const panels = [
-  { id: "tasks", label: "任务", icon: ListTodo },
-  { id: "files", label: "角色", icon: Files },
-] as const;
+const panels = computed(
+  () =>
+    [
+      props.group ? { id: "files", label: "成员", icon: Users } : { id: "files", label: "文件", icon: Files },
+      { id: "tasks", label: "任务", icon: ListTodo },
+    ] as const,
+);
 </script>
 <style scoped>
 @reference "../styles/app.css";
@@ -233,6 +264,17 @@ const panels = [
 .identity-avatar {
   @apply rounded-2xl;
   margin-bottom: 8px;
+}
+/* A group's members overlap in a row; the page colour rings each so they read apart. */
+.identity-members {
+  display: flex;
+  margin-bottom: 8px;
+}
+.identity-members > * {
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.identity-members > * + * {
+  margin-left: -12px;
 }
 .identity-name {
   @apply text-lg font-semibold text-foreground;

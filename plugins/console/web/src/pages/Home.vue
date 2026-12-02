@@ -3,13 +3,18 @@
     <div class="chat-main">
       <!-- No bar over the messages: the name scrolls with them; the
            side panel's toggle floats in the corner, or sits in the phone's top bar. -->
-      <Teleport v-if="!group" defer to="#topbar-actions" :disabled="!phone">
+      <!-- One bar over the messages (user's layout, 2026-12-02): what is shown, and the side panel's toggle, which sits
+           in the phone's top bar instead. -->
+      <header class="chat-head">
+        <ChannelSwitcher :bot-name="persona.bot.value.name" :groups="groups" :selected="group?.id ?? ''" @select="selectGroup" @create="creatingGroup = true" />
+        <span id="chat-head-actions" class="ml-auto flex"></span>
+      </header>
+      <Teleport defer :to="phone ? '#topbar-actions' : '#chat-head-actions'">
         <Button
           id="chat-sidebar-toggle"
           variant="ghost"
           size="icon"
           class="rounded-full text-muted-foreground"
-          :class="{ 'panel-toggle': !phone }"
           :aria-label="panelOpen ? '收起右栏' : '展开右栏'"
           :aria-expanded="panelOpen"
           aria-controls="chat-sidebar"
@@ -18,16 +23,16 @@
         /></Button>
       </Teleport>
       <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
-      <WebChat v-show="!group" :chat="chat" :persona="persona">
-        <template #top
-          ><ChannelSwitcher :bot-name="persona.bot.value.name" :groups="groups" selected="" @select="selectGroup" @create="creatingGroup = true"
-        /></template>
-      </WebChat>
-      <BotGroupView v-if="group" :group="group" :bot-name="persona.bot.value.name" :avatars="avatars" :revision="agents.data" @edit="editingGroup = true">
-        <template #top
-          ><ChannelSwitcher :bot-name="persona.bot.value.name" :groups="groups" :selected="group.id" @select="selectGroup" @create="creatingGroup = true"
-        /></template>
-      </BotGroupView>
+      <WebChat v-show="!group" :chat="chat" :persona="persona" />
+      <BotGroupView v-if="group" :group="group" :bot-name="persona.bot.value.name" :bots="bots" :revision="agents.data" @edit-bot="editingBot = $event" />
+      <SubBotEditor
+        :open="!!editingBot && !!bots[editingBot]"
+        :bot="bots[editingBot]"
+        :names="[]"
+        :tools="agents.data?.tools ?? []"
+        :computers="computers"
+        @close="editingBot = ''"
+      />
       <BotGroupEditor
         :open="creatingGroup || editingGroup"
         :group="editingGroup ? group : undefined"
@@ -38,7 +43,8 @@
       />
     </div>
     <ChatSidebar
-      v-if="!group"
+      :group="sidebarGroup"
+      @new-group="creatingGroup = true"
       :bot-name="persona.bot.value.name"
       :status="chat.typing.value ? chat.activity.value || '正在回复…' : ''"
       :open="panelOpen"
@@ -58,6 +64,10 @@
         :preferred-device-id="chat.state.snapshot?.computerDeviceId"
         :persona="persona"
         :conversation="chat.state.snapshot?.conversation"
+        :group="group"
+        :bots="bots"
+        @edit-bot="editingBot = $event"
+        @manage-group="editingGroup = true"
         :document="route.query.document === 'memory' ? 'memory' : route.query.document === 'role' ? 'role' : undefined"
         @back="setPanel('tasks')"
         @close="setPanelOpen(false)"
@@ -79,6 +89,7 @@ import BotGroupView from "../components/BotGroupView.vue";
 import ChannelSwitcher from "../components/ChannelSwitcher.vue";
 import ChatSidebar, { type ChatPanel } from "../components/ChatSidebar.vue";
 import ChatSideContent from "../components/ChatSideContent.vue";
+import SubBotEditor from "../components/SubBotEditor.vue";
 import { Button } from "../components/ui/button";
 import WebChat from "../components/WebChat.vue";
 import { api } from "../lib/api";
@@ -105,7 +116,12 @@ const route = useRoute(),
 const agents = useTopic<SubBotsSnapshot>("agents");
 const groups = computed(() => agents.data?.groups ?? []);
 const group = computed(() => groups.value.find((item) => item.id === route.query.g));
-const avatars = computed(() => Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot.avatar])));
+const bots = computed(() => Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot])));
+const sidebarGroup = computed(
+  () => group.value && { title: group.value.title, members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar })) },
+);
+/** The 子 bot whose files are open, from a group's message or its member list. */
+const editingBot = ref("");
 const creatingGroup = ref(false),
   editingGroup = ref(false);
 function selectGroup(id: string) {
@@ -227,13 +243,18 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
 }
-/* Over the messages' corner, so it stays legible when a message scrolls beneath it. */
-.panel-toggle {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  z-index: 2;
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  backdrop-filter: blur(8px);
+.chat-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 56px;
+  padding: 0 24px;
+}
+@media (max-width: 900px) {
+  .chat-head {
+    padding: 0 16px;
+  }
 }
 </style>

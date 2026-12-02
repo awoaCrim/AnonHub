@@ -212,7 +212,8 @@ interface Task {
   /** A later task carries on this paused task's work; it waits for nothing. */
   continuedBy?: string;
 }
-const props = defineProps<{ conversation?: { channel: string; session?: string } }>();
+/** `agents` shows these 子 bot's tasks instead of one conversation's (a group's sidebar). */
+const props = defineProps<{ conversation?: { channel: string; session?: string }; agents?: string[] }>();
 const labels: Record<Status, string> = {
   queued: "等待执行",
   running: "执行中",
@@ -246,9 +247,11 @@ const taskList = ref<HTMLElement>(),
   stepsError = ref("");
 const drafts = reactive<Record<string, string>>({});
 const scoped = computed(() =>
-  props.conversation
-    ? items.value.filter((t) => t.channel === props.conversation!.channel && (!props.conversation!.session || t.session === props.conversation!.session))
-    : [],
+  props.agents
+    ? items.value.filter((t) => !!t.agent && props.agents!.includes(t.agent))
+    : props.conversation
+      ? items.value.filter((t) => t.channel === props.conversation!.channel && (!props.conversation!.session || t.session === props.conversation!.session))
+      : [],
 );
 trackEditor(
   () => scoped.value.some((task) => !!drafts[task.id]?.trim()),
