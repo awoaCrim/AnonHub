@@ -64,6 +64,13 @@ describe("readJson", () => {
     expect(await code(readJson(path, shape))).toBe("data_invalid");
     expect(await readFile(path, "utf8")).toBe("{broken");
   });
+
+  it("reads a file of any size: the host's own state files grow, and a size cap kept the host from starting", async () => {
+    const path = join(root, "large.json");
+    const name = "x".repeat(3 * 1024 * 1024);
+    await writeFile(path, JSON.stringify({ name }));
+    expect(await readJson(path, shape)).toEqual({ name });
+  });
 });
 
 describe("JSONL", () => {

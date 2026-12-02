@@ -1,5 +1,5 @@
 import type { BigIntStats } from "node:fs";
-import { appendFile, chmod, lstat, mkdir, open, readFile, stat, truncate, unlink, type FileHandle } from "node:fs/promises";
+import { appendFile, chmod, lstat, mkdir, open, readFile, truncate, unlink, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -7,7 +7,6 @@ import { AppError } from "./errors.js";
 
 const OWNER = /^[a-z][a-z0-9-]*$/;
 const PART = /^[^/\\\0]+$/;
-const MAX_JSON_BYTES = 1024 * 1024;
 const BOOT_IDENTITY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:\d+$/;
 const queues = new Map<string, Promise<unknown>>();
 const checkedJsonl = new Set<string>();
@@ -47,8 +46,6 @@ export function dataPath(owner: string, ...parts: string[]): string {
 export async function readJson<T>(path: string, schema: Parser<T>): Promise<T | undefined> {
   let text: string;
   try {
-    const info = await stat(path);
-    if (info.size > MAX_JSON_BYTES) throw new AppError("data_invalid", { effect: "none", detail: `${path}: larger than ${MAX_JSON_BYTES} bytes` });
     text = await readFile(path, "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
