@@ -69,6 +69,7 @@ function harness(platform = "web", layout?: "list") {
         "../lib/editor-guard": { trackEditor: () => {} },
         "../lib/dialog": { confirmDialog: confirm },
         "../lib/toast": { toast },
+        "./LimitedList.vue": { default: {} },
         "./LoadingRows.vue": { default: {} },
         "./ScheduleEditor.vue": { default: {} },
         "./ScheduleRunHistory.vue": { default: {} },

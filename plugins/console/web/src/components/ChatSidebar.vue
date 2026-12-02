@@ -12,17 +12,21 @@
         :class="{ 'is-desktop': inline, 'is-computer': panel === 'computer', closed: !open, moving }"
         :inert="!open || undefined"
         :role="layerInline ? 'complementary' : 'dialog'"
+        :style="panel === 'computer' ? [computerWindow.frame.value, computerWindow.box.value] : undefined"
+        @pointerdown="panel === 'computer' && computerWindow.startMove($event)"
+        @dblclick="panel === 'computer' && computerWindow.doubleClick($event)"
         @open-auto-focus="layerInline && $event.preventDefault()"
         @interact-outside="layerInline && $event.preventDefault()"
         @escape-key-down="layerInline && $event.preventDefault()"
       >
         <div :ref="rememberTarget" class="sidebar-inner" />
+        <WindowEdges v-if="panel === 'computer' && computerWindow.enabled.value" @resize="computerWindow.startResize" />
       </DialogContent>
     </DialogPortal>
     <Teleport v-if="mountTarget" :to="mountTarget">
       <!-- The computer window's bar comes with its screen (ChatSideContent). -->
-      <DialogTitle v-if="panel === 'computer'" class="sr-only">{{ titles.computer }}</DialogTitle>
-      <header v-else class="sidebar-identity">
+      <DialogTitle v-if="panel === 'computer'" class="sr-only">电脑</DialogTitle>
+      <header v-else class="sidebar-identity intent-scope">
         <Button variant="ghost" size="icon-sm" class="identity-close rounded-full" aria-label="收起右栏" @click="emit('update:open', false)"
           ><X class="size-4"
         /></Button>
@@ -37,10 +41,16 @@
             />
           </div>
           <DialogTitle class="identity-name">{{ group.title }}</DialogTitle>
-          <p class="text-xs text-muted-foreground">{{ group.members.length }} 位成员</p>
+          <button type="button" class="text-xs text-muted-foreground hover:text-foreground" @click="emit('manage-group')">
+            {{ group.members.length }} 位成员
+          </button>
         </template>
         <template v-else>
-          <BotAvatar class="identity-avatar" style="--avatar-size: 64px" />
+          <button type="button" class="identity-edit" aria-label="编辑文件" title="编辑文件" @click="emit('edit')">
+            <BotAvatar class="rounded-full" style="--avatar-size: 64px" /><span class="identity-pen intent-target" aria-hidden="true"
+              ><Pencil class="control-glyph"
+            /></span>
+          </button>
           <DialogTitle class="identity-name">{{ botName }}</DialogTitle>
         </template>
         <p v-if="!group" class="identity-status" :class="{ busy: !!status }" aria-live="polite">
@@ -49,7 +59,7 @@
           >
         </p>
       </header>
-      <DialogDescription class="sr-only">查看本会话任务、电脑屏幕和角色与记忆文件。</DialogDescription>
+      <DialogDescription class="sr-only">查看定时任务、活动和电脑屏幕。</DialogDescription>
       <nav
         v-if="panel !== 'computer'"
         class="sidebar-tabs"
@@ -89,16 +99,18 @@
   </DialogRoot>
 </template>
 <script setup lang="ts">
-import { ArrowRightUp as ArrowUpRight, Files, Checklist as ListTodo, Monitor, PenSquare as SquarePen, Users, X } from "reicon-vue";
+import { ArrowRightUp as ArrowUpRight, Clock, Checklist as ListTodo, Monitor, Pen as Pencil, PenSquare as SquarePen, X } from "reicon-vue";
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
 
 import { provideDialogLayers } from "../lib/dialog-layers";
+import { useWindowFrame } from "../lib/window-frame";
 import BotAvatar from "../shell/BotAvatar.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
-export type ChatPanel = "tasks" | "computer" | "files";
-/** With `group` the panel is that group's: its members in place of the bot, 成员 in place of 文件 (user's layout, 2026-12-02). */
+import WindowEdges from "./ui/dialog/WindowEdges.vue";
+export type ChatPanel = "schedules" | "tasks" | "computer";
+/** Two tabs, 定时任务 and 活动 (user, 2026-12-02). With `group` the panel is that group's: its members in place of the bot. */
 const props = defineProps<{
   open: boolean;
   desktop: boolean;
@@ -118,7 +130,9 @@ watch(
   },
   { flush: "post" },
 );
-const emit = defineEmits<{ "update:open": [value: boolean]; select: [value: ChatPanel]; "new-session": []; "new-group": [] }>();
+const emit = defineEmits<{ "update:open": [value: boolean]; select: [value: ChatPanel]; edit: []; "manage-group": []; "new-session": []; "new-group": [] }>();
+/** The computer opens as a window like any dialog; the panel beside the chat stays where it is. */
+const computerWindow = useWindowFrame();
 /** The last thing it said it was doing stays while the line closes, so the line shrinks away instead of emptying at once. */
 const shownStatus = ref(props.status ?? "");
 watch(
@@ -147,14 +161,10 @@ watch(
   },
 );
 onBeforeUnmount(() => clearTimeout(settle));
-const titles = { tasks: "任务", computer: "电脑", files: "角色与记忆" };
-const panels = computed(
-  () =>
-    [
-      props.group ? { id: "files", label: "成员", icon: Users } : { id: "files", label: "文件", icon: Files },
-      { id: "tasks", label: "任务", icon: ListTodo },
-    ] as const,
-);
+const panels = [
+  { id: "schedules", label: "定时任务", icon: Clock },
+  { id: "tasks", label: "活动", icon: ListTodo },
+] as const;
 </script>
 <style scoped>
 @reference "../styles/app.css";
@@ -262,9 +272,23 @@ const panels = computed(
   top: 16px;
   right: 16px;
 }
-.identity-avatar {
-  @apply rounded-full;
+.identity-edit {
+  position: relative;
+  display: flex;
   margin-bottom: 8px;
+  border-radius: 999px;
+}
+.identity-pen {
+  @apply bg-background text-foreground;
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
 }
 /* A group's members overlap in a row; the page colour rings each so they read apart. */
 .identity-members {
@@ -375,11 +399,7 @@ const panels = computed(
   overscroll-behavior: contain;
   padding: 4px 20px 24px;
 }
-/* Inside the panel a section is named by a small grey label, and its rows are compact. */
-.sidebar-content :deep(h3),
-.sidebar-content :deep(h3 .text-lg) {
-  @apply text-xs font-medium text-muted-foreground;
-}
+/* Inside the panel rows are compact. */
 .sidebar-content :deep(.side-row) {
   min-height: 48px;
   margin-inline: -8px;

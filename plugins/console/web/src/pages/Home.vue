@@ -38,6 +38,8 @@
       @update:open="setPanelOpen"
       @select="setPanel"
       @new-session="newSession"
+      @edit="openFile('persona')"
+      @manage-group="editingGroup = true"
     >
       <ChatSideContent
         :panel="panel"
@@ -49,9 +51,7 @@
         :conversation="chat.state.snapshot?.conversation"
         :group="group"
         :bots="bots"
-        @edit-bot="editingBot = $event"
-        @manage-group="editingGroup = true"
-        @open-file="openFile"
+        :busy="chat.typing.value"
         @back="setPanel('tasks')"
         @close="setPanelOpen(false)"
       />
@@ -120,9 +120,9 @@ const bots = computed(() => Object.fromEntries((agents.data?.items ?? []).map((b
 const sidebarGroup = computed(
   () => group.value && { title: group.value.title, members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar })) },
 );
-/** The 子 bot whose files are open, from a group's message or its member list. */
+/** The 子 bot whose files are open, from a group's message. */
 const editingBot = ref("");
-/** The main bot's file that is open, from 文件 or from a link (`?document=role|memory`). */
+/** The main bot's file that is open, from the sidebar's avatar or from a link (`?document=role|memory`). */
 const mainFile = ref<MainBotFile>();
 function openFile(file: MainBotFile) {
   mainFile.value = file;
@@ -178,7 +178,7 @@ watch(
   () => [route.query.panel, route.query.view],
   ([requested, legacyView]) => {
     const value = requested ?? (legacyView === "screen" ? "computer" : undefined);
-    if (value === "files" || value === "computer" || value === "tasks") {
+    if (value === "schedules" || value === "computer" || value === "tasks") {
       panel.value = value;
       panelOpen.value = true;
     }

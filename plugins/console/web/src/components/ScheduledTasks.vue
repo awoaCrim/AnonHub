@@ -1,27 +1,23 @@
 <template>
-  <section ref="taskList" class="tasks intent-scope" :aria-label="instanceWide ? '我的定时计划' : '本会话定时任务'" :aria-busy="loading">
-    <header v-if="layout !== 'list'" class="tasks-head">
-      <h3 class="text-lg font-semibold">计划</h3>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        type="button"
-        class="intent-target rounded-full text-muted-foreground"
-        aria-label="刷新定时任务"
-        :disabled="loading || !!editing || !!deleting"
-        @click="load"
-        ><RefreshCw class="size-4" :class="{ 'animate-spin': loading }"
-      /></Button>
-    </header>
+  <section ref="taskList" class="tasks" :aria-label="instanceWide ? '我的定时计划' : '本会话定时任务'" :aria-busy="loading">
     <Alert v-if="!enabled" variant="warn" as="p">定时任务已关闭，任务不会执行。</Alert>
     <Alert v-if="error && !selected" variant="destructive" as="p" role="alert"
       >{{ error }}<span v-if="snapshot?.available"> 以下是上次加载的列表。</span></Alert
     >
     <LoadingRows v-if="!snapshot && loading" label="正在读取计划" />
-    <p v-else-if="snapshot && !snapshot.available" class="arrive px-2 text-sm text-muted-foreground">暂不可用</p>
-    <p v-else-if="snapshot?.available && !tasks.length" class="arrive px-2 text-sm text-muted-foreground">暂无计划</p>
-    <div v-else-if="snapshot?.available" class="arrive grid grid-cols-1 gap-1">
-      <template v-for="task in tasks" :key="task.id">
+    <p v-else-if="snapshot && !snapshot.available" class="arrive text-sm text-muted-foreground">暂不可用</p>
+    <p v-else-if="snapshot?.available && !tasks.length" class="arrive text-sm text-muted-foreground">暂无计划</p>
+    <!-- The page of every bot lists all of them at once; the narrow sidebar the first few. -->
+    <LimitedList
+      v-else-if="snapshot?.available"
+      v-model:open="allOpen"
+      class="arrive"
+      :items="tasks"
+      :limit="instanceWide ? Infinity : undefined"
+      :button-label="`查看全部 ${tasks.length} 项`"
+      dialog-title="定时任务"
+    >
+      <template #row="{ item: task }">
         <div v-if="layout === 'list'" class="plan-row">
           <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
             <strong class="truncate text-sm font-medium">{{ task.title }}</strong
@@ -34,7 +30,7 @@
         </div>
         <div v-else class="side-row plain-plan">
           <button type="button" class="min-w-0 flex-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
-            <strong class="side-row-title">{{ task.title }}</strong
+            <strong class="plain-title">{{ task.title }}</strong
             ><span class="side-row-meta"
               ><template v-if="task.agent"
                 ><SubBotAvatar :name="task.agent" :avatar="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{ task.agent }}</span
@@ -51,21 +47,41 @@
           />
         </div>
       </template>
-    </div>
-    <p v-if="tasks.length" class="px-2 text-xs text-muted-foreground">时间为北京时间（UTC+8）</p>
+    </LimitedList>
     <Dialog :open="!!selected" @update:open="updateOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
+        <template v-if="selected && !editing" #actions>
+          <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="执行记录" title="执行记录" @click="openRuns"><History /></Button>
+          <Button
+            v-if="selected.state === 'enabled' || selected.state === 'paused'"
+            variant="ghost"
+            size="icon-sm"
+            class="rounded-full"
+            aria-label="修改计划"
+            title="修改计划"
+            :disabled="!enabled || !!deleting || loading"
+            @click="editing = selected.id"
+            ><Pencil
+          /></Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="rounded-full text-destructive hover:text-destructive"
+            aria-label="删除"
+            title="删除"
+            :disabled="!enabled || !!deleting || loading"
+            @click="remove(selected)"
+            ><Trash2
+          /></Button>
+        </template>
         <template v-if="selected">
-          <DialogHeader class="pr-6"
+          <DialogHeader
             ><DialogTitle class="break-words leading-snug">{{ editing ? "修改计划" : selected.title }}</DialogTitle></DialogHeader
           >
           <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
           <ScheduleEditor v-if="editing === selected.id" :key="selected.id" ref="scheduleEditor" :task="selected" @saved="saved" @cancel="cancelEditing" />
           <template v-else>
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <p class="text-xs text-muted-foreground">{{ states[selected.state] ?? selected.state }} · 北京时间（UTC+8）</p>
-              <Button variant="outline" size="sm" @click="openRuns"><History class="size-4" />执行记录</Button>
-            </div>
+            <p class="text-xs text-muted-foreground">{{ states[selected.state] ?? selected.state }}</p>
             <dl class="task-meta">
               <div>
                 <dt>执行计划</dt>
@@ -118,26 +134,6 @@
               <h4 class="text-sm font-medium">做法记录</h4>
               <p class="task-prompt">{{ selected.notes }}</p>
             </section>
-            <div class="flex justify-end gap-2">
-              <Button
-                v-if="selected.state === 'enabled' || selected.state === 'paused'"
-                type="button"
-                variant="outline"
-                size="sm"
-                :disabled="!enabled || !!editing || !!deleting || loading"
-                @click="editing = selected.id"
-                >修改计划</Button
-              >
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="text-destructive hover:text-destructive"
-                :disabled="!enabled || !!editing || !!deleting || loading"
-                @click="remove(selected)"
-                >{{ deleting === selected.id ? "删除中…" : "删除" }}</Button
-              >
-            </div>
           </template>
         </template>
       </DialogContent>
@@ -147,7 +143,7 @@
 </template>
 <script setup lang="ts">
 import { displayChannelId, platformLabel } from "@yesimbot/contracts/platforms";
-import { History, Refresh as RefreshCw } from "reicon-vue";
+import { History, Pen as Pencil, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import type { ScheduledTask, SchedulesSnapshot } from "../../../src/shared/schedules";
@@ -155,6 +151,7 @@ import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
 import { toast } from "../lib/toast";
+import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import ScheduleEditor from "./ScheduleEditor.vue";
 import ScheduleRunHistory from "./ScheduleRunHistory.vue";
@@ -172,7 +169,7 @@ const props = withDefaults(
     agents?: string[];
     /** 子 bot pictures by name, for the rows. */
     avatars?: Record<string, string | undefined>;
-    /** `list` is the page's own layout: rows parted by hairlines, the state at the right, no heading. */
+    /** `list` is the page's own layout: rows parted by hairlines, the state at the right. */
     layout?: "list";
   }>(),
   {
@@ -185,6 +182,7 @@ const taskList = ref<HTMLElement>(),
   scheduleEditor = ref<{ cancel(): Promise<void> }>(),
   editing = ref("");
 const deleting = ref("");
+const allOpen = ref(false);
 const runsOpen = ref(false);
 let runsTrigger: HTMLElement | undefined;
 watch(selectedId, () => (runsOpen.value = false));
@@ -218,6 +216,7 @@ let lastTrigger: HTMLElement | undefined,
 function openTask(task: ScheduledTask, event?: MouseEvent) {
   if (deleting.value || editing.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
+  allOpen.value = false;
   selectedId.value = task.id;
 }
 /** Closing never saves and never asks: an open edit is dropped with the dialog unless it is being saved. */
@@ -387,6 +386,12 @@ async function remove(task: ScheduledTask) {
     if (!disposed) deleting.value = "";
   }
 }
+/** Reads the list again in place; an open edit keeps its task. */
+defineExpose({
+  reload: () => {
+    if (!editing.value && !deleting.value) void load();
+  },
+});
 </script>
 
 <style scoped>
@@ -395,12 +400,6 @@ async function remove(task: ScheduledTask) {
   display: grid;
   gap: 12px;
   min-width: 0;
-}
-.tasks-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
 }
 .task-meta {
   display: grid;

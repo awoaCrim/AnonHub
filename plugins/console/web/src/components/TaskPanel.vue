@@ -1,30 +1,32 @@
 <template>
-  <section ref="taskList" class="intent-scope space-y-3" aria-label="后台活动">
-    <header class="flex items-center gap-2">
-      <h3 class="mr-auto text-lg font-semibold">后台活动</h3>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class="intent-target rounded-full text-muted-foreground"
-        aria-label="刷新后台任务"
-        :disabled="loading || !!busy"
-        @click="refresh"
-        ><RefreshCw class="size-4" :class="{ 'animate-spin': loading }"
-      /></Button>
-    </header>
+  <section ref="taskList" class="intent-scope space-y-3" aria-label="活动">
     <p v-if="error && !selected" class="arrive text-sm text-destructive" role="alert">{{ error }}</p>
-    <p v-if="!scoped.length && !loading && !error" class="arrive px-2 text-sm text-muted-foreground">暂无任务</p>
-    <LoadingRows v-if="loading && !scoped.length" label="正在读取后台活动" />
-    <template v-for="group in groups" :key="group.label">
-      <section v-if="group.items.length" class="task-group arrive space-y-1">
-        <div class="flex min-h-6 items-center gap-2 pl-2">
-          <h4 class="mr-auto text-xs text-muted-foreground">{{ group.label }}</h4>
-          <Button v-if="group.archivable" variant="ghost" size="xs" class="group-action text-muted-foreground" :disabled="!!busy" @click="archive(group.items)"
-            ><Archive />全部归档</Button
-          >
+    <p v-if="!scoped.length && !loading && !error" class="arrive text-sm text-muted-foreground">暂无活动</p>
+    <LoadingRows v-if="loading && !scoped.length" label="正在读取活动" />
+    <template v-for="group in shownGroups" :key="group.label">
+      <section class="arrive space-y-1">
+        <div class="flex min-h-8 items-center justify-between">
+          <h4 class="text-xs font-normal text-muted-foreground">{{ group.label }}</h4>
+          <Button
+            v-if="group.items === ended"
+            variant="ghost"
+            size="icon-sm"
+            class="intent-target rounded-full text-muted-foreground"
+            aria-label="归档已结束的任务"
+            title="全部归档"
+            :disabled="!!busy"
+            @click="archive(ended)"
+            ><Archive class="size-4"
+          /></Button>
         </div>
-        <div class="grid grid-cols-1 gap-1">
-          <template v-for="task in group.items" :key="task.id">
+        <LimitedList
+          :items="group.items"
+          :open="listOpen === group.label"
+          :button-label="`查看全部 ${group.items.length} 项`"
+          :dialog-title="group.label"
+          @update:open="(value: boolean) => (listOpen = value ? group.label : '')"
+        >
+          <template #row="{ item: task }">
             <button type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
               <span
                 class="plain-icon"
@@ -35,20 +37,20 @@
                 ><component :is="iconFor(task)" class="size-4" :class="{ 'animate-spin': task.status === 'running' }"
               /></span>
               <span class="min-w-0 flex-1">
-                <strong class="side-row-title">{{ title(task) }}</strong>
+                <strong class="plain-title">{{ title(task) }}</strong>
                 <span class="side-row-meta"
                   ><template v-if="task.agent"
                     ><SubBotAvatar :name="task.agent" :avatar="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{
                       task.agent
                     }}</span
                     ><span aria-hidden="true">·</span></template
-                  ><span v-if="task.status !== 'succeeded'">{{ statusLabel(task) }}</span
-                  ><time>{{ formatTime(task.updatedAt) }}</time></span
+                  ><span v-if="task.status !== 'succeeded'" class="shrink-0">{{ statusLabel(task) }}</span
+                  ><span v-if="task.status !== 'succeeded'" aria-hidden="true">·</span><time class="shrink-0">{{ formatTime(task.updatedAt) }}</time></span
                 >
               </span>
             </button>
           </template>
-        </div>
+        </LimitedList>
       </section>
     </template>
     <Dialog :open="!!selected" @update:open="updateOpen">
@@ -57,6 +59,22 @@
         :aria-describedby="undefined"
         @close-auto-focus="restoreFocus"
       >
+        <template v-if="selected" #actions>
+          <Button
+            v-if="active(selected)"
+            variant="ghost"
+            size="icon-sm"
+            class="rounded-full"
+            aria-label="取消任务"
+            title="取消任务"
+            :disabled="!!busy"
+            @click="act(selected, 'cancel')"
+            ><StopCircle
+          /></Button>
+          <Button v-else variant="ghost" size="icon-sm" class="rounded-full" aria-label="归档" title="归档" :disabled="!!busy" @click="archive([selected])"
+            ><Archive
+          /></Button>
+        </template>
         <div v-if="selected" class="task-layout" :class="{ 'tab-open': tabOpen }">
           <aside class="task-side">
             <header class="task-head">
@@ -109,12 +127,7 @@
             <Button variant="ghost" size="sm" class="task-back" type="button" @click="tabOpen = false"><ArrowLeft class="size-4" />返回</Button>
             <WorkStepView v-if="shownStep" :step="shownStep.step" :index="shownStep.index" />
             <template v-else>
-              <header class="pane-head">
-                <h3 class="pane-title min-w-0 flex-1">{{ statusLabel(selected) }}</h3>
-                <Button v-if="!active(selected)" variant="outline" size="sm" :disabled="!!busy" @click="archive([selected])"
-                  ><Archive class="size-4" />归档</Button
-                >
-              </header>
+              <h3 class="pane-title">{{ statusLabel(selected) }}</h3>
               <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
               <p v-if="selected.status === 'unknown'" class="text-sm text-muted-foreground">{{ interruptedNote(selected) }}</p>
               <section v-if="pendingHandoff(selected)" class="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
@@ -122,7 +135,6 @@
                 <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ selected.handoff.instruction }}</p>
                 <p v-if="selected.handoff.deviceId" class="text-sm text-muted-foreground">在电脑面板完成操作并交还电脑后，点击继续。</p>
                 <p class="text-sm text-muted-foreground">超过一天没有处理，任务会自动结束。</p>
-                <Button size="sm" :disabled="!!busy" @click="act(selected, 'resolve-handoff')">已处理，继续任务</Button>
               </section>
               <section v-if="selected.result" class="min-w-0 space-y-2">
                 <h4 class="text-sm font-medium">执行结果</h4>
@@ -132,27 +144,26 @@
               <ul v-if="selected.artifacts?.length" class="space-y-1 text-sm text-muted-foreground">
                 <li v-for="artifact in selected.artifacts" :key="artifact" class="break-all">{{ artifact }}</li>
               </ul>
-              <template v-if="active(selected)">
-                <label class="grid gap-2 text-sm font-medium"
-                  >补充说明<Textarea
-                    v-model="drafts[selected.id]"
-                    rows="3"
-                    maxlength="8000"
-                    placeholder="补充说明…"
-                    aria-label="补充任务说明"
-                    :disabled="!!busy"
-                /></label>
-                <div class="flex justify-end gap-2">
-                  <Button variant="outline" size="sm" :disabled="!!busy" @click="act(selected, 'cancel')">取消任务</Button
-                  ><Button size="sm" :disabled="!!busy || !drafts[selected.id]?.trim()" @click="act(selected, 'update')">提交补充</Button>
-                </div>
-              </template>
               <section class="min-w-0 space-y-2">
                 <h4 class="text-sm font-medium">任务内容</h4>
                 <p class="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{{ selected.instruction }}</p>
               </section>
             </template>
           </section>
+          <!-- What the owner says to an open task stays at the window's bottom edge, like the chat's own box. -->
+          <form v-if="active(selected)" class="task-bar" @submit.prevent="act(selected, 'update')">
+            <Textarea
+              v-model="drafts[selected.id]"
+              rows="1"
+              maxlength="8000"
+              placeholder="补充说明…"
+              aria-label="补充任务说明"
+              class="max-h-40 min-h-9 resize-none"
+              :disabled="!!busy"
+            />
+            <Button type="submit" variant="outline" :disabled="!!busy || !drafts[selected.id]?.trim()">提交补充</Button>
+            <Button v-if="pendingHandoff(selected)" type="button" :disabled="!!busy" @click="act(selected, 'resolve-handoff')">已处理，继续任务</Button>
+          </form>
         </div>
       </DialogContent>
     </Dialog>
@@ -163,25 +174,27 @@ import {
   Archive,
   ArrowLeft,
   Check,
-  CircleHalfDottedCheck as CircleDashed,
   HelpCircle as CircleHelp,
-  CloseCircle as CircleX,
   Clock as Clock3,
   ListSquare as LayoutList,
   Loader as LoaderCircle,
-  Refresh as RefreshCw,
+  Minus,
+  StopCircle,
   User as UserRound,
+  X,
 } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
 
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
 import { api, ApiError } from "../lib/api";
+import { documentPreview } from "../lib/document-summary";
 import { trackEditor } from "../lib/editor-guard";
 import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
 import ChatMarkdown from "./ChatMarkdown.vue";
+import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
@@ -233,6 +246,7 @@ const taskList = ref<HTMLElement>(),
   tab = ref(""),
   follow = ref(false),
   tabOpen = ref(false),
+  listOpen = ref(""),
   items = ref<Task[]>([]),
   loading = ref(true),
   error = ref(""),
@@ -256,9 +270,7 @@ trackEditor(
 );
 function iconFor(task: Task) {
   if (pendingHandoff(task)) return UserRound;
-  return { queued: Clock3, running: LoaderCircle, waiting: CircleHelp, succeeded: Check, failed: CircleX, cancelled: CircleX, unknown: CircleDashed }[
-    task.status
-  ];
+  return { queued: Clock3, running: LoaderCircle, waiting: CircleHelp, succeeded: Check, failed: X, cancelled: X, unknown: Minus }[task.status];
 }
 function pendingHandoff(task: Task): task is Task & { handoff: NonNullable<Task["handoff"]> } {
   return task.status === "waiting" && task.handoff?.state === "pending";
@@ -269,7 +281,9 @@ function statusLabel(task: Task) {
   return pendingHandoff(task) ? "等待你处理" : labels[task.status];
 }
 function title(task: Task) {
-  return task.instruction.split("\n")[0]?.slice(0, 100) || "后台任务";
+  const line = task.instruction.split("\n")[0]?.slice(0, 100) ?? "";
+  // Shown as plain text: without the Markdown marks the instruction may carry.
+  return documentPreview(line) || line || "后台任务";
 }
 
 /** Says who checks an interrupted task; a result that never reached the conversation is explained further down. */
@@ -293,6 +307,7 @@ function openTask(task: Task, event?: MouseEvent) {
   if (busy.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
   error.value = "";
+  listOpen.value = "";
   selectedId.value = task.id;
   // A running task opens on what it is doing now; one that ended opens on its result.
   tab.value = "";
@@ -346,17 +361,19 @@ function restoreFocus(event: Event) {
   const target = lastTrigger?.isConnected ? lastTrigger : taskList.value?.querySelector<HTMLElement>("button:not(:disabled)");
   target?.focus();
 }
-/** Newest activity first: each group lists all its tasks by last update. */
+/** Newest activity first: each group lists its tasks by last update, and shows only the first few inline. */
 const newestFirst = (list: Task[]) => [...list].sort((a, b) => b.updatedAt - a.updatedAt);
 /**
  * A task that stopped with some result unconfirmed is finished work like any other: the main conversation receives it
  * and checks what happened itself.
  */
+const ended = computed(() => newestFirst(scoped.value.filter((t) => !active(t))));
 const groups = computed(() => [
   { label: "需要你处理", items: newestFirst(scoped.value.filter((t) => t.status === "waiting" && !t.continuedBy)) },
   { label: "正在进行", items: newestFirst(scoped.value.filter((t) => t.status === "queued" || t.status === "running")) },
-  { label: "已结束", items: newestFirst(scoped.value.filter((t) => !active(t))), archivable: true },
+  { label: "已结束", items: ended.value },
 ]);
+const shownGroups = computed(() => groups.value.filter((group) => group.items.length));
 /**
  * Archived tasks leave the panel; the bot still finds them with task_status. The toast's 撤销 brings them back.
  */
@@ -370,6 +387,7 @@ async function archive(list: Task[], archived = true) {
     if (archived) {
       items.value = items.value.filter((task) => !ids.has(task.id));
       if (ids.has(selectedId.value)) selectedId.value = "";
+      listOpen.value = "";
       toast("已归档", "ok", undefined, { label: "撤销", run: () => void archive(list, false) });
     } else {
       items.value = [...items.value.filter((task) => !ids.has(task.id)), ...list];
@@ -533,10 +551,12 @@ onBeforeUnmount(() => {
 .task-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
 }
 .task-side {
+  grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -652,25 +672,17 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.task-bar {
+  display: flex;
+  grid-column: 2;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 32px;
+  border-top: 1px solid var(--group-line);
+}
 .task-back {
   display: none;
   justify-self: start;
-}
-/* A group's own action shows when the pointer or focus is on that group; touch screens always show it. */
-@media (hover: hover) {
-  .task-group .group-action {
-    opacity: 0;
-    transition: opacity var(--t-fast) ease;
-  }
-  .task-group:hover .group-action,
-  .task-group:focus-within .group-action {
-    opacity: 1;
-  }
-}
-.pane-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
 }
 .pane-title {
   font-size: 18px;
@@ -689,6 +701,13 @@ onBeforeUnmount(() => {
   .task-head {
     padding-right: 44px;
   }
+  .task-side {
+    grid-row: 1;
+  }
+  .task-bar {
+    grid-column: 1;
+    padding: 12px 16px;
+  }
   .task-layout.tab-open .task-side,
   .task-layout:not(.tab-open) .task-pane {
     display: none;
@@ -703,14 +722,16 @@ onBeforeUnmount(() => {
 /* A row as in a plain list: the state as a bare mark at the title's line, no disc. */
 .plain-row {
   align-items: flex-start;
-  gap: 8px;
+  gap: 4px;
 }
+/* The glyph's 24px box at the title's line, its drawing flush with the labels. */
 .plain-icon {
   @apply text-muted-foreground;
   display: grid;
   flex: none;
   place-items: center;
-  width: 16px;
+  width: 24px;
   height: 20px;
+  margin-left: -4px;
 }
 </style>

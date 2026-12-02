@@ -35,7 +35,7 @@ export const FEATURE_HOMES: Record<string, string> = {
 export function featureLink(name: string): Link | undefined {
   const home = FEATURE_HOMES[name];
   if (name === "yesimbot-roleplay") return { path: pages.home.path, query: { document: "role" } };
-  if (name === SCHEDULE) return { path: pages.home.path, query: { panel: "tasks" } };
+  if (name === SCHEDULE) return { path: pages.home.path, query: { panel: "schedules" } };
   if (home) {
     if (name === "yesimbot-usage") return { path: home, query: { tab: "usage" } };
     if (name === "yesimbot-model-provider") return { path: home };

@@ -1,9 +1,9 @@
 <template>
   <!-- Each panel fades in when it is shown again (a v-show restart replays the animation). -->
-  <div v-show="panel === 'tasks'" class="arrive space-y-8">
-    <TaskPanel :conversation="conversation" :agents="group?.members" :avatars="avatars" />
-    <ScheduledTasks v-if="conversation" :scope="scheduleScope" :agents="group?.members" :avatars="avatars" />
+  <div v-show="panel === 'schedules'" class="arrive">
+    <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :agents="group?.members" :avatars="avatars" />
   </div>
+  <div v-show="panel === 'tasks'" class="arrive"><TaskPanel :conversation="conversation" :agents="group?.members" :avatars="avatars" /></div>
   <!-- The computer window has one bar: back, the computer and its tools, settings and close; the screen takes the rest. -->
   <div v-show="panel === 'computer'" class="arrive flex h-full min-h-0 flex-col gap-3">
     <ComputerScreen v-if="computers.length" :active="visible && panel === 'computer'" :computers="computers" :preferred-device-id="preferredDeviceId" embedded>
@@ -32,42 +32,17 @@
     </template>
     <p v-if="devicesError" class="text-sm text-destructive" role="alert">{{ devicesError }}</p>
   </div>
-  <!-- The first tab follows what is open: the bot's own files, or a group's members. -->
-  <div v-show="panel === 'files'" class="arrive">
-    <section v-if="group" class="space-y-2" aria-label="成员">
-      <header class="flex items-center gap-1">
-        <h3 class="mr-auto text-lg font-semibold">成员</h3>
-        <Button variant="ghost" size="icon-sm" class="rounded-full text-muted-foreground" aria-label="增减成员" @click="emit('manage-group')"
-          ><Plus class="size-4"
-        /></Button>
-      </header>
-      <p v-if="!group.members.length" class="px-2 text-sm text-muted-foreground">暂无成员</p>
-      <div v-else class="grid gap-1">
-        <button v-for="name in group.members" :key="name" type="button" class="side-row" :disabled="!bots[name]" @click="emit('edit-bot', name)">
-          <SubBotAvatar :name="name" :avatar="bots[name]?.avatar" />
-          <span class="grid min-w-0 flex-1">
-            <strong class="side-row-title">{{ name }}</strong>
-            <span class="truncate text-xs text-muted-foreground">{{ bots[name]?.duty ?? "已删除" }}</span>
-          </span>
-        </button>
-      </div>
-    </section>
-    <ChatFiles v-else @open="emit('open-file', $event)" />
-  </div>
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
 import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
-import { Add as Plus, ArrowLeft, Monitor, Setting2 as Settings2, X } from "reicon-vue";
-import { computed } from "vue";
+import { ArrowLeft, Monitor, Setting2 as Settings2, X } from "reicon-vue";
+import { computed, ref, watch } from "vue";
 
 import type { BotGroup, SubBot } from "../../../src/shared/agents";
-import ChatFiles from "./ChatFiles.vue";
 import type { ChatPanel } from "./ChatSidebar.vue";
 import ComputerScreen from "./ComputerScreen.vue";
-import type { MainBotFile } from "./MainBotEditor.vue";
 import ScheduledTasks from "./ScheduledTasks.vue";
-import SubBotAvatar from "./SubBotAvatar.vue";
 import TaskPanel from "./TaskPanel.vue";
 import { Button } from "./ui/button";
 const props = defineProps<{
@@ -80,11 +55,17 @@ const props = defineProps<{
   conversation?: { id?: string; channel: string; session?: string };
   /** The group being shown instead of the private chat, with every 子 bot by name. */
   group?: BotGroup;
+  /** The bot is answering: what it did to its schedules shows when it is done. */
+  busy?: boolean;
   bots: Record<string, SubBot | undefined>;
 }>();
-const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "manage-group": []; "open-file": [file: MainBotFile] }>();
+const emit = defineEmits<{ back: []; close: [] }>();
 const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot?.avatar])));
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
 const conversationId = computed(() => props.conversation?.id ?? "");
 const scheduleScope = computed(() => ({ platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser(conversationId.value) }));
+const schedules = ref<InstanceType<typeof ScheduledTasks>>();
+watch([() => props.visible && props.panel === "schedules", () => props.busy], ([shown, busy]) => {
+  if (shown && !busy) schedules.value?.reload();
+});
 </script>

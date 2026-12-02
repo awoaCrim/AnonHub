@@ -8,6 +8,7 @@ import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import * as vue from "vue";
 
+import LimitedList from "../web/src/components/LimitedList.vue";
 import WorkStepView from "../web/src/components/WorkStepView.vue";
 import { api, ApiError } from "../web/src/lib/api";
 import * as summaries from "../web/src/lib/document-summary";
@@ -32,7 +33,12 @@ const dialog = {
       () =>
         props.open ? vue.h(vue.Teleport, { to: "body" }, slots.default?.()) : null,
   }),
-  DialogContent: wrapper("dialog"),
+  DialogContent: vue.defineComponent({
+    setup:
+      (_, { slots }) =>
+      () =>
+        vue.h("dialog", [slots.actions?.(), slots.default?.()]),
+  }),
   DialogTitle: wrapper("h2"),
   DialogHeader: wrapper("header"),
   DialogDescription: wrapper("p"),
@@ -66,6 +72,7 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         "../lib/toast": { toast() {} },
         "../lib/work-steps": workSteps,
         "./ui/dialog": dialog,
+        "./LimitedList.vue": { default: LimitedList },
         "./ChatMarkdown.vue": {
           default: vue.defineComponent({ props: ["text"], setup: (props) => () => vue.h("p", props.text) }),
         },
