@@ -1,9 +1,5 @@
-/** Changes to the list of conversations or to one conversation's choices. */
-export type ChatConversationRequest =
-  | { action: "create" }
-  | { action: "select"; id: string }
-  | { action: "update"; id: string; title?: string; roleCard?: string | null; chatModel?: string | null }
-  | { action: "remove"; id: string };
+/** A change to the web chat's own choices: its title, role card and reply model. The web chat is one conversation. */
+export type ChatConversationRequest = { action: "update"; id: string; title?: string; roleCard?: string | null; chatModel?: string | null };
 
 /** `POST /yesimbot/api/v1/chat/uploads` and `…/uploads/:id`: the upload, or how much of a file sent in parts has arrived. */
 export type ChatUploadReply = { id: string; name: string; kind: "image" | "file" } | { id: string; received: number };

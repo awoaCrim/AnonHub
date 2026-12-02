@@ -2,7 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { WEB_CONVERSATION_ID } from "@yesimbot/contracts/platforms";
-import { newId, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
+import { systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
 export const MAX_WEB_CONVERSATIONS = 200;
 
@@ -65,29 +65,6 @@ export class ChatConversations {
     return this.data.conversations.find((item) => item.id === id);
   }
 
-  /** Opens a new conversation; an untouched one is reused instead of piling up empty ones. */
-  public create(now = this.clock.now()): Promise<StoredConversation> {
-    return this.write(() => {
-      let entry = this.data.conversations.find((item) => item.id && item.lastMessageAt === undefined && !item.roleCard && !item.chatModel);
-      if (entry) entry.updatedAt = now;
-      else {
-        if (this.data.conversations.length >= MAX_WEB_CONVERSATIONS) throw new Error("too_many_conversations");
-        let id: string;
-        do id = newId().slice(0, 8);
-        while (this.get(id));
-        entry = { id, title: "", createdAt: now, updatedAt: now };
-        this.data.conversations.push(entry);
-      }
-      this.data.current = entry.id;
-      return entry;
-    });
-  }
-  public select(id: string): Promise<void> {
-    return this.write(() => {
-      if (!this.get(id)) throw new Error("conversation_not_found");
-      this.data.current = id;
-    });
-  }
   public update(
     id: string,
     patch: { title?: string; roleCard?: string | null; chatModel?: string | null },
@@ -103,14 +80,6 @@ export class ChatConversations {
       else if (patch.chatModel !== undefined) entry.chatModel = patch.chatModel;
       entry.updatedAt = Math.max(entry.updatedAt, now);
       return entry;
-    });
-  }
-  /** Leaves the list; its history stays under 聊天记录. The first conversation cannot be removed. */
-  public remove(id: string): Promise<void> {
-    return this.write(() => {
-      if (!id || !this.get(id)) throw new Error("conversation_not_found");
-      this.data.conversations = this.data.conversations.filter((item) => item.id !== id);
-      if (this.data.current === id) this.data.current = this.list()[0]!.id;
     });
   }
   /** The bot reacted to a message; a later reaction to the same message replaces it. */
