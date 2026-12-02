@@ -618,11 +618,11 @@ describe("ScheduleScheduler", () => {
       expect((await store.list(qq))[0].lastResult).toMatchObject({ status: "completed", notified: delivered });
       expect(report.mock.calls[0][0].text).toContain("不是用户刚发来的消息");
       expect(report.mock.calls[0][0].text).toContain("不检查或公开私人邮箱");
-      expect(report.mock.calls[0][0].text).toContain("通常用一条短消息说完");
+      expect(report.mock.calls[0][0].text).toContain("能推进的就直接做");
       // A QQ heartbeat stays in its own conversation, and may look for news on what the person cares about.
-      expect(report.mock.calls[0][0].text).toContain("不得列出、读取其他会话的聊天记录");
-      expect(report.mock.calls[0][0].text).not.toContain("巡查整个实例");
-      expect(report.mock.calls[0][0].text).toContain("对方关心的人和事");
+      expect(report.mock.calls[0][0].text).toContain("不读取其他会话的记录");
+      expect(report.mock.calls[0][0].text).not.toContain("照看的是整个实例");
+      expect(report.mock.calls[0][0].text).toContain("对方明显在意的");
       expect(report.mock.calls[0][0].text).not.toContain("当前是网页私聊");
       expect(report.mock.calls[0][0].text).not.toContain("等待动画旁");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "reject", historyMode: "conversation" });
@@ -636,8 +636,8 @@ describe("ScheduleScheduler", () => {
       await vi.advanceTimersByTimeAsync(30 * 60_000);
       expect(report).toHaveBeenCalledOnce();
       expect(report.mock.calls[0][0].platform).toBe(platform);
-      expect(report.mock.calls[0][0].text).not.toContain("这是一次定时心跳检查");
-      expect(report.mock.calls[0][0].text).not.toContain("通常用一条短消息说完");
+      expect(report.mock.calls[0][0].text).not.toContain("这是一次定时心跳");
+      expect(report.mock.calls[0][0].text).not.toContain("能推进的就直接做");
       expect(report.mock.calls[0][1]).not.toHaveProperty("historyMode");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "defer", delivery: "channel" });
       expect(report.mock.calls[0][0]).not.toHaveProperty("historyNote");
@@ -649,11 +649,11 @@ describe("ScheduleScheduler", () => {
       await store.create(web, { title: "心跳", prompt: "检查", purpose: "heartbeat", kind: "cron", cron: "*/30 * * * *" });
       await scheduler.start();
       await vi.advanceTimersByTimeAsync(30 * 60_000);
-      expect(report.mock.calls[0][0].text).toContain("这是一次定时心跳检查");
+      expect(report.mock.calls[0][0].text).toContain("这是一次定时心跳");
       // User, 2026-11-18: the owner's web conversation looks across the whole instance.
-      expect(report.mock.calls[0][0].text).toContain("巡查整个实例");
+      expect(report.mock.calls[0][0].text).toContain("照看的是整个实例");
       expect(report.mock.calls[0][0].text).toContain("instance_tasks");
-      expect(report.mock.calls[0][0].text).not.toContain("不得列出、读取其他会话的聊天记录");
+      expect(report.mock.calls[0][0].text).not.toContain("不读取其他会话的记录");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "reject", historyMode: "conversation" });
       expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
       scheduler.stop();
@@ -687,9 +687,8 @@ describe("ScheduleScheduler", () => {
       expect(request.history).toBe(true);
       expect(request.instruction.split("\n")[0]).toBe("心跳检查「静默心跳」");
       expect(request.instruction).toContain("在后台进行");
-      expect(request.instruction).toContain("notify");
-      expect(request.instruction).toContain("接着往下查");
-      expect(request.instruction).toContain("巡查整个实例");
+      expect(request.instruction).toContain("notes 里你记着在照看的事");
+      expect(request.instruction).toContain("照看的是整个实例");
       expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
 
       expect(report).toHaveBeenCalledOnce();

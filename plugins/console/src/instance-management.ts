@@ -38,10 +38,9 @@ const INSTANCE_ADMIN_SKILL = {
     "查看和管理这个实例本身：插件配置、扩展、MCP 服务器、服务连接、全部长期记忆，以及所有会话的后台任务和定时任务。要改设置、装扩展、加 MCP、开群管理、盘点或删改记忆、查看别的会话的任务时读它。",
   instructions: `# 管理实例
 
-instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆，以及所有会话的后台任务（instance_tasks、instance_task_control）和定时任务（instance_schedules、instance_schedule_update、instance_schedule_delete）。task_*、schedule_* 只管当前会话，instance_* 管全部会话。简单的改动自己直接做，又长又多步骤的交给后台任务。
+instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆，以及所有会话的后台任务（instance_tasks、instance_task_control）和定时任务（instance_schedules、instance_schedule_update、instance_schedule_delete）。task_*、schedule_* 只管当前会话，instance_* 管全部会话。
 
 ## 改动
-- 删改记忆、删除定时任务、取消任务都要按用户明确要求。
 - 改动前先读最新 revision；改配置还要先读 schema。以工具回执核实结果。
 - 连接要用户在浏览器里授权，不得声称已连接。
 

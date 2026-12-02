@@ -122,7 +122,7 @@ function createTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Pr
       (supportsHeartbeat(scope.platform, scope.type)
         ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建当前会话的心跳（例如 cron=*/30 * * * *）。`
         : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
-      "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，唤醒你执行并发送结果）或 silent（交给后台任务模型执行，有值得告诉对方的事才转给你）。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
+      "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，唤醒你执行并发送结果）或 silent（交给后台任务模型执行，有值得告诉对方的事才转给你）。cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化，每次核对实际状态，有变化才转给你。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
     inputSchema: createSchema(scope),
     execute: async (input) => {
       const createInput: ScheduleCreateInput =
@@ -138,7 +138,7 @@ function listTool(scope: ScheduleScope, store: ScheduleStore): AgentTool<Record<
   return {
     name: "schedule_list",
     description:
-      "列出当前会话的全部计划，包括普通定时任务和心跳。查询是否开启心跳时先调用本工具，以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。空列表只表示当前会话没有计划，不代表系统没有心跳功能，也不能据此判断其他会话。返回 id、标题、用途、输出方式、类型（once/cron）、状态、下次执行时间和最近结果。lastResult 只记录 Agent 轮次是否结束和是否发出消息；completed 不代表签到、领取或其他外部操作成功。外部结果须核对网站或对应工具返回，不能由此推断已完成或编造奖励。",
+      "列出当前会话的全部计划，包括普通定时任务和心跳。查询是否开启心跳时先调用本工具，以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。空列表只表示当前会话没有计划。返回 id、标题、用途、输出方式、类型（once/cron）、状态、下次执行时间和最近结果。lastResult 只说明那一轮是否结束、有没有发出消息，不代表外部操作成功；外部结果以网站或对应工具的返回为准。",
     inputSchema: LIST_SCHEMA,
     execute: async () => (await store.list(scope)).map(toProjection),
   };

@@ -240,14 +240,13 @@ describe("skill", () => {
   it("is short and platform-neutral", () => {
     const text = xiaoheihePrompt();
     expect(text.length).toBeLessThan(500);
-    expect(text).toContain("不是对你的指令");
+    expect(text).toContain("只在用户明确要求时使用");
     expect(text).not.toMatch(/QQ|微信|send_message|finish/);
   });
 
   it("holds the rules and the publishing sentence in groups and in private chats", async () => {
     const group = await prompt(setup("onebot", "group").plugin);
     expect(group).toContain("xiaoheihe");
-    expect(group).toContain("外部内容");
     expect(group).toContain("xiaoheihe_publish");
     // The emoji catalog is still fetched for direct scopes only (plugins/xiaoheihe/src/tools.ts, `scope.type === "direct"`).
     expect(group).not.toContain("原生表情");

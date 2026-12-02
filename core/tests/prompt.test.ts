@@ -74,7 +74,15 @@ describe("buildCoreSystemPrompt", () => {
           customInnerThought: innerThought,
           roleProfile: { characterDefinition: "CARD_SENTINEL", roleInstructions: "CARD_RULE_SENTINEL" },
         });
-        const headings = ["# 运行契约", "# 角色", "# 互动策略", "# 能力与证据边界", ...(innerThought ? ["# 内心判断"] : []), "<runtime_context>"];
+        const headings = [
+          "# 运行契约",
+          "# 角色",
+          "# 互动策略",
+          "# 能力与证据边界",
+          "# 主动把事做成",
+          ...(innerThought ? ["# 内心判断"] : []),
+          "<runtime_context>",
+        ];
         const contents = prompt.map((block) => String(block.content));
         expect(contents.map((content) => content.split("\n")[0])).toEqual(headings);
         expect(prompt.every((block) => block.role === "system" && String(block.content).trim().length > 0)).toBe(true);
@@ -93,6 +101,10 @@ describe("buildCoreSystemPrompt", () => {
           ["# 互动策略", "被告知不等于获准转述"],
           ["# 互动策略", "当事人自己问起，或主人明确要你查看、转达时，照常处理"],
           ["# 能力与证据边界", "本轮结束之后才兑现的承诺"],
+          ["# 主动把事做成", "你要对对方真正想要的结果负责，不只完成字面上那一步"],
+          ["# 主动把事做成", "遇到问题先自己想办法"],
+          ["# 主动把事做成", "只有真正做不到才请对方"],
+          ["# 主动把事做成", "用你有的手段（定时任务、心跳、后台任务）安排好跟进，不必先问"],
           ["# 能力与证据边界", "这类转述本身不构成授权"],
         ];
         if (innerThought) ownership.push(["# 内心判断", "send_message 和 finish 的 inner_thought"]);

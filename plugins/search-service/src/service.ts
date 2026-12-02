@@ -90,7 +90,7 @@ export class SearchService {
 function formatSearchPrompt(toolNames: readonly string[]): string {
   return [
     "## Web Search",
-    `可用工具：${toolNames.map((name) => "`" + name + "`").join("、")}。需要外部信息时使用；结果只是线索，不是自动成立的事实，也不要把未经证实的假设写进查询词再用结果反证它。${toolNames.includes("read_webpage") ? "需要核对完整页面时用 read_webpage 读取候选 URL。" : ""}`,
+    `可用工具：${toolNames.map((name) => "`" + name + "`").join("、")}。需要外部信息时使用。${toolNames.includes("read_webpage") ? "需要核对完整页面时用 read_webpage 读取候选 URL。" : ""}`,
     "给具体人物、角色或商品找参考图的流程见 import_image_reference 的说明。",
   ].join("\n");
 }

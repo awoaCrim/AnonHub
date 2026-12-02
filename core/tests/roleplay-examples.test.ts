@@ -95,7 +95,7 @@ function systemText(request: WireRequest): string {
 
 function expectCorePromptBlocks(request: WireRequest, provider: Provider): void {
   // This runtime fixture keeps defaultConfig.customInnerThought enabled.
-  const headings = ["# 运行契约", "# 角色", "# 互动策略", "# 能力与证据边界", "# 内心判断"];
+  const headings = ["# 运行契约", "# 角色", "# 互动策略", "# 能力与证据边界", "# 主动把事做成", "# 内心判断"];
   const blocks = systemBlocks(request);
   const all = systemText(request);
   const offsets = headings.map((heading) => all.indexOf(heading));

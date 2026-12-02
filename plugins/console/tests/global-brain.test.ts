@@ -348,6 +348,7 @@ it("shows the prompt a conversation's model receives, in order, each section wit
     "role-boundaries",
     "interaction",
     "capability",
+    "initiative",
     "inner-thought",
     "runtime",
     "plugin:memory-x",

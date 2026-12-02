@@ -20,7 +20,7 @@ const STICKER_LIBRARY_SKILL = {
   instructions: `# 整理表情包
 
 - sticker_manage 整理当前可见的库：describe 写一句描述（画面、情绪、适合的场合），move 改分类，disable / enable 停用或启用，delete 删除（进回收站，管理员可在控制台恢复），rename_category、merge_category 整类改名或合并。
-- 按需要做，不必每次对话都整理。只做单张或整类改名、合并，不要循环单张删除来模拟批量清理。
+- 按需要做，不必每次对话都整理。
 - 改完用 sticker_search 重新查询当前状态；disabled=true 只列已停用的。`,
   tools: ["sticker_manage"],
 };
@@ -227,7 +227,7 @@ export class StickerManager {
 
 function formatStickerPrompt(granted: StickerPromptGrants): string {
   return [
-    "表情包是语气的一部分，偶尔用就好：多数回复不带。一张表情包本身也可以是一条回复，send_message 的 parts 只放这一张，不配文字。",
+    "表情包是语气的一部分，偶尔用就好：多数回复不带。",
     "想发之前用 sticker_search 按意思找，一句话写想表达的情绪或场合，别凭印象选。最近发过的换一张，或者这次不发。",
     ...(granted.steal ? ["sticker_steal 收藏看过的聊天图片，要写一句描述。"] : []),
   ].join("\n");

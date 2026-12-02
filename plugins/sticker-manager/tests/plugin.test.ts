@@ -154,7 +154,7 @@ describe("sticker-manager extension", () => {
     const prompt = await pluginPrompt(agentPlugin);
     expect(prompt).toContain("sticker_steal");
     expect(prompt).not.toContain("收藏当前消息");
-    expect(prompt).toContain("send_message");
+    expect(prompt).toContain("sticker_search");
   });
 
   it("offers sticker management in groups whatever a legacy all-tools grant says (the call is admin-gated by Core)", async () => {
@@ -207,7 +207,7 @@ describe("sticker-manager extension", () => {
     const prompt = await pluginPrompt(plugin);
     expect(prompt).not.toContain("sticker_send");
     expect(prompt).not.toContain("continue 设为 true");
-    expect(prompt).toContain("send_message");
+    expect(prompt).toContain("sticker_search");
     const tools = typeof plugin?.tools === "function" ? await plugin.tools({} as never) : [];
     expect(tools?.find((tool) => tool.name === "sticker_preview")?.description).not.toContain("sticker_send");
     const provider = registerSticker.mock.calls[0]![0];
@@ -276,7 +276,6 @@ describe("sticker-manager extension", () => {
     expect(prompt).toContain("偶尔用");
     expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("按意思找");
-    expect(prompt).toContain("只放这一张，不配文字");
     expect(prompt).not.toMatch(/开心、得意|先表情后文字|两段文字之间|同一轮最多|continue|artifact:|标签/);
     expect(prompt.length).toBeLessThan(300);
   });
@@ -295,7 +294,7 @@ describe("sticker-manager extension", () => {
     const names = await toolNames(plugin);
     expect(prompt).toContain("偶尔用");
     expect(prompt).toContain("sticker_search");
-    expect(prompt).toContain("send_message");
+    expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("sticker_steal");
     expect(prompt).not.toContain("sticker_manage");
     expect(prompt).not.toContain("标签");
