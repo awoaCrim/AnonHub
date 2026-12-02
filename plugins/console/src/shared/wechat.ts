@@ -26,3 +26,13 @@ export interface WechatQrCode {
   image: string;
   generation: number;
 }
+
+/**
+ * Which agent-wechat the WeChat connector speaks to (user, 2026-12-01): the one built
+ * into this instance, or one the owner runs elsewhere at `endpoint`. The token is never sent back, only whether one is set.
+ */
+export interface WechatConnection {
+  mode: "builtin" | "external";
+  endpoint?: string;
+  token?: boolean;
+}

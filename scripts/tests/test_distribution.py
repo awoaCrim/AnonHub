@@ -60,6 +60,21 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(self.initialize(QQ_ACCOUNT='').returncode, 0)
         self.assertEqual(token.read_text().strip(), secret)
 
+    def test_initialization_names_platforms_switched_to_an_external_backend(self):
+        # entrypoint.sh leaves their built-in NapCat or agent-wechat stopped.
+        result = self.initialize()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, '')
+        onebot = self.module('adapter-onebot')
+        onebot['config']['mode'] = 'external'
+        self.write_module('adapter-onebot', onebot)
+        self.assertEqual(self.initialize().stdout, 'qq')
+        self.write_module('adapter-wechat-bridge', {'enabled': True, 'config': {'mode': 'external'}})
+        self.assertEqual(self.initialize().stdout, 'qq wechat')
+        entrypoint = (ROOT / 'docker/entrypoint.sh').read_text()
+        self.assertIn('case "$external" in *" qq "*) export NAPCAT_AUTOSTART=false ;; esac', entrypoint)
+        self.assertIn('case "$external" in *" wechat "*) export WECHAT_AUTOSTART=false ;; esac', entrypoint)
+
     def test_initialization_and_password_hash(self):
         result = self.initialize()
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -13,7 +13,19 @@ const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "自动回复", description: "群聊与私聊分别开启，且必须在上述允许范围内。" }),
-    /** The agent-wechat daemon in the same runtime container. */
+    /**
+     * The daemon this connector speaks to (user, 2026-12-01): the agent-wechat built
+     * into this runtime container, or one the owner runs elsewhere, reached at `external.endpoint` with its token.
+     */
+    mode: z.enum(["builtin", "external"]).default("builtin").meta({ title: "接入方式", hidden: true }),
+    external: z
+      .looseObject({
+        endpoint: z.string().default("").meta({ title: "地址" }),
+        token: z.string().default("").meta({ title: "令牌", secret: true }),
+      })
+      .prefault({})
+      .meta({ title: "外部 agent-wechat", hidden: true }),
+    /** The built-in agent-wechat daemon in the same runtime container. */
     endpoint: z.string().default("http://127.0.0.1:6174").meta({ title: "agent-wechat 服务地址", hidden: true }),
     /** Its owner token, relative to the state base directory. */
     tokenFile: z.string().default("data/agent-wechat/api-token").meta({ title: "agent-wechat 访问令牌文件", hidden: true }),

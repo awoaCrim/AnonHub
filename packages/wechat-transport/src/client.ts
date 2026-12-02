@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import { AppError, httpFetch, type BoundedResponse, isRecord } from "@yesimbot/foundation";
 
@@ -23,7 +24,11 @@ import type {
 /** Images are capped by WeChat itself at 26,214,383 bytes. */
 export const MAX_IMAGE_BYTES = 26_214_383;
 
-/** The daemon only listens on loopback; plain HTTP to anything else would send the owner token in the clear. */
+/**
+ * The built-in daemon listens on loopback. An external one (user, 2026-12-01) is
+ * reached over https, or over loopback through a tunnel: plain HTTP to anything else would send the owner token in the
+ * clear.
+ */
 const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
 
 const MAX_JSON_BYTES = 16 * 1024 * 1024;
@@ -43,11 +48,11 @@ const DECIMAL = /^(0|[1-9][0-9]{0,18})$/;
 const ERROR_CODE = /^[a-z0-9_]{1,80}$/;
 
 export interface AgentWechatClientOptions {
-  /** `http://127.0.0.1:6174` inside the runtime container. */
+  /** `http://127.0.0.1:6174` inside the runtime container; an external daemon's https address. */
   readonly endpoint: string;
   /** The owner token, or where to read it. Read lazily and again after a 401, so the daemon may rotate it. */
   readonly token: string | (() => Promise<string>);
-  /** The foundation's `httpFetch` (`purpose: "internal"`); tests pass a fake. */
+  /** The foundation's `httpFetch` (`internal` over loopback, `public` to an external daemon); tests pass a fake. */
   readonly fetch?: typeof httpFetch;
   /** Bounds a request, or for the event stream the wait for its headers. */
   readonly timeoutMs?: number;
@@ -60,6 +65,15 @@ export interface EventQuery {
   readonly after?: string;
   /** Start at the end of the log (a consumer that has no cursor yet). */
   readonly newest?: boolean;
+}
+
+/** Where a WeChat connector's daemon is: the one built into this container, or the owner's own elsewhere. */
+export interface AgentWechatTarget {
+  readonly mode?: "builtin" | "external";
+  /** The built-in daemon's address and its owner token file, relative to `baseDir`. */
+  readonly endpoint: string;
+  readonly tokenFile: string;
+  readonly external?: { readonly endpoint?: string; readonly token?: string };
 }
 
 interface RequestInit_ {
@@ -88,6 +102,7 @@ export class AgentWechatError extends Error {
 /** Minimal client for the agent-wechat daemon's `/v1` API, shared by the WeChat adapter and the console. */
 export class AgentWechatClient {
   public readonly endpoint: URL;
+  private readonly purpose: "internal" | "public";
   private readonly fetcher: typeof httpFetch;
   private readonly timeoutMs: number;
   private readonly streamIdleTimeoutMs: number;
@@ -99,6 +114,7 @@ export class AgentWechatClient {
     if (url.username || url.password || url.search || url.hash) throw new AppError(AGENT_WECHAT_ERRORS.agent_wechat_endpoint_invalid, { effect: "none" });
     if (!url.pathname.endsWith("/")) url.pathname += "/";
     this.endpoint = url;
+    this.purpose = LOOPBACK.has(url.hostname) ? "internal" : "public";
     this.fetcher = options.fetch ?? httpFetch;
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.streamIdleTimeoutMs = options.streamIdleTimeoutMs ?? 45_000;
@@ -107,7 +123,7 @@ export class AgentWechatClient {
   public async health(signal?: AbortSignal): Promise<boolean> {
     try {
       const response = await this.fetcher(new URL("health", this.endpoint), {
-        purpose: "internal",
+        purpose: this.purpose,
         timeoutMs: this.timeoutMs,
         maxBytes: MAX_ERROR_BYTES,
         signal,
@@ -393,7 +409,7 @@ export class AgentWechatClient {
       let response: BoundedResponse;
       try {
         response = await this.fetcher(new URL(path, this.endpoint), {
-          purpose: "internal",
+          purpose: this.purpose,
           method,
           headers,
           body,
@@ -424,6 +440,17 @@ export class AgentWechatClient {
 }
 
 /** Read an owner token file the daemon accepts: 32–1024 printable ASCII characters. */
+/** A client for the daemon a WeChat connector speaks to, shared by the connector and the console's login. */
+export function agentWechatClient(
+  target: AgentWechatTarget,
+  baseDir: string,
+  options: Omit<AgentWechatClientOptions, "endpoint" | "token"> = {},
+): AgentWechatClient {
+  return target.mode === "external"
+    ? new AgentWechatClient({ ...options, endpoint: target.external?.endpoint ?? "", token: target.external?.token ?? "" })
+    : new AgentWechatClient({ ...options, endpoint: target.endpoint, token: () => readTokenFile(resolve(baseDir, target.tokenFile)) });
+}
+
 export async function readTokenFile(file: string): Promise<string> {
   const token = (await readFile(file, "utf8")).trim();
   if (token.length < 32 || token.length > 1024 || !/^[\x21-\x7e]+$/.test(token))

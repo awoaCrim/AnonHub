@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { AgentWechatClient, readTokenFile } from "@yesimbot/wechat-transport";
+import { agentWechatClient } from "@yesimbot/wechat-transport";
 import { defineConnector, type ChatAccount, type Part } from "koishi-plugin-yesimbot/kernel";
 
 import { createAutoReplyWill } from "./auto-reply.js";
@@ -23,7 +23,7 @@ export const connector = defineConnector({
     const account = new WechatAccount(ctx.config, (channelId, parts) => connection.send(channelId, parts));
     let withdraw = ctx.account(account);
     const connection: WechatConnection = new WechatConnection({
-      api: new AgentWechatClient({ endpoint: ctx.config.endpoint, token: () => readTokenFile(resolve(ctx.baseDir, ctx.config.tokenFile)) }),
+      api: agentWechatClient(ctx.config, ctx.baseDir),
       config: ctx.config,
       host: {
         selfId: () => account.selfId || undefined,

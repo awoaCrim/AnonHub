@@ -41,7 +41,8 @@ class NapCatSocket extends EventEmitter {
   }
 }
 
-const request = (headers: Record<string, string>, url = "/onebot") => ({ headers, url }) as unknown as IncomingMessage;
+const request = (headers: Record<string, string>, url = "/onebot", remoteAddress = "127.0.0.1") =>
+  ({ headers, url, socket: { remoteAddress } }) as unknown as IncomingMessage;
 const napcat = { "x-self-id": "10001", "x-client-role": "Universal" };
 
 function account() {
@@ -63,6 +64,19 @@ describe("the QQ connector's endpoint", () => {
     expect(admits(guarded, request({ ...napcat, authorization: "Bearer s3cret" }))).toBe(true);
     expect(admits(guarded, request({ ...napcat, authorization: "Bearer s3cre" }))).toBe(false);
     expect(admits(guarded, request(napcat, "/onebot?access_token=s3cret"))).toBe(true);
+  });
+
+  it("takes the built-in NapCat only straight over loopback, and an external client from anywhere with its token", () => {
+    const builtin = { selfId: "10001", mode: "builtin" as const };
+    for (const address of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) expect(admits(builtin, request(napcat, "/onebot", address))).toBe(true);
+    expect(admits(builtin, request(napcat, "/onebot", "172.17.0.1"))).toBe(false);
+    for (const name of ["origin", "forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"])
+      expect(admits(builtin, request({ ...napcat, [name]: "external" }))).toBe(false);
+
+    const external = { selfId: "10001", mode: "external" as const, token: "s3cret" };
+    expect(admits(external, request({ ...napcat, authorization: "Bearer s3cret", "x-forwarded-for": "203.0.113.9" }, "/onebot", "172.17.0.1"))).toBe(true);
+    expect(admits(external, request(napcat, "/onebot", "172.17.0.1"))).toBe(false);
+    expect(admits({ mode: "external" }, request(napcat))).toBe(false);
   });
 
   it("admits whichever QQ NapCat signed in to when no QQ number is configured", () => {

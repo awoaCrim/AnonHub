@@ -11,5 +11,8 @@ else
   export NAPCAT_AUTOSTART=false WECHAT_AUTOSTART=true
 fi
 export QQ_ACCOUNT="${QQ_ACCOUNT:-}"
-node /opt/yesimbot/docker/init.mjs
+# A platform switched to an external backend leaves its built-in one stopped; init prints which.
+external=" $(node /opt/yesimbot/docker/init.mjs) "
+case "$external" in *" qq "*) export NAPCAT_AUTOSTART=false ;; esac
+case "$external" in *" wechat "*) export WECHAT_AUTOSTART=false ;; esac
 exec /usr/bin/tini -- /usr/bin/supervisord -c /opt/yesimbot/docker/supervisord.conf

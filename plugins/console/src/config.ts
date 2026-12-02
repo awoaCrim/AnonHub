@@ -36,10 +36,8 @@ export const moduleConfig = defineModuleConfig(
       .meta({ title: "QQ 接入" }),
     wechat: z
       .looseObject({
-        enabled: z.boolean().default(false).meta({ title: "在后台管理同容器内的微信登录" }),
-        endpoint: z.string().default("http://127.0.0.1:6174").meta({ title: "agent-wechat 的容器内回环地址", hidden: true }),
-        tokenFile: z.string().default("data/agent-wechat/api-token").meta({ title: "agent-wechat 访问令牌文件，仅由服务端读取", hidden: true }),
-        account: z.string().default("bot").meta({ title: "agent-wechat 账号", hidden: true }),
+        // The daemon and its account are the WeChat connector's settings (`adapter-wechat-bridge`), built in or external.
+        enabled: z.boolean().default(false).meta({ title: "在后台管理微信登录" }),
       })
       .prefault({})
       .meta({ title: "微信接入" }),

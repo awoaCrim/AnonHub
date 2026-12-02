@@ -31,7 +31,7 @@ async function harness(accounts: unknown[] = []) {
     logout: vi.fn(async () => ({ ...operation, kind: "logout" })),
   };
   const file = join(directory, "wechat-login.json");
-  return { gateway: new WechatLoginGateway(api as never, "bot", file), api, operation, file };
+  return { gateway: new WechatLoginGateway(async () => ({ api: api as never, account: "bot" }), file), api, operation, file };
 }
 
 it("creates the daemon account on the first login and shows its QR code by generation", async () => {

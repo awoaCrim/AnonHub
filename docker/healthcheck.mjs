@@ -1,11 +1,15 @@
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 try {
   const result = spawnSync("/usr/bin/supervisorctl", ["-c", "/opt/yesimbot/docker/supervisord.conf", "status"], { encoding: "utf8", timeout: 4000 });
   // supervisorctl returns 3 when optional NapCat is intentionally stopped.
   if (result.error || (result.status !== 0 && result.status !== 3)) throw new Error("Supervisor unavailable");
   const status = result.stdout;
-  // The app image's NapCat runs in its own container; the account manager watches that one.
-  const napcat = !!process.env.QQ_ACCOUNT && process.env.YESIMBOT_IMAGE !== "app";
+  // The app image's NapCat runs in its own container; the account manager watches that one. QQ switched to an
+  // external OneBot client leaves NapCat stopped.
+  const napcat = !!process.env.QQ_ACCOUNT && process.env.YESIMBOT_IMAGE !== "app" && !qqExternal();
   for (const service of ["koishi", ...(napcat ? ["napcat"] : [])]) {
     if (!new RegExp(`^${service}\\s+RUNNING\\b`, "m").test(status)) throw new Error("Service unavailable");
   }
@@ -17,4 +21,13 @@ try {
 } catch {
   console.error("The host or NapCat is unavailable");
   process.exitCode = 1;
+}
+
+function qqExternal() {
+  try {
+    const file = join(process.env.KOISHI_STATE_DIR || "/var/lib/yesimbot", "config/adapter-onebot.json");
+    return JSON.parse(readFileSync(file, "utf8")).config?.mode === "external";
+  } catch {
+    return false;
+  }
 }

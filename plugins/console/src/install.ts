@@ -8,9 +8,9 @@ import type { Config } from "./config.js";
 import { ConfigStore } from "./config/store.js";
 import type { Host } from "./host.js";
 import { installLocalOneBotRelay } from "./local-onebot-relay.js";
-import { installManagedOneBotIngress } from "./managed-ingress.js";
 import { installModelSettings } from "./model-settings.js";
 import { installNapCatGateway } from "./napcat.js";
+import { installQQConnection, qqExternal } from "./qq-connection.js";
 import { QQPresence } from "./qq-presence.js";
 import { installRuntimeManagement } from "./runtime-management.js";
 import { TenantManagerClient } from "./tenant-manager-client.js";
@@ -21,6 +21,7 @@ import { installGoogleAppPublisher } from "./webui/google.js";
 import { installWebUI } from "./webui/index.js";
 import { installInstanceOps } from "./webui/instance-ops.js";
 import { readSummary } from "./webui/summary.js";
+import { installWechatConnection } from "./wechat-connection.js";
 import { installWechatLogin } from "./wechat-login.js";
 
 export const CONSOLE_ERRORS = defineErrors({
@@ -106,9 +107,13 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
     if (accounts) installAccountsUsage(host, auth, accounts.store, accounts.manager);
     if (accounts) installAccountsHealth(host, auth, accounts.store, accounts.manager, (session) => readSummary(topics, session, calls));
   }
-  if (napcat.enabled) installManagedOneBotIngress(host);
-  installNapCatGateway(host, napcat, auth, qqPresence);
+  installNapCatGateway(host, napcat, auth, qqPresence, () => !qqExternal(host));
+  // A member's QQ stays built in: an external client could not reach it through the parent's site (the page offers the
+  // switch on the same terms: \`napcat && !tenant\`).
+  if (napcat.enabled && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installQQConnection(host, auth, qqPresence);
   installWechatLogin(host, wechat, auth);
+  // Like QQ, a member's WeChat stays built in: its runtime should not reach out to an address its owner gave.
+  if (wechat.enabled && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installWechatConnection(host, auth);
   installModelSettings(host, auth);
   host.inject(["yesimbot"], (scope) => {
     if (process.env.YESIMBOT_LOCAL_INSTANCE_ID)

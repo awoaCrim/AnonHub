@@ -20,12 +20,14 @@ export interface NapCatConfig {
   webuiConfigFile: string;
 }
 
-export function installNapCatGateway(ctx: Host, config: NapCatConfig, auth: AdminAuth, presence?: QQPresence): void {
+/** `builtin` says whether QQ comes from this NapCat right now; while an external client serves QQ it is not asked. */
+export function installNapCatGateway(ctx: Host, config: NapCatConfig, auth: AdminAuth, presence?: QQPresence, builtin = () => true): void {
   if (!config.enabled) return;
   const gateway = new NapCatGateway({ endpoint: config.endpoint, webuiConfigFile: resolve(ctx.baseDir, config.webuiConfigFile) });
   if (presence) {
     // The platform state (平台's dot, the overview, members' health) follows NapCat, not only the OneBot link.
     const check = () =>
+      builtin() &&
       void gateway.check().then(
         (report) => presence.update(report),
         () => {},

@@ -3,6 +3,8 @@
     <Alert v-if="loadError && !editor.state.config" variant="destructive" as="p" role="alert"
       >{{ loadError }} <Button variant="outline" size="sm" :disabled="editor.state.loading" @click="load">重试</Button></Alert
     >
+    <!-- A member's WeChat stays built in. -->
+    <WechatConnection v-if="wechat && entry && !session.state.features.tenant" :writable="writable" @mode="wechatMode = $event" />
     <SettingsGroup title="账号">
       <GroupRow v-if="entries.length > 1" title="切换账号" :icon="UsersRound">
         <PickerMenu
@@ -27,7 +29,7 @@
           {{ connecting ? "正在准备…" : "开始接入" }}
         </Button>
       </GroupRow>
-      <WechatLogin v-if="wechat && entry" :writable="writable" @account="wechatAccount = $event" />
+      <WechatLogin v-if="wechat && entry" :key="wechatMode" :writable="writable" @account="wechatAccount = $event" />
       <GroupRow v-if="entry && editor.state.config" title="连接" :icon="Power">
         <Switch aria-label="启用连接" :model-value="!!entry.enabled" :disabled="toggling || !writable || entry.locked" @update:model-value="toggle" />
       </GroupRow>
@@ -90,6 +92,7 @@ import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Switch } from "./ui/switch";
+import WechatConnection from "./WechatConnection.vue";
 import WechatLogin from "./WechatLogin.vue";
 
 type ListField = "allowedRooms" | "allowedPeers";
@@ -175,6 +178,8 @@ const toggling = ref(false);
 const editable = computed(() => props.writable && !!entry.value && !entry.value.locked && !editor.state.loading && !toggling.value);
 
 const wechatAccount = ref<string>();
+/** The daemon the WeChat login works on; a switch shows the new one's state at once. */
+const wechatMode = ref("builtin");
 const accountId = computed(() => {
   if (props.platform.login === "wechat") return wechatAccount.value;
   const selfId = editor.state.config?.selfId;

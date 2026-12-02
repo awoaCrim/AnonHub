@@ -1,8 +1,15 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { newId, writeFileAtomic } from "@yesimbot/foundation";
-import { AgentWechatClient, AgentWechatError, readTokenFile, type AgentWechatAccount, type AgentWechatOperation } from "@yesimbot/wechat-transport";
+import { isRecord, newId, writeFileAtomic } from "@yesimbot/foundation";
+import {
+  AgentWechatError,
+  agentWechatClient,
+  type AgentWechatAccount,
+  type AgentWechatClient,
+  type AgentWechatOperation,
+  type AgentWechatTarget,
+} from "@yesimbot/wechat-transport";
 
 import type { AdminAuth, AdminHttpContext } from "./admin-auth.js";
 import type { Host } from "./host.js";
@@ -10,32 +17,38 @@ import type { WechatLoginAttempt, WechatLoginStatus, WechatQrCode } from "./shar
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled", "expired", "rejected", "needs_login"]);
 
+/** The WeChat connector's module (`plugins/wechat-bridge`): the console signs in the daemon it speaks to. */
+const BRIDGE = "adapter-wechat-bridge";
+
 export interface WechatLoginConfig {
   enabled: boolean;
-  /** The daemon's loopback address inside the runtime container. */
-  endpoint: string;
-  /** Its owner token, relative to the Koishi base directory. Read only by the server. */
-  tokenFile: string;
-  /** The daemon account the WeChat adapter speaks for. */
-  account: string;
+}
+
+/** The daemon to sign in, and the daemon account the WeChat connector speaks for. */
+export interface WechatDaemon {
+  readonly api: AgentWechatClient;
+  readonly account: string;
 }
 
 /**
- * Signs the bot's WeChat account in and out. The daemon has no list of running logins, so the one this console
- * started is remembered in a file: a console restart can still show its QR code.
+ * Signs the bot's WeChat account in and out, on the daemon the connector's settings name at the moment: the built-in
+ * one or an external one. The daemon has no list of running logins, so the one this console started is remembered in
+ * a file: a console restart can still show its QR code.
  */
 export class WechatLoginGateway {
   private starting?: Promise<WechatLoginStatus>;
   public constructor(
-    private readonly api: AgentWechatClient,
-    private readonly account: string,
+    private readonly daemon: () => Promise<WechatDaemon>,
     private readonly stateFile: string,
   ) {}
 
   public async status(): Promise<WechatLoginStatus> {
     let account: AgentWechatAccount | undefined;
+    let api: AgentWechatClient;
     try {
-      account = await this.api.findAccount(this.account);
+      const daemon = await this.daemon();
+      api = daemon.api;
+      account = await api.findAccount(daemon.account);
     } catch {
       return { available: false, loggedIn: false, online: false };
     }
@@ -46,7 +59,7 @@ export class WechatLoginGateway {
       online: loggedIn && account?.connection === "online",
       ...(account?.ownUsername ? { accountId: account.ownUsername } : {}),
     };
-    const operation = account && !loggedIn ? await this.operation(account.id) : undefined;
+    const operation = account && !loggedIn ? await this.operation(api, account.id) : undefined;
     return operation ? { ...status, login: attempt(operation) } : status;
   }
 
@@ -59,53 +72,57 @@ export class WechatLoginGateway {
   }
 
   public async qr(generation?: number): Promise<WechatQrCode | undefined> {
-    const account = await this.api.findAccount(this.account);
-    const operation = account ? await this.operation(account.id) : undefined;
+    const { api, account: alias } = await this.daemon();
+    const account = await api.findAccount(alias);
+    const operation = account ? await this.operation(api, account.id) : undefined;
     if (!account || !operation) return undefined;
     const current = attempt(operation).qrGeneration;
     if (current === undefined || (generation !== undefined && generation !== current)) return undefined;
-    const png = await this.api.qr(account.id, operation.id, current);
+    const png = await api.qr(account.id, operation.id, current);
     return { image: `data:image/png;base64,${Buffer.from(png).toString("base64")}`, generation: current };
   }
 
   public async cancel(): Promise<void> {
-    const account = await this.api.findAccount(this.account);
-    const operation = account ? await this.operation(account.id) : undefined;
-    if (account && operation && !TERMINAL.has(operation.state)) await this.api.cancelOperation(account.id, operation.id);
+    const { api, account: alias } = await this.daemon();
+    const account = await api.findAccount(alias);
+    const operation = account ? await this.operation(api, account.id) : undefined;
+    if (account && operation && !TERMINAL.has(operation.state)) await api.cancelOperation(account.id, operation.id);
   }
 
   public async logout(): Promise<void> {
-    const account = await this.api.findAccount(this.account);
+    const { api, account: alias } = await this.daemon();
+    const account = await api.findAccount(alias);
     if (!account) return;
-    await this.api.logout(account.id, `yesimbot-logout:${newId()}`);
+    await api.logout(account.id, `yesimbot-logout:${newId()}`);
     await this.remember(undefined);
   }
 
   private async begin(): Promise<WechatLoginStatus> {
-    let account = await this.api.findAccount(this.account);
+    const { api, account: alias } = await this.daemon();
+    let account = await api.findAccount(alias);
     if (!account) {
       try {
-        await this.api.createAccount(this.account);
+        await api.createAccount(alias);
       } catch (error) {
         if (!(error instanceof AgentWechatError && error.code === "account_alias_conflict")) throw error;
       }
-      account = await this.api.findAccount(this.account);
+      account = await api.findAccount(alias);
       if (!account) throw new Error("wechat_account_unavailable");
     }
     if (account.authenticated) return this.status();
-    const running = await this.operation(account.id);
+    const running = await this.operation(api, account.id);
     if (!running || TERMINAL.has(running.state)) {
-      const operation = await this.api.login(account.id, `yesimbot-login:${newId()}`);
+      const operation = await api.login(account.id, `yesimbot-login:${newId()}`);
       await this.remember(operation.id);
     }
     return this.status();
   }
 
-  private async operation(account: string): Promise<AgentWechatOperation | undefined> {
+  private async operation(api: AgentWechatClient, account: string): Promise<AgentWechatOperation | undefined> {
     const id = await this.recalled();
     if (!id) return undefined;
     try {
-      const operation = await this.api.operation(account, id);
+      const operation = await api.operation(account, id);
       return operation.kind === "login" ? operation : undefined;
     } catch (error) {
       // Expired or from a reset daemon: forget it.
@@ -132,9 +149,7 @@ export class WechatLoginGateway {
 
 export function installWechatLogin(ctx: Host, config: WechatLoginConfig, auth: AdminAuth): void {
   if (!config.enabled) return;
-  const tokenFile = resolve(ctx.baseDir, config.tokenFile);
-  const api = new AgentWechatClient({ endpoint: config.endpoint, token: () => readTokenFile(tokenFile), timeoutMs: 15_000 });
-  const gateway = new WechatLoginGateway(api, config.account, resolve(ctx.baseDir, "data/console-admin/wechat-login.json"));
+  const gateway = new WechatLoginGateway(() => bridgeDaemon(ctx), resolve(ctx.baseDir, "data/console-admin/wechat-login.json"));
   const allowed = (http: AdminHttpContext, write = false) => {
     if (!auth.requireOwner(http)) return false;
     if (write && !auth.sameOrigin(http)) {
@@ -196,6 +211,16 @@ export function installWechatLogin(ctx: Host, config: WechatLoginConfig, auth: A
       unavailable(http);
     }
   });
+}
+
+/** The daemon in the WeChat connector's settings as they stand, read through its own schema for the defaults. */
+export async function bridgeDaemon(ctx: Host): Promise<WechatDaemon> {
+  const plugins = ctx.loader.config.plugins as Record<string, unknown>;
+  const raw = plugins[BRIDGE] ?? plugins[`~${BRIDGE}`] ?? {};
+  const module = (await ctx.loader.resolve(BRIDGE))?.moduleConfig as { schema?: { parse(value: unknown): unknown } } | undefined;
+  const settings = module?.schema?.parse(raw);
+  if (!isRecord(settings) || typeof settings.account !== "string") throw new Error("wechat_bridge_unavailable");
+  return { api: agentWechatClient(settings as unknown as AgentWechatTarget, ctx.baseDir, { timeoutMs: 15_000 }), account: settings.account };
 }
 
 function attempt(operation: AgentWechatOperation): WechatLoginAttempt {

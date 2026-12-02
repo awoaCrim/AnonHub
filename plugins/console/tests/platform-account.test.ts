@@ -78,6 +78,7 @@ async function harness(platform = "wechat-bridge") {
         },
         "./PickerMenu.vue": { default: {} },
         "./WechatLogin.vue": { default: vue.defineComponent({ setup: () => () => vue.h("div", "WECHAT-LOGIN") }) },
+        "./WechatConnection.vue": { default: vue.defineComponent({ setup: () => () => vue.h("div", "WECHAT-CONNECTION") }) },
       })[name] ?? ui(name),
   });
   const template = compileTemplate({
@@ -112,7 +113,8 @@ async function harness(platform = "wechat-bridge") {
 it("lists WeChat's chats with their auto-reply in place, without a save bar or a form behind a row", async () => {
   const h = await harness();
   const html = await h.render();
-  for (const text of ["群聊", "私聊", "自动回复", "1@chatroom", "wxid_a", "添加群聊", "添加私聊", "WECHAT-LOGIN"]) expect(html).toContain(text);
+  for (const text of ["群聊", "私聊", "自动回复", "1@chatroom", "wxid_a", "添加群聊", "添加私聊", "WECHAT-LOGIN", "WECHAT-CONNECTION"])
+    expect(html).toContain(text);
   expect(html).not.toContain("账号设置");
   expect(html).not.toContain("<textarea");
   expect(html).not.toMatch(/保存|放弃/);

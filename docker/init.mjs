@@ -238,4 +238,21 @@ function initialize() {
   if (/^[1-9][0-9]{4,14}$/.test(account)) writeNew(path.join(napcat, `onebot11_${account}.json`), onebot);
 }
 
+/**
+ * The platforms whose connector takes an external backend (平台 → 接入方式 外部), printed for entrypoint.sh, which
+ * leaves their built-in NapCat or agent-wechat stopped. The console stops and starts them at the switch itself.
+ */
+function externalPlatforms() {
+  const configDir = path.join(process.env.KOISHI_STATE_DIR || "/var/lib/yesimbot", "config");
+  const external = (id) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(configDir, `${id}.json`), "utf8")).config?.mode === "external";
+    } catch {
+      return false;
+    }
+  };
+  return [...(external("adapter-onebot") ? ["qq"] : []), ...(external("adapter-wechat-bridge") ? ["wechat"] : [])];
+}
+
 initialize();
+process.stdout.write(externalPlatforms().join(" "));

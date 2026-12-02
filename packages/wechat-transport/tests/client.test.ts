@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { BoundedResponse, httpFetch } from "@yesimbot/foundation";
 import { describe, expect, it, vi } from "vitest";
 
-import { AgentWechatClient, AgentWechatError } from "../src/index.js";
+import { agentWechatClient, AgentWechatClient, AgentWechatError } from "../src/index.js";
 
 const TOKEN = "t".repeat(40);
 
@@ -153,6 +153,18 @@ describe("AgentWechatClient", () => {
     const fetch = vi.fn<typeof httpFetch>(async () => respond(200, { items: [] }));
     await new AgentWechatClient({ endpoint: "http://127.0.0.1:6174", token: TOKEN, fetch }).accounts();
     expect(fetch.mock.calls[0]![1]).toMatchObject({ purpose: "internal", timeoutMs: 30_000 });
+  });
+
+  it("reaches an external agent-wechat over https as a public service, and the built-in one over loopback", async () => {
+    const fetch = vi.fn<typeof httpFetch>(async () => respond(200, { items: [] }));
+    await new AgentWechatClient({ endpoint: "https://wx.example.test", token: TOKEN, fetch }).accounts();
+    expect(fetch.mock.calls[0]![0].toString()).toBe("https://wx.example.test/v1/accounts");
+    expect(fetch.mock.calls[0]![1]).toMatchObject({ purpose: "public" });
+    expect(
+      agentWechatClient({ mode: "external", endpoint: "", tokenFile: "", external: { endpoint: "https://wx.example.test", token: TOKEN } }, "/state").endpoint
+        .href,
+    ).toBe("https://wx.example.test/");
+    expect(agentWechatClient({ endpoint: "http://127.0.0.1:6174", tokenFile: "token" }, "/state").endpoint.href).toBe("http://127.0.0.1:6174/");
   });
 
   it("reports a body past its limit as response_too_large", async () => {

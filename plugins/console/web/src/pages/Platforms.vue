@@ -5,7 +5,11 @@
 
     <template v-if="current">
       <template v-if="known">
-        <QQAccount v-if="known.login === 'napcat' && session.state.features.napcat" />
+        <template v-if="known.login === 'napcat' && session.state.features.napcat">
+          <!-- A member's QQ stays built in: an external client could not reach it through this site. -->
+          <QQAccount v-if="session.state.features.tenant" />
+          <QQConnection v-else :adapters="adapters" />
+        </template>
         <PlatformAccount
           v-else
           :key="known.id"
@@ -60,6 +64,7 @@ import PlatformAccount from "../components/PlatformAccount.vue";
 import PlatformAdmins from "../components/PlatformAdmins.vue";
 import PluginSettings from "../components/PluginSettings.vue";
 import QQAccount from "../components/QQAccount.vue";
+import QQConnection from "../components/QQConnection.vue";
 import ReplyScope from "../components/ReplyScope.vue";
 import SettingsSubpage from "../components/SettingsSubpage.vue";
 import { Button } from "../components/ui/button";
