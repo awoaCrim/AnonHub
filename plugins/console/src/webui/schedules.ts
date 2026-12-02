@@ -1,3 +1,5 @@
+import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
+
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
 import type { ScheduledTask, ScheduleRun, ScheduleRunsSnapshot, SchedulesSnapshot } from "../shared/schedules.js";
@@ -23,6 +25,7 @@ const runErrors: Record<string, string> = {
 /** The optional plugin serializes changes with scheduler claims and rearms its timer. */
 export interface ScheduleManager {
   list(): Promise<ScheduledTask[]>;
+  create(scope: ChannelContext, input: Record<string, unknown>): Promise<void>;
   runs?(id: string, before?: string): Promise<ScheduleRunsSnapshot>;
   update(id: string, revision: string, input: Record<string, unknown>): Promise<void>;
   delete(id: string, revision: string): Promise<void>;

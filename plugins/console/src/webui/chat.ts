@@ -420,7 +420,14 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       signal.emit();
     }
   });
-  return { snapshot };
+  return {
+    snapshot,
+    /** The open conversation, as Core addresses it. */
+    context: async () => {
+      await loaded;
+      return webConversationContext(conversations.current);
+    },
+  };
 }
 
 /** What Core should use for one conversation: only the choices it made. */

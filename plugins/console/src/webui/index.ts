@@ -15,6 +15,7 @@ import { installCallCounter } from "./call-counter.js";
 import { installCharacters } from "./characters.js";
 import { installChat } from "./chat.js";
 import { installContacts } from "./contacts.js";
+import { installDefaultHeartbeat } from "./default-heartbeat.js";
 import { installDevices } from "./devices.js";
 import { installEvents, type EventsOptions } from "./events.js";
 import { installExtensions } from "./extensions.js";
@@ -58,7 +59,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   const topics = new TopicRegistry();
   installEvents(ctx, auth, topics, options.events);
   installUsageRead(ctx, auth, topics);
-  installChat(ctx, auth, topics);
+  installDefaultHeartbeat(ctx, installChat(ctx, auth, topics).context);
   installTasks(ctx, auth, topics);
   installAgents(ctx, auth, topics);
   installExtensions(ctx, auth);

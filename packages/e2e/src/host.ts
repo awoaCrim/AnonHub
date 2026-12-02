@@ -79,6 +79,8 @@ async function startServerHost(options: HostOptions): Promise<Host> {
   const port = await freePort();
   const onebotPath = `/onebot/${randomBytes(32).toString("hex")}`;
   await writeCredential(join(stateDir, "data/console-admin/credential.json"));
+  // No default heartbeat: one due while a test runs would call the fake model.
+  await writeFile(join(stateDir, "data/console-admin/default-heartbeat.json"), "{}");
   if (options.wechat) {
     await mkdir(join(stateDir, "data/agent-wechat"), { recursive: true, mode: 0o700 });
     await writeFile(join(stateDir, "data/agent-wechat/api-token"), options.wechat.token + "\n", { mode: 0o600 });

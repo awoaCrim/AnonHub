@@ -6,7 +6,7 @@ import { isRejection } from "./errors.js";
 import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
 import { createScheduleTools } from "./tools.js";
-import type { ManagedScheduleUpdate, Schedule, ScheduleRunsSnapshot } from "./types.js";
+import type { ManagedScheduleUpdate, Schedule, ScheduleCreateInput, ScheduleRunsSnapshot } from "./types.js";
 
 /** Changing a plan is rarer than making one: schedule_update comes with this skill. */
 const SCHEDULE_EDIT_SKILL = {
@@ -23,6 +23,8 @@ const SCHEDULE_EDIT_SKILL = {
 /** What the console's schedule pages call; the glue publishes it as the `yesimbotSchedule` service. */
 export interface ScheduleManager {
   list(): Promise<Array<Schedule & { revision: string }>>;
+  /** Trusted hosts only: a schedule of the conversation `scope` names. */
+  create(scope: ScheduleScope, input: ScheduleCreateInput): Promise<void>;
   runs(id: string, before?: string): Promise<ScheduleRunsSnapshot>;
   update(id: string, revision: string, input: ManagedScheduleUpdate): Promise<void>;
   delete(id: string, revision: string): Promise<void>;
@@ -139,6 +141,11 @@ export class ScheduleService implements ChannelPlugin {
     };
     return {
       list: () => this.store.listAll(),
+      create: async (scope, input) => {
+        available();
+        await this.store.create(scope, input);
+        await this.rearm();
+      },
       runs: (id, before) => {
         available();
         return this.store.listRunsManaged(id, before);
