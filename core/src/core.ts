@@ -252,6 +252,10 @@ export class YesImBotCore implements CoreService {
       handoffInProgress: (record) => !!record.handoff?.deviceId && this.devices.isUserControlled(record.handoff.deviceId),
       diagnostic: (error) => log.warn("task.failed", { ...errorFields(error) }),
       toolFailed: (taskId, toolName, error) => log.warn("task.tool.failed", { taskId, toolName, ...errorFields(error) }),
+      computers: async () =>
+        (this.devices.available ? await this.devices.list() : [])
+          .filter((device) => !device.revokedAt)
+          .map((device) => ({ id: device.deviceId, name: device.name })),
       prepare: async (record, signal) => {
         const scope = await this.channels.storedContext(record.channel);
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
@@ -263,11 +267,16 @@ export class YesImBotCore implements CoreService {
         const imageProjection = new EphemeralImageProjectionStore();
         const nativeImageInput = resolveReadImagePolicy(chat, undefined, config.imageInput);
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
+        // A 子 bot works on the computer it was given, or on none; other tasks use the conversation's.
+        const agent = record.agent ? await this.tasks.agents.get(record.agent) : undefined;
+        const computer = agent ? (agent.computer ?? null) : undefined;
+        const device = () => (computer === undefined ? this.devices.workspaceDevice(scope) : (computer ?? undefined));
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
           executionRole: record.kind,
           taskSource,
+          ...(computer === undefined ? {} : { computer }),
           rolePromptsManaged: true,
         });
         if (signal.aborted) {
@@ -275,8 +284,8 @@ export class YesImBotCore implements CoreService {
           signal.throwIfAborted();
         }
         return {
-          deviceId: this.devices.workspaceDevice(scope),
-          currentDeviceId: () => this.devices.workspaceDevice(scope),
+          deviceId: device(),
+          currentDeviceId: device,
           modelRef: chat.fullId,
           modelLimit: chat.entry.limit,
           config: {

@@ -29,7 +29,9 @@
     </div>
     <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="2000" rows="8" :disabled="busy"></Textarea></label>
     <label class="field">做法记录<Textarea v-model="form.notes" maxlength="2000" rows="4" :disabled="busy"></Textarea></label>
-    <label class="field"
+    <label v-if="agentOptions.length > 1" class="field">子 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
+    <!-- A 子 bot works in the background, so its schedule has no other way to run. -->
+    <label v-if="!form.agent" class="field"
       >{{ form.purpose === "heartbeat" ? "心跳方式" : "发送方式"
       }}<PickerMenu v-model="form.delivery" field :options="form.purpose === 'heartbeat' ? HEARTBEAT_DELIVERY_OPTIONS : DELIVERY_OPTIONS" :disabled="busy"
     /></label>
@@ -44,10 +46,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
+import type { SubBotsSnapshot } from "../../../src/shared/agents";
 import type { ScheduledTask } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { trackEditor } from "../lib/editor-guard";
 import type { PickerOption } from "../lib/picker";
+import { useTopic } from "../lib/use-topic";
 import PickerMenu from "./PickerMenu.vue";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
@@ -73,6 +77,13 @@ const HEARTBEAT_DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
   { value: "silent", label: "静默：后台检查，有事再通知" },
   { value: "channel", label: "显式：在对话里唤醒它" },
 ];
+const agents = useTopic<SubBotsSnapshot>("agents");
+/** The conversation's own bot first; a 子 bot that is gone stays listed as what the schedule is set to. */
+const agentOptions = computed((): PickerOption[] => {
+  const names = (agents.data?.items ?? []).map((item) => item.name);
+  const current = props.task.agent && !names.includes(props.task.agent) ? [props.task.agent] : [];
+  return [{ value: "", label: "不交给子 Bot" }, ...[...names, ...current].map((name) => ({ value: name, label: name }))];
+});
 const two = (value: number) => String(value).padStart(2, "0");
 const HOUR_OPTIONS: PickerOption[] = Array.from({ length: 24 }, (_, hour) => ({ value: two(hour), label: `${two(hour)} 时` }));
 const MINUTE_OPTIONS: PickerOption[] = Array.from({ length: 60 }, (_, minute) => ({ value: two(minute), label: `${two(minute)} 分` }));
@@ -83,6 +94,7 @@ const form = reactive({
   title: props.task.title,
   prompt: props.task.prompt,
   notes: props.task.notes ?? "",
+  agent: props.task.agent ?? "",
   delivery: props.task.delivery,
   mode: props.task.kind === "once" ? "once" : daily ? "daily" : "cron",
   time: daily ? `${daily[2].padStart(2, "0")}:${daily[1].padStart(2, "0")}` : "09:00",
@@ -144,7 +156,9 @@ onBeforeUnmount(() => {
 
 function patch(): Record<string, unknown> {
   const changes: Record<string, unknown> = {};
-  for (const key of ["title", "prompt", "delivery"] as const) if (form[key] !== props.task[key]) changes[key] = form[key];
+  for (const key of ["title", "prompt"] as const) if (form[key] !== props.task[key]) changes[key] = form[key];
+  if (form.agent !== (props.task.agent ?? "")) changes.agent = form.agent;
+  if (!form.agent && form.delivery !== props.task.delivery) changes.delivery = form.delivery;
   if (form.purpose !== (props.task.purpose ?? "task")) changes.purpose = form.purpose;
   // Cleared notes are sent as "" (the store drops them).
   if (form.notes.trim() !== (props.task.notes ?? "")) changes.notes = form.notes.trim();

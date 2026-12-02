@@ -247,6 +247,22 @@ describe("ScheduleStore", () => {
     expect(await store.claim(task.id, FUTURE)).toBeNull();
   });
 
+  // User, 2026-12-02: a schedule can be given to a 子 bot, which does it in the background.
+  it("runs a schedule given to a 子 bot silently, and refuses the channel for it", async () => {
+    const created = await store.create(sharedScope, { title: "巡检", prompt: "看节点", agent: "运维", kind: "cron", cron: "0 9 * * *" });
+    expect(created).toMatchObject({ agent: "运维", delivery: "silent" });
+    await expect(store.update(sharedScope, created.id, { delivery: "channel" })).rejects.toMatchObject({ code: "schedule_agent_invalid" });
+    await expect(store.create(sharedScope, { title: "x", prompt: "y", agent: "运维", delivery: "channel", kind: "once", at: FUTURE })).rejects.toMatchObject({
+      code: "schedule_agent_invalid",
+    });
+    // Given back to the conversation's bot it stays as it runs now, and may go to the channel again.
+    const back = await store.update(sharedScope, created.id, { agent: "" });
+    expect(back).toMatchObject({ delivery: "silent" });
+    expect(back).not.toHaveProperty("agent");
+    expect(await store.update(sharedScope, created.id, { delivery: "channel" })).toMatchObject({ delivery: "channel" });
+    expect(await store.update(sharedScope, created.id, { agent: "运维" })).toMatchObject({ agent: "运维", delivery: "silent" });
+  });
+
   it("creates a valid once schedule with the raw scope fields", async () => {
     const schedule = await store.create(sharedScope, { title: "Standup", prompt: "Prepare the daily standup.", kind: "once", at: FUTURE });
 

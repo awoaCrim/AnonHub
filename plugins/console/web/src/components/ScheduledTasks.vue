@@ -34,6 +34,7 @@
           <span class="min-w-0 flex-1"
             ><strong class="side-row-title">{{ task.title }}</strong
             ><span class="side-row-meta"
+              ><span v-if="task.agent" class="truncate">{{ task.agent }}</span
               ><span>{{ states[task.state] ?? task.state }}</span
               ><span class="truncate">{{ task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt) : rule(task) }}</span></span
             ><span v-if="instanceWide" class="side-row-meta truncate">{{ destination(task) }}</span></span
@@ -74,6 +75,10 @@
               <div>
                 <dt>机器人</dt>
                 <dd>{{ selected.selfId }}</dd>
+              </div>
+              <div v-if="selected.agent">
+                <dt>子 Bot</dt>
+                <dd>{{ selected.agent }}</dd>
               </div>
               <div v-if="selected.lastResult">
                 <dt>最近触发</dt>

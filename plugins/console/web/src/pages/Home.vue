@@ -3,7 +3,7 @@
     <div class="chat-main">
       <!-- No bar over the messages: the name scrolls with them; the
            side panel's toggle floats in the corner, or sits in the phone's top bar. -->
-      <Teleport defer to="#topbar-actions" :disabled="!phone">
+      <Teleport v-if="!group" defer to="#topbar-actions" :disabled="!phone">
         <Button
           id="chat-sidebar-toggle"
           variant="ghost"
@@ -17,13 +17,28 @@
           ><PanelRight
         /></Button>
       </Teleport>
-      <WebChat :chat="chat" :persona="persona">
+      <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
+      <WebChat v-show="!group" :chat="chat" :persona="persona">
         <template #top
-          ><h1 class="chat-title truncate">{{ persona.bot.value.name }}</h1></template
-        >
+          ><ChannelSwitcher :bot-name="persona.bot.value.name" :groups="groups" selected="" @select="selectGroup" @create="creatingGroup = true"
+        /></template>
       </WebChat>
+      <BotGroupView v-if="group" :group="group" :bot-name="persona.bot.value.name" :avatars="avatars" :revision="agents.data" @edit="editingGroup = true">
+        <template #top
+          ><ChannelSwitcher :bot-name="persona.bot.value.name" :groups="groups" :selected="group.id" @select="selectGroup" @create="creatingGroup = true"
+        /></template>
+      </BotGroupView>
+      <BotGroupEditor
+        :open="creatingGroup || editingGroup"
+        :group="editingGroup ? group : undefined"
+        :bots="agents.data?.items ?? []"
+        @close="creatingGroup = editingGroup = false"
+        @created="selectGroup"
+        @removed="selectGroup('')"
+      />
     </div>
     <ChatSidebar
+      v-if="!group"
       :bot-name="persona.bot.value.name"
       :status="chat.typing.value ? chat.activity.value || '正在回复…' : ''"
       :open="panelOpen"
@@ -57,7 +72,11 @@ import { SidebarRight as PanelRight } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
+import type { SubBotsSnapshot } from "../../../src/shared/agents";
 import type { ChatSnapshot } from "../../../src/shared/chat";
+import BotGroupEditor from "../components/BotGroupEditor.vue";
+import BotGroupView from "../components/BotGroupView.vue";
+import ChannelSwitcher from "../components/ChannelSwitcher.vue";
 import ChatSidebar, { type ChatPanel } from "../components/ChatSidebar.vue";
 import ChatSideContent from "../components/ChatSideContent.vue";
 import { Button } from "../components/ui/button";
@@ -79,6 +98,19 @@ const persona = useWebPersona(chat);
 provide(botIdentityKey, persona.bot);
 const route = useRoute(),
   router = useRouter();
+/**
+ * What the page shows: the one private chat with the bot, or a group of 子 bot to follow their work (user, 2026-12-02).
+ * `?g=<id>` names the group; one that is gone leaves the private chat.
+ */
+const agents = useTopic<SubBotsSnapshot>("agents");
+const groups = computed(() => agents.data?.groups ?? []);
+const group = computed(() => groups.value.find((item) => item.id === route.query.g));
+const avatars = computed(() => Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot.avatar])));
+const creatingGroup = ref(false),
+  editingGroup = ref(false);
+function selectGroup(id: string) {
+  void router.replace({ query: { ...route.query, g: id || undefined }, hash: route.hash });
+}
 const desktop = useMediaQuery("(min-width: 1100px)");
 /** The shell's phone layout (AppShell, max-width 900px), which has a top bar. */
 const phone = useMediaQuery("(max-width: 900px)");
@@ -203,13 +235,5 @@ onBeforeUnmount(() => {
   z-index: 2;
   background: color-mix(in srgb, var(--bg) 80%, transparent);
   backdrop-filter: blur(8px);
-}
-.chat-title {
-  margin: 0 0 16px;
-  padding-right: 48px;
-  color: var(--text);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 28px;
 }
 </style>

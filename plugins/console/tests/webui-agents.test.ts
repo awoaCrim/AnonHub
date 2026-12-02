@@ -1,0 +1,148 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+
+import { afterEach, expect, it, vi } from "vitest";
+
+import { Tasks } from "../../../core/src/tasks/manager.js";
+import { installAgents } from "../src/webui/agents.js";
+import { TopicRegistry } from "../src/webui/topics.js";
+
+// User, 2026-12-02: the main bot sets up the 子 bot, and the account holder can too.
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
+
+async function fixture() {
+  const path = await mkdtemp(join(tmpdir(), "yib-webui-agents-"));
+  dirs.push(path);
+  const tasks = new Tasks(path, {
+    prepare: vi.fn(),
+    notify: vi.fn(),
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+    computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
+  });
+  const routes = new Map<string, (http: unknown) => unknown>();
+  const current = { session: { role: "owner" } as { role: string } | undefined };
+  const topics = new TopicRegistry();
+  const ctx = {
+    baseDir: path,
+    clock: { now: () => 1000 },
+    on: vi.fn(),
+    inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) => callback({ yesimbot: { tasks }, on: vi.fn() })),
+    server: {
+      post: (route: string, handler: (http: unknown) => unknown) => routes.set(route, handler),
+      get: (route: string, handler: (http: unknown) => unknown) => routes.set(`GET ${route}`, handler),
+    },
+  };
+  installAgents(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => true } as never, topics);
+  return {
+    tasks,
+    current,
+    topics,
+    post: async (body: unknown, route = "/yesimbot/api/v1/agents", query: Record<string, string> = {}) => {
+      const raw = body instanceof Uint8Array;
+      const http = {
+        status: 200,
+        body: undefined as unknown,
+        type: "",
+        set: vi.fn(),
+        get: () => "application/json",
+        query,
+        request: { body },
+        req: raw ? Readable.from([Buffer.from(body)]) : undefined,
+      };
+      await routes.get(route)!(http);
+      return http;
+    },
+    get: async (route: string, query: Record<string, string>) => {
+      const http = { status: 200, body: undefined as unknown, type: "", set: vi.fn(), get: () => undefined, query };
+      await routes.get(`GET ${route}`)!(http);
+      return http;
+    },
+  };
+}
+
+it("lets the account holder set up, change and remove a 子 bot, lessons included", async () => {
+  const h = await fixture();
+  expect((await h.post({ name: "运维", duty: "服务器上的运维" })).body).toEqual({ message: "task_agent_config_required" });
+  expect((await h.post({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"], computer: "nope" })).body).toEqual({
+    message: "task_agent_computer_unknown",
+  });
+  const created = await h.post({ name: "运维", duty: "服务器上的运维", persona: "谨慎", tools: ["computer_exec"], computer: COMPUTER });
+  expect(created.body).toMatchObject({ name: "运维", duty: "服务器上的运维", persona: "谨慎", tools: ["computer_exec"], computer: COMPUTER, lessons: "" });
+  expect(created.body).not.toHaveProperty("sessions");
+  // Only the named fields change; the lessons are the bot's own file, which the holder may correct.
+  expect((await h.post({ name: "运维", lessons: "改配置前先备份。" })).body).toMatchObject({ persona: "谨慎", lessons: "改配置前先备份。" });
+  expect((await h.post({ name: "运维", computer: null })).body).not.toHaveProperty("computer");
+  expect(await h.tasks.memory.read("运维")).toBe("改配置前先备份。");
+  expect((await h.post({ name: "运维", remove: true })).body).toEqual({ removed: true });
+  expect(await h.tasks.agents.list()).toEqual([]);
+  expect(await h.tasks.memory.read("运维")).toBe("");
+});
+
+it("refuses malformed requests and anyone but the account holder", async () => {
+  const h = await fixture();
+  for (const body of [{}, { name: "" }, { name: "a", tools: [] }, { name: "a", duty: "b", tools: ["x"], extra: 1 }, { name: "a", remove: false }])
+    expect(await h.post(body)).toMatchObject({ status: 400, body: { message: "invalid_agent_request" } });
+  h.current.session = { role: "member" };
+  expect(await h.post({ name: "a", duty: "b", tools: ["x"] })).toMatchObject({ status: 403, body: { message: "owner_required" } });
+  expect(await h.tasks.agents.list()).toEqual([]);
+});
+
+// User, 2026-12-02: groups of 子 bot are read only; they show what the main bot handed the members and what came back.
+it("keeps the account holder's groups and reads their members' exchanges", async () => {
+  const h = await fixture();
+  const GROUPS = "/yesimbot/api/v1/agents/groups";
+  for (const body of [
+    { action: "create", title: "", members: [] },
+    { action: "create", title: "运维群" },
+    { action: "update", id: "x", title: "y" },
+    { action: "say", text: "hi" },
+  ])
+    expect(await h.post(body, GROUPS)).toMatchObject({ status: 400, body: { message: "invalid_group_request" } });
+  const made = (await h.post({ action: "create", title: "运维群", members: ["运维", "巡检", "运维"] }, GROUPS)).body as { ok: boolean; id: string };
+  expect(made.ok).toBe(true);
+  const [group] = ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { groups: { id: string; title: string; members: string[] }[] }).groups;
+  expect(group).toMatchObject({ id: made.id, title: "运维群", members: ["运维", "巡检"], createdAt: 1000 });
+  await h.tasks.exchanges.append("运维", { from: "main", text: "切到新节点", taskId: "t1" });
+  await h.tasks.exchanges.append("别的", { from: "main", text: "和这个群无关", taskId: "t2" });
+  await h.tasks.exchanges.append("运维", { from: "agent", text: "已切好", taskId: "t1", status: "succeeded" });
+  expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject({
+    messages: [
+      { agent: "运维", from: "main", text: "切到新节点" },
+      { agent: "运维", from: "agent", text: "已切好", status: "succeeded" },
+    ],
+  });
+  expect(await h.get(`${GROUPS}/messages`, { id: "nope" })).toMatchObject({ status: 404 });
+  expect((await h.post({ action: "update", id: group!.id, members: ["巡检"] }, GROUPS)).body).toEqual({ ok: true });
+  expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toEqual({ messages: [] });
+  expect((await h.post({ action: "remove", id: group!.id }, GROUPS)).body).toEqual({ ok: true });
+  h.current.session = { role: "member" };
+  expect(await h.post({ action: "create", title: "x", members: [] }, GROUPS)).toMatchObject({ status: 403 });
+});
+
+it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
+  const h = await fixture();
+  const AVATAR = "/yesimbot/api/v1/agents/avatar";
+  await h.post({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"] });
+  // A 1×1 PNG.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  expect(await h.post(new Uint8Array(Buffer.from("not a picture")), AVATAR, { name: "运维" })).toMatchObject({
+    status: 400,
+    body: { message: "invalid_avatar" },
+  });
+  expect(await h.post(new Uint8Array(png), AVATAR, { name: "没有的" })).toMatchObject({ status: 400 });
+  const saved = (await h.post(new Uint8Array(png), AVATAR, { name: "运维" })).body as { avatar?: string };
+  expect(saved.avatar).toMatch(/^[a-f0-9]{16}$/);
+  const read = await h.get(AVATAR, { name: "运维" });
+  expect(read).toMatchObject({ status: 200, type: "image/png" });
+  expect(Buffer.compare(read.body as Buffer, png)).toBe(0);
+  await h.post({ name: "运维", remove: true });
+  expect(await h.get(AVATAR, { name: "运维" })).toMatchObject({ status: 404 });
+});

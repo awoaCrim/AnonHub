@@ -76,6 +76,8 @@ export interface DuePoster {
 
 export interface BackgroundRunner {
   runScheduled(event: EventRecord, request: ScheduledRun): Promise<ScheduledRunResult>;
+  /** The instance's 子 bot, which a schedule can be given to. */
+  readonly agents?: { get(name: string): Promise<unknown> };
 }
 
 interface LiveTrigger {
@@ -246,6 +248,7 @@ export class ScheduleScheduler {
     try {
       const result = await this.deps.tasks.runScheduled(event, {
         instruction: backgroundInstruction(row),
+        ...(row.agent ? { agent: row.agent } : {}),
         key: `schedule:${row.id}:${occurrenceAt}`,
         history: row.purpose === "heartbeat",
         previous: await this.store.latestTaskId(row.id),

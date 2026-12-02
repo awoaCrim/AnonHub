@@ -11,16 +11,19 @@
       <ChatRoleEditor :persona="persona" :opened="opened === 'role'" @open="opened = 'role'" @close="opened = undefined" @dirty="roleDirty = $event" />
     </div>
     <div ref="memoryFiles"><MemoryPanel :opened="opened === 'memory'" @open="opened = 'memory'" @close="opened = undefined" /></div>
+    <SubBots :computers="computers" />
   </div>
 </template>
 <script setup lang="ts">
+import type { DeviceView } from "@yesimbot/contracts";
 import { computed, nextTick, ref, watch } from "vue";
 
 import type { WebPersona } from "../lib/web-persona";
 import ChatRoleEditor from "./ChatRoleEditor.vue";
 import MemoryPanel from "./MemoryPanel.vue";
 import PickerMenu from "./PickerMenu.vue";
-const props = defineProps<{ persona: WebPersona; document?: "role" | "memory" }>();
+import SubBots from "./SubBots.vue";
+const props = defineProps<{ persona: WebPersona; document?: "role" | "memory"; computers: DeviceView[] }>();
 const opened = ref<"role" | "memory">();
 const roleDirty = ref(false),
   roleFiles = ref<HTMLElement>(),

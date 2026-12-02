@@ -51,6 +51,24 @@ async function execute(tool: AgentTool, input: unknown): Promise<unknown> {
 }
 
 describe("schedule agent tools", () => {
+  it("gives a schedule only to a 子 bot that exists", async () => {
+    const store = createStoreDouble();
+    store.create.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent" }));
+    store.update.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent" }));
+    const agents = { get: vi.fn(async (name: string) => (name === "运维" ? {} : undefined)) };
+    const [create, , update] = createScheduleTools(scope, store as unknown as ScheduleStore, undefined, agents);
+    const input = { title: "巡检", prompt: "看节点", cron: "0 9 * * *" };
+    expect(await execute(create!, { ...input, agent: "没有的" })).toMatchObject({ ok: false, error: { code: "schedule_agent_invalid" }, changed: false });
+    expect(await execute(update!, { id: "s-1", agent: "没有的" })).toMatchObject({ ok: false, error: { code: "schedule_agent_invalid" } });
+    expect(store.create).not.toHaveBeenCalled();
+    expect(store.update).not.toHaveBeenCalled();
+    expect(await execute(create!, { ...input, agent: "运维" })).toMatchObject({ agent: "运维", delivery: "silent" });
+    expect(store.create).toHaveBeenCalledWith(scope, expect.objectContaining({ agent: "运维" }));
+    // An empty name gives it back; nothing is looked up for it.
+    await execute(update!, { id: "s-1", agent: "" });
+    expect(store.update).toHaveBeenCalledWith(scope, "s-1", { agent: "" });
+  });
+
   it("exposes exactly the three schedule management tools in order", () => {
     expect(createTools(createStoreDouble()).map((tool) => tool.name)).toEqual([...TOOL_NAMES]);
   });

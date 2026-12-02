@@ -64,6 +64,8 @@ export type Schedule = {
   prompt: string;
   /** The bot's own notes on how this task was done before; never the owner's title or prompt. */
   notes?: string;
+  /** The 子 bot that does it, in the background (delivery is then `silent`); absent: the conversation's bot. */
+  agent?: string;
   purpose?: "task" | "heartbeat";
   delivery: ScheduleDelivery;
   state: ScheduleState;
@@ -74,16 +76,20 @@ export type Schedule = {
   updatedAt: string;
 } & ({ kind: "once"; at: string; cron?: never } | { kind: "cron"; cron: string; at?: never });
 
-export type ScheduleCreateInput = { title: string; prompt: string; delivery?: ScheduleDelivery; purpose?: "task" | "heartbeat" } & (
+export type ScheduleCreateInput = { title: string; prompt: string; agent?: string; delivery?: ScheduleDelivery; purpose?: "task" | "heartbeat" } & (
   | { kind: "once"; at: string; cron?: never }
   | { kind: "cron"; cron: string; at?: never }
 );
 
-/** `notes: ""` clears the notes. */
-export type ScheduleUpdateInput = { title?: string; prompt?: string; notes?: string; delivery?: ScheduleDelivery; purpose?: "task" | "heartbeat" } & (
-  | { kind?: "once"; at?: string; cron?: never }
-  | { kind?: "cron"; cron?: string; at?: never }
-);
+/** `notes: ""` clears the notes; `agent: ""` gives it back to the conversation's bot. */
+export type ScheduleUpdateInput = {
+  title?: string;
+  prompt?: string;
+  notes?: string;
+  agent?: string;
+  delivery?: ScheduleDelivery;
+  purpose?: "task" | "heartbeat";
+} & ({ kind?: "once"; at?: string; cron?: never } | { kind?: "cron"; cron?: string; at?: never });
 
 /**
  * The compact, tool-facing view of a Schedule: identity, lifecycle, and next
@@ -99,6 +105,7 @@ export type ScheduleProjection = {
   state: ScheduleState;
   nextRunAt: string | null;
   lastResult?: ScheduleLastResult;
+  agent?: string;
 };
 
 /**
@@ -117,6 +124,7 @@ export type ScheduleRow = {
   title: string;
   prompt: string;
   notes: string | null;
+  agent: string | null;
   purpose?: "task" | "heartbeat";
   delivery: ScheduleDelivery;
   kind: "once" | "cron";

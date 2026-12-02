@@ -188,10 +188,15 @@ export function projectRun(run: ScheduleRun): ScheduleRun {
 export function validatePatch(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_schedule");
   const patch = value as Record<string, unknown>;
-  if (!Object.keys(patch).length || Object.keys(patch).some((key) => !["title", "prompt", "notes", "purpose", "delivery", "kind", "at", "cron"].includes(key)))
+  if (
+    !Object.keys(patch).length ||
+    Object.keys(patch).some((key) => !["title", "prompt", "notes", "agent", "purpose", "delivery", "kind", "at", "cron"].includes(key))
+  )
     throw new Error("invalid_schedule");
   // Notes may be cleared with an empty string.
   if ("notes" in patch && (typeof patch.notes !== "string" || patch.notes.length > 2000)) throw new Error("invalid_schedule");
+  // An empty name gives the schedule back to the conversation's bot.
+  if ("agent" in patch && (typeof patch.agent !== "string" || patch.agent.length > 40)) throw new Error("invalid_schedule");
   for (const [key, limit] of [
     ["title", 120],
     ["prompt", 2000],
@@ -219,6 +224,7 @@ export function projectTask(row: ScheduledTask): ScheduledTask {
     title: row.title,
     prompt: row.prompt,
     notes: row.notes ?? null,
+    agent: row.agent ?? null,
     platform: row.platform,
     selfId: row.selfId,
     channelId: row.channelId,

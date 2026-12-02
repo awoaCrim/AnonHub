@@ -3,11 +3,16 @@ import { isOwnerChat, platformLabel, supportsHeartbeat } from "@yesimbot/contrac
 import { toToolResult, type ToolFailure } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
-import { HEARTBEAT_TARGETS, isRejection, rejectionResult, type ScheduleToolRejection } from "./errors.js";
+import { HEARTBEAT_TARGETS, isRejection, reject, rejectionResult, type ScheduleToolRejection } from "./errors.js";
+import type { BackgroundRunner } from "./scheduler.js";
 import type { ScheduleStore, ScheduleScope } from "./store.js";
 import type { Schedule, ScheduleCreateInput, ScheduleProjection, ScheduleUpdateInput } from "./types.js";
 
 const LIST_SCHEMA = z.strictObject({});
+
+const AGENT_DESCRIPTION = "交给哪个子 bot 做：写它的名字，到期时由它在后台执行（delivery 即为 silent），只用它配置的工具和电脑。不填由你自己做。";
+
+type AgentLookup = NonNullable<BackgroundRunner["agents"]>;
 
 const DELIVERY_DESCRIPTION =
   "输出方式。channel：到期时唤醒当前会话的你，普通任务把结果发到当前频道，心跳在对话里活动（显式心跳）。silent：交给后台任务模型执行，过程不打扰任何人，只有发现值得告诉对方的事才转给你，由你告诉对方（静默任务、静默心跳）。";
@@ -27,8 +32,13 @@ type MutationResult = ScheduleProjection | ScheduleToolRejection | PartialReject
  * no schema accepts a scope, channel, or Session parameter, and every Store
  * call passes the captured scope.
  */
-export function createScheduleTools(scope: ScheduleScope, store: ScheduleStore, rearm?: () => Promise<void>): AgentTool[] {
-  return [createTool(scope, store, rearm), listTool(scope, store), updateTool(scope, store, rearm)];
+export function createScheduleTools(scope: ScheduleScope, store: ScheduleStore, rearm?: () => Promise<void>, agents?: AgentLookup): AgentTool[] {
+  return [createTool(scope, store, rearm, agents), listTool(scope, store), updateTool(scope, store, rearm, agents)];
+}
+
+/** Refuses a 子 bot that does not exist; without a lookup none does. */
+async function knownAgent(agents: AgentLookup | undefined, name: string | undefined): Promise<void> {
+  if (name?.trim() && !(await agents?.get(name.trim()))) throw reject("schedule_agent_invalid", "unknown agent");
 }
 
 /** Flat create input: title, prompt, and exactly one canonical rule form. */
@@ -39,6 +49,7 @@ function createSchema(scope: ScheduleScope) {
       prompt: z.string().min(1).max(2000).describe("到期时交给 Agent 的提示词，最长 2000 字符"),
       purpose: purposeSchema(scope).optional(),
       delivery: z.enum(["channel", "silent"]).describe(DELIVERY_DESCRIPTION).optional(),
+      agent: z.string().min(1).max(40).describe(AGENT_DESCRIPTION).optional(),
       at: z.iso.datetime({ offset: true }).describe("一次性执行：一个未来的 RFC 3339 时刻，如 2030-01-01T08:00:00+08:00").optional(),
       cron: z.string().describe("周期执行：Asia/Shanghai 时区的五段式 cron 表达式（分 时 日 月 周），相邻两次执行至少间隔 15 分钟").optional(),
     })
@@ -64,6 +75,11 @@ function updateSchema(scope: ScheduleScope) {
         delivery: z
           .enum(["channel", "silent"])
           .describe("新的" + DELIVERY_DESCRIPTION)
+          .optional(),
+        agent: z
+          .string()
+          .max(40)
+          .describe(AGENT_DESCRIPTION + "空字符串表示交还给你自己")
           .optional(),
         at: z.iso.datetime({ offset: true }).describe("新的一次性执行时刻（RFC 3339，需在未来）").optional(),
         cron: z.string().describe("新的五段式 cron 表达式（Asia/Shanghai，最小间隔 15 分钟）").optional(),
@@ -99,6 +115,7 @@ function toProjection(schedule: Schedule): ScheduleProjection {
     state: schedule.state,
     nextRunAt: schedule.nextRunAt,
     lastResult: schedule.lastResult,
+    ...(schedule.agent ? { agent: schedule.agent } : {}),
   };
 }
 
@@ -115,7 +132,12 @@ async function mutateSchedule(change: () => Promise<Schedule>, rearm: (() => Pro
   return toProjection(schedule);
 }
 
-function createTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Promise<void>) | undefined): AgentTool<CreateToolInput, MutationResult> {
+function createTool(
+  scope: ScheduleScope,
+  store: ScheduleStore,
+  rearm: (() => Promise<void>) | undefined,
+  agents: AgentLookup | undefined,
+): AgentTool<CreateToolInput, MutationResult> {
   return {
     name: "schedule_create",
     description:
@@ -127,9 +149,12 @@ function createTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Pr
     execute: async (input) => {
       const createInput: ScheduleCreateInput =
         input.at !== undefined
-          ? { title: input.title, prompt: input.prompt, delivery: input.delivery, purpose: input.purpose, kind: "once", at: input.at }
-          : { title: input.title, prompt: input.prompt, delivery: input.delivery, purpose: input.purpose, kind: "cron", cron: input.cron! };
-      return mutateSchedule(() => store.create(scope, createInput), rearm);
+          ? { title: input.title, prompt: input.prompt, agent: input.agent, delivery: input.delivery, purpose: input.purpose, kind: "once", at: input.at }
+          : { title: input.title, prompt: input.prompt, agent: input.agent, delivery: input.delivery, purpose: input.purpose, kind: "cron", cron: input.cron! };
+      return mutateSchedule(async () => {
+        await knownAgent(agents, input.agent);
+        return store.create(scope, createInput);
+      }, rearm);
     },
   };
 }
@@ -144,7 +169,12 @@ function listTool(scope: ScheduleScope, store: ScheduleStore): AgentTool<Record<
   };
 }
 
-function updateTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Promise<void>) | undefined): AgentTool<UpdateToolInput, MutationResult> {
+function updateTool(
+  scope: ScheduleScope,
+  store: ScheduleStore,
+  rearm: (() => Promise<void>) | undefined,
+  agents: AgentLookup | undefined,
+): AgentTool<UpdateToolInput, MutationResult> {
   return {
     name: "schedule_update",
     description:
@@ -152,7 +182,7 @@ function updateTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Pr
       "state 改变状态，可以和其他字段一起给（先改字段，再改状态）：enabled 恢复已暂停的任务并计算下一个未来执行时刻；paused 暂停启用中的任务，保留规则与最近结果，不再触发；" +
       "cancelled 取消启用或暂停的任务，本次及以后都不会再触发，不可逆，已取消的任务不能再恢复或改规则，只在确定不要了时用。",
     inputSchema: updateSchema(scope),
-    execute: async ({ id, title, prompt, notes, delivery, purpose, at, cron, state }) => {
+    execute: async ({ id, title, prompt, notes, agent, delivery, purpose, at, cron, state }) => {
       let patch: ScheduleUpdateInput = {};
       if (at !== undefined) patch = { kind: "once", at };
       else if (cron !== undefined) patch = { kind: "cron", cron };
@@ -161,7 +191,14 @@ function updateTool(scope: ScheduleScope, store: ScheduleStore, rearm: (() => Pr
       if (notes !== undefined) patch = { ...patch, notes };
       if (purpose !== undefined) patch = { ...patch, purpose };
       if (delivery !== undefined) patch = { ...patch, delivery };
+      if (agent !== undefined) patch = { ...patch, agent };
       const fields = Object.keys(patch).length > 0;
+      try {
+        await knownAgent(agents, agent);
+      } catch (cause) {
+        if (!isRejection(cause)) throw cause;
+        return rejectionResult(cause);
+      }
       if (state === undefined) return mutateSchedule(() => store.update(scope, id, patch), rearm);
       let schedule: Schedule | undefined;
       try {

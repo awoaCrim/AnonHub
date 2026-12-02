@@ -263,7 +263,6 @@ it("offers the cross-chat skill to the real web main and service worker across t
         tool: "task_create",
         input: {
           agent: "服务",
-          duty: "服务上的操作",
           kind: "service",
           timeLimitMinutes: 30,
           instruction: "Only verify the available relay guidance; do not relay or create a plan.",
@@ -272,6 +271,7 @@ it("offers the cross-chat skill to the real web main and service worker across t
     }
     return { tool: "finish", input: {} };
   });
+  await f.core.tasks.agents.save("服务", { duty: "测试", tools: ["relay_to_conversation"] });
   const bot = new WebChat(
     f.core,
     () => {},
@@ -395,7 +395,7 @@ it("delegates from a real channel runtime, executes once, and reports back throu
       }
       if (!created) {
         created = true;
-        return { tool: "task_create", input: { agent: "电脑", duty: "电脑上的工作", kind: "computer", timeLimitMinutes: 30, instruction: "执行隔离测试操作" } };
+        return { tool: "task_create", input: { agent: "电脑", kind: "computer", timeLimitMinutes: 30, instruction: "执行隔离测试操作" } };
       }
       return { tool: "finish", input: {} };
     },
@@ -420,6 +420,7 @@ it("delegates from a real channel runtime, executes once, and reports back throu
       ],
     }),
   });
+  await f.core.tasks.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
   await receive(f.core, { context: f.context, text: "bot-1 执行隔离测试操作", messageId: "e2e-task", userName: "测试用户", mention: true });
   await vi.waitFor(() => expect(f.bot.sent.join("")).toContain("后台操作已完成"), { timeout: 10000 });
   await vi.waitFor(async () => expect((await f.core.tasks.store.list(f.key))[0]?.notification).toBe("delivered"));

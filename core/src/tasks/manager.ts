@@ -23,7 +23,7 @@ import { operationFailed } from "../computer-activity.js";
 import { createEvent, type EventRecord } from "../messages/index.js";
 import { declareBuiltinTools } from "../tools/capabilities.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
-import { AGENT_MEMORY_MAX, AgentMemory, AgentRegistry, MAX_AGENTS_PER_CONVERSATION, type TaskAgent } from "./agents.js";
+import { AGENT_MEMORY_MAX, AGENT_PERSONA_MAX, AgentLog, AgentMemory, AgentRegistry, MAX_AGENTS, type TaskAgent, type TaskAgentChange } from "./agents.js";
 import { computerObservationAllowed } from "./computer-observation.js";
 import { computerOperationUnknown } from "./computer-recovery.js";
 import {
@@ -121,6 +121,8 @@ export type ScheduledRunResult = { readonly kind: "closed" } | { readonly kind: 
 export interface ScheduledRun {
   /** What the worker does; its first line names the schedule, as the console's title. */
   readonly instruction: string;
+  /** The 子 bot the schedule was given to; one that is gone leaves the run to a plain schedule task. */
+  readonly agent?: string;
   /** One per occurrence: the same key never starts a second run. */
   readonly key: string;
   /** Gives the run the conversation's recent messages first (a heartbeat). */
@@ -156,6 +158,8 @@ export interface TaskHost {
   /** Read-only validation before an update/continuation can mutate its record. */
   validateModel?(record: Pick<TaskRecord, "channel" | "modelRef">, origin?: TaskOrigin): Promise<void> | void;
   prepare(record: TaskRecord, signal: AbortSignal): Promise<WorkerSetup>;
+  /** The computers a 子 bot can be given. Without it none can. */
+  computers?(): Promise<readonly { id: string; name: string }[]>;
   notify(record: TaskRecord): Promise<"delivered" | "obsolete" | "unknown">;
   canResumeHandoff?(record: TaskRecord): Promise<boolean>;
   changed(): void;
@@ -179,10 +183,12 @@ export interface TaskHost {
  */
 export class Tasks {
   readonly store: TaskStore;
-  /** The 职能 each conversation set up for itself. */
+  /** The instance's 子 bot. */
   readonly agents: AgentRegistry;
-  /** What each 职能 learned, shared by its tasks. */
+  /** What each 子 bot learned, shared by its tasks. */
   readonly memory: AgentMemory;
+  /** What each 子 bot was handed and what it reported. */
+  readonly exchanges: AgentLog;
   /** Runs not started yet, oldest first: each starts when a slot is free and the tasks it waits for stopped running. */
   private readonly pending: { id: string; start: () => Promise<void> }[] = [];
   private readonly running = new Set<Promise<void>>();
@@ -219,6 +225,7 @@ export class Tasks {
     this.store = new TaskStore(directory, clock);
     this.agents = new AgentRegistry(join(directory, "agents.json"), clock);
     this.memory = new AgentMemory(join(directory, "agents"));
+    this.exchanges = new AgentLog(join(directory, "agents"), clock);
   }
   async start() {
     await this.store.load();
@@ -348,6 +355,7 @@ export class Tasks {
         if (row.status === "waiting" && row.pauseReason === "context_budget") row.continuedBy = result.record.id;
       });
     if (result.created) {
+      await this.exchanged(result.record, "main", instruction);
       // A schedule run's context is Core's own (its due event first, which memory reads use for a private chat's user).
       const workerContext = kind === "schedule" ? [...context] : workerTaskContext(context);
       const controller = new AbortController();
@@ -405,6 +413,7 @@ export class Tasks {
         if (row.followUp !== undefined || handoffPending) row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}补充：${instruction}`;
       });
       if (agent) agent.send(createUserMessage(`用户对当前任务的补充：${instruction}`), { ifBusy: "join" });
+      await this.exchanged(record, "main", instruction);
       this.changed();
       return record;
     }
@@ -428,6 +437,7 @@ export class Tasks {
       row.notification = undefined;
       row.pauseReason = undefined;
     });
+    await this.exchanged(queued, "main", instruction);
     const controller = new AbortController();
     this.controllers.set(current.id, controller);
     this.schedule(current.id, () => this.run(queued, delegation.context ?? [], controller, delegation.inherited));
@@ -495,7 +505,7 @@ export class Tasks {
         ...(target.history ? [target.history] : []),
         ...(previous?.kind === "schedule" && previous.channel === target.origin.channel ? [previousRunContext(previous)] : []),
       ],
-      { timeLimitMinutes: SCHEDULE_TASK_MINUTES },
+      { timeLimitMinutes: SCHEDULE_TASK_MINUTES, ...(request.agent && (await this.agents.get(request.agent)) ? { agent: request.agent } : {}) },
     );
     return this.settled(record.id, request.onStart);
   }
@@ -563,6 +573,38 @@ export class Tasks {
     }
     return true;
   }
+  /** Sets up a 子 bot or changes it, for the main bot's `task_agent` and the console alike. */
+  async saveAgent(name: string, change: TaskAgentChange): Promise<TaskAgent> {
+    const current = await this.agents.get(name);
+    const duty = change.duty?.trim();
+    if (!current && (!duty || !change.tools?.length)) throw taskError(TASK_ERRORS.task_agent_config_required);
+    if (!current && (await this.agents.list()).length >= MAX_AGENTS) throw taskError(TASK_ERRORS.task_agent_limit);
+    if (change.computer) {
+      const computers = (await this.host.computers?.()) ?? [];
+      if (!computers.some((item) => item.id === change.computer)) throw taskError(TASK_ERRORS.task_agent_computer_unknown);
+    }
+    const saved = await this.agents.save(name, {
+      ...change,
+      ...(duty ? { duty } : {}),
+      ...(change.persona === undefined ? {} : { persona: change.persona.trim() }),
+    });
+    this.changed();
+    return saved;
+  }
+  /** Logs one side of a 子 bot's exchange; a task of no 子 bot logs nothing, and a failed write never fails the task. */
+  private async exchanged(record: TaskRecord, from: "main" | "agent", text: string) {
+    if (!record.agent) return;
+    await this.exchanges
+      .append(record.agent, { from, text, taskId: record.id, ...(from === "agent" ? { status: record.status, at: record.updatedAt } : {}) })
+      .catch((error) => this.host.diagnostic(error));
+  }
+  /** Removes a 子 bot with its lessons and its log; its tasks stay, without it. */
+  async removeAgent(name: string): Promise<boolean> {
+    const removed = await this.agents.remove(name);
+    if (removed) await Promise.all([this.memory.remove(name), this.exchanges.remove(name)]);
+    this.changed();
+    return removed;
+  }
   plugin(origin: TaskOrigin): AgentPlugin {
     const idSchema = z.string().min(36).max(36);
     /** The model input of this conversation's latest request: what a task created in that turn inherits. */
@@ -576,14 +618,13 @@ export class Tasks {
         name: "task_create",
         executionKind: "communication",
         description:
-          "把工作交给后台的一个职能（subagent），立即返回任务编号，你继续回应对话。职能由你自己划分：同一类事交给同一个职能，它空闲时会在自己之前的会话上接着做，带着之前的经过和积累的经验；它正忙就另开一个会话。没有合适的就起个新名字，用 duty 写清它负责什么。拿不准已有哪些职能时先看 task_status。" +
+          "把工作交给一个子 bot（subagent）在后台做，立即返回任务编号，你继续回应对话。子 bot 是这个实例共用的，由 task_agent 配置（职责、人设、可用的工具、用哪台电脑）；同一类事交给同一个子 bot，它空闲时会在本会话里自己之前的会话上接着做，带着之前的经过和积累的经验；它正忙就另开一个会话。拿不准已有哪些子 bot 时先看 task_status，没有合适的先用 task_agent 配置一个。子 bot 不直接对用户说话，结果回到你这里，由你核实后转述。" +
           "subagent 会看到委派时这段对话的上下文，instruction 写清要做什么、期望的结果和不明显的约束即可。不要把 HTML、长文本或数据整段抄写进 instruction，过长的说明到 subagent 那里可能被截断：要渲染的 HTML 自己直接渲染；其他长材料先写进工作目录，instruction 里只给路径。不重复创建正在运行的同一任务。" +
           "后台不会按只读拦截工具：只该查看、核实，或有不能碰的东西时，在 instruction 里写明。" +
           `任务默认同时进行，最多 ${MAX_RUNNING_TASKS} 个同时运行，多出的排队；互不依赖的几件事分成几个任务一起委派。同一台电脑的桌面同一时间只给一个任务用，命令行和浏览器可以同时用。`,
         inputSchema: z.strictObject({
-          agent: z.string().min(1).max(40).describe("交给哪个职能：已有的写它的名字，没有合适的就起一个新名字"),
-          duty: z.string().min(1).max(500).optional().describe("这个职能负责什么。新职能必填；给已有职能填写会改写它的职责"),
-          kind: z.enum(kinds).describe("这次要用的工具：computer 电脑和浏览器，content 文件和资料，service 服务和传话"),
+          agent: z.string().min(1).max(40).describe("交给哪个子 bot：写它的名字"),
+          kind: z.enum(kinds).describe("这次是哪类工作：computer 电脑和浏览器，content 文件和资料，service 服务和传话。子 bot 在这一类里只用它配置的工具"),
           instruction: z.string().min(1).max(16000),
           timeLimitMinutes: z.int().min(TASK_MINUTES.min).max(TASK_MINUTES.max).describe("预计要多少分钟。超过时任务不会被停下，只是提醒你看一下它的进展。"),
           after: z
@@ -605,14 +646,14 @@ export class Tasks {
           if (input.timeLimitMinutes === undefined) throw taskError(TASK_ERRORS.task_time_limit_required);
           if (typeof input.instruction === "string" && HTML_DOCUMENT.test(input.instruction)) throw taskError(TASK_ERRORS.task_instruction_html);
           const name = input.agent.trim();
-          const agent = await this.agents.get(origin.channel, name);
-          if (!agent && !input.duty?.trim()) throw taskError(TASK_ERRORS.task_agent_duty_required);
-          if (!agent && (await this.agents.list(origin.channel)).length >= MAX_AGENTS_PER_CONVERSATION) throw taskError(TASK_ERRORS.task_agent_limit);
-          if (input.duty?.trim()) await this.agents.save(origin.channel, name, { duty: input.duty.trim() });
+          const agent = await this.agents.get(name);
+          if (!agent) throw taskError(TASK_ERRORS.task_agent_unknown);
+          if (input.kind === "computer" && !agent.computer) throw taskError(TASK_ERRORS.task_agent_no_computer);
           const context = execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event"));
           const inherited = latest?.turnId === execution.turnId ? latest.messages : undefined;
-          // An idle 职能 carries on in its own session; a busy one, or one that needs other tools now, opens another.
-          const session = agent?.taskId ? await this.store.get(agent.taskId) : undefined;
+          // An idle 子 bot carries on in its session of this conversation; a busy one, or other work now, opens another.
+          const taskId = agent.sessions[origin.channel];
+          const session = taskId ? await this.store.get(taskId) : undefined;
           if (
             session &&
             session.channel === origin.channel &&
@@ -633,15 +674,40 @@ export class Tasks {
             timeLimitMinutes: input.timeLimitMinutes,
             after: input.after,
           });
-          await this.agents.save(origin.channel, name, { taskId: created.id });
+          await this.agents.session(name, origin.channel, created.id);
           return created;
+        },
+      },
+      {
+        name: "task_agent",
+        executionKind: "communication",
+        description:
+          "配置这个实例的子 bot：新建、修改或删除。子 bot 由你划分和配置，所有会话共用。新建时写 duty 和 tools；修改时只写要改的项。" +
+          "tools 是它可以用的工具名，只给它职责用得上的那一部分（各类工作有哪些工具见 task_create 的说明）；computer 是它用的电脑的编号，不填就不能用电脑。persona 是它的人设和做事的语气。它积累的经验由它自己在任务报告里维护。",
+        inputSchema: z.strictObject({
+          name: z.string().min(1).max(40),
+          duty: z.string().min(1).max(500).optional().describe("它负责什么"),
+          persona: z.string().max(AGENT_PERSONA_MAX).optional().describe("人设和语气"),
+          tools: z.array(z.string().min(1).max(80)).min(1).max(100).optional().describe("可以用的工具名"),
+          computer: z.string().min(1).max(80).nullable().optional().describe("用哪台电脑（编号）；null 表示不再用电脑"),
+          remove: z.literal(true).optional().describe("删除这个子 bot 和它的经验；正在运行的任务不受影响"),
+        }),
+        execute: async ({ name, remove, ...change }) => {
+          if (remove) return { name: name.trim(), removed: await this.removeAgent(name.trim()) };
+          try {
+            return await this.saveAgent(name.trim(), change);
+          } catch (error) {
+            if (!(error instanceof AppError) || error.code !== TASK_ERRORS.task_agent_computer_unknown) throw error;
+            // The refusal names the computers there are, so the next call can pick one.
+            return { ...toToolResult(error), executionStatus: "not_started", changed: false, computers: (await this.host.computers?.()) ?? [] };
+          }
         },
       },
       {
         name: "task_status",
         executionKind: "communication",
         description:
-          "查看本会话的后台职能和任务的真实状态；无需频繁轮询，完成后会收到结果。不带 id 返回简表（各职能的职责和是否在忙，未结束的任务全部，已结束的最近 10 个，说明和结果只取开头）；要看某个任务的完整说明、进度和结果，带上它的 id。",
+          "查看子 bot 和本会话后台任务的真实状态；无需频繁轮询，完成后会收到结果。不带 id 返回简表（各子 bot 的职责、工具、电脑和是否在忙，未结束的任务全部，已结束的最近 10 个，说明和结果只取开头）；要看某个任务的完整说明、进度和结果，带上它的 id。",
         inputSchema: z.strictObject({ id: idSchema.optional() }),
         // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
         execute: async ({ id }) =>
@@ -649,7 +715,8 @@ export class Tasks {
             ? own(id)
             : taskOverview(
                 (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
-                await this.agents.list(origin.channel),
+                await this.agents.list(),
+                origin.channel,
               ),
       },
       {
@@ -797,9 +864,9 @@ export class Tasks {
       let outcome: TaskOutcome | undefined;
       // A schedule task decides whether the main conversation hears of its result at all.
       const scheduled = record.kind === "schedule";
-      // The 职能 it was delegated to, when it still exists: its brief and what its tasks learned so far.
-      const role = record.agent ? await this.agents.get(record.channel, record.agent) : undefined;
-      const lessons = role ? await this.memory.read(role.channel, role.name) : "";
+      // The 子 bot it was delegated to, when it still exists: its brief and what its tasks learned so far.
+      const role = record.agent ? await this.agents.get(record.agent) : undefined;
+      const lessons = role ? await this.memory.read(role.name) : "";
       const fields = ["status", "result", "handoff", "artifacts", ...(scheduled ? ["notify"] : []), ...(role ? ["memory"] : [])];
       const report: AgentTool<{
         status: "succeeded" | "failed" | "waiting";
@@ -815,7 +882,7 @@ export class Tasks {
           "结束任务并提交真实结果。需要用户补充时用 waiting；失败必须说明已完成与未完成部分。artifacts 只列实际生成的资源。需要用户接管或完成登录/验证码时，status 用 waiting，并在 handoff 写清需要用户做什么；普通缺少信息不要填写 handoff。" +
           (scheduled ? "notify 必填：有值得对方此时知道的事才填 true，没有就填 false，主对话不会醒来；填了 handoff 时总会通知。" : "") +
           (role
-            ? `memory 可选：这次摸清了「${role.name}」以后还用得上的经验（环境、入口、有效做法、要避开的坑），就把这个职能的经验整段重写后填在这里，保留仍然有用的旧经验，最多 ${AGENT_MEMORY_MAX} 字；没有新经验就不填。不记密码、cookie、token 或验证码。`
+            ? `memory 可选：这次摸清了以后还用得上的经验（环境、入口、有效做法、要避开的坑），就把你的经验整段重写后填在这里，保留仍然有用的旧经验，最多 ${AGENT_MEMORY_MAX} 字；没有新经验就不填。不记密码、cookie、token 或验证码。`
             : ""),
         inputSchema: jsonSchema(
           {
@@ -924,6 +991,7 @@ export class Tasks {
           workerTaskHistory(),
           ...(setup.config.plugins ?? []),
           executionBoundary(record.kind, ["task_report"]),
+          ...(role ? [agentTools(role)] : []),
           recoveryGuard,
           activity.plugin,
           workerRepeatGuard(),
@@ -1003,7 +1071,7 @@ export class Tasks {
       const result = outcome as TaskOutcome;
       const handoffDevice = setup?.currentDeviceId?.() ?? setup?.deviceId;
       // Saved before the result shows, so a task seen finished has its lessons in place.
-      if (role && result.memory) await this.memory.write(role.channel, role.name, result.memory, lessons).catch((error) => this.host.diagnostic(error));
+      if (role && result.memory) await this.memory.write(role.name, result.memory, lessons).catch((error) => this.host.diagnostic(error));
       await this.store.update(id, (row) => {
         if (row.status !== "cancelled") {
           const { handoff, notify, memory: _memory, ...report } = result;
@@ -1065,6 +1133,9 @@ export class Tasks {
       this.active.delete(id);
       this.controllers.delete(id);
       this.activities.delete(id);
+      // What this run came to, for whoever follows the 子 bot's work; a run cut off by shutdown has nothing to say yet.
+      const ended = await this.store.get(id).catch(() => undefined);
+      if (ended?.result && ended.status !== "queued" && ended.status !== "running") await this.exchanged(ended, "agent", ended.result);
       this.changed();
     }
     await this.notifyPending(id);
@@ -1104,13 +1175,24 @@ export class Tasks {
  * task_status without an id: one short row per task, so checking on tasks never floods the context.
  * Open tasks are all listed; the full record is read by id.
  */
-export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskAgent[] = []) {
+export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskAgent[] = [], channel = "") {
   const open = rows.filter((row) => !finishedTask(row));
   const closed = rows.filter(finishedTask);
   const busy = (taskId?: string) => open.some((row) => row.id === taskId && (row.status === "queued" || row.status === "running"));
   return {
     ...(agents.length
-      ? { agents: agents.map((agent) => ({ name: agent.name, duty: agent.duty, ...(agent.taskId ? { taskId: agent.taskId, busy: busy(agent.taskId) } : {}) })) }
+      ? {
+          agents: agents.map((agent) => {
+            const taskId = agent.sessions[channel];
+            return {
+              name: agent.name,
+              duty: agent.duty,
+              tools: agent.tools,
+              ...(agent.computer ? { computer: agent.computer } : {}),
+              ...(taskId ? { taskId, busy: busy(taskId) } : {}),
+            };
+          }),
+        }
       : {}),
     tasks: [...open, ...closed.slice(0, TASK_OVERVIEW_FINISHED)].map((row) => ({
       id: row.id,
@@ -1137,10 +1219,28 @@ function resumable(task: TaskRecord) {
   return task.status !== "queued" && task.status !== "running" && task.kind !== "schedule" && !task.continuedBy;
 }
 
-/** Who a worker is for its 职能: what it is responsible for and what its earlier tasks learned. */
+/** Who a worker is as a 子 bot: its name, what it is responsible for, its persona and what its earlier tasks learned. */
 function agentBrief(agent: TaskAgent, lessons: string) {
-  const learned = lessons ? `\n这个职能之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n${lessons}` : "";
-  return `你负责「${agent.name}」这个职能：${agent.duty}${learned}\n`;
+  const persona = agent.persona.trim() ? `\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n${agent.persona.trim()}` : "";
+  const learned = lessons ? `\n你之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n${lessons}` : "";
+  return `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}${learned}\n`;
+}
+
+/** Tools every worker keeps whatever its 子 bot is configured with: its report, and reading what it was handed. */
+const AGENT_BASE_TOOLS: readonly string[] = ["task_report", "read", "read_tool_output"];
+
+/** Narrows a worker to the tools its 子 bot was given, in the catalog and again at the call. */
+function agentTools(agent: TaskAgent): AgentPlugin {
+  const allowed = new Set([...AGENT_BASE_TOOLS, ...agent.tools]);
+  return {
+    name: "core.task-agent-tools",
+    enforce: "post",
+    filterTools: (tools) => tools.filter((tool) => allowed.has(tool.name)),
+    beforeToolCall: (call) =>
+      allowed.has(call.toolName)
+        ? { type: "allow" }
+        : { type: "block", reason: "这个子 bot 没有配这个工具；确实需要就在报告里说明，由主对话决定。", retry: false },
+  };
 }
 
 /** The task whose result this turn received, when it did: a task created now carries on its work. */

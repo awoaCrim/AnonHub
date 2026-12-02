@@ -243,7 +243,6 @@ it("updates its own configuration through a real web-origin service task, and of
         name = "task_create";
         input = {
           agent: "服务",
-          duty: "服务上的操作",
           kind: "service",
           timeLimitMinutes: 30,
           instruction: "将本实例定时任务插件 title 改为 after，保留原秘密和其他字段，检查实际回执。",
@@ -262,6 +261,7 @@ it("updates its own configuration through a real web-origin service task, and of
       };
     },
   });
+  await f.core.tasks.agents.save("服务", { duty: "测试", tools: ["instance_config_write"] });
   f.core.model.register({
     id: "test",
     capabilities: { chat: true, embedding: false },
@@ -378,7 +378,6 @@ it("delegates from web chat and returns the worker result", async () => {
           name: "task_create",
           input: {
             agent: "电脑",
-            duty: "电脑上的工作",
             kind: "computer",
             timeLimitMinutes: 30,
             instruction: "Perform the isolated test operation and verify its result.",
@@ -400,6 +399,7 @@ it("delegates from web chat and returns the worker result", async () => {
     },
   });
   const selectedModel: import("@ai-sdk/provider").LanguageModelV3 = model;
+  await f.core.tasks.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
   f.core.model.register({
     id: "test",
     capabilities: { chat: true, embedding: false },

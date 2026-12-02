@@ -144,7 +144,9 @@ export class WorkspaceService implements ChannelPlugin {
     if (!sandbox) return null;
     // Whether there is a computer at all decides the tool set; which one is read at call time.
     const deviceId = selectedComputer(this.config.computer);
-    const current = () => this.currentComputer() ?? deviceId!;
+    // A 子 bot's task works on the computer it was given, whatever the bot switched to since, or on none.
+    const own = runtime?.computer;
+    const current = () => own ?? this.currentComputer() ?? deviceId!;
     const accessScope = scope.selfId === undefined && bot ? { ...scope, selfId: bot.selfId } : scope;
     const resources = await this.deps.host.resource.get(accessScope);
     const conversation = await this.deps.host.identity.conversation(accessScope);
@@ -168,7 +170,7 @@ export class WorkspaceService implements ChannelPlugin {
     // Content and service tasks do not use the computer: no computer tools, and no screen guidance.
     const role = runtime?.executionRole ?? "main";
     const computerTools =
-      this.config.computer && (role === "main" || role === "computer" || role === "schedule")
+      this.config.computer && own !== null && (role === "main" || role === "computer" || role === "schedule")
         ? createWorkspaceComputerTools(
             this.deps.host.devices,
             accessScope,
@@ -187,7 +189,7 @@ export class WorkspaceService implements ChannelPlugin {
     };
     const screenGuidance = computerGuidance(computerTools.map((tool) => tool.name));
     const switchTool =
-      deviceId && computerTools.length && this.switches && granted("computer_switch")
+      deviceId && own === undefined && computerTools.length && this.switches && granted("computer_switch")
         ? [createComputerSwitchTool(this.deps.host.devices, this.switches, current, () => selectedComputer(this.config.computer))]
         : [];
     // How to operate the computer. The main conversation reads it as the computer skill, which brings the computer

@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { type AgentTool } from "@yesimbot/agent-runtime";
 import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import { AgentMemory, MAX_AGENTS_PER_CONVERSATION } from "../src/tasks/agents.js";
+import { AgentMemory, MAX_AGENTS } from "../src/tasks/agents.js";
 import { Tasks } from "../src/tasks/manager.js";
 
-// User, 2026-12-01: the bot sets up its own 职能, lessons are kept per 职能, and work resumes on a 职能's session.
+// User, 2026-12-01: work resumes on the session of who did it before, with the lessons kept. User, 2026-12-02: these are
+// 子 bot of the whole instance, configured by the main bot (duty, persona, tools, computer); they never speak to the user.
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -26,63 +28,128 @@ const report = (input: Record<string, unknown>, id: string) => ({
   ] as never),
 });
 
+const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
+const workerTools = ["computer_exec", "bash", "gmail_send"].map(
+  (name) =>
+    ({
+      name,
+      description: name,
+      executionKind: name === "gmail_send" ? "service" : name === "bash" ? "content" : "computer",
+      inputSchema: z.object({}),
+      execute: async () => ({}),
+    }) as never as AgentTool,
+);
+
 async function harness(reports: Record<string, unknown>[]) {
   const path = await mkdtemp(join(tmpdir(), "yib-task-agents-"));
   dirs.push(path);
-  const requests: { system: string; messages: string }[] = [];
+  const requests: { system: string; messages: string; tools: string[] }[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       const system = options.prompt.filter((message) => message.role === "system").map((message) => String(message.content));
-      requests.push({ system: system.join("\n"), messages: JSON.stringify(options.prompt.filter((message) => message.role !== "system")) });
+      requests.push({
+        system: system.join("\n"),
+        messages: JSON.stringify(options.prompt.filter((message) => message.role !== "system")),
+        tools: (options.tools ?? []).map((tool) => tool.name),
+      });
       return report(reports[requests.length - 1]!, `call-${requests.length}`) as never;
     },
   });
   const notify = vi.fn(async () => "delivered" as const);
-  const manager = new Tasks(path, { prepare: async () => ({ config: { model, tools: [] as AgentTool[] } }), notify, diagnostic: vi.fn(), changed: vi.fn() });
+  const manager = new Tasks(path, {
+    prepare: async () => ({ config: { model, tools: workerTools } }),
+    computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
+    notify,
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+  });
   await manager.start();
   const tools = manager.plugin(origin).tools as AgentTool[];
   const create = tools.find((tool) => tool.name === "task_create")!;
   const status = tools.find((tool) => tool.name === "task_status")!;
+  const configure = tools.find((tool) => tool.name === "task_agent")!;
   const settled = async (id: string) => vi.waitFor(async () => expect((await manager.store.get(id))?.status).toBe("succeeded"));
-  return { path, manager, requests, notify, create, status, settled };
+  return { path, manager, requests, notify, create, status, configure, settled };
 }
 
-it("lets the bot set up a 职能 with a duty, and refuses a new one without", async () => {
-  const { manager, create, status, settled } = await harness([{ status: "succeeded", result: "额度正常" }]);
+it("lets the main bot configure a 子 bot, and delegates only to one that exists", async () => {
+  const { manager, create, status, configure, settled, requests } = await harness([{ status: "succeeded", result: "额度正常" }]);
   try {
     expect(await create.execute({ agent: "agy 管家", kind: "computer", instruction: "看额度", timeLimitMinutes: 10 }, execution("a"))).toMatchObject({
       ok: false,
-      error: { code: "task_agent_duty_required" },
+      error: { code: "task_agent_unknown" },
     });
-    const task = (await create.execute(
-      { agent: "agy 管家", duty: "照看 agy 账号的激活和额度", kind: "computer", instruction: "看额度", timeLimitMinutes: 10 },
-      execution("b"),
-    )) as { id: string };
+    // A new one needs its duty and its tools.
+    expect(await configure.execute({ name: "agy 管家", duty: "照看 agy 账号的激活和额度" }, execution("b"))).toMatchObject({
+      ok: false,
+      error: { code: "task_agent_config_required" },
+    });
+    expect(
+      await configure.execute({ name: "agy 管家", duty: "照看 agy 账号的激活和额度", tools: ["computer_exec"], computer: "nope" }, execution("c")),
+    ).toMatchObject({ ok: false, error: { code: "task_agent_computer_unknown" }, computers: [{ id: COMPUTER, name: "办公室的电脑" }] });
+    expect(
+      await configure.execute(
+        { name: "agy 管家", duty: "照看 agy 账号的激活和额度", persona: "话少，只报结论。", tools: ["computer_exec"], computer: COMPUTER },
+        execution("d"),
+      ),
+    ).toMatchObject({ name: "agy 管家", persona: "话少，只报结论。", tools: ["computer_exec"], computer: COMPUTER });
+    const task = (await create.execute({ agent: "agy 管家", kind: "computer", instruction: "看额度", timeLimitMinutes: 10 }, execution("e"))) as { id: string };
     expect(await manager.store.get(task.id)).toMatchObject({ agent: "agy 管家", kind: "computer" });
-    expect(await manager.agents.get(origin.channel, "agy 管家")).toMatchObject({ duty: "照看 agy 账号的激活和额度", taskId: task.id });
-    expect(await status.execute({}, execution("s"))).toMatchObject({ agents: [{ name: "agy 管家", duty: "照看 agy 账号的激活和额度", taskId: task.id }] });
+    expect(await status.execute({}, execution("s"))).toMatchObject({
+      agents: [{ name: "agy 管家", duty: "照看 agy 账号的激活和额度", tools: ["computer_exec"], computer: COMPUTER, taskId: task.id }],
+    });
     await settled(task.id);
-    // Other conversations have their own 职能.
-    expect(await manager.agents.list("channel-b")).toEqual([]);
+    expect(requests[0]!.system).toContain(
+      "你是子 bot「agy 管家」，负责：照看 agy 账号的激活和额度\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n话少，只报结论。",
+    );
+    // Of what a computer task offers it gets the tools it was given, its report and the reader of its own long outputs.
+    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_report"]);
+    // The same 子 bot serves every conversation, each with its own session.
+    const elsewhere = manager.plugin({ channel: "channel-b", session: "first.jsonl" }).tools as AgentTool[];
+    expect(await elsewhere.find((tool) => tool.name === "task_status")!.execute({}, execution("t"))).toMatchObject({ agents: [{ name: "agy 管家" }] });
+    expect((await manager.agents.get("agy 管家"))?.sessions).toEqual({ [origin.channel]: task.id });
   } finally {
     await manager.stop();
   }
 });
 
-it("resumes an idle 职能's session with only the new work, and keeps its lessons", async () => {
-  const { path, manager, requests, create, settled } = await harness([
+it("refuses computer work for a 子 bot without a computer, and removes one with its lessons", async () => {
+  const { path, manager, create, configure } = await harness([]);
+  try {
+    await configure.execute({ name: "资料", duty: "查资料写总结", tools: ["bash"] }, execution("a"));
+    expect(await create.execute({ agent: "资料", kind: "computer", instruction: "开浏览器", timeLimitMinutes: 10 }, execution("b"))).toMatchObject({
+      ok: false,
+      error: { code: "task_agent_no_computer" },
+    });
+    // Changing it keeps what was not named; null takes the computer away again.
+    expect(await configure.execute({ name: "资料", computer: COMPUTER }, execution("c"))).toMatchObject({
+      duty: "查资料写总结",
+      tools: ["bash"],
+      computer: COMPUTER,
+    });
+    expect(await configure.execute({ name: "资料", computer: null }, execution("d"))).not.toHaveProperty("computer");
+    await manager.memory.write("资料", "先看官方文档。");
+    expect(await configure.execute({ name: "资料", remove: true }, execution("e"))).toEqual({ name: "资料", removed: true });
+    expect(await manager.agents.list()).toEqual([]);
+    await expect(readFile(join(path, "agents", `${encodeURIComponent("资料")}.md`), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("resumes an idle 子 bot's session with only the new work, and keeps its lessons", async () => {
+  const { path, manager, requests, create, configure, settled } = await harness([
     { status: "succeeded", result: "已激活", artifacts: ["workspace:///before.png"], memory: "激活入口在设置页；重置后额度栏显示 0。" },
     { status: "succeeded", result: "重置后又激活了", artifacts: ["workspace:///after.png"] },
   ]);
   try {
-    const first = (await create.execute(
-      { agent: "agy 管家", duty: "照看 agy 账号的激活和额度", kind: "computer", instruction: "激活 agy", timeLimitMinutes: 10 },
-      execution("a"),
-    )) as { id: string };
+    await configure.execute({ name: "agy 管家", duty: "照看 agy 账号的激活和额度", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
+    const first = (await create.execute({ agent: "agy 管家", kind: "computer", instruction: "激活 agy", timeLimitMinutes: 10 }, execution("a"))) as {
+      id: string;
+    };
     await settled(first.id);
-    expect(requests[0]!.system).toContain("你负责「agy 管家」这个职能：照看 agy 账号的激活和额度");
     expect(requests[0]!.system).not.toContain("之前的任务记下的经验");
-    expect(await readFile(join(path, "agents", "channel-a", `${encodeURIComponent("agy 管家")}.md`), "utf8")).toBe("激活入口在设置页；重置后额度栏显示 0。\n");
+    expect(await readFile(join(path, "agents", `${encodeURIComponent("agy 管家")}.md`), "utf8")).toBe("激活入口在设置页；重置后额度栏显示 0。\n");
 
     const second = (await create.execute(
       { agent: "agy 管家", kind: "computer", instruction: "它被重置了，再激活一次", timeLimitMinutes: 15 },
@@ -92,23 +159,32 @@ it("resumes an idle 职能's session with only the new work, and keeps its lesso
     };
     expect(second.id).toBe(first.id);
     await settled(first.id);
-    expect(requests[1]!.system).toContain("这个职能之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n激活入口在设置页；重置后额度栏显示 0。");
+    expect(requests[1]!.system).toContain("你之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n激活入口在设置页；重置后额度栏显示 0。");
     // The earlier run is in the transcript; the resumed run adds the new work, not the first delegation again.
     expect(requests[1]!.messages).toContain("已激活");
     expect(requests[1]!.messages.match(/激活 agy/g)).toHaveLength(1);
     expect(requests[1]!.messages).toContain("主对话的新要求：它被重置了，再激活一次");
+    // The exchange is logged as it happened: the record of a resumed task holds only its latest result.
+    // A report is logged right after its result shows.
+    await vi.waitFor(async () =>
+      expect(await manager.exchanges.read(["agy 管家", "没有的"], 10)).toMatchObject([
+        { agent: "agy 管家", from: "main", text: "激活 agy", taskId: first.id },
+        { from: "agent", text: "已激活", status: "succeeded" },
+        { from: "main", text: "它被重置了，再激活一次" },
+        { from: "agent", text: "重置后又激活了", status: "succeeded" },
+      ]),
+    );
+    expect(await manager.exchanges.read(["agy 管家"], 1)).toMatchObject([{ text: "重置后又激活了" }]);
     const record = (await manager.store.get(first.id))!;
     expect(record).toMatchObject({ result: "重置后又激活了", timeLimitMinutes: 15, artifacts: ["workspace:///before.png", "workspace:///after.png"] });
     expect(record.followUp).toBeUndefined();
-    expect(await manager.memory.read(origin.channel, "agy 管家")).toBe("激活入口在设置页；重置后额度栏显示 0。");
+    expect(await manager.memory.read("agy 管家")).toBe("激活入口在设置页；重置后额度栏显示 0。");
   } finally {
     await manager.stop();
   }
 });
 
-it("opens another session for a 职能 that is busy or needs other tools now", async () => {
-  let release!: () => void;
-  const hold = new Promise<void>((resolve) => (release = resolve));
+it("opens another session for a 子 bot that is busy or does another kind of work now", async () => {
   const { manager, create } = await harness([]);
   // The first session never finishes while the second delegation comes in.
   await manager.store.create({ ...origin, key: "busy", kind: "computer", agent: "运维", instruction: "装 komari" });
@@ -117,27 +193,26 @@ it("opens another session for a 职能 that is busy or needs other tools now", a
     await manager.store.update(busy.id, (row) => {
       row.status = "running";
     });
-    await manager.agents.save(origin.channel, "运维", { duty: "服务器上的运维", taskId: busy.id });
+    await manager.agents.save("运维", { duty: "服务器上的运维", tools: ["computer_exec", "bash"], computer: COMPUTER });
+    await manager.agents.session("运维", origin.channel, busy.id);
     const other = (await create.execute({ agent: "运维", kind: "computer", instruction: "看磁盘", timeLimitMinutes: 10 }, execution("a"))) as { id: string };
     expect(other.id).not.toBe(busy.id);
-    expect((await manager.agents.get(origin.channel, "运维"))?.taskId).toBe(other.id);
+    expect((await manager.agents.get("运维"))?.sessions[origin.channel]).toBe(other.id);
     await manager.store.update(other.id, (row) => {
       row.status = "succeeded";
     });
     const content = (await create.execute({ agent: "运维", kind: "content", instruction: "写周报", timeLimitMinutes: 10 }, execution("b"))) as { id: string };
     expect(content.id).not.toBe(other.id);
   } finally {
-    release();
-    void hold;
     await manager.stop();
   }
 });
 
-it("keeps a conversation's 职能 within the limit", async () => {
-  const { manager, create } = await harness([]);
+it("keeps the instance's 子 bot within the limit", async () => {
+  const { manager, configure } = await harness([]);
   try {
-    for (let index = 0; index < MAX_AGENTS_PER_CONVERSATION; index++) await manager.agents.save(origin.channel, `职能${index}`, { duty: "x" });
-    expect(await create.execute({ agent: "再一个", duty: "y", kind: "content", instruction: "z", timeLimitMinutes: 10 }, execution("a"))).toMatchObject({
+    for (let index = 0; index < MAX_AGENTS; index++) await manager.agents.save(`子${index}`, { duty: "x", tools: ["bash"] });
+    expect(await configure.execute({ name: "再一个", duty: "y", tools: ["bash"] }, execution("a"))).toMatchObject({
       ok: false,
       error: { code: "task_agent_limit" },
     });
@@ -146,14 +221,14 @@ it("keeps a conversation's 职能 within the limit", async () => {
   }
 });
 
-it("keeps both rewrites when two tasks of one 职能 change the lessons at once", async () => {
+it("keeps both rewrites when two tasks of one 子 bot change the lessons at once", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-agent-memory-"));
   dirs.push(path);
   const memory = new AgentMemory(path);
-  await memory.write("c", "资料", "旧经验", "");
-  await memory.write("c", "资料", "任务一的经验", "旧经验");
-  await memory.write("c", "资料", "任务二的经验", "旧经验");
-  expect(await memory.read("c", "资料")).toBe("任务一的经验\n\n任务二的经验");
+  await memory.write("资料", "旧经验", "");
+  await memory.write("资料", "任务一的经验", "旧经验");
+  await memory.write("资料", "任务二的经验", "旧经验");
+  expect(await memory.read("资料")).toBe("任务一的经验\n\n任务二的经验");
 });
 
 it("does not resume a schedule's run or a paused task another task took over", async () => {

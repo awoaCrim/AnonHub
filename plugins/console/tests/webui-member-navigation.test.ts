@@ -58,7 +58,13 @@ it("keeps member links, direct routes, detail pages and subscriptions consistent
 it("gives owners friends, and keeps every previous path working", async () => {
   const all: WebUIFeatures = { napcat: true, accounts: true, tenant: false, usage: true };
   // Daily navigation remains short; administrators retain their account-management entry.
-  expect(visibleGroups(all, "owner").flatMap((group) => group.items.map((item) => item.path))).toEqual(["/", "/conversations", "/settings", "/instances"]);
+  expect(visibleGroups(all, "owner").flatMap((group) => group.items.map((item) => item.path))).toEqual([
+    "/",
+    "/conversations",
+    "/bots",
+    "/settings",
+    "/instances",
+  ]);
   expect(visibleGroups({ ...all, accounts: false }, "owner").flatMap((group) => group.items.map((item) => item.path))).not.toContain("/instances");
   expect(visibleSettings(all, "owner").map((item) => item.label)).toEqual(["平台", "对话", "能力", "模型", "系统"]);
   const owner = createAppRouter(session("owner", all), createMemoryHistory(), routes());

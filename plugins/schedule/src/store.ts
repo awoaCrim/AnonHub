@@ -7,6 +7,7 @@ import { scheduleHostState } from "./host-state.js";
 import { activeRun, newRun, retainRuns, runError, runSnapshot, type ScheduleRunReason } from "./run-history.js";
 import {
   MAX_ENABLED_SCHEDULES,
+  MAX_AGENT_LENGTH,
   MAX_NOTES_LENGTH,
   MAX_PROMPT_LENGTH,
   MAX_TITLE_LENGTH,
@@ -17,7 +18,16 @@ import {
   type ScheduleRule,
   type ScheduleRuleShape,
 } from "./time.js";
-import type { Schedule, ScheduleCreateInput, ScheduleLastResult, ScheduleRow, ScheduleRunsSnapshot, ScheduleState, ScheduleUpdateInput } from "./types.js";
+import type {
+  Schedule,
+  ScheduleCreateInput,
+  ScheduleDelivery,
+  ScheduleLastResult,
+  ScheduleRow,
+  ScheduleRunsSnapshot,
+  ScheduleState,
+  ScheduleUpdateInput,
+} from "./types.js";
 export type ScheduleScope = ChannelContext & { readonly selfId: string; readonly channelId: string };
 
 /** Equality filter over row columns; `sqliteScheduleTable` turns it into SQL. */
@@ -74,8 +84,9 @@ export class ScheduleStore {
         title: input.title,
         prompt: input.prompt,
         notes: null,
+        agent: agentOf(input.agent, null),
         purpose: input.purpose ?? "task",
-        delivery: input.delivery ?? "channel",
+        delivery: deliveryOf(input.delivery, agentOf(input.agent, null), "channel"),
         kind: rule.kind,
         at: rule.kind === "once" ? rule.at : null,
         cron: rule.kind === "cron" ? rule.cron : null,
@@ -155,7 +166,8 @@ export class ScheduleStore {
     const purpose = input.purpose ?? row.purpose ?? "task";
     const title = input.title ?? row.title;
     const prompt = input.prompt ?? row.prompt;
-    const delivery = input.delivery ?? row.delivery ?? "channel";
+    const agent = agentOf(input.agent, row.agent ?? null);
+    const delivery = deliveryOf(input.delivery, agent, row.delivery ?? "channel");
     if (!title.trim()) throw reject("invalid_schedule", "title must not be empty");
     if (!prompt.trim()) throw reject("invalid_schedule", "prompt must not be empty");
     if (delivery !== "channel" && delivery !== "silent") throw reject("invalid_schedule", "invalid delivery");
@@ -190,8 +202,8 @@ export class ScheduleStore {
     }
     validatePurpose(purpose, row.platform, row.type, kind);
     const updatedAt = this.now().toISOString();
-    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, delivery, kind, at, cron, nextRunAt: next, updatedAt });
-    return toSchedule({ ...row, purpose, title, prompt, notes, delivery, kind, at, cron, nextRunAt: next, updatedAt });
+    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, agent, delivery, kind, at, cron, nextRunAt: next, updatedAt });
+    return toSchedule({ ...row, purpose, title, prompt, notes, agent, delivery, kind, at, cron, nextRunAt: next, updatedAt });
   }
 
   public pause(scope: ScheduleScope, id: string): Promise<Schedule> {
@@ -492,6 +504,20 @@ function ruleOfRow(row: ScheduleRow): ScheduleRule {
   return row.kind === "once" ? { kind: "once", at: row.at! } : { kind: "cron", cron: row.cron! };
 }
 
+/** The 子 bot a schedule is given to: `""` gives it back, `undefined` keeps `current`. */
+function agentOf(input: string | undefined, current: string | null): string | null {
+  if (input === undefined) return current;
+  if (typeof input !== "string" || input.length > MAX_AGENT_LENGTH) throw reject("schedule_agent_invalid", "agent name too long");
+  return input.trim() || null;
+}
+
+/** A 子 bot works in the background: its schedule is silent, and asking for the channel with one is refused. */
+function deliveryOf(input: ScheduleDelivery | undefined, agent: string | null, current: ScheduleDelivery): ScheduleDelivery {
+  if (!agent) return input ?? current;
+  if (input === "channel") throw reject("schedule_agent_invalid", "agent requires silent delivery");
+  return "silent";
+}
+
 function toSchedule(row: ScheduleRow): Schedule {
   const base = {
     id: row.id,
@@ -503,6 +529,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     title: row.title,
     prompt: row.prompt,
     ...(row.notes ? { notes: row.notes } : {}),
+    ...(row.agent ? { agent: row.agent } : {}),
     purpose: row.purpose ?? "task",
     delivery: row.delivery ?? "channel",
     state: row.state,

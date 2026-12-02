@@ -10,7 +10,17 @@ import { ApiError } from "../web/src/lib/api";
 import { ui } from "./fixtures/ui";
 
 interface Bindings {
-  form: { title: string; prompt: string; notes: string; time: string; at: string; purpose: "task" | "heartbeat" };
+  form: {
+    title: string;
+    prompt: string;
+    notes: string;
+    agent: string;
+    delivery: "channel" | "silent";
+    time: string;
+    at: string;
+    purpose: "task" | "heartbeat";
+  };
+  agentOptions: vue.Ref<{ value: string }[]>;
   terminal: boolean;
   error: vue.Ref<string>;
   patch(): Record<string, unknown>;
@@ -51,6 +61,7 @@ function harness(overrides: Record<string, unknown> = {}) {
         },
         "../lib/api": { api, ApiError },
         "../lib/editor-guard": { trackEditor: () => {} },
+        "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "运维" }], tools: [] } }) },
         "../lib/dialog": { confirmDiscard },
         "./PickerMenu.vue": { default: {} },
       })[name] ?? ui(name),
@@ -83,6 +94,22 @@ it("preserves once seconds and past rules during text edits; writes explicit Sha
   past.state.form.prompt = "新内容";
   expect(past.state.terminal).toBe(true);
   expect(past.state.patch()).toEqual({ prompt: "新内容" });
+});
+
+// User, 2026-12-02: a schedule can be given to a 子 bot, which runs it in the background.
+it("gives a schedule to a 子 bot without sending a delivery, and gives it back", async () => {
+  const given = harness();
+  expect(given.state.agentOptions.value.map((option) => option.value)).toEqual(["", "运维"]);
+  given.state.form.agent = "运维";
+  given.state.form.delivery = "silent";
+  await given.state.save();
+  expect(given.api).toHaveBeenCalledWith("/yesimbot/api/v1/schedules/update", { id: "a", revision: "b".repeat(64), patch: { agent: "运维" } });
+  // One whose 子 bot is gone still shows what it is set to.
+  const back = harness({ agent: "旧的", delivery: "silent" });
+  expect(back.state.agentOptions.value.map((option) => option.value)).toEqual(["", "运维", "旧的"]);
+  back.state.form.agent = "";
+  await back.state.save();
+  expect(back.api).toHaveBeenCalledWith("/yesimbot/api/v1/schedules/update", { id: "a", revision: "b".repeat(64), patch: { agent: "" } });
 });
 
 it("edits, trims and clears the bot's notes as their own field", () => {

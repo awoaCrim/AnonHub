@@ -110,7 +110,10 @@ export class ScheduleService implements ChannelPlugin {
     return protectPluginTools(
       {
         name: "schedule",
-        tools: () => createScheduleTools(scheduleScope, this.store, () => this.scheduler?.rearm() ?? Promise.resolve()),
+        tools: () =>
+          createScheduleTools(scheduleScope, this.store, () => this.scheduler?.rearm() ?? Promise.resolve(), {
+            get: async (name) => this.deps.host.tasks.agents?.get(name),
+          }),
         skills: [SCHEDULE_EDIT_SKILL],
       } satisfies SkillfulPlugin,
       await this.deps.host.identity.conversation(scheduleScope),
@@ -143,6 +146,8 @@ export class ScheduleService implements ChannelPlugin {
       update: async (id, revision, input) => {
         available();
         try {
+          const agent = typeof input.agent === "string" ? input.agent.trim() : "";
+          if (agent && !(await this.deps.host.tasks.agents?.get(agent))) throw new AppError("invalid_schedule", { effect: "none" });
           await this.store.updateManaged(id, revision, input);
         } catch (cause) {
           // The console reads one fixed code for every refused edit.

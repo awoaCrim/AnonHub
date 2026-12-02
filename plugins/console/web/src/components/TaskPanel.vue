@@ -43,6 +43,7 @@
               <span class="min-w-0 flex-1">
                 <strong class="side-row-title">{{ title(task) }}</strong>
                 <span class="side-row-meta"
+                  ><span v-if="task.agent" class="truncate">{{ task.agent }}</span
                   ><span>{{ statusLabel(task) }}</span
                   ><time>{{ formatTime(task.updatedAt) }}</time></span
                 >
@@ -199,6 +200,8 @@ interface Task {
   instruction: string;
   channel: string;
   session: string;
+  /** The 子 bot it was given to. */
+  agent?: string;
   handoff?: { id: string; state: "pending" | "resolved" | "cancelled"; instruction: string; deviceId?: string };
   status: Status;
   updatedAt: number;

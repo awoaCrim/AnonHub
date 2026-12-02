@@ -49,21 +49,20 @@ it("needs a time limit for every delegation, within its bounds", async () => {
   await manager.start();
   try {
     const create = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
+    for (const name of ["资料"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
     expect(((await asSchema(create.inputSchema).jsonSchema) as { required: string[] }).required).toContain("timeLimitMinutes");
-    expect(await create.execute({ agent: "资料", duty: "整理资料", kind: "content", instruction: "整理资料" }, execution("none"))).toMatchObject({
+    expect(await create.execute({ agent: "资料", kind: "content", instruction: "整理资料" }, execution("none"))).toMatchObject({
       ok: false,
       executionStatus: "not_started",
       error: { code: "task_time_limit_required" },
     });
     for (const [index, timeLimitMinutes] of [3, 12.5, 481, "30"].entries())
-      expect(
-        await create.execute({ agent: "资料", duty: "整理资料", kind: "content", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`)),
-      ).toMatchObject({
+      expect(await create.execute({ agent: "资料", kind: "content", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`))).toMatchObject({
         ok: false,
         error: { code: "task_time_limit_invalid" },
       });
     expect(await manager.store.list()).toEqual([]);
-    const created = await create.execute({ agent: "资料", duty: "整理资料", kind: "content", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
+    const created = await create.execute({ agent: "资料", kind: "content", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
     expect(created).toMatchObject({ kind: "content", timeLimitMinutes: 45 });
     expect(await manager.store.get((created as TaskRecord).id)).toMatchObject({ timeLimitMinutes: 45 });
   } finally {
@@ -170,6 +169,7 @@ it("says in the time limit field that a task is never stopped for it", async () 
   const path = await directory();
   const manager = new Tasks(path, { prepare: vi.fn(), notify: vi.fn(), diagnostic: vi.fn(), changed: vi.fn() });
   const create = manager.plugin(origin).tools!.find((tool) => tool.name === "task_create")!;
+  for (const name of ["资料"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
   const fields = (create.inputSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
   expect(fields.timeLimitMinutes?.description).toContain("超过时任务不会被停下");
 });

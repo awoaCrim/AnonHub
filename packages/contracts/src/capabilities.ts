@@ -100,6 +100,8 @@ function onlyFor(plugin: string, names: readonly string[], workers: readonly Tas
 // Platform-independent Core mechanics adapt to the current transport; extensions cannot claim a
 // built-in merely by using its name because every lookup also requires its owning plugin ID.
 register("core", ["send_message", "finish", "reply_owner", "task_create", "task_status", "task_control", "task_report"], "communication");
+// A 子 bot's persona, tools and computer shape what later tasks do for anyone: only admins configure them.
+register("core", ["task_agent"], "communication", true);
 register("core", ["read", "read_tool_output", "describe_image", "ctx_search", "ctx_expand", "ctx_reduce"], "read");
 register("core", ["list_conversations", "read_conversation"], "read", true);
 register("provider", ["web_search", "google_search", "google_search_retrieval"], "read");

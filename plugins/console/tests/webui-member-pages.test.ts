@@ -83,14 +83,14 @@ it("renders only reachable overview links and subscribes to usage when its grant
   fixture.features.usage = false;
   // 对话 is the conversations and the chat: no status rail or usage.
   const html = await render(Overview);
-  // Web chat subscribes only to its own conversation and role library.
-  expect(fixture.topics).toEqual(["chat", "plugins", "chat"]);
+  // Web chat subscribes only to its own conversation, the role library and the 子 bot with their groups.
+  expect(fixture.topics).toEqual(["chat", "plugins", "agents", "chat"]);
   expect(html).toContain("你好，我在。");
   expect(html).toMatch(/<textarea[^>]*id="web-chat-input"/);
   expect(html).not.toMatch(/<textarea[^>]*\sdisabled(?:=|\s|>)/);
   expect(html).not.toContain('href="/?c=web%3Abot%3Aowner"');
-  // Conversation management is separate; the chat has no conversation switcher.
-  expect(html).not.toContain('aria-label="切换会话"');
+  // Conversation management is separate; the chat's title switches between it and the groups of 子 bot (user, 2026-12-02).
+  expect(html).toContain('aria-label="切换会话"');
   expect(html).not.toContain("全局大脑");
   expect(html).not.toContain("网页对话还在开发中");
   expect(html).not.toContain("进程内存");

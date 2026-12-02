@@ -21,6 +21,7 @@ function row(id: string, overrides: Partial<ScheduleRow> = {}): ScheduleRow {
     title: `task ${id}`,
     prompt: "do it",
     notes: "how it went",
+    agent: "巡检",
     purpose: "heartbeat",
     delivery: "silent",
     kind: "cron",
@@ -61,7 +62,17 @@ describe("sqliteScheduleTable", () => {
   it("round-trips a row, JSON columns included, and reads nulls back as null", async () => {
     const table = sqliteScheduleTable();
     await table.create(row("a"));
-    const bare = row("b", { type: "guild", userId: null, notes: null, kind: "once", at: "2030-01-01T00:00:00.000Z", cron: null, lastResult: null, runs: null });
+    const bare = row("b", {
+      type: "guild",
+      userId: null,
+      notes: null,
+      agent: null,
+      kind: "once",
+      at: "2030-01-01T00:00:00.000Z",
+      cron: null,
+      lastResult: null,
+      runs: null,
+    });
     await table.create(bare);
     expect(await table.get({ id: "a" })).toEqual([row("a")]);
     expect(await table.get({ id: "b" })).toEqual([bare]);

@@ -41,6 +41,7 @@ export interface NavGroup {
 export const pages = {
   home: { name: "home", path: "/", label: "对话", icon: "chat" },
   conversations: { name: "conversations", path: "/conversations", label: "会话管理", icon: "history" },
+  bots: { name: "bots", path: "/bots", label: "子 Bot 与计划", icon: "bot", ownerOnly: true },
   friends: {
     name: "friends",
     path: "/instances",
@@ -92,5 +93,5 @@ export function visibleGroups(features: WebUIFeatures, role: Role): NavGroup[] {
 }
 
 function groupsFor(_role: Role): NavGroup[] {
-  return [{ label: "", items: [pages.home, pages.conversations, pages.settings, pages.friends] }];
+  return [{ label: "", items: [pages.home, pages.conversations, pages.bots, pages.settings, pages.friends] }];
 }

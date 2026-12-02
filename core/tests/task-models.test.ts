@@ -184,19 +184,16 @@ describe("background-task model policy", () => {
       return journal.execute(call, async () => tool.execute(input, { ...call, messages: [] } as never));
     };
     try {
+      for (const name of ["资料"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
       choices = ["p:first"];
       const rejected = await invoke(
         "task_create",
-        { agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" },
+        { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" },
         "invalid",
       );
       expect(rejected).toMatchObject({ ok: false, executionStatus: "not_started", changed: false, error: { code: "task_model_not_allowed" } });
       expect(
-        await invoke(
-          "task_create",
-          { agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" },
-          "invalid",
-        ),
+        await invoke("task_create", { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid"),
       ).toEqual(rejected);
       expect(await manager.store.list()).toHaveLength(0);
 
@@ -220,17 +217,13 @@ describe("background-task model policy", () => {
       });
       const unknown = await invoke(
         "task_create",
-        { agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "written", model: "p:first" },
+        { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "written", model: "p:first" },
         "written",
       );
       expect(unknown).toMatchObject({ code: "execution_unknown", executionStatus: "unknown" });
       expect((await manager.store.list()).find((item) => item.key === "turn:written")?.modelRef).toBe("p:first");
       expect(
-        await invoke(
-          "task_create",
-          { agent: "资料", duty: "整理资料", kind: "content", timeLimitMinutes: 30, instruction: "written", model: "p:first" },
-          "written",
-        ),
+        await invoke("task_create", { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written"),
       ).toMatchObject({
         code: "execution_unknown",
       });

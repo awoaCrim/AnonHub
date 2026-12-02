@@ -32,7 +32,7 @@
     </template>
     <p v-if="devicesError" class="text-sm text-destructive" role="alert">{{ devicesError }}</p>
   </div>
-  <ChatFiles v-show="panel === 'files'" class="arrive" :persona="persona" :document="document" />
+  <ChatFiles v-show="panel === 'files'" class="arrive" :persona="persona" :document="document" :computers="computers" />
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";

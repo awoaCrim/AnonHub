@@ -6,6 +6,8 @@ export interface ScheduledTask {
   prompt: string;
   /** The bot's own notes on how it did this task before (做法记录). */
   notes: string | null;
+  /** The 子 bot that does it in the background; null: the conversation's bot. */
+  agent: string | null;
   platform: string;
   selfId: string;
   channelId: string;

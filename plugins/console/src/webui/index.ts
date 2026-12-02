@@ -9,6 +9,7 @@ import type { QQPresence } from "../qq-presence.js";
 import type { BootstrapResponse, WebUIFeatures } from "../shared/webui.js";
 import type { DesktopRelay } from "../tenant-runtime-proxy.js";
 import { installUsageRead } from "./accounts-usage.js";
+import { installAgents } from "./agents.js";
 import { installBotHooks } from "./bot-hooks.js";
 import { installCallCounter } from "./call-counter.js";
 import { installCharacters } from "./characters.js";
@@ -59,6 +60,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   installUsageRead(ctx, auth, topics);
   installChat(ctx, auth, topics);
   installTasks(ctx, auth, topics);
+  installAgents(ctx, auth, topics);
   installExtensions(ctx, auth);
   const { store, catalog, logSecrets } = installPlugins(ctx, auth, topics);
   installInstanceManagement(ctx, logSecrets);

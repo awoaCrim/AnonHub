@@ -31,6 +31,8 @@ export interface ChannelPluginSetupContext {
   readonly executionRole?: "main" | "computer" | "content" | "service" | "schedule";
   /** Validated host-captured task origin; never read from model instructions. */
   readonly taskSource?: TaskSource;
+  /** A 子 bot's own computer: a device ID, or `null` when it uses none. Absent: the conversation's computer. */
+  readonly computer?: string | null;
   readonly imageProjection: EphemeralImageProjectionStore;
   /** The selected execution model's native image route; absent never authorizes image projection. */
   readonly nativeImageInput?: NativeImageInputPolicy;
