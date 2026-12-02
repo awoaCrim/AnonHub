@@ -89,7 +89,7 @@ function toRole(to: RouteLocation) {
 export function createRoutes(): RouteRecordRaw[] {
   return [
     { path: "/conversations", name: "conversations", component: Conversations, meta: meta(pages.conversations) },
-    { path: pages.bots.path, name: pages.bots.name, component: Bots, meta: meta(pages.bots) },
+    { path: pages.bots.path, name: pages.bots.name, component: Bots, meta: { ...meta(pages.bots), header: false } },
     { path: "/login", name: "login", component: Login, meta: { title: "登录", public: true, shell: false } },
     { path: "/setup", name: "setup", component: Setup, meta: { title: "设置你的机器人", shell: false } },
     { path: "/", name: "home", component: Home, meta: { ...meta(pages.home), header: false } },

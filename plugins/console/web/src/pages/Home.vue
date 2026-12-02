@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   min-width: 0;
   height: 56px;
-  padding: 0 24px;
+  padding: 0 28px;
 }
 @media (max-width: 900px) {
   .chat-head {

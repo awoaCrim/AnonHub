@@ -1,6 +1,6 @@
 <template>
   <section ref="taskList" class="tasks intent-scope" :aria-label="instanceWide ? '我的定时计划' : '本会话定时任务'" :aria-busy="loading">
-    <header class="tasks-head">
+    <header v-if="layout !== 'list'" class="tasks-head">
       <h3 class="text-lg font-semibold">计划</h3>
       <Button
         variant="ghost"
@@ -29,7 +29,15 @@
       :dialog-title="`全部计划 · ${tasks.length}`"
     >
       <template #row="{ item: task }">
-        <button type="button" class="side-row" :disabled="!!deleting" @click="openTask(task, $event)">
+        <button v-if="layout === 'list'" type="button" class="plan-row" :disabled="!!deleting" @click="openTask(task, $event)">
+          <span class="grid min-w-0 flex-1 gap-1"
+            ><strong class="truncate text-sm font-medium">{{ task.title }}</strong
+            ><span class="truncate text-xs text-muted-foreground"
+              >{{ task.agent ?? destination(task) }} · {{ task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt) : rule(task) }}</span
+            ></span
+          ><span class="plan-state">{{ states[task.state] ?? task.state }}</span>
+        </button>
+        <button v-else type="button" class="side-row" :disabled="!!deleting" @click="openTask(task, $event)">
           <span class="side-row-icon"><component :is="task.purpose === 'heartbeat' ? HeartPulse : CalendarClock" class="size-4" /></span>
           <span class="min-w-0 flex-1"
             ><strong class="side-row-title">{{ task.title }}</strong
@@ -155,7 +163,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 
 /** `agents` keeps only the schedules given to these 子 bot (a group's sidebar). */
 const props = withDefaults(
-  defineProps<{ enabled?: boolean; scope: { platform: string; selfId?: string; channelId: string; type: string }; agents?: string[] }>(),
+  defineProps<{
+    enabled?: boolean;
+    scope: { platform: string; selfId?: string; channelId: string; type: string };
+    agents?: string[];
+    /** `list` is the page's own layout: rows parted by hairlines, the state at the right, no heading. */
+    layout?: "list";
+  }>(),
   {
     enabled: true,
   },
@@ -386,5 +400,23 @@ async function remove(task: ScheduledTask) {
   .task-meta {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.plan-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.plan-state {
+  flex: none;
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
 }
 </style>

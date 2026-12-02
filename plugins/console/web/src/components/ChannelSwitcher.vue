@@ -2,9 +2,9 @@
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
       <button type="button" class="switcher" aria-label="切换会话">
-        <Menu class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span class="truncate">{{ current ? current.title : botName }}</span>
-        <ChevronDown class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <Menu class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span class="truncate">{{ current ? `# ${current.title}` : botName }}</span>
+        <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="start" :side-offset="8" class="w-64 rounded-2xl p-2">
@@ -51,10 +51,10 @@ const current = computed(() => props.groups.find((group) => group.id === props.s
   gap: 8px;
   min-width: 0;
   max-width: 100%;
-  height: 36px;
+  height: 32px;
   padding: 0 12px;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   transition: background-color var(--t-fast) ease;
 }

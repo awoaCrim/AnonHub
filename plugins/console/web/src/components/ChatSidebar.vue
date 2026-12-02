@@ -33,14 +33,14 @@
               :key="member.name"
               :name="member.name"
               :avatar="member.avatar"
-              style="--avatar-size: 48px"
+              style="--avatar-size: 44px"
             />
           </div>
           <DialogTitle class="identity-name">{{ group.title }}</DialogTitle>
-          <p class="text-sm text-muted-foreground">{{ group.members.length }} 位成员</p>
+          <p class="text-xs text-muted-foreground">{{ group.members.length }} 位成员</p>
         </template>
         <template v-else>
-          <BotAvatar class="identity-avatar" style="--avatar-size: 84px" />
+          <BotAvatar class="identity-avatar" style="--avatar-size: 64px" />
           <DialogTitle class="identity-name">{{ botName }}</DialogTitle>
         </template>
         <p v-if="!group" class="identity-status" :class="{ busy: !!status }" aria-live="polite">
@@ -160,7 +160,8 @@ const panels = computed(
 @reference "../styles/app.css";
 /* The panel shares the page colour; a hairline separates it from the chat. */
 .chat-sidebar {
-  @apply bg-background;
+  background: var(--panel);
+  --panel: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
   --panel-width: min(440px, 92vw);
   position: fixed;
   z-index: 50;
@@ -181,7 +182,7 @@ const panels = computed(
   transform: translateX(100%);
 }
 .chat-sidebar.is-desktop {
-  --panel-width: clamp(340px, 24vw, 400px);
+  --panel-width: 306px;
   position: relative;
   z-index: auto;
   inset: auto;
@@ -251,8 +252,8 @@ const panels = computed(
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 4px;
-  padding: 28px 20px 8px;
+  gap: 2px;
+  padding: 28px 20px 4px;
   text-align: center;
 }
 .identity-close {
@@ -262,7 +263,7 @@ const panels = computed(
   right: 16px;
 }
 .identity-avatar {
-  @apply rounded-2xl;
+  @apply rounded-full;
   margin-bottom: 8px;
 }
 /* A group's members overlap in a row; the page colour rings each so they read apart. */
@@ -271,13 +272,15 @@ const panels = computed(
   margin-bottom: 8px;
 }
 .identity-members > * {
-  box-shadow: 0 0 0 2px var(--bg);
+  box-shadow: 0 0 0 2px var(--panel);
 }
 .identity-members > * + * {
   margin-left: -12px;
 }
 .identity-name {
-  @apply text-lg font-semibold text-foreground;
+  @apply font-semibold text-foreground;
+  font-size: 15px;
+  line-height: 24px;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -289,7 +292,7 @@ const panels = computed(
  * (user, 2026-11-19: two lines in a one-line box lost their top and bottom).
  */
 .identity-status {
-  @apply text-sm text-muted-foreground;
+  @apply text-xs text-muted-foreground;
   display: grid;
   grid-template-rows: 0fr;
   max-width: 100%;
@@ -336,7 +339,7 @@ const panels = computed(
   position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin: 8px 20px 16px;
+  margin: 12px 20px 16px;
   padding: 4px;
   border-radius: 999px;
 }
@@ -370,15 +373,36 @@ const panels = computed(
   min-width: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 16px 20px;
+  padding: 4px 20px 24px;
+}
+/* Inside the panel a section is named by a small grey label, and its rows are compact. */
+.sidebar-content :deep(h3),
+.sidebar-content :deep(h3 .text-lg) {
+  @apply text-xs font-medium text-muted-foreground;
+}
+.sidebar-content :deep(.side-row) {
+  min-height: 48px;
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  border-radius: 12px;
+}
+.sidebar-content :deep(.side-row-title) {
+  font-size: 13px;
 }
 .is-computer .sidebar-content {
   padding: 12px 16px 16px;
   overflow: hidden;
 }
 .sidebar-footer {
+  display: grid;
   flex-shrink: 0;
-  padding: 8px 12px;
+  gap: 2px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.sidebar-footer :deep(button) {
+  font-size: 13px;
+  font-weight: 400;
 }
 @media (max-width: 639px) {
   .chat-sidebar,

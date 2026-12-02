@@ -608,7 +608,7 @@ watch(
   }
 }
 .web-chat {
-  --column: 760px;
+  --column: 680px;
   container: chat / inline-size;
   position: relative;
   display: flex;
