@@ -9,11 +9,11 @@ describe("ChannelOverrides", () => {
   it("keeps each conversation's choices apart and releases its runtime only when they change", async () => {
     const release = vi.fn(async () => {});
     const overrides = new ChannelOverrides(release);
-    await overrides.set(web("owner.0a1b2c3d"), { chatModel: "openai:gpt", roleCard: "" });
-    expect(overrides.get(web("owner.0a1b2c3d"))).toEqual({ chatModel: "openai:gpt", roleCard: "" });
+    await overrides.set(web("owner.0a1b2c3d"), { chatModel: "openai:gpt" });
+    expect(overrides.get(web("owner.0a1b2c3d"))).toEqual({ chatModel: "openai:gpt" });
     expect(overrides.get(web("owner"))).toBeUndefined();
     expect(release).toHaveBeenCalledTimes(1);
-    await overrides.set(web("owner.0a1b2c3d"), { roleCard: "", chatModel: "openai:gpt" });
+    await overrides.set(web("owner.0a1b2c3d"), { chatModel: "openai:gpt" });
     expect(release).toHaveBeenCalledTimes(1);
     await overrides.set(web("owner.0a1b2c3d"), undefined);
     expect(overrides.get(web("owner.0a1b2c3d"))).toBeUndefined();

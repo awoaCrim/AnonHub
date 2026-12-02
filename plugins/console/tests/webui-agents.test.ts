@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 
 import { afterEach, expect, it, vi } from "vitest";
 
+import { Instructions } from "../../../core/src/agents/instructions.js";
 import { Tasks } from "../../../core/src/tasks/manager.js";
 import { installAgents } from "../src/webui/agents.js";
 import { TopicRegistry } from "../src/webui/topics.js";
@@ -27,6 +28,7 @@ async function fixture() {
     changed: vi.fn(),
     computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
   });
+  const instructions = new Instructions(join(path, "AGENTS.md"), () => () => {});
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
   const topics = new TopicRegistry();
@@ -34,7 +36,7 @@ async function fixture() {
     baseDir: path,
     clock: { now: () => 1000 },
     on: vi.fn(),
-    inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) => callback({ yesimbot: { tasks }, on: vi.fn() })),
+    inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) => callback({ yesimbot: { tasks, instructions }, on: vi.fn() })),
     server: {
       post: (route: string, handler: (http: unknown) => unknown) => routes.set(route, handler),
       get: (route: string, handler: (http: unknown) => unknown) => routes.set(`GET ${route}`, handler),
@@ -145,4 +147,19 @@ it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
   expect(Buffer.compare(read.body as Buffer, png)).toBe(0);
   await h.post({ name: "运维", remove: true });
   expect(await h.get(AVATAR, { name: "运维" })).toMatchObject({ status: 404 });
+});
+
+// User, 2026-12-02: the main bot has the same three files; AGENTS.md is how it works.
+it("keeps the main bot's AGENTS.md and shows the bot's own rewrite", async () => {
+  const f = await fixture();
+  const route = "/yesimbot/api/v1/agents/instructions";
+  const shown = async () => ((await f.topics.get("agents")!.get({ role: "owner" } as never)) as { instructions: string }).instructions;
+  expect(await shown()).toBe("");
+  expect((await f.post({ text: "# 分工\n- 运维的事交给运维 Bot" }, route)).status).toBe(200);
+  expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
+  expect((await f.post({ text: "x".repeat(8001) }, route)).status).toBe(400);
+  expect((await f.post({ text: "a", extra: 1 }, route)).status).toBe(400);
+  f.current.session = { role: "member" };
+  expect((await f.post({ text: "member" }, route)).status).not.toBe(200);
+  expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
 });

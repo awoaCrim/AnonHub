@@ -264,7 +264,6 @@ function mount(
     "../lib/format": { formatTime, formatBytes },
     "../lib/talk": { webTitle: (item: { id: string; title: string }) => (item.id ? item.title || "新对话" : "全局大脑") },
     "../lib/use-topic": { useTopic: () => topicState },
-    "../lib/web-persona": { useWebPersona: () => ({ bot: vue.computed(() => ({ name: "千早爱音" })) }) },
     "../shell/BotAvatar.vue": { default: {} },
     "../shell/Icon.vue": { default: {} },
     "../shell/bot-identity": { injectBotIdentity: () => vue.computed(() => ({ name: "千早爱音" })), botIdentityKey: Symbol("bot-identity") },

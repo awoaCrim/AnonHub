@@ -9,7 +9,7 @@
         <label class="grid gap-2 text-sm font-medium">名称<Input v-model="title" maxlength="40" required /></label>
         <div class="grid gap-2">
           <span class="text-sm font-medium">成员</span>
-          <p v-if="!bots.length" class="text-sm text-muted-foreground">暂无子 Bot</p>
+          <p v-if="!bots.length" class="text-sm text-muted-foreground">暂无 Bot</p>
           <ToggleGroup v-else v-model="members" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="成员">
             <ToggleGroupItem v-for="name in choices" :key="name" :value="name" class="px-3">{{ name }}</ToggleGroupItem>
           </ToggleGroup>

@@ -102,6 +102,8 @@ function onlyFor(plugin: string, names: readonly string[], workers: readonly Tas
 register("core", ["send_message", "finish", "reply_owner", "task_create", "task_status", "task_control", "task_report"], "communication");
 // A 子 bot's persona, tools and computer shape what later tasks do for anyone: only admins configure them.
 register("core", ["task_agent"], "communication", true);
+// The main bot's AGENTS.md is in every conversation's prompt: only admins have it rewritten.
+register("core", ["update_instructions"], "communication", true);
 register("core", ["read", "read_tool_output", "describe_image", "ctx_search", "ctx_expand", "ctx_reduce"], "read");
 register("core", ["list_conversations", "read_conversation"], "read", true);
 register("provider", ["web_search", "google_search", "google_search_retrieval"], "read");

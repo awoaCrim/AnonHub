@@ -7,6 +7,7 @@ import { closeStateDb, configureStorage, errorFields, formatForModel, logger, pa
 
 import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
+import { Instructions } from "./agents/instructions.js";
 import { createReadTool } from "./agents/tools.js";
 import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
 import { moduleConfig, type Config } from "./config.js";
@@ -102,7 +103,9 @@ export interface CoreService {
   readonly identity: RuntimeIdentity;
   readonly devices: Devices;
   readonly tasks: Tasks;
-  /** One conversation's own role card and reply model (the web chat's choices). */
+  /** The main bot's AGENTS.md. */
+  readonly instructions: Pick<Instructions, "read" | "write" | "subscribe">;
+  /** One conversation's own reply model (the web chat's choice). */
   readonly overrides: Pick<ChannelOverrides, "get" | "set">;
   readonly conversation: ConversationAccess;
   /** The operator's skills on disk (`skillPaths`); a module's own skills come with its channel plugin. */
@@ -127,7 +130,8 @@ export class YesImBotCore implements CoreService {
   public readonly identity: RuntimeIdentity;
   public readonly devices: Devices;
   public readonly tasks: Tasks;
-  /** One conversation's own role card and reply model (the web chat's choices). */
+  public readonly instructions: Instructions;
+  /** One conversation's own reply model (the web chat's choice). */
   public readonly overrides: ChannelOverrides;
   public readonly conversation: ConversationAccess;
   public readonly skills: Skills;
@@ -168,6 +172,7 @@ export class YesImBotCore implements CoreService {
     this.resource = this.channels;
     this.skills = new Skills(config.skillPaths, host.baseDir);
     this.agent = new Agents(config, () => this.skills.list());
+    this.instructions = new Instructions(resolve(dataRoot, "AGENTS.md"), (plugin) => this.agent.use(plugin));
     this.message = new MessageBatchRegistry();
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());

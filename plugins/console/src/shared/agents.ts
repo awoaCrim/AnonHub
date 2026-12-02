@@ -21,6 +21,8 @@ export interface SubBotsSnapshot {
   /** Tool names a 子 bot can be given. */
   tools: string[];
   groups: BotGroup[];
+  /** The main bot's AGENTS.md. */
+  instructions: string;
 }
 
 /** A group the account holder put 子 bot into, to follow their work together. It is read only: nobody speaks in it. */

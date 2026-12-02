@@ -30,9 +30,10 @@ async function fixture(status: TaskStatus = "unknown") {
     task.notification = "unknown";
   });
   const routes = new Map<string, (http: unknown) => unknown>();
-  const current = { session: { role: "owner" } as { role: string } | undefined, sameOrigin: true };
+  const current = { session: { role: "owner" } as { role: string } | undefined, sameOrigin: true, schedules: [] as { id: string; purpose: string }[] };
   const sessionFromCookie = vi.fn(() => current.session);
   const ctx = {
+    get: (_name: string): unknown => ({ list: async () => current.schedules }),
     yesimbot: { tasks },
     on: vi.fn(),
     // Core is handed over the way Koishi does once it is up.
@@ -200,4 +201,20 @@ it("lists a task's steps from a given one on, for the owner only", async () => {
   expect((await h.steps({ id: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
   h.current.session = { role: "member" };
   expect((await h.steps({ id: h.original.id })).body).not.toHaveProperty("steps");
+});
+
+// User, 2026-12-02: a heartbeat is the bot's own routine and does not belong in 后台活动.
+it("leaves a heartbeat's runs out of the list, except one that waits for the user", async () => {
+  const h = await fixture("succeeded");
+  h.current.schedules = [
+    { id: "beat", purpose: "heartbeat" },
+    { id: "daily", purpose: "task" },
+  ];
+  const add = (key: string) => h.tasks.store.create({ key, channel: "web:owner", session: "today", kind: "schedule", instruction: key });
+  const run = (await add("schedule:beat:2026-12-02T08:30:00Z")).record;
+  const daily = (await add("schedule:daily:2026-12-02T08:00:00Z")).record;
+  const listed = async () => ((await h.call("GET", "/yesimbot/api/v1/tasks")).body as { items: { id: string }[] }).items.map((task) => task.id);
+  expect((await listed()).sort()).toEqual([h.original.id, daily.id].sort());
+  await h.tasks.store.update(run.id, (task) => (task.status = "waiting"));
+  expect(await listed()).toContain(run.id);
 });

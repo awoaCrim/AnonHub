@@ -2,10 +2,10 @@
   <div class="hub">
     <div class="view-enter mx-auto grid w-full max-w-4xl gap-7">
       <header class="flex items-center justify-between gap-4">
-        <h1 class="text-xl font-semibold tracking-tight">子 Bot 与计划</h1>
-        <Button v-if="tab === 'bots'" variant="outline" size="sm" class="rounded-lg" @click="list?.create()"><Plus class="size-3.5" />新建子 Bot</Button>
+        <h1 class="text-xl font-semibold tracking-tight">Bot 与计划</h1>
+        <Button v-if="tab === 'bots'" variant="outline" size="sm" class="rounded-lg" @click="list?.create()"><Plus class="size-3.5" />新建 Bot</Button>
       </header>
-      <nav class="hub-tabs" role="tablist" aria-label="子 Bot 与计划">
+      <nav class="hub-tabs" role="tablist" aria-label="Bot 与计划">
         <button
           v-for="item in TABS"
           :key="item.id"
@@ -19,7 +19,7 @@
           {{ item.label }}
         </button>
       </nav>
-      <SubBots v-show="tab === 'bots'" ref="list" :computers="computers" />
+      <BotCards v-show="tab === 'bots'" ref="list" :computers="computers" />
       <ScheduledTasks v-show="tab === 'schedules'" :scope="SCOPE" layout="list" />
     </div>
   </div>
@@ -30,20 +30,19 @@ import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
 import { Add as Plus } from "reicon-vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
+import BotCards from "../components/BotCards.vue";
 import ScheduledTasks from "../components/ScheduledTasks.vue";
-import SubBots from "../components/SubBots.vue";
 import { Button } from "../components/ui/button";
 import { loadDevices } from "../lib/devices";
 import { fullPage } from "../shell/page-width";
 
 /**
- * Every 子 bot of the instance and every schedule, whichever conversation it belongs to (user, 2026-12-02), on two
- * tabs under the page's own title (user's layout). The schedule list is the web chat's own, which already shows the
- * whole instance.
+ * Every bot of the instance, the main one first, and every schedule, whichever conversation it belongs to (user,
+ * 2026-12-02), on two tabs under the page's own title (user's layout).
  */
 const SCOPE = { platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser("") };
 const TABS = [
-  { id: "bots", label: "全部子 Bot" },
+  { id: "bots", label: "全部 Bot" },
   { id: "schedules", label: "定时计划" },
 ] as const;
 const tab = ref<(typeof TABS)[number]["id"]>("bots");

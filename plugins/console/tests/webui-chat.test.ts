@@ -552,7 +552,7 @@ it("shows transient tool activity without persisting it in web messages", async 
   }
 });
 
-it("keeps web chat fixed while allowing its own role and model to change", async () => {
+it("keeps web chat fixed while allowing its own model to change", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
@@ -589,41 +589,25 @@ it("keeps web chat fixed while allowing its own role and model to change", async
     embeddingModels: () => [],
     chat: (id: string) => models[id as keyof typeof models],
   });
-  const cards: string[] = [];
-  f.core.agent.use({
-    roleProfile: {
-      resolve: (scope: Parameters<typeof f.core.overrides.get>[0]) => {
-        const card = f.core.overrides.get(scope)?.roleCard;
-        cards.push(`${scope.type === "direct" ? scope.userId : ""}=${card ?? "@settings"}`);
-        return { characterDefinition: `ROLE ${card ?? "current"}` };
-      },
-    },
-    setup: () => ({ name: "role" }),
-  });
   expect((await f.call(`${CHAT_PATH}/conversations`, { action: "create" })).status).toBe(400);
   expect((await f.call(`${CHAT_PATH}/conversations`, { action: "select", id: "12345678" })).status).toBe(400);
   expect((await f.call(undefined, { text: "wrong target", clientId: randomUUID(), conversation: "12345678" })).status).toBe(409);
   const id = "";
   expect((await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, chatModel: "test:missing" })).body).toEqual({ message: "unknown_model" });
-  expect((await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, roleCard: "../outside.png" })).status).toBe(400);
-  expect(
-    (await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, chatModel: "test:other", roleCard: "data/yesimbot/characters/b.png" })).status,
-  ).toBe(200);
+  expect((await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, roleCard: "data/yesimbot/characters/b.png" })).status).toBe(400);
+  expect((await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, chatModel: "test:other" })).status).toBe(200);
   expect((await f.call(undefined, { text: "hello there, new one", clientId: randomUUID(), conversation: id })).status).toBe(202);
   await vi.waitFor(async () => expect((await f.chat.snapshot(id)).messages.map((message) => message.text)).toEqual(["hello there, new one", "other reply"]));
   expect(used).toContain("other");
   expect(used).not.toContain("model");
-  expect(cards).toContain(`owner=data/yesimbot/characters/b.png`);
   const snapshot = await f.chat.snapshot();
   // The open conversation is the new one; the first conversation's history is untouched.
   expect(snapshot.conversation.id).toBe(id);
   expect((await f.chat.snapshot("12345678")).conversation.id).toBe(id);
-  expect(snapshot.conversations?.map((item) => [item.id, item.title, item.roleCard, item.chatModel])).toEqual([
-    [id, "", "data/yesimbot/characters/b.png", "test:other"],
-  ]);
+  expect(snapshot.conversations?.map((item) => [item.id, item.title, item.chatModel])).toEqual([[id, "", "test:other"]]);
   expect(snapshot.models?.map((model) => model.id)).toEqual(["test:model", "test:other"]);
   // Back to following 设置: the next turn uses the configured model.
-  expect((await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, chatModel: null, roleCard: null })).status).toBe(200);
+  expect((await f.call(`${CHAT_PATH}/conversations`, { action: "update", id, chatModel: null })).status).toBe(200);
   expect(f.core.overrides.get({ type: "direct", platform: "web", selfId: "bot", userId: "owner", channelId: "owner" })).toBeUndefined();
   expect((await f.call(`${CHAT_PATH}/conversations`, { action: "remove", id: "" })).status).toBe(400);
   expect((await f.call(`${CHAT_PATH}/conversations`, { action: "remove", id })).status).toBe(400);

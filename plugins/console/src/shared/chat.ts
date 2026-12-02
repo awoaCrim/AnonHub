@@ -1,5 +1,5 @@
 /** A change to the web chat's own choices: its title, role card and reply model. The web chat is one conversation. */
-export type ChatConversationRequest = { action: "update"; id: string; title?: string; roleCard?: string | null; chatModel?: string | null };
+export type ChatConversationRequest = { action: "update"; id: string; title?: string; chatModel?: string | null };
 
 /** `POST /yesimbot/api/v1/chat/uploads` and `…/uploads/:id`: the upload, or how much of a file sent in parts has arrived. */
 export type ChatUploadReply = { id: string; name: string; kind: "image" | "file" } | { id: string; received: number };
@@ -43,8 +43,6 @@ export interface ChatConversation {
   title: string;
   createdAt: number;
   updatedAt: number;
-  /** Absent: the current role card from 设置. "": no role card. Otherwise a role card ID. */
-  roleCard?: string;
   /** Absent: the reply model from 设置. Otherwise a full model ID. */
   chatModel?: string;
   /** It is replying in this conversation right now. */

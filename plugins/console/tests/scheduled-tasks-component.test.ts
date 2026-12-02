@@ -46,7 +46,7 @@ interface Bindings {
   saved(task?: TaskFixture): Promise<void>;
 }
 
-function harness(platform = "web") {
+function harness(platform = "web", layout?: "list") {
   let dispose = () => {};
   const confirm = vi.fn(async () => true);
   const toast = vi.fn();
@@ -69,7 +69,6 @@ function harness(platform = "web") {
         "../lib/editor-guard": { trackEditor: () => {} },
         "../lib/dialog": { confirmDialog: confirm },
         "../lib/toast": { toast },
-        "./LimitedList.vue": { default: {} },
         "./LoadingRows.vue": { default: {} },
         "./ScheduleEditor.vue": { default: {} },
         "./ScheduleRunHistory.vue": { default: {} },
@@ -78,7 +77,7 @@ function harness(platform = "web") {
         "@yesimbot/contracts/platforms": platforms,
       })[name] ?? ui(name),
   });
-  const props = vue.reactive({ enabled: true, scope: { platform, selfId: "bot", channelId: "owner", type: "direct" } });
+  const props = vue.reactive({ enabled: true, scope: { platform, selfId: "bot", channelId: "owner", type: "direct" }, layout });
   const scope = vue.effectScope();
   const state = scope.run(() => module.exports.default.setup(props, { expose: () => {}, emit: () => {} }))!;
   return {
@@ -238,14 +237,14 @@ it("keeps an open plan and the list when the chat hands over an equal scope or a
   const h = harness();
   try {
     await vi.waitFor(() => expect(h.state.loading.value).toBe(false));
-    const plan = { id: "plan", platform: "onebot", selfId: "qq", channelId: "group", type: "guild" };
+    const plan = { id: "plan", platform: "web", selfId: "bot", channelId: "owner", type: "direct" };
     h.state.snapshot.value = { available: true, tasks: [plan] };
     h.state.openTask(plan);
     const reads = h.api.mock.calls.length;
     // Every chat update hands over a new scope object with the same values.
     h.props.scope = { ...h.props.scope };
     await vue.nextTick();
-    // The web owner lists the whole instance, whichever web conversation is open.
+    // The web chat is one conversation to its owner, whichever of its stored ones is open.
     h.props.scope = { ...h.props.scope, channelId: "owner.a1b2c3d4" };
     await vue.nextTick();
     expect(h.state.selectedId.value).toBe("plan");
@@ -256,18 +255,23 @@ it("keeps an open plan and the list when the chat hands over an equal scope or a
   }
 });
 
-it("shows the web owner all schedules returned by their isolated instance without changing their destinations", async () => {
-  const h = harness();
+it("lists only the web chat's own schedules beside it, and the whole instance on the page of every bot", async () => {
+  const beside = harness();
+  const h = harness("web", "list");
   try {
+    await vi.waitFor(() => expect(beside.state.loading.value).toBe(false));
     await vi.waitFor(() => expect(h.state.loading.value).toBe(false));
     const qq = { id: "qq-heartbeat", platform: "onebot", selfId: "qq-bot", channelId: "group", type: "guild", purpose: "heartbeat" };
     const web = { id: "web-plan", platform: "web", selfId: "bot", channelId: "previous-web-chat", type: "direct" };
     h.state.snapshot.value = { available: true, tasks: [qq, web] };
     expect(h.state.tasks.value).toEqual([qq, web]);
+    beside.state.snapshot.value = { available: true, tasks: [qq, web] };
+    expect(beside.state.tasks.value).toEqual([web]);
     h.state.openTask(qq);
     expect(h.state.selectedId.value).toBe(qq.id);
     expect(h.state.snapshot.value.tasks[0]).toEqual(qq);
   } finally {
+    beside.dispose();
     h.dispose();
   }
 });

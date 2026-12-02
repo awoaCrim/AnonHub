@@ -81,7 +81,7 @@ function toRole(to: RouteLocation) {
   const { tab, ...query } = to.query;
   if (tab === "prompt") return { path: settingsPages.system.path, query: { ...query, section: "prompt" }, hash: to.hash };
   if (tab === "speaking") return { path: settingsPages.reply.path, query, hash: to.hash };
-  return { path: pages.home.path, query: { ...query, panel: "files", document: tab === "memory" ? "memory" : "role" }, hash: to.hash };
+  return { path: pages.home.path, query: { ...query, document: tab === "memory" ? "memory" : "role" }, hash: to.hash };
 }
 
 // Keep the small standalone app in the initial bundle: public links can have

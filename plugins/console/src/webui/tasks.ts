@@ -2,6 +2,7 @@ import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
 import type { TaskStepsResponse } from "../shared/work.js";
 import { authorizeOwner } from "./plugins.js";
+import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 /** The authenticated tenant relay selects the instance; no tenant argument is accepted. */
@@ -25,7 +26,17 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
     signal.emit();
   });
   /** Archived tasks stay out of the console; the bot's task tools still read them. */
-  const listed = async () => (await tasks().store.list()).filter((task) => !task.archivedAt);
+  const listed = async () => {
+    const rows = await tasks().store.list();
+    const heartbeats = await heartbeatKeys();
+    // A heartbeat's run is the bot's own routine, not work to follow; one that waits for the user still shows.
+    return rows.filter((task) => !task.archivedAt && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))));
+  };
+  /** How the keys of heartbeat runs start (`schedule:<id>:<occurrence>`, from the schedule plugin). */
+  const heartbeatKeys = async () =>
+    ((await (ctx.get("yesimbotSchedule") as ScheduleManager | undefined)?.list()) ?? [])
+      .filter((schedule) => schedule.purpose === "heartbeat")
+      .map((schedule) => `schedule:${schedule.id}:`);
   const unregister = topics.register({
     name: "tasks",
     authorize: (session) => session.role === "owner",

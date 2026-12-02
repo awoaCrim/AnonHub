@@ -4,7 +4,7 @@ import { ROLE_CARD_PICTURES, ROLE_CARD_TEXT_KEYS, type RoleCardPictureKey } from
 import { AppError, errorFields, logger } from "@yesimbot/foundation";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { protectPluginTools, RESOURCE_ERRORS, resourceError } from "koishi-plugin-yesimbot/kernel";
-import type { ChannelContext, ChannelResources, MainAgentRoleProfile, MainAgentRoleProvider, ChatAccount } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelContext, MainAgentRoleProfile, MainAgentRoleProvider, ChatAccount } from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
 import { ROLE_CARD_ERRORS } from "./errors.js";
@@ -17,7 +17,7 @@ export const ROLEPLAY_PLUGIN_NAME = "yesimbot-roleplay";
 const log = logger("yesimbot.roleplay");
 
 /** What roleplay needs from Core's service. */
-export type RoleplayHost = Pick<CoreService, "agent" | "overrides" | "resource">;
+export type RoleplayHost = Pick<CoreService, "agent" | "resource">;
 
 interface LoadedCard {
   readonly stored: StoredRoleCard;
@@ -28,16 +28,12 @@ interface LoadedCard {
 /** Role cards: the main Agent's role profile, `role://self/…` pictures and the bot's own card edits. */
 export class Roleplay {
   public readonly name = ROLEPLAY_PLUGIN_NAME;
-  public readonly roleProfile: MainAgentRoleProvider = { resolve: (scope) => this.resolve(scope) };
+  public readonly roleProfile: MainAgentRoleProvider = { resolve: () => this.resolve() };
   private loadGeneration = 0;
-  /** The configured default card. */
+  /** The card the bot speaks with, everywhere. */
   private active?: LoadedCard;
-  /** Every card in the library by id, for conversations that chose one. */
-  private readonly library = new Map<string, LoadedCard>();
   private disposeAgentPlugin: (() => void) | undefined;
   private disposeReader: (() => void) | undefined;
-  /** Which conversation a ChannelResources belongs to, so a picture is read only where its card speaks. */
-  private readonly bindings = new WeakMap<ChannelResources, ChannelContext>();
   /** The bot's own card edits, one at a time. */
   private edits: Promise<unknown> = Promise.resolve();
 
@@ -56,53 +52,49 @@ export class Roleplay {
     this.disposeReader = undefined;
 
     const active = this.config.characterCard?.trim();
-    const loaded = new Map<string, LoadedCard>();
-    // The whole library loads up front: a conversation can switch to any card without waiting.
-    for (const id of new Set([active, ...(this.config.characterCards ?? []).map((item) => item?.trim())].filter((item): item is string => !!item))) {
+    let loaded: LoadedCard | undefined;
+    if (active) {
       try {
-        const stored = await readRoleCard(this.baseDir, id);
+        const stored = await readRoleCard(this.baseDir, active);
         const profile = assembleRoleProfile(stored.card);
         const pictures = rolePicturesPrompt(stored.card.pictures);
-        loaded.set(id, {
+        loaded = {
           stored,
           profile: pictures ? { ...profile, roleInstructions: [profile.roleInstructions, pictures].filter(Boolean).join("\n\n") } : profile,
-        });
+        };
       } catch (cause) {
-        log.warn("roleplay.card_skipped", { card: id, ...errorFields(cause) });
+        log.warn("roleplay.card_skipped", { card: active, ...errorFields(cause) });
       }
     }
     if (generation !== this.loadGeneration) return;
-    this.library.clear();
-    for (const [id, card] of loaded) this.library.set(id, card);
-    this.active = active ? loaded.get(active) : undefined;
-    if (!this.active) log.warn("roleplay.no_character");
-    if ([...loaded.values()].some((card) => Object.keys(card.stored.card.pictures).length)) {
+    this.active = loaded;
+    if (!loaded) {
+      log.warn("roleplay.no_character");
+      return;
+    }
+    if (Object.keys(loaded.stored.card.pictures).length) {
       this.disposeReader = this.host.resource.use({
         scheme: "role",
         prompt: ROLE_PICTURES_SCHEME_PROMPT,
-        setup: async (resources, uri) => this.openPicture(resources, uri),
+        setup: async (_resources, uri) => this.openPicture(uri),
       });
     }
-    if (loaded.size) this.disposeAgentPlugin = this.host.agent.use(this);
+    this.disposeAgentPlugin = this.host.agent.use(this);
   }
 
   /** Card resolution for the main Agent; Core places it once in its continuous role section. */
-  public resolve(scope: ChannelContext): MainAgentRoleProfile | undefined {
-    return this.cardFor(scope)?.profile;
+  public resolve(): MainAgentRoleProfile | undefined {
+    return this.active?.profile;
   }
 
-  /** Binds the conversation's resources (for `role://` and the card edit tool) before building its plugin. */
   public async setup(scope: ChannelContext, _bot: ChatAccount): Promise<AgentPlugin> {
     const resources = await this.host.resource.get(scope);
-    this.bindings.set(resources, scope);
-    // This conversation chose no role card: the default persona speaks.
-    if (!this.cardFor(scope)) return { name: "roleplay" };
     // Reloading re-registers the role, and that retires every runtime built before it, the running turn's replies
     // included (Core's `replyStillCurrent`). So an edit
     // takes effect when the turn that made it ends (done, aborted or failed), not when another conversation's turn does.
     let edited = false;
     const update = async (change: OwnCardUpdate) => {
-      const result = await this.updateOwnCard(scope, change);
+      const result = await this.updateOwnCard(change);
       if (result.ok) edited = true;
       return result;
     };
@@ -127,12 +119,11 @@ export class Roleplay {
     this.disposeReader = undefined;
   }
 
-  /** A picture of the card this conversation speaks with, read when asked for. */
-  private async openPicture(resources: ChannelResources, uri: URL) {
+  /** A picture of the bot's card, read when asked for. */
+  private async openPicture(uri: URL) {
     const key = (Object.keys(ROLE_PICTURE_URIS) as RoleCardPictureKey[]).find((item) => ROLE_PICTURE_URIS[item] === uri.href);
     if (!key) throw resourceError(RESOURCE_ERRORS.resource_not_found);
-    const scope = this.bindings.get(resources);
-    const card = scope && this.cardFor(scope);
+    const card = this.active;
     let picture;
     try {
       picture = card && (await readRoleCardPicture(card.stored, key));
@@ -144,10 +135,10 @@ export class Roleplay {
     return { ...picture, filename: `${key === "reference" ? "appearance" : key}.${extension}` };
   }
 
-  /** The bot's edit of the card this conversation speaks with; the next message uses it. */
-  private updateOwnCard(scope: ChannelContext, change: OwnCardUpdate): Promise<UpdateRoleCardResult> {
+  /** The bot's edit of its card; the next message uses it. */
+  private updateOwnCard(change: OwnCardUpdate): Promise<UpdateRoleCardResult> {
     const run = this.edits.then(async (): Promise<UpdateRoleCardResult> => {
-      const loaded = this.cardFor(scope);
+      const loaded = this.active;
       let stored: StoredRoleCard;
       try {
         if (!loaded) throw new AppError(ROLE_CARD_ERRORS.role_card_unavailable, { effect: "none" });
@@ -176,15 +167,5 @@ export class Roleplay {
     });
     this.edits = run.catch(() => {});
     return run;
-  }
-
-  /**
-   * The card this conversation speaks with: its own choice (a library card, or "" for none) when it
-   * made one that still exists, otherwise the default card.
-   */
-  private cardFor(scope: ChannelContext): LoadedCard | undefined {
-    const chosen = this.host.overrides?.get(scope)?.roleCard;
-    if (chosen === "") return undefined;
-    return (chosen !== undefined && this.library.get(chosen)) || this.active;
   }
 }

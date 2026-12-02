@@ -13,7 +13,7 @@ import { readRaw } from "./chat-uploads.js";
 import { authorizeOwner } from "./plugins.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const LIMITS = { name: 40, duty: 500, text: 4000, tools: 100, tool: 80, groups: 50, members: 20, messages: 200 };
+const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, groups: 50, members: 20, messages: 200 };
 
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
 const ALWAYS = ["read", "read_tool_output"];
@@ -87,16 +87,17 @@ class BotGroups {
 export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
   const signal = new ChangeSignal();
   let core: Host["yesimbot"] | undefined;
-  const tasks = () => {
+  const runtime = () => {
     if (!core) throw new Error("runtime_not_ready");
-    return core.tasks;
+    return core;
   };
+  const tasks = () => runtime().tasks;
   ctx.inject(["yesimbot"], (scope) => {
     const current = scope.yesimbot;
     core = current;
-    const off = current.tasks.subscribe(() => signal.emit());
+    const off = [current.tasks.subscribe(() => signal.emit()), current.instructions.subscribe(() => signal.emit())];
     scope.on("dispose", () => {
-      off();
+      for (const stop of off) stop();
       if (core === current) core = undefined;
       signal.emit();
     });
@@ -116,6 +117,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
     items: (await Promise.all((await tasks().agents.list()).map((agent) => view(agent.name)))).filter((item) => !!item),
     tools: toolChoices(),
     groups: await groups.list(),
+    instructions: await runtime().instructions.read(),
   });
   const unregister = topics.register({
     name: "agents",
@@ -153,6 +155,29 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry)
       const answer = toHttp(error);
       http.status = answer.status === 500 ? 503 : answer.status;
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
+    }
+  });
+  /** `{ text }`: the main bot's AGENTS.md, whole. */
+  ctx.server.post("/yesimbot/api/v1/agents/instructions", async (http) => {
+    if (!authorizeOwner(http, auth, true)) return;
+    let body: Record<string, unknown>;
+    try {
+      body = (await readAdminLoginBody(http, 64 * 1024)) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    if (!authorizeOwner(http, auth, true)) return;
+    if (!text(body?.text, LIMITS.instructions) || Object.keys(body).length !== 1) {
+      http.status = 400;
+      http.body = { message: "invalid_agent_request" };
+      return;
+    }
+    try {
+      await runtime().instructions.write(body.text as string);
+      http.body = { ok: true };
+    } catch {
+      http.status = 503;
+      http.body = { message: "agents_unavailable" };
     }
   });
   ctx.server.post("/yesimbot/api/v1/agents/groups", async (http) => {

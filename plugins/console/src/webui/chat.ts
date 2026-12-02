@@ -204,7 +204,6 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       title: entry.title,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
-      ...(entry.roleCard !== undefined ? { roleCard: entry.roleCard } : {}),
       ...(entry.chatModel ? { chatModel: entry.chatModel } : {}),
       ...(typingIn(entry.id) ? { typing: true } : {}),
     }));
@@ -371,18 +370,15 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     const id = body.id;
     try {
       if (body.action === "update" && isConversationId(id) && id === conversations.current) {
-        const { title, roleCard, chatModel } = body;
-        if (Object.keys(body).some((key) => !["action", "id", "title", "roleCard", "chatModel"].includes(key))) throw new Error("invalid_chat_request");
+        const { title, chatModel } = body;
+        if (Object.keys(body).some((key) => !["action", "id", "title", "chatModel"].includes(key))) throw new Error("invalid_chat_request");
         if (title !== undefined && (typeof title !== "string" || [...title].length > 40)) throw new Error("invalid_chat_request");
-        if (roleCard !== undefined && roleCard !== null && (typeof roleCard !== "string" || (roleCard !== "" && !roleCardPath(roleCard))))
-          throw new Error("invalid_chat_request");
         if (chatModel !== undefined && chatModel !== null) {
           if (typeof chatModel !== "string" || !current.core.model.listChatModels().some((model) => model.fullId === chatModel))
             throw new Error("unknown_model");
         }
         const entry = await conversations.update(id, {
           ...(title !== undefined ? { title: title as string } : {}),
-          ...(roleCard !== undefined ? { roleCard: roleCard as string | null } : {}),
           ...(chatModel !== undefined ? { chatModel: chatModel as string | null } : {}),
         });
         await apply(current.core, entry);
@@ -428,10 +424,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
 }
 
 /** What Core should use for one conversation: only the choices it made. */
-const overrideOf = (entry: StoredConversation) => ({
-  ...(entry.chatModel ? { chatModel: entry.chatModel } : {}),
-  ...(entry.roleCard !== undefined ? { roleCard: entry.roleCard } : {}),
-});
+const overrideOf = (entry: StoredConversation) => (entry.chatModel ? { chatModel: entry.chatModel } : {});
 
 /** `connection:model` reads `model · connection`; generated connection IDs are left out. */
 function modelLabel(fullId: string): string {
@@ -441,10 +434,6 @@ function modelLabel(fullId: string): string {
     model = fullId.slice(split + 1);
   return /^(connection-)?[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(connection) ? model : `${model} · ${connection}`;
 }
-
-/** A role card ID is the card's path inside the instance, as the roleplay library lists it. */
-const roleCardPath = (value: string) =>
-  value.length <= 2048 && !value.includes("\0") && value.toLowerCase().endsWith(".png") && !value.startsWith("/") && !value.split(/[\\/]/).includes("..");
 
 /**
  * What one saved message shows: its words, and its images and files with console URLs. The model-facing

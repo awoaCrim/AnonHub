@@ -20,9 +20,7 @@ const MODEL_STEP = { title: "连接模型服务", description: "填写模型服�
 
 /** Optional steps now use the same editors as ordinary settings. */
 export function optionalSetupLink(step: string): string | undefined {
-  return ({ adapter: "/settings/platforms", role: "/?panel=files&document=role", channels: "/settings/platforms?section=scope" } as Record<string, string>)[
-    step
-  ];
+  return ({ adapter: "/settings/platforms", role: "/?document=role", channels: "/settings/platforms?section=scope" } as Record<string, string>)[step];
 }
 
 /**

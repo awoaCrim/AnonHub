@@ -52,7 +52,7 @@
         </button>
       </div>
     </section>
-    <ChatFiles v-show="!group" :persona="persona" :document="document" />
+    <ChatFiles v-else @open="emit('open-file', $event)" />
   </div>
 </template>
 <script setup lang="ts">
@@ -62,10 +62,10 @@ import { Add as Plus, ArrowLeft, Monitor, Setting2 as Settings2, X } from "reico
 import { computed } from "vue";
 
 import type { BotGroup, SubBot } from "../../../src/shared/agents";
-import type { WebPersona } from "../lib/web-persona";
 import ChatFiles from "./ChatFiles.vue";
 import type { ChatPanel } from "./ChatSidebar.vue";
 import ComputerScreen from "./ComputerScreen.vue";
+import type { MainBotFile } from "./MainBotEditor.vue";
 import ScheduledTasks from "./ScheduledTasks.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import TaskPanel from "./TaskPanel.vue";
@@ -77,14 +77,12 @@ const props = defineProps<{
   devicesLoading?: boolean;
   devicesError?: string;
   preferredDeviceId?: string;
-  persona: WebPersona;
-  document?: "role" | "memory";
   conversation?: { id?: string; channel: string; session?: string };
   /** The group being shown instead of the private chat, with every 子 bot by name. */
   group?: BotGroup;
   bots: Record<string, SubBot | undefined>;
 }>();
-const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "manage-group": [] }>();
+const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "manage-group": []; "open-file": [file: MainBotFile] }>();
 const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot?.avatar])));
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
 const conversationId = computed(() => props.conversation?.id ?? "");

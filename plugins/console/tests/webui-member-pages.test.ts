@@ -83,8 +83,8 @@ it("renders only reachable overview links and subscribes to usage when its grant
   fixture.features.usage = false;
   // 对话 is the conversations and the chat: no status rail or usage.
   const html = await render(Overview);
-  // Web chat subscribes only to its own conversation, the role library and the 子 bot with their groups.
-  expect(fixture.topics).toEqual(["chat", "plugins", "agents", "chat"]);
+  // Web chat subscribes only to its own conversation, the bots with their groups and, for the main bot's files, the plugin list.
+  expect(fixture.topics).toEqual(["chat", "agents", "chat", "plugins", "agents"]);
   expect(html).toContain("你好，我在。");
   expect(html).toMatch(/<textarea[^>]*id="web-chat-input"/);
   expect(html).not.toMatch(/<textarea[^>]*\sdisabled(?:=|\s|>)/);

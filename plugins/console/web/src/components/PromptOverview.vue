@@ -95,7 +95,7 @@ const PLUGIN_PARTS: Record<string, { label: string; feature: string }> = {
 };
 
 type Link = { path: string; query?: Record<string, string> };
-const roleTab = (_tab: string): Link => ({ path: "/", query: { panel: "files", document: "role" } });
+const roleTab = (_tab: string): Link => ({ path: "/", query: { document: "role" } });
 
 const data = ref<PromptOverview>();
 const loading = ref(false);

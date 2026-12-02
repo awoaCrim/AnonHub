@@ -20,7 +20,7 @@
       >
         <template v-if="item.entry">
           <SettingsGroup v-if="item.ability.body === 'memory'" :label="item.ability.title">
-            <GroupRow title="记忆库" :icon="BookOpen" :to="{ path: pages.home.path, query: { panel: 'files', document: 'memory' } }" />
+            <GroupRow title="记忆库" :icon="BookOpen" :to="{ path: pages.home.path, query: { document: 'memory' } }" />
             <GroupRow title="检索模型" :icon="Sparkles" :to="settingsPages.models.path" />
           </SettingsGroup>
           <ImageModels v-else-if="item.ability.body === 'image'" />

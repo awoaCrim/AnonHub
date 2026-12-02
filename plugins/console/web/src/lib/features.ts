@@ -34,7 +34,7 @@ export const FEATURE_HOMES: Record<string, string> = {
 /** Resolve bookmarks and contextual links to the actual configuration editor. */
 export function featureLink(name: string): Link | undefined {
   const home = FEATURE_HOMES[name];
-  if (name === "yesimbot-roleplay") return { path: pages.home.path, query: { panel: "files", document: "role" } };
+  if (name === "yesimbot-roleplay") return { path: pages.home.path, query: { document: "role" } };
   if (name === SCHEDULE) return { path: pages.home.path, query: { panel: "tasks" } };
   if (home) {
     if (name === "yesimbot-usage") return { path: home, query: { tab: "usage" } };

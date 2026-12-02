@@ -3,20 +3,15 @@ import { runInNewContext } from "node:vm";
 
 import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
 import { renderToString } from "@vue/server-renderer";
-import * as roleCards from "@yesimbot/contracts/role-cards";
 import * as icons from "reicon-vue";
 import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import * as vue from "vue";
 
-import type { CardsSnapshot } from "../src/shared/character-cards";
-import LimitedList from "../web/src/components/LimitedList.vue";
 import WorkStepView from "../web/src/components/WorkStepView.vue";
 import { api, ApiError } from "../web/src/lib/api";
 import * as summaries from "../web/src/lib/document-summary";
-import * as pluginConfig from "../web/src/lib/plugin-config";
 import * as workSteps from "../web/src/lib/work-steps";
-import { cardError, cardPictureUrl, createRoleEditor } from "../web/src/state/role-editor";
 import { ui } from "./fixtures/ui";
 
 const wrapper = (tag: string) =>
@@ -65,34 +60,14 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         vue: { ...vue, onBeforeUnmount: (fn: () => void) => unmount.push(fn) },
         "reicon-vue": icons,
         "@yesimbot/contracts/platforms": { platformLabel: (platform: string) => platform, displayChannelId: (_platform: string, channel: string) => channel },
-        "@yesimbot/contracts/role-cards": roleCards,
         "../lib/document-summary": summaries,
         "../lib/editor-guard": { trackEditor() {} },
         "../lib/format": { formatTime: () => "刚刚" },
         "../lib/toast": { toast() {} },
         "../lib/work-steps": workSteps,
         "./ui/dialog": dialog,
-        "./LimitedList.vue": { default: LimitedList },
         "./ChatMarkdown.vue": {
           default: vue.defineComponent({ props: ["text"], setup: (props) => () => vue.h("p", props.text) }),
-        },
-        "./RoleEditor.vue": {
-          default: vue.defineComponent({
-            props: ["open", "value", "creating"],
-            setup:
-              (props, { slots }) =>
-              () =>
-                props.open
-                  ? vue.h(vue.Teleport, { to: "body" }, [
-                      vue.h("dialog", [
-                        vue.h("h2", props.creating ? "新建角色卡" : props.value.name),
-                        vue.h("textarea", props.value.identity),
-                        slots.notice?.(),
-                        slots.details?.(),
-                      ]),
-                    ])
-                  : null,
-          }),
         },
       }[path] ??
       ui(path) ??
@@ -126,108 +101,6 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
   };
 }
 
-interface MemoryBindings {
-  loaded: vue.Ref<boolean>;
-  items: vue.Ref<{ id: string; content: string; visibility: string; revision: number }[]>;
-  loading: vue.Ref<boolean>;
-  selected: vue.Ref<unknown>;
-  openList(): void;
-  edit(item: MemoryBindings["items"]["value"][number]): void;
-  back(): Promise<void>;
-}
-
-it("shows memory as one entry and every memory in its dialog, editing one at a time", async () => {
-  const tea = "# 茶饮偏好\n\n喜欢红茶，不加糖。";
-  const morning = "喜欢安静的早晨。";
-  const c = documentComponent<MemoryBindings>("MemoryPanel", {
-    "../lib/api": {
-      api: vi.fn(async () => ({
-        memories: [
-          { id: "tea", content: tea, visibility: "owner", revision: 1 },
-          { id: "morning", content: morning, visibility: "shared", revision: 2 },
-        ],
-        nextCursor: "more",
-      })),
-      ApiError,
-    },
-  });
-  try {
-    await vi.waitFor(() => expect(c.state.loaded.value).toBe(true));
-    const closed = await c.render();
-    expect(closed.list).toContain("记忆");
-    expect(closed.list).toContain("2+");
-    expect(closed.list).not.toContain("茶饮偏好");
-    expect(closed.list).not.toContain("喜欢安静的早晨");
-    expect(closed.dialog).toBe("");
-
-    c.state.openList();
-    expect(c.emit).toHaveBeenCalledWith("open");
-    // Opening reads every memory afresh.
-    await vi.waitFor(() => expect(c.state.loading.value).toBe(false));
-    c.props.opened = true;
-    const listed = await c.render();
-    expect(listed.list).not.toContain("喜欢红茶");
-    expect(listed.dialog).toContain("喜欢红茶，不加糖。");
-    expect(listed.dialog).toContain("喜欢安静的早晨。");
-    expect(listed.dialog).toContain("主人私有");
-    expect(listed.dialog).toContain("公开共享");
-    expect(listed.dialog).toContain("加载更多记忆");
-    expect(listed.dialog).not.toContain("记忆正文");
-
-    c.state.edit(c.state.items.value[0]!);
-    const editing = await c.render();
-    expect(editing.dialog).toContain("记忆正文");
-    expect(editing.dialog).toContain("返回全部记忆");
-    expect(editing.dialog).not.toContain("喜欢安静的早晨。");
-    expect(editing.dialog).not.toMatch(/<(details|summary)[\s>]/);
-
-    await c.state.back();
-    expect(c.state.selected.value).toBeUndefined();
-    expect((await c.render()).dialog).toContain("喜欢安静的早晨。");
-  } finally {
-    c.dispose();
-  }
-});
-
-interface RoleBindings {
-  open(id: string): Promise<void>;
-  create(): Promise<void>;
-  close(): void;
-  commit(): Promise<void>;
-  createCard(): Promise<void>;
-}
-
-function roleComponent() {
-  let snapshot: CardsSnapshot;
-  // Saves keep what was sent, so the next read shows it.
-  const request = vi.fn(async (path: string, body?: { fields?: typeof fields }) => {
-    if (body?.fields && path.endsWith("/characters/save")) {
-      snapshot.selected = { ...snapshot.selected!, fields: JSON.parse(JSON.stringify(body.fields)) };
-      snapshot.cards[0]!.fields = snapshot.selected.fields;
-    }
-    return JSON.parse(JSON.stringify(snapshot));
-  });
-  const view = createRoleEditor(request as typeof api);
-  const fields = { ...view.state.value, name: "爱音", identity: "角色正文仅应出现在弹窗中。" };
-  snapshot = {
-    revision: "r-dialog",
-    active: "aino",
-    cards: [{ id: "aino", name: fields.name, fields, pictures: {}, etag: "etag" }],
-    selected: { id: "aino", fields, pictures: {}, etag: "etag" },
-  };
-  const toast = vi.fn();
-  const plugins = vue.reactive({ data: { writable: true, tree: [{ name: "yesimbot-roleplay", path: "role-dialog", enabled: true }] } });
-  const c = documentComponent<RoleBindings>("ChatRoleEditor", {
-    "vue-router": { useRoute: () => ({ query: {} }) },
-    "../state/role-editor": { createRoleEditor: () => view, cardError, cardPictureUrl },
-    "../lib/plugin-config": pluginConfig,
-    "../lib/dialog": { confirmDialog: vi.fn(async () => true) },
-    "../lib/use-topic": { useTopic: () => plugins },
-    "../lib/toast": { toast },
-  });
-  return { ...c, view, request, toast, plugins };
-}
-
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (reason: unknown) => void;
   const promise = new Promise<T>((done, fail) => {
@@ -236,139 +109,6 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-
-it("keeps role names in the list while opening and creating cards in a dialog", async () => {
-  const c = roleComponent();
-  try {
-    await vi.waitFor(() => expect(c.view.state.snapshot).toBeDefined());
-    expect((await c.render()).list).not.toContain("角色正文");
-    await c.state.open("aino");
-    expect(c.emit).toHaveBeenCalledWith("open");
-    c.props.opened = true;
-    const opened = await c.render();
-    expect(opened.list).toContain("role-file");
-    expect(opened.list).toContain("爱音");
-    expect(opened.list).not.toContain("角色正文");
-    expect(opened.dialog).toContain("角色正文仅应出现在弹窗中。");
-    expect(opened.dialog).not.toMatch(/<(details|summary)[\s>]/);
-    await c.state.create();
-    expect(c.view.state.creating).toBe(true);
-    expect((await c.render()).dialog).toContain("新建角色卡");
-  } finally {
-    c.dispose();
-    c.view.dispose();
-  }
-});
-
-it("saves a typed role edit on close without asking", async () => {
-  const c = roleComponent();
-  try {
-    await vi.waitFor(() => expect(c.view.state.snapshot).toBeDefined());
-    await c.state.open("aino");
-    c.view.edit({ ...c.view.state.value, identity: "关闭时保存的正文" });
-    c.state.close();
-    expect(c.emit).toHaveBeenCalledWith("close");
-    await vi.waitFor(() => expect(c.view.state.saved.identity).toBe("关闭时保存的正文"));
-    expect(c.view.dirty.value).toBe(false);
-  } finally {
-    c.dispose();
-    c.view.dispose();
-  }
-});
-
-it("drops a new card that was never created, and writes it only on 创建", async () => {
-  const c = roleComponent();
-  try {
-    await vi.waitFor(() => expect(c.view.state.snapshot).toBeDefined());
-    await c.state.create();
-    c.view.edit({ ...c.view.state.value, name: "新角色" });
-    await c.state.commit();
-    c.state.close();
-    expect(c.request.mock.calls.some(([path]) => String(path).endsWith("/characters/create"))).toBe(false);
-    await vi.waitFor(() => expect(c.view.state.creating).toBe(false));
-    await c.state.create();
-    c.view.edit({ ...c.view.state.value, name: "新角色" });
-    await c.state.createCard();
-    expect(c.request.mock.calls.some(([path]) => String(path).endsWith("/characters/create"))).toBe(true);
-    expect(c.toast).toHaveBeenCalledWith("角色卡已创建。");
-  } finally {
-    c.dispose();
-    c.view.dispose();
-  }
-});
-
-it("saves a role edit at once with 撤销, and keeps typing made while it saves", async () => {
-  const c = roleComponent();
-  try {
-    await vi.waitFor(() => expect(c.view.state.snapshot).toBeDefined());
-    await c.state.open("aino");
-    c.view.edit({ ...c.view.state.value, identity: "改写后的正文" });
-    const saving = c.state.commit();
-    c.view.edit({ ...c.view.state.value, history: "保存时又写的经历" });
-    await saving;
-    expect(c.view.state.saved.identity).toBe("改写后的正文");
-    expect(c.view.state.value.history).toBe("保存时又写的经历");
-    const [text, , , action] = c.toast.mock.calls.find(([message]) => message === "已保存")!;
-    expect([text, action.label]).toEqual(["已保存", "撤销"]);
-    await c.state.commit();
-    action.run();
-    await vi.waitFor(() => expect(c.view.state.saved.identity).toBe("角色正文仅应出现在弹窗中。"));
-    expect(c.toast).toHaveBeenCalledWith("已撤销", "ok", undefined, undefined);
-    expect(c.emit).not.toHaveBeenCalledWith("close");
-  } finally {
-    c.dispose();
-    c.view.dispose();
-  }
-});
-
-it("shows the whole card in one dialog: names, pictures, 角色设定 box by box, 示例对话 and 回复前提醒", async () => {
-  const fields = JSON.parse(JSON.stringify(createRoleEditor().state.value));
-  const c = documentComponent<{ save(): void; updateOpen(open: boolean): void }>(
-    "RoleEditor",
-    {},
-    {
-      open: true,
-      value: { ...fields, name: "爱音", identity: "身份正文", relationships: "关系正文", examples: "示例正文", reminder: "提醒正文" },
-      busy: false,
-      disabled: false,
-      creating: false,
-      pictures: { reference: "/picture?key=reference" },
-    },
-    { details: () => [vue.h("section", "角色库与全平台默认设置")] },
-  );
-  try {
-    const { dialog } = await c.render();
-    expect(dialog.match(/<dialog[\s>]/g)).toHaveLength(1);
-    const order = [
-      "名字",
-      "自称",
-      "参考图",
-      "三视图",
-      "角色设定",
-      "身份",
-      "外貌",
-      "性格",
-      "说话方式",
-      "经历",
-      "关系",
-      "规矩",
-      "示例对话",
-      "回复前提醒",
-      "角色库与全平台默认设置",
-    ];
-    const positions = order.map((text) => dialog.indexOf(text));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    for (const text of ["身份正文", "关系正文", "示例正文", "提醒正文", "/picture?key=reference", "更换参考图", "上传三视图"]) expect(dialog).toContain(text);
-    for (const text of ["高级设置", "开场白", "作者", "扩展数据", "导入", "导出", "场景", "性格摘要"]) expect(dialog).not.toContain(text);
-    c.state.save();
-    expect(c.emit).toHaveBeenCalledWith("commit");
-    c.state.updateOpen(false);
-    expect(c.emit).toHaveBeenCalledWith("close");
-  } finally {
-    c.dispose();
-  }
-});
 
 interface BackgroundTask {
   id: string;

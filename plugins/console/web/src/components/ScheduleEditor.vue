@@ -29,7 +29,7 @@
     </div>
     <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="2000" rows="8" :disabled="busy"></Textarea></label>
     <label class="field">做法记录<Textarea v-model="form.notes" maxlength="2000" rows="4" :disabled="busy"></Textarea></label>
-    <label v-if="agentOptions.length > 1" class="field">子 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
+    <label v-if="agentOptions.length > 1" class="field">负责的 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
     <!-- A 子 bot works in the background, so its schedule has no other way to run. -->
     <label v-if="!form.agent" class="field"
       >{{ form.purpose === "heartbeat" ? "心跳方式" : "发送方式"
@@ -82,7 +82,7 @@ const agents = useTopic<SubBotsSnapshot>("agents");
 const agentOptions = computed((): PickerOption[] => {
   const names = (agents.data?.items ?? []).map((item) => item.name);
   const current = props.task.agent && !names.includes(props.task.agent) ? [props.task.agent] : [];
-  return [{ value: "", label: "不交给子 Bot" }, ...[...names, ...current].map((name) => ({ value: name, label: name }))];
+  return [{ value: "", label: "主 Bot" }, ...[...names, ...current].map((name) => ({ value: name, label: name }))];
 });
 const two = (value: number) => String(value).padStart(2, "0");
 const HOUR_OPTIONS: PickerOption[] = Array.from({ length: 24 }, (_, hour) => ({ value: two(hour), label: `${two(hour)} 时` }));

@@ -68,7 +68,7 @@ async function writeCard(root: string, id: string, text: Partial<RoleCardText> =
 }
 
 /** A fake Core whose resources open `assets` and whose `role` reader can be called per conversation. */
-function fakeCore(root: string, choices: Record<string, string> = {}, assets: Record<string, Uint8Array> = {}) {
+function fakeCore(root: string, assets: Record<string, Uint8Array> = {}) {
   const resources = new Map<string, object>();
   const resourcesOf = (channelId: string) =>
     resources.get(channelId) ??
@@ -86,7 +86,6 @@ function fakeCore(root: string, choices: Record<string, string> = {}, assets: Re
     baseDir: root,
     yesimbot: {
       agent: { use },
-      overrides: { get: (scope: { channelId: string }) => (scope.channelId in choices ? { roleCard: choices[scope.channelId] } : undefined) },
       resource: {
         get: vi.fn(async (scope: { channelId: string }) => resourcesOf(scope.channelId)),
         use: vi.fn((value: typeof reader) => ((reader = value), () => (reader = undefined))),
@@ -127,15 +126,15 @@ describe("RoleplayPlugin", () => {
       extension.start({ config: extension.parse({ characterCard: "athena" }), core, baseDir: root } as unknown as Parameters<typeof extension.start>[0]);
     const stop = await start();
     await vi.waitFor(() => expect(registered).toHaveLength(1));
-    expect(registered[0]!.resolve(direct("user"))?.characterDefinition).toContain("before edit");
+    expect(registered[0]!.resolve()?.characterDefinition).toContain("before edit");
     await writeCard(root, "athena", { identity: "after edit" });
     await (stop as () => unknown)();
     const stopAgain = await start();
     try {
       await vi.waitFor(() => expect(registered).toHaveLength(2));
       expect(disposed).toHaveBeenCalledOnce();
-      expect(registered[1]!.resolve(direct("user"))?.characterDefinition).toContain("after edit");
-      expect(registered[1]!.resolve(direct("user"))?.characterDefinition).not.toContain("before edit");
+      expect(registered[1]!.resolve()?.characterDefinition).toContain("after edit");
+      expect(registered[1]!.resolve()?.characterDefinition).not.toContain("before edit");
     } finally {
       await (stopAgain as () => unknown)();
     }
@@ -204,58 +203,33 @@ describe("RoleplayPlugin", () => {
     }
   });
 
-  it("speaks with the card a conversation chose, none, or the default", async () => {
+  it("speaks with the default persona when its card cannot be read", async () => {
     const root = await stateDir();
-    await writeCard(root, "athena");
-    await writeCard(root, "bob");
-    const { ctx, use } = fakeCore(root, { bob: "bob", none: "", gone: "missing" });
-    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena", characterCards: ["athena", "bob"] });
-    await plugin.start();
-    expect(use).toHaveBeenCalledOnce();
-    expect(plugin.resolve(direct("bob"))).toEqual({ characterDefinition: "名字：Bob" });
-    expect(plugin.resolve(direct("anyone"))).toEqual({ characterDefinition: "名字：Athena" });
-    expect(plugin.resolve(direct("gone"))).toEqual({ characterDefinition: "名字：Athena" });
-    expect(plugin.resolve(direct("none"))).toBeUndefined();
-    await expect(plugin.setup(direct("none"), {} as never)).resolves.toEqual({ name: "roleplay" });
-    await plugin.stop();
-  });
-
-  it("skips a card it cannot read and still speaks with the others", async () => {
-    const root = await stateDir();
-    await writeCard(root, "athena");
-    const broken = await writeCard(root, "bob");
+    const broken = await writeCard(root, "athena");
     await writeFile(join(broken, "card.json"), "{");
-    const { ctx } = fakeCore(root, { bob: "bob" });
-    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena", characterCards: ["athena", "bob", "../outside"] });
+    const { ctx, use } = fakeCore(root);
+    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena", characterCards: ["athena"] });
     await plugin.start();
-    expect(plugin.resolve(direct("bob"))).toEqual({ characterDefinition: "名字：Athena" });
+    expect(use).not.toHaveBeenCalled();
+    expect(plugin.resolve()).toBeUndefined();
     await plugin.stop();
   });
 
-  it("offers each card's 参考图 and 三视图 as role://self/… where that card speaks, read when asked for", async () => {
+  it("offers the card's 参考图 and 三视图 as role://self/…, read when asked for", async () => {
     const root = await stateDir();
     await writeCard(root, "athena", {}, { reference: JPEG, turnaround: PNG });
-    await writeCard(root, "bob", {}, { turnaround: PNG });
-    await writeCard(root, "carl");
-    const { ctx, open, reader } = fakeCore(root, { bob: "bob", carl: "carl" });
-    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena", characterCards: ["athena", "bob", "carl"] });
+    const { ctx, open, reader } = fakeCore(root);
+    const plugin = new RoleplayPlugin(ctx, { characterCard: "athena" });
     await plugin.start();
     expect(reader()?.scheme).toBe("role");
-    expect(plugin.resolve(direct("anyone"))?.roleInstructions).toContain("形象参考图 role://self/appearance、三视图 role://self/turnaround");
-    expect(plugin.resolve(direct("bob"))?.roleInstructions).toContain("你的三视图 role://self/turnaround");
-    expect(plugin.resolve(direct("bob"))?.roleInstructions).not.toContain("role://self/appearance");
-    expect(plugin.resolve(direct("carl"))?.roleInstructions).toBeUndefined();
-    for (const channelId of ["anyone", "bob", "carl"]) await plugin.setup(direct(channelId), {} as never);
+    expect(plugin.resolve()?.roleInstructions).toContain("形象参考图 role://self/appearance、三视图 role://self/turnaround");
     await expect(open("anyone")).resolves.toEqual({ bytes: Buffer.from(JPEG), mediaType: "image/jpeg", filename: "appearance.jpg" });
     await expect(open("anyone", "role://self/turnaround")).resolves.toEqual({ bytes: PNG, mediaType: "image/png", filename: "turnaround.png" });
-    await expect(open("bob")).rejects.toMatchObject({ code: "resource_unavailable" });
-    await expect(open("carl", "role://self/turnaround")).rejects.toMatchObject({ code: "resource_unavailable" });
-    await expect(open("never-set-up")).rejects.toMatchObject({ code: "resource_unavailable" });
     await expect(open("anyone", "role://self/other")).rejects.toMatchObject({ code: "resource_not_found" });
     await plugin.stop();
     expect(reader()).toBeUndefined();
 
-    // A library without pictures registers no reader.
+    // A card without pictures registers no reader.
     const plain = await stateDir();
     await writeCard(plain, "carl");
     const quiet = fakeCore(plain);
@@ -269,7 +243,7 @@ describe("RoleplayPlugin", () => {
     const root = await stateDir();
     const dir = await writeCard(root, "athena", { identity: "旧的身份" }, { reference: JPEG });
     const assets: Record<string, Uint8Array> = { "asset://0123456789abcdef0123456789abcdef": WEBP, "asset://text": new TextEncoder().encode("hello") };
-    const { ctx, open, use } = fakeCore(root, {}, assets);
+    const { ctx, open, use } = fakeCore(root, assets);
     const plugin = new RoleplayPlugin(ctx, { characterCard: "athena" });
     await plugin.start();
     const toolsOf = async (scope: Parameters<RoleplayPlugin["setup"]>[0]) => {
@@ -299,7 +273,7 @@ describe("RoleplayPlugin", () => {
     expect((await readdir(dir)).sort()).toEqual(["card.json", pictureFile("reference", WEBP)].sort());
     // Not re-registered while the turn runs: that would retire its runtime and refuse its replies.
     const registered = use.mock.calls.length;
-    expect(plugin.resolve(direct("owner"))?.characterDefinition).toContain("旧的身份");
+    expect(plugin.resolve()?.characterDefinition).toContain("旧的身份");
     // Another conversation's turn ending does not reload it; the editing turn's end (done, aborted or failed) does, once.
     const done = { turnId: "turn", status: "done", messages: [] } as never;
     await (await plugin.setup(direct("other"), {} as never)).onTurnFinish?.(done, {} as never);
@@ -309,7 +283,7 @@ describe("RoleplayPlugin", () => {
     await owner.onTurnFinish?.(done, {} as never);
     expect(use.mock.calls.length).toBe(registered + 1);
     // Reloaded: the next conversation setup speaks with the new card and reads the new picture.
-    expect(plugin.resolve(direct("owner"))?.characterDefinition).toContain("新的身份");
+    expect(plugin.resolve()?.characterDefinition).toContain("新的身份");
     await plugin.setup(direct("owner"), {} as never);
     await expect(open("owner")).resolves.toMatchObject({ bytes: Buffer.from(WEBP), mediaType: "image/webp", filename: "appearance.webp" });
 

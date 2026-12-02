@@ -42,7 +42,7 @@
 
       <SettingsGroup v-if="runtimeReady" title="其他设置">
         <GroupRow title="平台账号" :icon="Plug" to="/settings/platforms" />
-        <GroupRow title="角色" :icon="Theater" to="/?panel=files&document=role" />
+        <GroupRow title="角色" :icon="Theater" to="/?document=role" />
         <GroupRow title="对话" :icon="MessageSquare" to="/settings/reply" />
       </SettingsGroup>
 

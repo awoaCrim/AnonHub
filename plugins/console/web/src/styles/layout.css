@@ -525,15 +525,17 @@
   }
 }
 
-/* A section named as the file it stands for (the chat panel's 文件): icon, the name in the code face, what it holds. */
-.file-head {
-  @apply text-xs font-normal text-muted-foreground;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.file-head .file-name {
+/* A bot's file open for editing (BotFileWindow): borderless text in the code face. */
+.bot-file-text {
   @apply font-mono text-foreground;
+  border: 0;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding: 16px 20px;
+  resize: none;
+  background: transparent;
   font-size: 13px;
+  line-height: 1.75;
+  outline: none;
 }

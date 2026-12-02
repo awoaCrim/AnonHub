@@ -41,7 +41,7 @@ it("shows pending steps before the runtime exists and omits unavailable ones", (
 
 it("keeps optional setup bookmarks linked to the permanent editors", () => {
   expect(optionalSetupLink("adapter")).toBe("/settings/platforms");
-  expect(optionalSetupLink("role")).toBe("/?panel=files&document=role");
+  expect(optionalSetupLink("role")).toBe("/?document=role");
   expect(optionalSetupLink("channels")).toBe("/settings/platforms?section=scope");
   expect(optionalSetupLink("model")).toBeUndefined();
 });

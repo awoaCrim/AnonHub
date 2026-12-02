@@ -176,7 +176,7 @@
 </template>
 <script setup lang="ts">
 import { ArrowDown, ArrowUp, Loader as LoaderCircle, Microphone as Mic, Add as Plus, Stars as Sparkles, Stop as Square } from "reicon-vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 import type { ChatAttachment, ChatMessage, ChatSnapshot, ChatUploadReply, ChatUploadStatus } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
@@ -186,8 +186,7 @@ import { webTitle } from "../lib/talk";
 import { dismissToast, toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { useVoiceInput } from "../lib/voice-input";
-import { useWebPersona, type WebPersona } from "../lib/web-persona";
-import { botIdentityKey } from "../shell/bot-identity";
+import { injectBotIdentity } from "../shell/bot-identity";
 import Icon from "../shell/Icon.vue";
 import { createWebChat } from "../state/web-chat";
 import AttachmentViewer from "./AttachmentViewer.vue";
@@ -207,7 +206,7 @@ import { Textarea } from "./ui/textarea";
 /** The 对话 page shares its chat state (it lists and opens the conversations); on its own it keeps one. */
 /** The host takes a file in parts of this size (`chat-uploads.ts`). */
 const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
-const props = defineProps<{ chat?: ReturnType<typeof createWebChat>; persona?: WebPersona }>();
+const props = defineProps<{ chat?: ReturnType<typeof createWebChat> }>();
 const chat = props.chat ?? createWebChat();
 const { state, messages, typing, activity } = chat;
 const topic = useTopic<ChatSnapshot>("chat");
@@ -224,10 +223,7 @@ async function act(body: Parameters<typeof chat.change>[0], done?: string) {
   return !error;
 }
 
-// ---------- Who speaks in this conversation ----------
-const persona = props.persona ?? useWebPersona(chat);
-const bot = persona.bot;
-provide(botIdentityKey, bot);
+const bot = injectBotIdentity();
 
 // ---------- Its reply model in this conversation ----------
 const labelOf = (id?: string) => state.snapshot?.models?.find((model) => model.id === id)?.label ?? id ?? "";

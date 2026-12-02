@@ -15,6 +15,7 @@ function fixture() {
   };
   const current = { session: { role: "owner" } as { role: string } | undefined, sameOrigin: true };
   const ctx = {
+    get: (_name: string): unknown => undefined,
     yesimbot: { tasks },
     on: vi.fn(),
     // Core is handed over the way Koishi does once it is up.
@@ -84,6 +85,7 @@ it("answers 'not ready' before Core is up, without reading the service", async (
   const routes = new Map<string, (http: unknown) => unknown>();
   const topics = new TopicRegistry();
   const ctx = {
+    get: (_name: string): unknown => undefined,
     get yesimbot(): never {
       throw new Error("read before Core is up");
     },

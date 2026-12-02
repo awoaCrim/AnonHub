@@ -19,8 +19,6 @@ export interface StoredConversation {
   updatedAt: number;
   /** When the account holder last wrote in it; absent while it is still empty. */
   lastMessageAt?: number;
-  /** Absent: the current role card from 设置. "": no role card. Otherwise a role card path. */
-  roleCard?: string;
   /** Absent: the reply model from 设置. Otherwise a full model ID. */
   chatModel?: string;
   /** The bot's emoji reactions, by the user's message ID; the newest {@link MAX_REACTIONS} are kept. */
@@ -65,17 +63,11 @@ export class ChatConversations {
     return this.data.conversations.find((item) => item.id === id);
   }
 
-  public update(
-    id: string,
-    patch: { title?: string; roleCard?: string | null; chatModel?: string | null },
-    now = this.clock.now(),
-  ): Promise<StoredConversation> {
+  public update(id: string, patch: { title?: string; chatModel?: string | null }, now = this.clock.now()): Promise<StoredConversation> {
     return this.write(() => {
       const entry = this.get(id);
       if (!entry) throw new Error("conversation_not_found");
       if (patch.title !== undefined) entry.title = [...patch.title.trim()].slice(0, TITLE_LENGTH).join("");
-      if (patch.roleCard === null) delete entry.roleCard;
-      else if (patch.roleCard !== undefined) entry.roleCard = patch.roleCard;
       if (patch.chatModel === null) delete entry.chatModel;
       else if (patch.chatModel !== undefined) entry.chatModel = patch.chatModel;
       entry.updatedAt = Math.max(entry.updatedAt, now);
@@ -148,7 +140,6 @@ function parse(value: unknown): StoredFile {
       createdAt: time(item.createdAt),
       updatedAt: time(item.updatedAt),
       ...(item.lastMessageAt !== undefined ? { lastMessageAt: time(item.lastMessageAt) } : {}),
-      ...(typeof item.roleCard === "string" ? { roleCard: item.roleCard } : {}),
       ...(typeof item.chatModel === "string" && item.chatModel ? { chatModel: item.chatModel } : {}),
       ...reactionsOf(item.reactions),
     });

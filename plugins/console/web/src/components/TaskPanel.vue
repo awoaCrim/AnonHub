@@ -23,14 +23,8 @@
             ><Archive />全部归档</Button
           >
         </div>
-        <LimitedList
-          :items="group.items"
-          :open="listOpen === group.label"
-          :button-label="`查看全部 ${group.items.length} 项…`"
-          :dialog-title="group.label"
-          @update:open="(value: boolean) => (listOpen = value ? group.label : '')"
-        >
-          <template #row="{ item: task }">
+        <div class="grid grid-cols-1 gap-1">
+          <template v-for="task in group.items" :key="task.id">
             <button type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
               <span
                 class="plain-icon"
@@ -54,7 +48,7 @@
               </span>
             </button>
           </template>
-        </LimitedList>
+        </div>
       </section>
     </template>
     <Dialog :open="!!selected" @update:open="updateOpen">
@@ -188,7 +182,6 @@ import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
 import ChatMarkdown from "./ChatMarkdown.vue";
-import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
@@ -240,7 +233,6 @@ const taskList = ref<HTMLElement>(),
   tab = ref(""),
   follow = ref(false),
   tabOpen = ref(false),
-  listOpen = ref(""),
   items = ref<Task[]>([]),
   loading = ref(true),
   error = ref(""),
@@ -301,7 +293,6 @@ function openTask(task: Task, event?: MouseEvent) {
   if (busy.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
   error.value = "";
-  listOpen.value = "";
   selectedId.value = task.id;
   // A running task opens on what it is doing now; one that ended opens on its result.
   tab.value = "";
@@ -355,7 +346,7 @@ function restoreFocus(event: Event) {
   const target = lastTrigger?.isConnected ? lastTrigger : taskList.value?.querySelector<HTMLElement>("button:not(:disabled)");
   target?.focus();
 }
-/** Newest activity first: each group lists its tasks by last update, and shows only the first few inline. */
+/** Newest activity first: each group lists all its tasks by last update. */
 const newestFirst = (list: Task[]) => [...list].sort((a, b) => b.updatedAt - a.updatedAt);
 /**
  * A task that stopped with some result unconfirmed is finished work like any other: the main conversation receives it
@@ -379,7 +370,6 @@ async function archive(list: Task[], archived = true) {
     if (archived) {
       items.value = items.value.filter((task) => !ids.has(task.id));
       if (ids.has(selectedId.value)) selectedId.value = "";
-      listOpen.value = "";
       toast("已归档", "ok", undefined, { label: "撤销", run: () => void archive(list, false) });
     } else {
       items.value = [...items.value.filter((task) => !ids.has(task.id)), ...list];

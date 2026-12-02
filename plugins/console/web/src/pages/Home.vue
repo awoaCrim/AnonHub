@@ -6,7 +6,7 @@
       <!-- One bar over the messages (user's layout, 2026-12-02): what is shown, and the side panel's toggle, which sits
            in the phone's top bar instead. -->
       <header class="chat-head">
-        <ChannelSwitcher :bot-name="persona.bot.value.name" :groups="groups" :selected="group?.id ?? ''" @select="selectGroup" @create="creatingGroup = true" />
+        <ChannelSwitcher :bot-name="bot.name" :groups="groups" :selected="group?.id ?? ''" @select="selectGroup" @create="creatingGroup = true" />
         <span id="chat-head-actions" class="ml-auto flex"></span>
       </header>
       <Teleport defer :to="phone ? '#topbar-actions' : '#chat-head-actions'">
@@ -23,29 +23,13 @@
         /></Button>
       </Teleport>
       <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
-      <WebChat v-show="!group" :chat="chat" :persona="persona" />
-      <BotGroupView v-if="group" :group="group" :bot-name="persona.bot.value.name" :bots="bots" :revision="agents.data" @edit-bot="editingBot = $event" />
-      <SubBotEditor
-        :open="!!editingBot && !!bots[editingBot]"
-        :bot="bots[editingBot]"
-        :names="[]"
-        :tools="agents.data?.tools ?? []"
-        :computers="computers"
-        @close="editingBot = ''"
-      />
-      <BotGroupEditor
-        :open="creatingGroup || editingGroup"
-        :group="editingGroup ? group : undefined"
-        :bots="agents.data?.items ?? []"
-        @close="creatingGroup = editingGroup = false"
-        @created="selectGroup"
-        @removed="selectGroup('')"
-      />
+      <WebChat v-show="!group" :chat="chat" />
+      <BotGroupView v-if="group" :group="group" :bot-name="bot.name" :bots="bots" :revision="agents.data" @edit-bot="editingBot = $event" />
     </div>
     <ChatSidebar
       :group="sidebarGroup"
       @new-group="creatingGroup = true"
-      :bot-name="persona.bot.value.name"
+      :bot-name="bot.name"
       :status="chat.typing.value ? chat.activity.value || '正在回复…' : ''"
       :open="panelOpen"
       :desktop="desktop"
@@ -62,24 +46,41 @@
         :devices-loading="devicesLoading"
         :devices-error="devicesError"
         :preferred-device-id="chat.state.snapshot?.computerDeviceId"
-        :persona="persona"
         :conversation="chat.state.snapshot?.conversation"
         :group="group"
         :bots="bots"
         @edit-bot="editingBot = $event"
         @manage-group="editingGroup = true"
-        :document="route.query.document === 'memory' ? 'memory' : route.query.document === 'role' ? 'role' : undefined"
+        @open-file="openFile"
         @back="setPanel('tasks')"
         @close="setPanelOpen(false)"
       />
     </ChatSidebar>
+    <!-- After the sidebar: on a phone that is a sheet, and these open over it. -->
+    <MainBotEditor :open="!!mainFile" :file="mainFile" @close="closeFile" />
+    <SubBotEditor
+      :open="!!editingBot && !!bots[editingBot]"
+      :bot="bots[editingBot]"
+      :names="[]"
+      :tools="agents.data?.tools ?? []"
+      :computers="computers"
+      @close="editingBot = ''"
+    />
+    <BotGroupEditor
+      :open="creatingGroup || editingGroup"
+      :group="editingGroup ? group : undefined"
+      :bots="agents.data?.items ?? []"
+      @close="creatingGroup = editingGroup = false"
+      @created="selectGroup"
+      @removed="selectGroup('')"
+    />
   </div>
 </template>
 <script setup lang="ts">
 import { useMediaQuery } from "@vueuse/core";
 import type { DeviceView } from "@yesimbot/contracts";
 import { SidebarRight as PanelRight } from "reicon-vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { SubBotsSnapshot } from "../../../src/shared/agents";
@@ -89,6 +90,7 @@ import BotGroupView from "../components/BotGroupView.vue";
 import ChannelSwitcher from "../components/ChannelSwitcher.vue";
 import ChatSidebar, { type ChatPanel } from "../components/ChatSidebar.vue";
 import ChatSideContent from "../components/ChatSideContent.vue";
+import MainBotEditor, { type MainBotFile } from "../components/MainBotEditor.vue";
 import SubBotEditor from "../components/SubBotEditor.vue";
 import { Button } from "../components/ui/button";
 import WebChat from "../components/WebChat.vue";
@@ -98,15 +100,13 @@ import { confirmDialog } from "../lib/dialog";
 import { editorRegistry } from "../lib/editor-guard";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
-import { useWebPersona } from "../lib/web-persona";
-import { botIdentityKey } from "../shell/bot-identity";
+import { injectBotIdentity } from "../shell/bot-identity";
 import { fullPage } from "../shell/page-width";
 import { createWebChat } from "../state/web-chat";
 const chat = createWebChat();
 const topic = useTopic<ChatSnapshot>("chat");
 watch(() => topic.data, chat.accept, { immediate: true });
-const persona = useWebPersona(chat);
-provide(botIdentityKey, persona.bot);
+const bot = injectBotIdentity();
 const route = useRoute(),
   router = useRouter();
 /**
@@ -122,6 +122,22 @@ const sidebarGroup = computed(
 );
 /** The 子 bot whose files are open, from a group's message or its member list. */
 const editingBot = ref("");
+/** The main bot's file that is open, from 文件 or from a link (`?document=role|memory`). */
+const mainFile = ref<MainBotFile>();
+function openFile(file: MainBotFile) {
+  mainFile.value = file;
+}
+function closeFile() {
+  mainFile.value = undefined;
+  if (route.query.document) void router.replace({ query: { ...route.query, document: undefined }, hash: route.hash });
+}
+watch(
+  () => route.query.document,
+  (document) => {
+    if (document === "role" || document === "memory") openFile(document === "role" ? "persona" : "memory");
+  },
+  { immediate: true },
+);
 const creatingGroup = ref(false),
   editingGroup = ref(false);
 function selectGroup(id: string) {
@@ -147,7 +163,7 @@ function syncPanelRoute(open: boolean) {
       ...route.query,
       panel: open ? panel.value : undefined,
       view: undefined,
-      document: open && panel.value === "files" ? route.query.document : undefined,
+      document: undefined,
     },
     hash: route.hash,
   });
@@ -200,7 +216,7 @@ async function newSession() {
     if (
       !(await confirmDialog({
         title: "开始新的网页对话？",
-        message: "聊天记录会保留。新对话不带入旧聊天和摘要，未完成任务会取消，角色卡保持不变。",
+        message: "聊天记录会保留。新对话不带入旧聊天和摘要，未完成任务会取消。",
         confirmLabel: "开始新对话",
       }))
     )

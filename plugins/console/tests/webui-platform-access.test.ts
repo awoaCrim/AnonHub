@@ -20,7 +20,7 @@ it("assigns every capability one settings home without platform permission drawe
   ])
     expect(featureLink(name)).toEqual({ path: "/settings/extensions", query: { section: name } });
   expect(featureLink("yesimbot-device-connection")).toEqual({ path: "/settings/extensions", query: { section: "yesimbot-workspace" } });
-  expect(featureLink("yesimbot-roleplay")).toEqual({ path: "/", query: { panel: "files", document: "role" } });
+  expect(featureLink("yesimbot-roleplay")).toEqual({ path: "/", query: { document: "role" } });
 });
 
 it("keeps account settings focused on connections and shared reply preferences", () => {

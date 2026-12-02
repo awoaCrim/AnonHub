@@ -20,15 +20,8 @@
     <LoadingRows v-if="!snapshot && loading" label="正在读取计划" />
     <p v-else-if="snapshot && !snapshot.available" class="arrive px-2 text-sm text-muted-foreground">暂不可用</p>
     <p v-else-if="snapshot?.available && !tasks.length" class="arrive px-2 text-sm text-muted-foreground">暂无计划</p>
-    <LimitedList
-      v-else-if="snapshot?.available"
-      v-model:open="allOpen"
-      class="arrive"
-      :items="tasks"
-      :button-label="`查看全部 ${tasks.length} 项计划…`"
-      :dialog-title="`全部计划 · ${tasks.length}`"
-    >
-      <template #row="{ item: task }">
+    <div v-else-if="snapshot?.available" class="arrive grid grid-cols-1 gap-1">
+      <template v-for="task in tasks" :key="task.id">
         <div v-if="layout === 'list'" class="plan-row">
           <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
             <strong class="truncate text-sm font-medium">{{ task.title }}</strong
@@ -58,7 +51,7 @@
           />
         </div>
       </template>
-    </LimitedList>
+    </div>
     <p v-if="tasks.length" class="px-2 text-xs text-muted-foreground">时间为北京时间（UTC+8）</p>
     <Dialog :open="!!selected" @update:open="updateOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
@@ -94,7 +87,7 @@
                 <dd>{{ selected.selfId }}</dd>
               </div>
               <div v-if="selected.agent">
-                <dt>子 Bot</dt>
+                <dt>负责</dt>
                 <dd>{{ selected.agent }}</dd>
               </div>
               <div v-if="selected.lastResult">
@@ -162,7 +155,6 @@ import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
 import { toast } from "../lib/toast";
-import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import ScheduleEditor from "./ScheduleEditor.vue";
 import ScheduleRunHistory from "./ScheduleRunHistory.vue";
@@ -193,7 +185,6 @@ const taskList = ref<HTMLElement>(),
   scheduleEditor = ref<{ cancel(): Promise<void> }>(),
   editing = ref("");
 const deleting = ref("");
-const allOpen = ref(false);
 const runsOpen = ref(false);
 let runsTrigger: HTMLElement | undefined;
 watch(selectedId, () => (runsOpen.value = false));
@@ -207,21 +198,18 @@ function restoreRunsFocus(event: Event) {
 }
 watch(editing, (value) => emit("dirty", !!value));
 const snapshot = ref<SchedulesSnapshot>();
-// The signed-in web owner manages this instance. Other conversation views stay scoped.
-const instanceWide = computed(() => props.scope.platform === "web");
+// The page of every bot lists the instance's schedules; beside a conversation there are only its own (user, 2026-12-02).
+const instanceWide = computed(() => props.layout === "list");
+/** The web chat is one conversation to its owner, also for schedules made in an earlier one of it. */
+const inScope = (task: ScheduledTask) =>
+  task.platform === props.scope.platform &&
+  task.type === props.scope.type &&
+  (task.platform === "web" || (task.selfId === props.scope.selfId && task.channelId === props.scope.channelId));
 /** Newest first by creation time, else last edit; plans from an older server without either keep the server's order, after dated ones. */
 const recentness = (task: ScheduledTask) => Date.parse(task.createdAt ?? task.updatedAt ?? "") || 0;
 const tasks = computed(() =>
   (snapshot.value?.tasks ?? [])
-    .filter((task) => !props.agents || (!!task.agent && props.agents.includes(task.agent)))
-    .filter(
-      (task) =>
-        instanceWide.value ||
-        (task.platform === props.scope.platform &&
-          task.selfId === props.scope.selfId &&
-          task.channelId === props.scope.channelId &&
-          task.type === props.scope.type),
-    )
+    .filter((task) => (props.agents ? !!task.agent && props.agents.includes(task.agent) : instanceWide.value || inScope(task)))
     .sort((a, b) => recentness(b) - recentness(a)),
 );
 const selected = computed(() => tasks.value.find((task) => task.id === selectedId.value));
@@ -230,7 +218,6 @@ let lastTrigger: HTMLElement | undefined,
 function openTask(task: ScheduledTask, event?: MouseEvent) {
   if (deleting.value || editing.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
-  allOpen.value = false;
   selectedId.value = task.id;
 }
 /** Closing never saves and never asks: an open edit is dropped with the dialog unless it is being saved. */
@@ -316,13 +303,11 @@ async function load() {
 /**
  * What this list is about, as one value. The chat page hands over a new scope object with every chat update; only a
  * real change of subject may clear the list or close an open plan (user, 2026-11-19: reading a plan got kicked out).
- * The web owner sees the whole instance, so moving between web conversations changes nothing here.
  */
-const subject = computed(() =>
-  JSON.stringify(
-    instanceWide.value ? [props.enabled, "web"] : [props.enabled, props.scope.platform, props.scope.selfId, props.scope.channelId, props.scope.type],
-  ),
-);
+const subject = computed(() => {
+  const { platform, selfId, channelId, type } = props.scope;
+  return JSON.stringify([props.enabled, ...(instanceWide.value ? [] : platform === "web" ? [platform, type] : [platform, selfId, channelId, type])]);
+});
 watch(
   subject,
   () => {

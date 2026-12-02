@@ -1,79 +1,52 @@
 <template>
-  <Dialog :open="open" @update:open="!$event && emit('close')">
-    <DialogContent v-if="draft" class="flex h-[min(520px,88dvh)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" :aria-describedby="undefined">
-      <DialogHeader class="editor-bar flex-row items-center gap-3 border-b pr-14 text-left">
-        <button v-if="bot" type="button" class="shrink-0 rounded-full" aria-label="更换头像" :disabled="busy" @click="pictureInput?.click()">
-          <SubBotAvatar :name="draft.name" :avatar="avatar" style="--avatar-size: 28px" />
-        </button>
-        <DialogTitle class="min-w-0 truncate text-sm font-semibold leading-normal">{{ bot ? bot.name : "新建子 Bot" }}</DialogTitle>
-        <input
-          ref="pictureInput"
-          class="sr-only"
-          tabindex="-1"
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          aria-label="选择头像"
-          @change="pickAvatar"
+  <BotFileWindow
+    v-if="draft"
+    v-model:tab="tab"
+    :open="open"
+    :title="bot ? bot.name : '新建 Bot'"
+    :tabs="tabs"
+    :text="tab === 'config' ? undefined : draft[tab]"
+    :error="error"
+    :busy="busy"
+    :valid="valid"
+    :creating="!bot"
+    @close="emit('close')"
+    @save="save"
+    @reset="reset"
+    @avatar="setAvatar"
+  >
+    <template v-if="bot" #avatar><SubBotAvatar :name="draft.name" :avatar="avatar" style="--avatar-size: 28px" /></template>
+    <div v-show="tab === 'config'" class="grid min-h-0 gap-6 overflow-y-auto px-5 py-4">
+      <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
+      <div class="field">
+        <span class="field-name">电脑</span>
+        <PickerMenu
+          field
+          label="电脑"
+          :model-value="draft.computer ?? ''"
+          :options="computerOptions"
+          @update:model-value="draft.computer = $event || undefined"
         />
-      </DialogHeader>
-      <div class="file-tabs" role="tablist" aria-label="子 Bot 的文件">
-        <button
-          v-for="item in tabs"
-          :key="item.id"
-          type="button"
-          role="tab"
-          class="file-tab"
-          :class="{ active: tab === item.id }"
-          :aria-selected="tab === item.id"
-          @click="tab = item.id"
-        >
-          <component :is="item.id === 'config' ? Settings : FileText" class="size-3.5 shrink-0" />
-          <span :class="{ 'font-mono': item.id !== 'config' }">{{ item.label }}</span>
-          <span v-if="item.note" class="font-sans text-[11px] text-muted-foreground">{{ item.note }}</span>
-          <span v-if="dirty(item.id)" class="size-1 rounded-full bg-primary" role="img" aria-label="未保存"></span>
-        </button>
       </div>
-      <Alert v-if="error" variant="destructive" role="alert" class="mx-5 mt-4 w-auto">{{ error }}</Alert>
-      <div class="flex min-h-0 flex-1 flex-col">
-        <div v-show="tab === 'config'" class="grid min-h-0 gap-6 overflow-y-auto px-5 py-4">
-          <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
-          <div class="field">
-            <span class="field-name">电脑</span>
-            <PickerMenu
-              field
-              label="电脑"
-              :model-value="draft.computer ?? ''"
-              :options="computerOptions"
-              @update:model-value="draft.computer = $event || undefined"
-            />
-          </div>
-          <div class="field">
-            <span class="field-name">工具</span>
-            <ToggleGroup v-model="draft.tools" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
-              <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{ tool }}</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          <div v-if="bot" class="flex items-center gap-2">
-            <Button v-if="avatar" type="button" variant="outline" size="sm" :disabled="busy" @click="setAvatar(null)">移除头像</Button>
-            <Button variant="ghost" size="sm" class="text-destructive" :disabled="busy" @click="remove">删除</Button>
-          </div>
-        </div>
-        <textarea v-show="tab === 'persona'" v-model="draft.persona" class="file-text" maxlength="4000" spellcheck="false" aria-label="SOUL.md"></textarea>
-        <textarea v-show="tab === 'duty'" v-model="draft.duty" class="file-text" maxlength="500" spellcheck="false" aria-label="AGENTS.md"></textarea>
-        <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="file-text" maxlength="4000" spellcheck="false" aria-label="MEMORY.md"></textarea>
+      <div class="field">
+        <span class="field-name">工具</span>
+        <ToggleGroup v-model="draft.tools" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
+          <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{ tool }}</ToggleGroupItem>
+        </ToggleGroup>
       </div>
-      <div class="editor-bar flex items-center gap-2 border-t">
-        <span class="mr-auto truncate font-mono text-[11px] text-muted-foreground">{{ meta }}</span>
-        <Button v-if="bot" variant="ghost" size="sm" class="text-muted-foreground" :disabled="busy || !changed" @click="reset">重置</Button>
-        <Button size="sm" :disabled="busy || !changed || !valid" @click="save">{{ bot ? "保存" : "创建" }}</Button>
+      <div v-if="bot" class="flex items-center gap-2">
+        <Button v-if="avatar" type="button" variant="outline" size="sm" :disabled="busy" @click="setAvatar(null)">移除头像</Button>
+        <Button variant="ghost" size="sm" class="text-destructive" :disabled="busy" @click="remove">删除</Button>
       </div>
-    </DialogContent>
-  </Dialog>
+    </div>
+    <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="SOUL.md"></textarea>
+    <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" maxlength="500" spellcheck="false" aria-label="AGENTS.md"></textarea>
+    <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="MEMORY.md"></textarea>
+  </BotFileWindow>
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
-import { DocumentText as FileText, Setting2 as Settings } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
 import type { SubBot, SubBotRequest } from "../../../src/shared/agents";
@@ -82,11 +55,10 @@ import { isComputerDevice } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { toast } from "../lib/toast";
+import BotFileWindow from "./BotFileWindow.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
@@ -100,28 +72,22 @@ const emit = defineEmits<{ close: [] }>();
 type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
   task_agent_config_required: "要写明 AGENTS.md，并至少选一个工具。",
-  task_agent_limit: "子 Bot 已经太多了。",
+  task_agent_limit: "Bot 已经太多了。",
   task_agent_computer_unknown: "这台电脑已经不在了，请重新选择。",
 };
 const tab = ref<Tab>("persona");
 const draft = ref<SubBot>();
 const avatar = ref<string>();
-const pictureInput = ref<HTMLInputElement>();
 const busy = ref(false),
   error = ref("");
-const tabs = computed((): { id: Tab; label: string; note?: string }[] => [
-  { id: "persona", label: "SOUL.md", note: "人设" },
-  ...(props.bot ? [{ id: "lessons" as const, label: "MEMORY.md", note: "经验" }] : []),
-  { id: "duty", label: "AGENTS.md", note: "职责" },
-  { id: "config", label: "配置" },
-]);
-/** The open file's size, as an editor's status line. */
-const meta = computed(() => {
-  const now = draft.value;
-  if (!now || tab.value === "config") return "";
-  const text = now[tab.value];
-  return `${text.split("\n").length} 行 · ${[...text].length} 字${dirty(tab.value) ? " · 未保存" : ""}`;
-});
+const tabs = computed((): { id: Tab; label: string; note?: string; dirty: boolean }[] =>
+  [
+    { id: "persona" as const, label: "SOUL.md", note: "人设" },
+    ...(props.bot ? [{ id: "lessons" as const, label: "MEMORY.md", note: "经验" }] : []),
+    { id: "duty" as const, label: "AGENTS.md", note: "职责" },
+    { id: "config" as const, label: "配置" },
+  ].map((item) => ({ ...item, dirty: dirty(item.id) })),
+);
 const blank = (): SubBot => ({ name: "", duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 });
 function reset() {
   draft.value = props.bot ? { ...props.bot, tools: [...props.bot.tools] } : blank();
@@ -145,7 +111,6 @@ function dirty(id: Tab): boolean {
     return now.name !== saved.value.name || (now.computer ?? "") !== (saved.value.computer ?? "") || now.tools.join("\n") !== saved.value.tools.join("\n");
   return now[id] !== saved.value[id];
 }
-const changed = computed(() => tabs.value.some((item) => dirty(item.id)));
 /** A 子 bot without a duty or without tools can do nothing. */
 const valid = computed(() => !!draft.value && !!draft.value.name.trim() && !!draft.value.duty.trim() && draft.value.tools.length > 0);
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */
@@ -182,7 +147,7 @@ async function save() {
   }
   const name = now.name.trim();
   if (!props.bot && props.names.includes(name)) {
-    error.value = "已经有这个名字的子 Bot。";
+    error.value = "已经有这个名字的 Bot。";
     return;
   }
   const request: SubBotRequest = {
@@ -203,13 +168,6 @@ async function remove() {
   if (!(await send({ name: bot.name, remove: true }))) return;
   toast("已删除");
   emit("close");
-}
-
-function pickAvatar(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = "";
-  if (file) void setAvatar(file);
 }
 
 /** The picture is its own file: set or removed at once, apart from 保存. */
@@ -238,37 +196,6 @@ async function setAvatar(picture: File | null) {
 </script>
 <style scoped>
 @reference "../styles/app.css";
-/* An editor window (user's layout, 2026-12-02): a bar, the files as tabs on a grey strip, the text, a status bar. */
-.editor-bar {
-  flex-shrink: 0;
-  min-height: 52px;
-  padding: 10px 20px;
-  border-color: var(--line);
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
-}
-.file-tabs {
-  @apply bg-muted;
-  display: flex;
-  flex-shrink: 0;
-  gap: 2px;
-  padding: 8px 12px 0;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--line);
-}
-.file-tab {
-  @apply text-muted-foreground;
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px 8px 0 0;
-  font-size: 12px;
-}
-.file-tab.active {
-  @apply bg-background font-medium text-foreground;
-}
 .field {
   display: grid;
   gap: 8px;
@@ -276,17 +203,5 @@ async function setAvatar(picture: File | null) {
 }
 .field-name {
   @apply text-sm font-medium;
-}
-.file-text {
-  @apply font-mono text-foreground;
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  padding: 16px 20px;
-  resize: none;
-  background: transparent;
-  font-size: 13px;
-  line-height: 1.75;
-  outline: none;
 }
 </style>
