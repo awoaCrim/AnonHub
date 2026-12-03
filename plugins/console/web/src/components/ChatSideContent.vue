@@ -7,7 +7,10 @@
     <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :group="group?.id" :avatars="avatars" />
   </div>
   <section v-if="group" v-show="panel === 'bots'" class="arrive" aria-label="群里的 Bot">
-    <p v-if="!group.members.length" class="text-sm text-muted-foreground">暂无 Bot</p>
+    <button type="button" class="side-row" @click="emit('manage-group')">
+      <span class="side-row-icon bg-muted" aria-hidden="true"><Plus class="size-4" /></span>
+      <strong class="plain-title">增减成员</strong>
+    </button>
     <button v-for="name in group.members" :key="name" type="button" class="side-row" :disabled="!bots[name]" @click="emit('edit-bot', name)">
       <SubBotAvatar :name="name" :avatar="bots[name]?.avatar" />
       <span class="grid min-w-0 flex-1 text-left">
@@ -48,7 +51,7 @@
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
 import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
-import { ArrowLeft, Monitor, Setting2 as Settings2, X } from "reicon-vue";
+import { Add as Plus, ArrowLeft, Monitor, Setting2 as Settings2, X } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
 import type { BotGroup, BotView } from "../../../src/shared/agents";
@@ -73,7 +76,7 @@ const props = defineProps<{
   busy?: boolean;
   bots: Record<string, BotView | undefined>;
 }>();
-const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string] }>();
+const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "manage-group": [] }>();
 /** A group's schedules are listed under its work. */
 const schedulesShown = computed(() => props.panel === (props.group ? "tasks" : "schedules"));
 const titles = computed(() => Object.fromEntries(props.groups.map((group) => [group.id, group.title])));

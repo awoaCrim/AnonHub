@@ -56,6 +56,7 @@
         @back="setPanel('tasks')"
         @close="setPanelOpen(false)"
         @edit-bot="editBot"
+        @manage-group="editingGroup = true"
       />
     </ChatSidebar>
     <!-- After the sidebar: on a phone that is a sheet, and these open over it. -->
