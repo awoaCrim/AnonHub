@@ -11,7 +11,7 @@ const moduleConfig = defineModuleConfig(
     taskModels: z
       .array(z.string().meta({ optionsSource: "models.chat" }))
       .default([])
-      .meta({ title: "后台任务可用模型，按顺序以首个为默认；留空使用当前会话的有效模型", group: "基础配置" }),
+      .meta({ title: "子 Bot 可用的模型，按顺序以首个为默认；留空使用当前会话的有效模型", group: "基础配置" }),
     auxiliaryModel: chatModel("所有非主对话用途的辅助模型；缺失或不可用时辅助任务失败，不回退到主模型").meta({ group: "基础配置" }),
     visionModel: chatModel("图片理解使用的模型；选择即启用该模型的图片输入，可与默认对话模型相同；留空关闭独立识图").meta({ group: "基础配置" }),
     embeddingModel: z
@@ -56,7 +56,8 @@ const moduleConfig = defineModuleConfig(
       group: "模型输入与资源读取",
     }),
     modelRetries: z.number().min(0).max(5).default(3).meta({
-      title: "模型请求（对话和后台任务）遇到 HTTP 408、429、5xx、临时网络故障或响应中途断流时的最大重试次数；仅重试尚未提交的模型步骤，不重复执行已完成的工具",
+      title:
+        "模型请求（对话和子 Bot 做事）遇到 HTTP 408、429、5xx、临时网络故障或响应中途断流时的最大重试次数；仅重试尚未提交的模型步骤，不重复执行已完成的工具",
       group: "模型输入与资源读取",
     }),
     maxSteps: z

@@ -2,20 +2,20 @@
   <Button
     variant="outline"
     class="w-full min-w-0 justify-between gap-3 rounded-[10px] border-transparent bg-group-tile font-normal shadow-none dark:border-transparent dark:bg-group-tile dark:hover:bg-group-tile"
-    aria-label="选择后台任务模型"
+    aria-label="选择子 Bot 用的模型"
     :disabled="!editable"
     @click="openPicker"
   >
     <span class="truncate">{{ selected.length ? `已选 ${selected.length} 个模型` : "跟随当前对话" }}</span>
     <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
   </Button>
-  <SettingsSubpage v-model:open="open" title="后台任务" dialog-class="sm:max-w-xl">
+  <SettingsSubpage v-model:open="open" title="子 Bot" dialog-class="sm:max-w-xl">
     <SettingsGroup title="可用模型">
       <template #actions>
         <Button variant="ghost" size="sm" :disabled="!editable || !selected.length" @click="clear">跟随当前对话</Button>
       </template>
       <label class="search-field"
-        ><span class="sr-only">搜索后台任务模型</span
+        ><span class="sr-only">搜索子 Bot 用的模型</span
         ><Input v-model="query" type="search" class="rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile" placeholder="搜索模型"
       /></label>
       <GroupRow v-for="choice in choices" :key="choice.value" :title="choice.label">
@@ -53,7 +53,7 @@ import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 
-/** 后台任务: the models background work may use, the first one by default. Each tick saves at once, with 撤销. */
+/** 子 Bot: the models the bots' work may use, the first one by default. Each tick saves at once, with 撤销. */
 const { view, state, editable } = inject(MODELS_PAGE)!;
 const open = ref(false);
 const query = ref("");

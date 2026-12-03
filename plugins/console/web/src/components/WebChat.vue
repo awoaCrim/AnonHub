@@ -153,7 +153,7 @@
           type="button"
           :disabled="state.stopping"
           aria-label="停止回复"
-          title="停止这一轮回复（后台任务不受影响）"
+          title="停止这一轮回复（交给 Bot 的事不受影响）"
           @click="stopReply"
         >
           <Square weight="Filled" />

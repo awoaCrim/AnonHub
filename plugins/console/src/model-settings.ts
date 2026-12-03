@@ -146,7 +146,7 @@ export class ModelSettingsStore {
         input.taskModels.some((ref) => typeof ref !== "string" || !ref.trim() || ref.length > 512) ||
         new Set(input.taskModels).size !== input.taskModels.length)
     )
-      throw new SettingsError(400, "后台任务模型列表无效，请选择不重复的模型。");
+      throw new SettingsError(400, "子 Bot 的模型列表无效，请选择不重复的模型。");
     if (
       incoming.connections.length > 100 ||
       requiredRoles.some((role) => typeof incoming.roles[role] !== "string" || incoming.roles[role].length > 512) ||
@@ -218,7 +218,7 @@ export class ModelSettingsStore {
       // An unchanged stale native reference is retained on no-op saves;
       // this save may neither introduce one nor remove a route still in use.
       if (!chat.has(ref) && (taskModelsChanged || originalChat.has(ref)))
-        throw new SettingsError(400, "后台任务模型必须选择已启用连接中的聊天模型；删除或停用前，请先移除对应的后台任务用途。");
+        throw new SettingsError(400, "子 Bot 的模型必须选择已启用连接中的聊天模型；删除或停用前，请先把它从子 Bot 的模型里移除。");
     }
     let provider: ObjectValue = { ...clone(originalProvider), connections: candidate };
     if (isDeepStrictEqual(candidate, originals)) provider = clone(originalProvider);

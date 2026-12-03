@@ -120,7 +120,7 @@ describe("managed background-task models", () => {
   ])("rejects invalid task list %j before any write", async (taskModels) => {
     const { store, config, reload } = fixture();
     const before = structuredClone(config);
-    await expect(store.save({ ...store.read(), taskModels })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("后台任务模型") });
+    await expect(store.save({ ...store.read(), taskModels })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("子 Bot 的模型") });
     expect(config).toEqual(before);
     expect(reload).not.toHaveBeenCalled();
   });
@@ -135,7 +135,7 @@ describe("managed background-task models", () => {
     if (action === "remove-model") draft.connections[0].chatModels = draft.connections[0].chatModels.filter((m) => m.id !== "worker");
     if (action === "remove-connection") draft.connections.shift();
     if (action === "disable") draft.connections[0].enabled = false;
-    await expect(store.save(draft)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("请先移除") });
+    await expect(store.save(draft)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("请先把它从子 Bot 的模型里移除") });
     expect(config).toEqual(before);
     expect(reload).not.toHaveBeenCalled();
   });

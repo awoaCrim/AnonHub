@@ -159,7 +159,7 @@ describe("model settings saved in place", () => {
     await api.settled();
     expect(api.bodies).toHaveLength(2);
     expect(api.bodies[1]).toMatchObject({ revision: "saved-1", roles: { visionModel: "legacy-explicit:chat" }, taskModels: ["legacy-explicit:other"] });
-    expect(api.notify.mock.calls.map(([text]) => text)).toEqual(["已保存：辅助", "已保存：看图、后台任务"]);
+    expect(api.notify.mock.calls.map(([text]) => text)).toEqual(["已保存：辅助", "已保存：看图、子 Bot 的模型"]);
   });
 
   it("shows the server's copy again when a save is refused, and still saves later changes", async () => {
@@ -192,7 +192,7 @@ describe("model settings saved in place", () => {
       page.tab.value = "chat";
       await api.view.setTaskModels(["legacy-explicit:worker", "legacy-explicit:chat"]);
       expect(api.bodies.at(-1)?.taskModels).toEqual(["legacy-explicit:worker", "legacy-explicit:chat"]);
-      expect(page.usedFor(page.models.value[1]!)).toBe("后台任务");
+      expect(page.usedFor(page.models.value[1]!)).toBe("子 Bot");
       await api.view.setTaskModels([]);
       expect(api.bodies.at(-1)?.taskModels).toEqual([]);
       expect(api.view.state.draft!.roles.chatModel).toBe("legacy-explicit:chat");
@@ -365,7 +365,7 @@ describe("model settings saved in place", () => {
       await page.removeModel(page.models.value[1]!);
       expect(api.saved().connections[0]!.chatModels.map((model) => model.id)).toEqual(["chat-2"]);
       expect(api.notify.mock.calls.at(-1)).toEqual(["已保存：删除 spare", undefined]);
-      api.refuse("后台任务模型必须选择已启用连接中的聊天模型。");
+      api.refuse("子 Bot 的模型必须选择已启用连接中的聊天模型。");
       expect(await page.removeConnection()).toBe(false);
       expect(page.mobileEditor.value).toBe(false);
       expect(api.view.state.draft!.connections).toHaveLength(1);

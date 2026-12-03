@@ -240,7 +240,7 @@ function statusLabel(task: Task) {
 function title(task: Task) {
   const line = task.instruction.split("\n")[0]?.slice(0, 100) ?? "";
   // Shown as plain text: without the Markdown marks the instruction may carry.
-  return documentPreview(line) || line || "后台任务";
+  return documentPreview(line) || line || "任务";
 }
 
 const selected = computed(() => scoped.value.find((task) => task.id === selectedId.value));

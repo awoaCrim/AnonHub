@@ -349,7 +349,7 @@ export function createModelsPage(view: ModelSettingsView, routeState: typeof use
     if (!roles || !selected.value || !model.id) return "";
     const ref = `${selected.value.id}:${model.id}`;
     const names = KIND_ROLES[kind.value].filter((key) => roles[key] === ref).map((key) => ROLE_NAMES[key]);
-    if (kind.value === "chat" && state.draft?.taskModels?.includes(ref)) names.push("后台任务");
+    if (kind.value === "chat" && state.draft?.taskModels?.includes(ref)) names.push("子 Bot");
     return names.join(" · ");
   }
 

@@ -374,7 +374,7 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
   function setTaskModels(next: string[]): Promise<boolean> {
     const before = [...(state.draft?.taskModels ?? [])];
     return commit(
-      "后台任务",
+      "子 Bot 的模型",
       (draft) => {
         draft.taskModels = [...next];
       },

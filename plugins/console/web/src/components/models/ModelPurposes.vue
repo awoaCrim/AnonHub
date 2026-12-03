@@ -55,7 +55,7 @@
             />
           </div>
         </GroupRow>
-        <GroupRow title="后台任务" :icon="ListTodo">
+        <GroupRow title="子 Bot" :icon="ListTodo">
           <div class="picker"><TaskModels /></div>
         </GroupRow>
       </fieldset>
