@@ -99,7 +99,7 @@
                 min="1"
                 step="1"
                 aria-label="上下文窗口"
-                placeholder="默认"
+                :placeholder="String(MODEL_LIMIT_DEFAULT.context)"
                 :value="chat(activeModel)!.limit?.context ?? ''"
                 @change="setLimit('context', ($event.target as HTMLInputElement).value)"
               />token</span
@@ -114,7 +114,7 @@
                 min="1"
                 step="1"
                 aria-label="最大输出"
-                placeholder="默认"
+                :placeholder="String(MODEL_LIMIT_DEFAULT.output)"
                 :value="chat(activeModel)!.limit?.output ?? ''"
                 @change="setLimit('output', ($event.target as HTMLInputElement).value)"
               />token</span
@@ -129,7 +129,7 @@
               :max="item.max"
               :step="'integer' in item ? 1 : 0.05"
               :aria-label="item.title"
-              placeholder="默认"
+              :placeholder="item.unset"
               :value="chat(activeModel)![item.key] ?? ''"
               @change="setSampling(item, $event.target as HTMLInputElement)"
             />

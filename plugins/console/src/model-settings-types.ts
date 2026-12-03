@@ -36,13 +36,13 @@ export interface ModelSettingsModel {
 /** What a chat model without `limit` is taken to have. */
 export const MODEL_LIMIT_DEFAULT = { context: 131072, output: 8192 } as const;
 
-/** The sampling settings with the range each accepts; `integer` ones take whole numbers. */
+/** The sampling settings with the range each accepts and what a service uses when one is not sent; `integer` ones take whole numbers. */
 export const MODEL_SAMPLING = [
-  { key: "temperature", title: "温度", min: 0, max: 2 },
-  { key: "topP", title: "top_p", min: 0, max: 1 },
-  { key: "topK", title: "top_k", min: 1, max: 100000, integer: true },
-  { key: "frequencyPenalty", title: "频率惩罚", min: -2, max: 2 },
-  { key: "presencePenalty", title: "存在惩罚", min: -2, max: 2 },
+  { key: "temperature", title: "温度", min: 0, max: 2, unset: "1" },
+  { key: "topP", title: "top_p", min: 0, max: 1, unset: "1" },
+  { key: "topK", title: "top_k", min: 1, max: 100000, integer: true, unset: "不限" },
+  { key: "frequencyPenalty", title: "频率惩罚", min: -2, max: 2, unset: "0" },
+  { key: "presencePenalty", title: "存在惩罚", min: -2, max: 2, unset: "0" },
 ] as const;
 
 export interface ModelSettingsOptions {
