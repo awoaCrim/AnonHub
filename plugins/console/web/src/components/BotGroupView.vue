@@ -4,7 +4,7 @@
       <Alert v-if="failed" variant="warn" as="p">暂时无法读取群消息，稍后会自动重试。</Alert>
       <LoadingRows v-else-if="!messages" :count="3" label="正在读取群消息" />
       <div v-else-if="!messages.length" class="grid min-h-64 place-items-center text-sm text-muted-foreground">暂无消息</div>
-      <ol v-else class="grid gap-6">
+      <ol v-else class="grid grid-cols-1 gap-6">
         <li v-for="(message, index) in messages" :key="index" class="flex items-start gap-3">
           <span v-if="message.from === 'owner'" class="owner-mark" aria-hidden="true"><UserRound class="size-[18px]" /></span>
           <BotAvatar v-else-if="message.from === 'main'" class="shrink-0 rounded-full" style="--avatar-size: 32px" />
