@@ -160,6 +160,7 @@ export class ChannelRuntime {
       historianModel: options.historianModel ?? options.model,
       modelLimit: options.contextModelLimit,
       resolveModelLimit: options.resolveContextModelLimit,
+      resolveModelOutput: options.resolveModelOutput,
       ...(options.historyProjection === "gemini-native" ? { mergeMessages: mergeAdjacentUserMessages } : {}),
       onDiagnostic: (metadata) => {
         const failed =

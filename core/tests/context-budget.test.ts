@@ -41,24 +41,28 @@ describe("request budget", () => {
     });
   });
   it("derives capacity from the trigger when no model limit is known", () => {
-    // Default trigger 100000: input capacity is ceil(1.25 * trigger), window about 148k (production used 147200).
+    // Default trigger 100000: input capacity is ceil(1.25 * trigger), with room for a thinking model's answer on top.
     const standard = resolveContextBudget({});
-    expect(standard).toMatchObject({ outputTokens: 8192, inputTokens: 125_000 });
+    expect(standard).toMatchObject({ outputTokens: 32768, inputTokens: 125_000 });
     expect(standard.contextWindow).toBe(derivedContextWindow(100_000));
-    expect(standard.contextWindow).toBeGreaterThan(147_000);
-    expect(standard.contextWindow).toBeLessThan(149_000);
+    expect(standard.contextWindow).toBeGreaterThan(175_000);
+    expect(standard.contextWindow).toBeLessThan(176_000);
     expect(standard.contextWindow - standard.outputTokens - standard.marginTokens).toBe(standard.inputTokens);
     expect(resolveContextBudget({ triggerTokens: 100_000 })).toEqual(standard);
     // Minimum trigger 8000: capacity (10000) still clears the trigger, so ordinary summaries fire before emergency.
     const minimum = resolveContextBudget({ triggerTokens: 8000, pageTokenBudget: 128 });
-    expect(minimum).toMatchObject({ outputTokens: 8192, marginTokens: 2022, inputTokens: 10_000, contextWindow: 20_214 });
+    expect(minimum).toMatchObject({ outputTokens: 32768, inputTokens: 10_000 });
+    expect(minimum.contextWindow - minimum.outputTokens - minimum.marginTokens).toBe(10_000);
+    // The model entry's own output comes before the default and before the model's known limit.
+    expect(resolveContextBudget({}, undefined, 16_000)).toMatchObject({ outputTokens: 16_000, inputTokens: 125_000 });
+    expect(resolveContextBudget({}, { context: 200_000, output: 4000 }, 64_000)).toMatchObject({ outputTokens: 64_000, contextWindow: 200_000 });
     for (const trigger of [8000, 8001, 14_000, 50_000, 100_000, 500_000, 1_000_000]) {
       const derived = resolveContextBudget({ triggerTokens: trigger, pageTokenBudget: 128 });
       expect(derived.inputTokens).toBe(Math.ceil(trigger * 1.25));
       expect(derived.inputTokens).toBeGreaterThan(trigger);
       // Minimal: one token less of window would fall short.
       const window = derived.contextWindow - 1;
-      expect(window - 8192 - Math.max(1024, Math.ceil(window * 0.1))).toBeLessThan(derived.inputTokens);
+      expect(window - derived.outputTokens - Math.max(1024, Math.ceil(window * 0.1))).toBeLessThan(derived.inputTokens);
     }
   });
   it.each([{ triggerTokens: Infinity }, { triggerTokens: 1 }, { triggerTokens: 0 }, { triggerTokens: 1.5 }])("rejects an unusable trigger %j", (config) => {

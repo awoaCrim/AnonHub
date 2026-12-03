@@ -9,7 +9,11 @@ import { RUNTIME_ERRORS } from "./errors.js";
 export const CONTEXT_TRIGGER_TOKENS = 100_000;
 
 /** Main request output cap and output reserve; a smaller model output limit still wins. */
-export const OUTPUT_RESERVE_TOKENS = 8192;
+/**
+ * What one answer may write when its model's entry sets nothing. Thinking counts as output, and the models in use think
+ * before they answer: 8192 cut answers off before they were written (preview, 2026-12-03).
+ */
+export const OUTPUT_RESERVE_TOKENS = 32768;
 
 /** Input capacity as a multiple of the trigger when no model limit is known: ordinary summaries fire before emergency. */
 export const DERIVED_INPUT_CAPACITY_FACTOR = 1.25;
@@ -75,17 +79,20 @@ export interface RequestUnit {
   readonly sourceEntryIds: Set<string>;
 }
 
-export function resolveContextBudget(config: ContextBudgetOptions, limit?: { context: number; output: number }): ContextBudget {
+/** `maxOutput` is the model entry's own setting; it comes before the model's known limit and the default. */
+export function resolveContextBudget(config: ContextBudgetOptions, limit?: { context: number; output: number }, maxOutput?: number): ContextBudget {
   if (limit) {
     positiveInteger(limit.context);
     positiveInteger(limit.output);
   }
   // A known model limit is authoritative. Otherwise the only configured length is the trigger,
   // and capacity is derived from it.
-  const contextWindow = limit ? limit.context : derivedContextWindow(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS);
+  if (maxOutput !== undefined) positiveInteger(maxOutput);
+  const wanted = maxOutput ?? limit?.output ?? OUTPUT_RESERVE_TOKENS;
+  const contextWindow = limit ? limit.context : derivedContextWindow(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS, wanted);
   positiveInteger(contextWindow);
-  // The model's configured output is what a request may write (thinking included), up to half its window.
-  const outputTokens = limit ? Math.min(limit.output, Math.floor(contextWindow / 2)) : OUTPUT_RESERVE_TOKENS;
+  // What a request may write (thinking included): up to half a known window; a derived window was sized to hold it.
+  const outputTokens = limit ? Math.min(wanted, Math.floor(contextWindow / 2)) : wanted;
   const marginTokens = Math.max(1024, Math.ceil(contextWindow * 0.1));
   const inputTokens = contextWindow - outputTokens - marginTokens;
   positiveInteger(inputTokens);
@@ -120,11 +127,11 @@ export function resolveContextBudget(config: ContextBudgetOptions, limit?: { con
  * `ceil(1.25 * trigger)`. Both closed-form bounds below are lower bounds of the answer (the margin
  * is at least 1024 and at least 10% of the window), so the final loop only closes a rounding gap.
  */
-export function derivedContextWindow(triggerTokens: number): number {
+export function derivedContextWindow(triggerTokens: number, outputTokens = OUTPUT_RESERVE_TOKENS): number {
   positiveInteger(triggerTokens);
   const input = Math.ceil(triggerTokens * DERIVED_INPUT_CAPACITY_FACTOR);
-  let window = Math.max(input + OUTPUT_RESERVE_TOKENS + 1024, Math.ceil((input + OUTPUT_RESERVE_TOKENS) / 0.9));
-  while (window - OUTPUT_RESERVE_TOKENS - windowMargin(window) < input) window += 1;
+  let window = Math.max(input + outputTokens + 1024, Math.ceil((input + outputTokens) / 0.9));
+  while (window - outputTokens - windowMargin(window) < input) window += 1;
   return window;
 }
 

@@ -90,49 +90,21 @@
           </GroupRow>
         </SettingsGroup>
         <SettingsGroup title="参数">
-          <GroupRow title="上下文窗口" :detail="MODEL_LIMIT_MEANING.context">
-            <span class="unit-field"
+          <GroupRow v-for="item in MODEL_PARAMETERS" :key="item.key" :title="item.title" :detail="item.meaning">
+            <span class="unit-field" :class="{ unit: 'unit' in item }"
               ><Input
                 class="field-input mono-input"
                 type="number"
-                inputmode="numeric"
-                min="1"
-                step="1"
-                aria-label="上下文窗口"
-                :placeholder="String(MODEL_LIMIT_DEFAULT.context)"
-                :value="chat(activeModel)!.limit?.context ?? ''"
-                @change="setLimit('context', ($event.target as HTMLInputElement).value)"
-              />token</span
+                :inputmode="'integer' in item ? 'numeric' : 'decimal'"
+                :min="item.min"
+                :max="item.max"
+                :step="'integer' in item ? 1 : 0.05"
+                :aria-label="item.title"
+                :placeholder="item.unset"
+                :value="chat(activeModel)![item.key] ?? ''"
+                @change="setParameter(item, $event.target as HTMLInputElement)"
+              /><template v-if="'unit' in item">{{ item.unit }}</template></span
             >
-          </GroupRow>
-          <GroupRow title="最大输出" :detail="MODEL_LIMIT_MEANING.output">
-            <span class="unit-field"
-              ><Input
-                class="field-input mono-input"
-                type="number"
-                inputmode="numeric"
-                min="1"
-                step="1"
-                aria-label="最大输出"
-                :placeholder="String(MODEL_LIMIT_DEFAULT.output)"
-                :value="chat(activeModel)!.limit?.output ?? ''"
-                @change="setLimit('output', ($event.target as HTMLInputElement).value)"
-              />token</span
-            >
-          </GroupRow>
-          <GroupRow v-for="item in MODEL_SAMPLING" :key="item.key" :title="item.title" :detail="item.meaning">
-            <Input
-              class="picker field-input mono-input param-input"
-              type="number"
-              inputmode="decimal"
-              :min="item.min"
-              :max="item.max"
-              :step="'integer' in item ? 1 : 0.05"
-              :aria-label="item.title"
-              :placeholder="item.unset"
-              :value="chat(activeModel)![item.key] ?? ''"
-              @change="setSampling(item, $event.target as HTMLInputElement)"
-            />
           </GroupRow>
         </SettingsGroup>
         <p v-if="paramProblem" class="problem" role="alert">{{ paramProblem }}</p>
@@ -159,14 +131,7 @@
 import { Bulb as Brain, Add as Plus, Tuning as SlidersHorizontal, Tag, Trash2, Gear as Wrench } from "reicon-vue";
 import { computed, inject, ref, watch } from "vue";
 
-import {
-  MODEL_LIMIT_DEFAULT,
-  MODEL_LIMIT_MEANING,
-  MODEL_SAMPLING,
-  type ModelSettingsConnection,
-  type ModelSettingsImageModel,
-  type ModelSettingsModel,
-} from "../../../../src/model-settings-types";
+import { MODEL_PARAMETERS, type ModelSettingsConnection, type ModelSettingsImageModel, type ModelSettingsModel } from "../../../../src/model-settings-types";
 import { confirmDialog } from "../../lib/dialog";
 import { modelThinkingHint, modelThinkingLevels, modelThinkingOptions, selectModelThinkingLevel } from "../../lib/model-thinking";
 import { servesImages } from "../../state/model-settings-state";
@@ -271,29 +236,7 @@ function setLevel(level: NonNullable<ModelSettingsModel["thinkingLevel"]>, text:
 // ---------- 参数 ----------
 const paramProblem = ref("");
 watch(selectedModelKey, () => (paramProblem.value = ""));
-/** One side of the window and output pair; the other takes its default, and clearing both drops the pair. */
-function setLimit(side: "context" | "output", text: string) {
-  const model = chat(activeModel.value);
-  if (!model) return;
-  const value = text.trim() ? Number(text) : undefined;
-  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
-    paramProblem.value = "填一个正整数。";
-    return;
-  }
-  const other = side === "context" ? "output" : "context";
-  const next = value === undefined && !model.limit ? undefined : { ...MODEL_LIMIT_DEFAULT, ...model.limit, [side]: value ?? MODEL_LIMIT_DEFAULT[side] };
-  const cleared = value === undefined && model.limit?.[other] === MODEL_LIMIT_DEFAULT[other];
-  if (next && !cleared && next.output > next.context / 2) {
-    paramProblem.value = "最大输出不能超过上下文窗口的一半。";
-    return;
-  }
-  paramProblem.value = "";
-  void changeModel(model, side === "context" ? "上下文窗口" : "最大输出", (target) => {
-    if (next && !cleared) target.limit = next;
-    else delete target.limit;
-  });
-}
-function setSampling(item: (typeof MODEL_SAMPLING)[number], input: HTMLInputElement) {
+function setParameter(item: (typeof MODEL_PARAMETERS)[number], input: HTMLInputElement) {
   const model = chat(activeModel.value);
   if (!model) return;
   const value = input.value.trim() ? Number(input.value) : undefined;
@@ -370,12 +313,15 @@ async function remove() {
   font-size: 14px;
 }
 .unit-field .field-input {
+  width: 200px;
+}
+.unit-field.unit .field-input {
   width: 152px;
 }
 /* Phones: the meaning beside it keeps most of the row. */
 @media (max-width: 640px) {
-  .param-input,
-  .unit-field .field-input {
+  .unit-field .field-input,
+  .unit-field.unit .field-input {
     width: 96px;
   }
 }

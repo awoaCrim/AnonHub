@@ -167,7 +167,7 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
     if (magicContext) {
       expect(prompt).toContain("EARLIER_CONTEXT_SUMMARY");
       expect(prompt).not.toContain("COVERED_RAW_HISTORY");
-      expect(requests[0]!.maxOutputTokens).toBe(8192);
+      expect(requests[0]!.maxOutputTokens).toBe(32768);
     }
     expect(store.finish).toHaveBeenCalledWith(row.id, due, "completed", undefined, false, undefined);
     expect(sendMessage).not.toHaveBeenCalled();

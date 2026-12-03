@@ -47,6 +47,7 @@ async function fixture() {
     {
       revision: 1,
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel: () => ({ model: {} as never, entry: {} }),
     } as never,
     defaultConfig({ basePath: root, logLevel: 0 }),

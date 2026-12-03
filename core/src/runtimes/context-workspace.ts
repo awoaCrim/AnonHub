@@ -63,6 +63,8 @@ export interface ContextWorkspaceOptions {
   readonly historianModel?: LanguageModel;
   readonly modelLimit?: { context: number; output: number };
   readonly resolveModelLimit?: (model: LanguageModel) => { context: number; output: number } | undefined;
+  /** The most one answer of a model may write, as its entry sets it. */
+  readonly resolveModelOutput?: (model: LanguageModel) => number | undefined;
   readonly mergeMessages?: (messages: readonly ModelMessage[]) => ModelMessage[];
   readonly onDiagnostic?: (metadata: Record<string, number | string>) => void;
   /** Recheck deferred maintenance only; must never start a main-model turn. */
@@ -898,6 +900,8 @@ export class ContextWorkspace {
   }
   private historianOutputLimit(): number | undefined {
     const model = this.options.historianModel!;
+    const set = this.options.resolveModelOutput?.(model);
+    if (set !== undefined) return set;
     return this.options.resolveModelLimit
       ? this.options.resolveModelLimit(model)?.output
       : modelIdentity(model) === modelIdentity(this.options.model)
@@ -918,6 +922,7 @@ export class ContextWorkspace {
         historyBudgetPercentage: 100,
       },
       limit,
+      this.options.resolveModelOutput?.(model),
     );
     return { ...capacity, historyTokens: capacity.inputTokens };
   }

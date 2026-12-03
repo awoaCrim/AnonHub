@@ -480,7 +480,7 @@ describe("asynchronous Magic workspace", () => {
   ])("derives capacity from the trigger (%s) when the model has no known limit", async (trigger, inputBudget) => {
     const f = await fixture([], { modelLimit: undefined, config: trigger === undefined ? {} : { triggerTokens: trigger } });
     await f.workspace.guard(context(f));
-    expect(f.workspace.status()).toMatchObject({ inputBudget, outputReserveTokens: 8192 });
+    expect(f.workspace.status()).toMatchObject({ inputBudget, outputReserveTokens: 32768 });
     expect(f.workspace.status().inputBudget).toBeGreaterThan(trigger ?? 100_000);
   });
   it("ignores a retired contextWindow left in an old config", async () => {
@@ -707,7 +707,7 @@ describe("real Agent provider boundary", () => {
       if (result.kind === "run") await result.done;
       expect(scripted.calls).toHaveLength(2);
       for (const request of scripted.calls) {
-        expect(request.maxOutputTokens).toBe(8192);
+        expect(request.maxOutputTokens).toBe(32768);
         expect(JSON.stringify(request.prompt)).toContain("CURRENT new request");
         expect(JSON.stringify(request.prompt)).toContain("PLUGIN mandatory");
         const start = request.prompt.findIndex((message) => message.role !== "system");
@@ -1017,7 +1017,7 @@ describe("real Agent provider boundary", () => {
       expect(scripted.calls).toHaveLength(1);
       expect(JSON.stringify(scripted.calls[0]!.prompt)).toContain("已确认目标和约束");
       expect(JSON.stringify(scripted.calls[0]!.prompt)).not.toContain("archived raw goal");
-      expect(scripted.calls[0]!.maxOutputTokens).toBe(8192);
+      expect(scripted.calls[0]!.maxOutputTokens).toBe(32768);
     } finally {
       await runtime.stop();
     }

@@ -51,6 +51,8 @@ export interface ChannelRuntimeOptions {
   readonly model: LanguageModel;
   readonly contextModelLimit?: { context: number; output: number };
   readonly resolveContextModelLimit?: (model: LanguageModel) => { context: number; output: number } | undefined;
+  /** The most one answer of a model may write, as its entry sets it. */
+  readonly resolveModelOutput?: (model: LanguageModel) => number | undefined;
   /** Provider-scoped request history projection; omitted models use the compatibility default. */
   readonly historyProjection?: HistoryProjectionMode;
   /** Directly projects current-turn persisted images when config and the primary model allow it. */

@@ -23,8 +23,8 @@ export interface ModelSettingsModel {
   reasoning?: boolean;
   thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   thinkingLevelMap?: Partial<Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max", string | null>>;
-  /** The model's window and the most it may write in one answer, in tokens; absent: the defaults (`MODEL_LIMIT_DEFAULT`). */
-  limit?: { context: number; output: number };
+  /** The most one answer may write, in tokens, thinking included. */
+  maxOutputTokens?: number;
   /** Sampling settings sent with every request; absent ones are the provider's own. */
   temperature?: number;
   topP?: number;
@@ -33,17 +33,21 @@ export interface ModelSettingsModel {
   presencePenalty?: number;
 }
 
-/** What a chat model without `limit` is taken to have. */
-export const MODEL_LIMIT_DEFAULT = { context: 131072, output: 8192 } as const;
-
-/** What each side of `limit` means, for someone who never set one (user, 2026-12-03). */
-export const MODEL_LIMIT_MEANING = {
-  context: "模型一次能读的总量，快满时较早的对话会被整理成摘要",
-  output: "一次回答最多写多少，思考也算在内",
-} as const;
-
-/** The sampling settings with the range each accepts, what a service uses when one is not sent and what each does; `integer` ones take whole numbers. */
-export const MODEL_SAMPLING = [
+/**
+ * The settings sent with a chat model's requests: the range each accepts, what applies when it is not set (shown in
+ * its empty field) and what it does, for someone who never set one. `integer` ones take whole numbers.
+ */
+export const MODEL_PARAMETERS = [
+  {
+    key: "maxOutputTokens",
+    title: "最大输出",
+    min: 1,
+    max: 1000000,
+    integer: true,
+    unit: "token",
+    unset: "32768",
+    meaning: "一次回答最多写多少，思考也算在内",
+  },
   { key: "temperature", title: "温度", min: 0, max: 2, unset: "1", meaning: "越高回答越随意，越低越稳定" },
   { key: "topP", title: "top_p", min: 0, max: 1, unset: "1", meaning: "只在概率最高的一部分词里选，越小越保守；和温度调一个就够" },
   { key: "topK", title: "top_k", min: 1, max: 100000, integer: true, unset: "不限", meaning: "每一步只在概率最高的这么多个词里选" },

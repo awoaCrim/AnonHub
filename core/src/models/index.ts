@@ -9,7 +9,7 @@ import type { EmbeddingModel, EmbeddingModelMiddleware, LanguageModel, LanguageM
 import { deriveChannelKey } from "../channels/context.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { ChatModelConfig, ChatModelModality, EmbeddingModelConfig, ModelServiceConfig } from "./config.js";
-import { createEmptyModelsConfig, loadModelsConfig, SAMPLING_SETTINGS } from "./config.js";
+import { createEmptyModelsConfig, loadModelsConfig, CALL_SETTINGS } from "./config.js";
 import { MODEL_ERRORS } from "./errors.js";
 import type { ImageModelAdapter, ImageModelConfig, ImageModelRef } from "./images.js";
 
@@ -219,15 +219,15 @@ export class ModelService {
     if (options?.thinkingLevel !== undefined) entry.thinkingLevel = options.thinkingLevel;
     // A per-resolution override must not mutate the registry or another use of the same model.
     const source = provider.chat!(record.modelId, cloneChatModelConfig(entry));
-    const sampling = Object.fromEntries(SAMPLING_SETTINGS.flatMap((key) => (typeof entry[key] === "number" ? [[key, entry[key]]] : [])));
+    const settings = Object.fromEntries(CALL_SETTINGS.flatMap((key) => (typeof entry[key] === "number" ? [[key, entry[key]]] : [])));
     const model = isModelObject(source)
       ? [...this.middlewares].reduce(
           (current, middleware) => wrapLanguageModel({ model: current, middleware, providerId: record.providerId, modelId: record.modelId }),
           wrapLanguageModel({
             model: source as LanguageModelV3,
             middleware: [
-              // The entry's own sampling settings; a request that sets one itself keeps its value.
-              ...(Object.keys(sampling).length ? [defaultSettingsMiddleware({ settings: sampling })] : []),
+              // The entry's own call settings; a request that sets one itself keeps its value.
+              ...(Object.keys(settings).length ? [defaultSettingsMiddleware({ settings })] : []),
               modelRequestContextMiddleware(context ? { sessionId: deriveChannelKey(context) } : {}),
               createLanguageUsageMiddleware((usage) => {
                 this.host.emit("yesimbot/model-usage", {
@@ -276,6 +276,12 @@ export class ModelService {
     const id = typeof model === "string" ? model : formatModelId(model.provider, model.modelId);
     const limit = this.chatModels.get(id)?.config.limit;
     return limit ? { ...limit } : undefined;
+  }
+
+  /** The most one answer of this model may write, when its entry says so. */
+  public outputLimit(model: LanguageModel): number | undefined {
+    const id = typeof model === "string" ? model : formatModelId(model.provider, model.modelId);
+    return this.chatModels.get(id)?.config.maxOutputTokens;
   }
 
   public resolveAuxiliaryModel(purpose: AuxiliaryPurpose, context?: ChannelContext): AuxiliaryModelRef {

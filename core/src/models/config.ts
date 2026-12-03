@@ -22,6 +22,8 @@ export interface ChatModelConfig {
   thinkingLevel?: ThinkingLevel;
   thinkingLevelMap?: ThinkingLevelMap;
   limit?: { context: number; output: number };
+  /** The most one answer may write, thinking included; absent: `DEFAULT_OUTPUT_TOKENS` in a conversation, the provider's own elsewhere. */
+  maxOutputTokens?: number;
   /** Sampling settings sent with every request to this model; absent ones are the provider's own. */
   temperature?: number;
   topP?: number;
@@ -32,8 +34,8 @@ export interface ChatModelConfig {
   variants?: Record<string, unknown>;
 }
 
-/** The sampling settings of a chat model entry, as the AI SDK names them. */
-export const SAMPLING_SETTINGS = ["temperature", "topP", "topK", "frequencyPenalty", "presencePenalty"] as const;
+/** The call settings of a chat model entry, as the AI SDK names them. */
+export const CALL_SETTINGS = ["maxOutputTokens", "temperature", "topP", "topK", "frequencyPenalty", "presencePenalty"] as const;
 
 export interface EmbeddingModelConfig {
   id: string;

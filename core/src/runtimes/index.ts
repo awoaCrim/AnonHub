@@ -204,6 +204,7 @@ export class Runtimes {
         model: chat.model,
         contextModelLimit: chat.entry.limit,
         resolveContextModelLimit: (model) => this.model.contextLimit(model),
+        resolveModelOutput: (model) => this.model.outputLimit(model),
         historyProjection: chat.capabilities?.historyProjection ?? "default",
         directImageInput: this.config.imageInput && resolvePrimaryImageInput(chat),
         toolChoice,

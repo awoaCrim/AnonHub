@@ -1476,6 +1476,7 @@ describe("Runtimes identity", () => {
     const model = {
       revision: 1,
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel,
       resolveAuxiliaryModel: vi.fn((purpose: string, context?: ChannelContext) => ({ ...resolveChatModel("test:aux", context), route: "auxiliary", purpose })),
     };
@@ -1515,6 +1516,7 @@ describe("Runtimes identity", () => {
     const model = {
       revision: 1,
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel: vi.fn((id: string) => ({ fullId: id, providerId: "test", modelId: "main", model: {}, entry: { id: "main" } })),
       resolveAuxiliaryModel: vi.fn(() => {
         throw new Error("auxiliary model unavailable");
@@ -1558,6 +1560,7 @@ describe("Runtimes identity", () => {
     const channels = new Channels({ basePath: root });
     const model = {
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
       resolveAuxiliaryModel: vi.fn(() => {
         throw new Error("auxiliary unavailable");
@@ -1594,6 +1597,7 @@ describe("Runtimes identity", () => {
     const channels = new Channels({ basePath: root });
     const model = {
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
       resolveAuxiliaryModel: vi.fn(() => {
         throw new Error("auxiliary unavailable");
@@ -1659,6 +1663,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -1685,6 +1690,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -1732,6 +1738,7 @@ describe("Runtimes identity", () => {
     const channels = new Channels({ basePath: root });
     const model = {
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
       resolveAuxiliaryModel: vi.fn(() => {
         throw new Error("auxiliary unavailable");
@@ -1795,6 +1802,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -1828,6 +1836,7 @@ describe("Runtimes identity", () => {
       const model = {
         revision: 0,
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -1880,6 +1889,7 @@ describe("Runtimes identity", () => {
       const model = {
         revision: 1,
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -1910,6 +1920,7 @@ describe("Runtimes identity", () => {
       const model = {
         revision: 1,
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -1945,6 +1956,7 @@ describe("Runtimes identity", () => {
     const channels = new Channels({ basePath: root, videoInput: enabled });
     const model = {
       contextLimit: () => undefined,
+      outputLimit: () => undefined,
       resolveChatModel: vi.fn((id: string) => ({
         fullId: id,
         model: {} as never,
@@ -1991,6 +2003,7 @@ describe("Runtimes identity", () => {
       agents.use({ setup });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({
           model: {} as never,
           entry: { modalities: { input: ["image"] } },
@@ -2115,6 +2128,7 @@ describe("Runtimes identity", () => {
       };
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn((fullId: string) => (fullId === "vision:model" ? vision : chat)),
       };
       const runtimes = new Runtimes(ctx, channels, model as never, { ...config, basePath: root, visionModel: "vision:model", imageInput: true }, new Agents());
@@ -2160,6 +2174,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn((fullId: string) => ({
           fullId,
           providerId: fullId.split(":", 1)[0],
@@ -2192,6 +2207,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -2220,6 +2236,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -2245,6 +2262,7 @@ describe("Runtimes identity", () => {
       const channels = new Channels({ basePath: root });
       const model = {
         contextLimit: () => undefined,
+        outputLimit: () => undefined,
         resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
         resolveAuxiliaryModel: vi.fn(() => {
           throw new Error("auxiliary unavailable");
@@ -2275,6 +2293,7 @@ async function protocolRuntime(overrides: Record<string, unknown>) {
   const channels = new Channels({ basePath: root });
   const model = {
     contextLimit: () => undefined,
+    outputLimit: () => undefined,
     resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {}, ...overrides })),
     resolveAuxiliaryModel: vi.fn(() => {
       throw new Error("auxiliary unavailable");
