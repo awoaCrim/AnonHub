@@ -34,6 +34,8 @@ export interface TaskAgent {
   readonly updatedAt: number;
   /** A 普通 bot's character ID (`CharacterBots`); absent on a 子 bot. */
   readonly character?: string;
+  /** The model its work runs on, one of the instance's bot models; absent, or no longer one of them: the first of those. */
+  readonly model?: string;
 }
 
 /**
@@ -70,6 +72,7 @@ export interface TaskAgentChange {
   persona?: string;
   tools?: readonly string[];
   computer?: string | null;
+  model?: string;
 }
 
 /** The instance's 子 bot, in `tasks/agents.json`; small, so it is read once and rewritten whole. */
@@ -89,12 +92,14 @@ export class AgentRegistry {
   save(name: string, change: TaskAgentChange): Promise<TaskAgent> {
     return this.change(name, (current) => {
       const computer = change.computer === undefined ? current?.computer : (change.computer ?? undefined);
+      const model = change.model ?? current?.model;
       return {
         name,
         duty: change.duty ?? current?.duty ?? "",
         persona: change.persona ?? current?.persona ?? "",
         tools: [...new Set(change.tools ?? current?.tools ?? [])],
         ...(computer ? { computer } : {}),
+        ...(model ? { model } : {}),
         sessions: current?.sessions ?? {},
       };
     }) as Promise<TaskAgent>;

@@ -16,7 +16,7 @@ import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, messages: 200 };
+const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, model: 512, messages: 200 };
 
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
 const ALWAYS = ["read", "read_tool_output"];
@@ -33,7 +33,7 @@ const text = (value: unknown, max: number) => typeof value === "string" && value
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
-  const { name, duty, persona, tools, computer, lessons, remove, ...rest } = body;
+  const { name, duty, persona, tools, computer, model, lessons, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
   if (duty !== undefined && (!text(duty, LIMITS.duty) || !(duty as string).trim())) return undefined;
@@ -42,6 +42,7 @@ function parse(body: Record<string, unknown>) {
   if (tools !== undefined && (!Array.isArray(tools) || !tools.length || tools.length > LIMITS.tools || tools.some((tool) => !text(tool, LIMITS.tool) || !tool)))
     return undefined;
   if (computer !== undefined && computer !== null && (!text(computer, 80) || !computer)) return undefined;
+  if (model !== undefined && (!text(model, LIMITS.model) || !model)) return undefined;
   return {
     name: (name as string).trim(),
     remove: remove === true,
@@ -51,6 +52,7 @@ function parse(body: Record<string, unknown>) {
       ...(persona === undefined ? {} : { persona: persona as string }),
       ...(tools === undefined ? {} : { tools: tools as string[] }),
       ...(computer === undefined ? {} : { computer: computer as string | null }),
+      ...(model === undefined ? {} : { model: model as string }),
     },
   };
 }
@@ -87,6 +89,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
   /** A 普通 bot's picture is its card's 参考图. */
   const characterView = async (bot: CharacterBot): Promise<BotView> => {
     const { card } = await readRoleCard(ctx.baseDir, bot.id);
+    const model = (await tasks().bot(bot.name))?.model;
     return {
       name: bot.name,
       character: bot.id,
@@ -94,6 +97,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       duty: bot.about,
       persona: bot.soul,
       tools: [],
+      ...(model ? { model } : {}),
       ...(card.pictures.reference ? { avatar: card.pictures.reference } : {}),
       instructions: await runtime().instructions.read(bot.id),
       lessons: await tasks().memory.read({ name: bot.name, character: bot.id }),
@@ -127,6 +131,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       ])
     ).filter((item) => !!item),
     tools: toolChoices(),
+    models: [...tasks().models()],
     groups: await groups.list(),
     instructions: tasks().characters?.main ? "" : await runtime().instructions.read(),
   });
@@ -168,7 +173,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** `BotFilesRequest`: a 普通 bot's AGENTS.md or MEMORY.md, whole. */
+  /** `BotFilesRequest`: a 普通 bot's AGENTS.md or MEMORY.md, whole, and its default model. */
   ctx.server.post("/yesimbot/api/v1/agents/files", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
     let body: Record<string, unknown>;
@@ -178,14 +183,20 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       body = {};
     }
     if (!authorizeOwner(http, auth, true)) return;
-    const { character, agents, lessons, ...rest } = body ?? {};
+    const { character, agents, lessons, model, ...rest } = body ?? {};
     const known = character === undefined || (await tasks().characters?.list())?.some((bot) => bot.id === character);
     if (
       Object.keys(rest).length ||
       !known ||
-      (agents === undefined && lessons === undefined) ||
+      (agents === undefined && lessons === undefined && model === undefined) ||
       (agents !== undefined && !text(agents, LIMITS.instructions)) ||
-      (lessons !== undefined && (character === undefined || !text(lessons, LIMITS.text)))
+      (lessons !== undefined && (character === undefined || !text(lessons, LIMITS.text))) ||
+      (model !== undefined &&
+        (character === undefined ||
+          !text(model, LIMITS.model) ||
+          !tasks()
+            .models()
+            .includes(model as string)))
     ) {
       http.status = 400;
       http.body = { message: "invalid_agent_request" };
@@ -194,10 +205,12 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     try {
       // MEMORY.md first: writing the main bot's AGENTS.md is what makes its next message read both.
       if (lessons !== undefined) await tasks().memory.write({ name: "", character: character as string }, lessons as string);
-      await runtime().instructions.write(
-        (agents as string | undefined) ?? (await runtime().instructions.read(character as string)),
-        character as string | undefined,
-      );
+      if (model !== undefined) await tasks().setCharacterModel(character as string, model as string);
+      if (agents !== undefined || lessons !== undefined)
+        await runtime().instructions.write(
+          (agents as string | undefined) ?? (await runtime().instructions.read(character as string)),
+          character as string | undefined,
+        );
       signal.emit();
       http.body = { ok: true };
     } catch {

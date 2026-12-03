@@ -417,6 +417,54 @@ it("reads whom a word in a group is for", () => {
   expect(mentioned("查一下", ["运维"])).toEqual([]);
 });
 
+it("has a new bot choose its default model, which its work starts and resumes on", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-bot-model-"));
+  dirs.push(path);
+  let choices = ["p:one", "p:two", "p:three"];
+  const used: (string | undefined)[] = [];
+  let turn = 0;
+  const model = new MockLanguageModelV3({ doStream: async () => report({ status: "succeeded", result: "好了" }, `m${++turn}`) as never });
+  const manager = new Tasks(path, {
+    modelChoices: () => choices,
+    prepare: async (record) => {
+      used.push(record.modelRef);
+      return { config: { model, tools: workerTools } };
+    },
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+  });
+  await manager.start();
+  const tools = manager.plugin(origin).tools as AgentTool[];
+  const configure = tools.find((tool) => tool.name === "task_agent")!;
+  const create = tools.find((tool) => tool.name === "task_create")!;
+  const delegate = async (agent: string, call: string, extra: object = {}) => {
+    const task = (await create.execute({ agent, kind: "content", instruction: "写", timeLimitMinutes: 10, ...extra }, execution(call))) as { id: string };
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    return task.id;
+  };
+  try {
+    const bot = { name: "写作", duty: "写东西", tools: ["bash"] };
+    expect(await configure.execute(bot, execution("a"))).toMatchObject({ error: { code: "task_agent_model_required" } });
+    await expect(manager.saveAgent("写作", { duty: "x", tools: ["bash"], model: "p:gone" })).rejects.toMatchObject({ code: "task_model_not_allowed" });
+    expect(await configure.execute({ ...bot, model: "p:two" }, execution("b"))).toMatchObject({ name: "写作", model: "p:two" });
+    const first = await delegate("写作", "c");
+    await manager.saveAgent("写作", { model: "p:three" });
+    expect(await delegate("写作", "d")).toBe(first);
+    // One task can ask for another; a default no longer offered gives way to the first.
+    await delegate("写作", "e", { model: "p:one" });
+    choices = ["p:one", "p:two"];
+    await manager.saveAgent("别的", { duty: "y", tools: ["bash"], model: "p:two" });
+    choices = ["p:one"];
+    await delegate("别的", "f");
+    expect(used).toEqual(["p:two", "p:three", "p:one", "p:one"]);
+    // With one model there is nothing to choose.
+    expect(await manager.saveAgent("第三个", { duty: "z", tools: ["bash"] })).not.toHaveProperty("model");
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("does not resume a schedule's run or a paused task another task took over", async () => {
   const { manager } = await harness([]);
   try {

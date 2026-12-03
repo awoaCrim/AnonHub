@@ -33,6 +33,7 @@
       :bot="target.kind === 'sub' ? targetBot : undefined"
       :names="bots.map((bot) => bot.name)"
       :tools="topic.data?.tools ?? []"
+      :models="topic.data?.models ?? []"
       :computers="computers"
       @close="open = false"
     />

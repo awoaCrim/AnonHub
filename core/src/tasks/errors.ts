@@ -41,6 +41,11 @@ export const TASK_ERRORS = defineErrors({
     user: "新的子 bot 要写明职责和可以用的工具。",
     status: 400,
   },
+  task_agent_model_required: {
+    model: "新建 bot 时要用 model 选它的默认模型，没有保存。",
+    user: "要选择默认模型。",
+    status: 400,
+  },
   task_agent_limit: {
     model: `已经有 ${MAX_AGENTS} 个子 bot，没有再新建。把这件事交给职责最接近的已有子 bot（可以用 task_agent 改写它的职责和工具），先用 task_status 看它们。`,
     user: "子 bot 已经太多了。",
@@ -120,6 +125,7 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_after_invalid,
   TASK_ERRORS.task_agent_unknown,
   TASK_ERRORS.task_agent_config_required,
+  TASK_ERRORS.task_agent_model_required,
   TASK_ERRORS.task_agent_limit,
   TASK_ERRORS.task_agent_name_taken,
   TASK_ERRORS.task_character_unavailable,

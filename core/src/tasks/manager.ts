@@ -15,7 +15,7 @@ import {
   type ToolJournal,
 } from "@yesimbot/agent-runtime";
 import { builtinToolDeclarations } from "@yesimbot/contracts";
-import { AppError, newId, systemClock, toChatText, toToolResult, type Clock } from "@yesimbot/foundation";
+import { AppError, newId, readJson, systemClock, toChatText, toToolResult, withPathLock, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
 import { z } from "zod/v4";
 
@@ -53,7 +53,7 @@ import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
 import { groupBrief, groupLine, LAST_RELAY, mentioned, unheard, type TaskGroups } from "./groups.js";
 import { MAX_RUNNING_TASKS, MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, SCHEDULE_TASK_MINUTES, TASK_MINUTES } from "./limits.js";
-import { selectTaskModel } from "./models.js";
+import { botModel, selectTaskModel } from "./models.js";
 import { workerInputTokenLimit, workerRequestBudget, type WorkerModelLimit } from "./request-budget.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource } from "./source.js";
@@ -192,7 +192,7 @@ export interface WorkerSetup {
 
 export interface TaskHost {
   /** Core-owned ordered choices, never supplied by task tool arguments. Omit for legacy hosts. */
-  modelChoices?(origin: TaskOrigin): readonly string[];
+  modelChoices?(origin?: TaskOrigin): readonly string[];
   /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
   origin?(channel: string): Promise<TaskOrigin | undefined>;
   /** How often bots may wake each other in a group after one word of the account holder. */
@@ -387,7 +387,9 @@ export class Tasks {
     if (continues && continues.depth > MAX_TASK_CONTINUATIONS) throw taskError(TASK_ERRORS.task_continuation_limit);
     const choices = this.host.modelChoices?.(origin);
     if (!choices && options.model !== undefined) throw taskError(TASK_ERRORS.task_model_not_allowed);
-    const modelRef = choices ? selectTaskModel(choices, options.model) : undefined;
+    const modelRef = choices
+      ? selectTaskModel(choices, options.model ?? (options.agent ? botModel(choices, await this.bot(options.agent)) : undefined))
+      : undefined;
     await this.host.validateModel?.({ channel: origin.channel, modelRef }, origin);
     const source = captureTaskSource(origin.scope, context);
     const result = await this.store.create({
@@ -459,7 +461,8 @@ export class Tasks {
     const handoffPending = current.status === "waiting" && current.handoff?.state === "pending";
     if (stopped && !handoffPending && !resumable(current)) throw taskError(TASK_ERRORS.task_already_finished);
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
-    await this.host.validateModel?.(current);
+    const modelRef = stopped && !handoffPending ? await this.resumeModel(current) : current.modelRef;
+    await this.host.validateModel?.({ channel: current.channel, modelRef });
     const agent = this.active.get(id);
     const said = voice === "group" ? "群里的新消息" : "用户补充";
     if (!stopped || handoffPending) {
@@ -474,7 +477,7 @@ export class Tasks {
       this.changed();
       return record;
     }
-    return this.resume(current, instruction, { voice });
+    return this.resume(current, instruction, { voice, modelRef });
   }
   /**
    * Runs a stopped task again on its own transcript, whose next input is only the new work; a delegation that resumes a
@@ -483,13 +486,14 @@ export class Tasks {
   private async resume(
     current: TaskRecord,
     instruction: string,
-    delegation: { context?: readonly AgentMessage[]; inherited?: readonly ModelMessage[]; timeLimitMinutes?: number; voice?: Voice; } = {},
+    delegation: { context?: readonly AgentMessage[]; inherited?: readonly ModelMessage[]; timeLimitMinutes?: number; voice?: Voice; modelRef?: string } = {},
   ) {
     const unknown = current.status === "unknown";
     const voice = delegation.voice ?? "main";
     const said = { main: "主对话的新要求", owner: "主人的新要求", group: "群里的新消息" }[voice];
     const queued = await this.store.update(current.id, (row) => {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
+      if (delegation.modelRef) row.modelRef = delegation.modelRef;
       row.instruction += `\n后续：${instruction}`;
       row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${said}：${instruction}`;
       // Work the main bot hands over is between the two: its result goes to the main bot, not to a group.
@@ -645,6 +649,32 @@ export class Tasks {
       if (this.groups === groups) this.groups = undefined;
     };
   }
+  /** The models a bot's work may run on, the default one first. */
+  models(): readonly string[] {
+    return this.host.modelChoices?.() ?? [];
+  }
+  /** What a bot's stopped task runs on when it resumes: the bot's default, else what the task had. */
+  private async resumeModel(task: TaskRecord): Promise<string | undefined> {
+    const choices = this.host.modelChoices?.(await this.host.origin?.(task.channel)) ?? [];
+    return (task.agent && botModel(choices, await this.bot(task.agent))) || task.modelRef;
+  }
+  /** A 普通 bot's default model is kept here, by character; its card and files are the module's. */
+  private get characterModels() {
+    return join(this.directory, "character-models.json");
+  }
+  private async readCharacterModels(): Promise<Record<string, string>> {
+    return (await readJson(this.characterModels, { parse: (value) => value as Record<string, string> })) ?? {};
+  }
+  async setCharacterModel(character: string, model: string): Promise<void> {
+    this.checkModel(model);
+    await withPathLock(`${this.characterModels}#models`, async () =>
+      writeJsonAtomic(this.characterModels, { ...(await this.readCharacterModels()), [character]: model }),
+    );
+    this.changed();
+  }
+  private checkModel(model: string) {
+    if (!this.models().includes(model)) throw taskError(TASK_ERRORS.task_model_not_allowed);
+  }
   /** The module that keeps the characters hands them over; the returned function takes them back. */
   useCharacters(characters: CharacterBots): () => void {
     this.characters = characters;
@@ -668,14 +698,15 @@ export class Tasks {
   /** A bot by name, of either kind; the main bot too, for a schedule or a task that names it. */
   async bot(name: string): Promise<TaskAgent | undefined> {
     const character = (await this.characters?.list())?.find((item) => item.name === name);
-    return character ? characterAgent(character) : this.agents.get(name);
+    return character ? characterAgent(character, (await this.readCharacterModels())[character.id]) : this.agents.get(name);
   }
   /** Whom the main bot can hand work to in a conversation: every bot but itself. */
   async bots(channel: string): Promise<TaskAgent[]> {
     const others = ((await this.characters?.list()) ?? []).filter((item) => item.id !== this.characters?.main);
     if (!others.length) return this.agents.list();
     const rows = await this.store.list(channel);
-    return [...others.map((item) => characterAgent(item, channel, rows)), ...(await this.agents.list())];
+    const models = await this.readCharacterModels();
+    return [...others.map((item) => characterAgent(item, models[item.id], channel, rows)), ...(await this.agents.list())];
   }
   /** Makes a 普通 bot or changes it for the main bot's `task_agent`: `persona` is its SOUL.md, `duty` its AGENTS.md. */
   private async saveCharacter(name: string, change: TaskAgentChange) {
@@ -688,9 +719,12 @@ export class Tasks {
     if (!character) {
       if (await this.agents.get(name)) throw taskError(TASK_ERRORS.task_agent_name_taken);
       if (known.length >= MAX_AGENTS) throw taskError(TASK_ERRORS.task_agent_limit);
+      if (!change.model && this.models().length > 1) throw taskError(TASK_ERRORS.task_agent_model_required);
+      if (change.model) this.checkModel(change.model);
       character = await characters.create(name, change.persona!.trim());
     } else if (change.persona !== undefined) await characters.write(character.id, change.persona.trim());
     if (change.duty !== undefined) await this.host.instructions?.write(change.duty.trim(), character.id);
+    if (change.model) await this.setCharacterModel(character.id, change.model);
     this.changed();
     return { name, type: "bot" };
   }
@@ -701,6 +735,9 @@ export class Tasks {
     const duty = change.duty?.trim();
     if (!current && (!duty || !change.tools?.length)) throw taskError(TASK_ERRORS.task_agent_config_required);
     if (!current && (await this.agents.list()).length >= MAX_AGENTS) throw taskError(TASK_ERRORS.task_agent_limit);
+    // With one model, or the conversation's own, there is nothing to choose: the bot follows it.
+    if (!current && !change.model && this.models().length > 1) throw taskError(TASK_ERRORS.task_agent_model_required);
+    if (change.model) this.checkModel(change.model);
     if (change.computer) {
       const computers = (await this.host.computers?.()) ?? [];
       if (!computers.some((item) => item.id === change.computer)) throw taskError(TASK_ERRORS.task_agent_computer_unknown);
@@ -844,7 +881,7 @@ export class Tasks {
             ? {
                 model: z
                   .enum(models as [string, ...string[]])
-                  .describe("后台任务模型；省略使用列表中的首个模型。")
+                  .describe("这次用的模型；省略用这个 bot 的默认模型。")
                   .optional(),
               }
             : {}),
@@ -872,8 +909,14 @@ export class Tasks {
             session.pauseReason !== "context_budget"
           ) {
             if (!withinBudget(input.timeLimitMinutes, TASK_MINUTES)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
-            await this.host.validateModel?.(session, origin);
-            return this.resume(session, input.instruction, { context: workerTaskContext(context), inherited, timeLimitMinutes: input.timeLimitMinutes });
+            const modelRef = input.model ?? (await this.resumeModel(session));
+            await this.host.validateModel?.({ channel: session.channel, modelRef }, origin);
+            return this.resume(session, input.instruction, {
+              context: workerTaskContext(context),
+              inherited,
+              timeLimitMinutes: input.timeLimitMinutes,
+              modelRef,
+            });
           }
           const created = await this.create(origin, input.kind, input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
             agent: name,
@@ -904,6 +947,14 @@ export class Tasks {
             .describe("人设和语气（SOUL.md）。普通 bot 可以用 # 身份、# 性格、# 说话方式 等小标题分段，身份的第一行会用来介绍它"),
           tools: z.array(z.string().min(1).max(80)).min(1).max(100).optional().describe("可以用的工具名"),
           computer: z.string().min(1).max(80).nullable().optional().describe("用哪台电脑（编号）；null 表示不再用电脑"),
+          ...(models && models.length > 1
+            ? {
+                model: z
+                  .enum(models as [string, ...string[]])
+                  .describe("它做事默认用的模型，新建时必填")
+                  .optional(),
+              }
+            : {}),
           remove: z.literal(true).optional().describe("删除这个子 bot 和它的经验；正在运行的任务不受影响。普通 bot 由主人在网页里删除"),
         }),
         execute: async ({ name, remove, type, ...change }) => {
@@ -1478,6 +1529,7 @@ export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskA
               duty: agent.duty,
               ...(agent.character ? { type: "bot" } : { tools: agent.tools }),
               ...(agent.computer ? { computer: agent.computer } : {}),
+              ...(agent.model ? { model: agent.model } : {}),
               ...(taskId ? { taskId, busy: busy(taskId) } : {}),
             };
           }),
@@ -1509,7 +1561,7 @@ function resumable(task: TaskRecord) {
 }
 
 /** A 普通 bot as tasks take any bot. With a conversation's tasks, its latest one there is its session, as a 子 bot's is. */
-function characterAgent(bot: CharacterBot, channel = "", tasks: readonly TaskRecord[] = []): TaskAgent {
+function characterAgent(bot: CharacterBot, model?: string, channel = "", tasks: readonly TaskRecord[] = []): TaskAgent {
   // Newest first.
   const latest = tasks.find((row) => row.agent === bot.name && row.kind !== "schedule" && !row.group);
   return {
@@ -1521,6 +1573,7 @@ function characterAgent(bot: CharacterBot, channel = "", tasks: readonly TaskRec
     createdAt: 0,
     updatedAt: 0,
     character: bot.id,
+    ...(model ? { model } : {}),
   };
 }
 

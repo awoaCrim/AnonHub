@@ -60,7 +60,15 @@
     </ChatSidebar>
     <!-- After the sidebar: on a phone that is a sheet, and these open over it. -->
     <CharacterEditor :open="editing === 'bot'" :bot="character" :file="file" @close="closeEditor" />
-    <SubBotEditor :open="editing === 'sub'" :bot="subBot" :names="[]" :tools="agents.data?.tools ?? []" :computers="computers" @close="closeEditor" />
+    <SubBotEditor
+      :open="editing === 'sub'"
+      :bot="subBot"
+      :names="[]"
+      :tools="agents.data?.tools ?? []"
+      :models="agents.data?.models ?? []"
+      :computers="computers"
+      @close="closeEditor"
+    />
     <BotGroupEditor
       :open="creatingGroup || editingGroup"
       :group="editingGroup ? group : undefined"

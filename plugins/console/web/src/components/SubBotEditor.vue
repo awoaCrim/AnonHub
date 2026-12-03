@@ -33,6 +33,10 @@
     </template>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
+      <div v-if="models.length > 1" class="field">
+        <span class="field-name">默认模型</span>
+        <PickerMenu field label="默认模型" :model-value="model" :options="modelOptions" @update:model-value="draft.model = $event" />
+      </div>
       <div class="field">
         <span class="field-name">电脑</span>
         <PickerMenu
@@ -79,11 +83,13 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
  * is responsible for, MEMORY.md what its tasks learned, which it rewrites itself. 配置 holds what is no text: the
  * computer and the tools. Nothing is written until 保存; without `bot` it makes a new one.
  */
-const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; computers: DeviceView[]; file?: Tab }>();
+const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: DeviceView[]; file?: Tab }>();
 const emit = defineEmits<{ close: [] }>();
 type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
   task_agent_config_required: "要写明 AGENTS.md，并至少选一个工具。",
+  task_agent_model_required: "要选择默认模型。",
+  task_model_not_allowed: "这个模型已经不能用了，请重新选择。",
   task_agent_name_taken: "已经有这个名字的 Bot。",
   task_agent_limit: "Bot 已经太多了。",
   task_agent_computer_unknown: "这台电脑已经不在了，请重新选择。",
@@ -121,11 +127,26 @@ function dirty(id: Tab): boolean {
   const now = draft.value;
   if (!now) return false;
   if (id === "config")
-    return now.name !== saved.value.name || (now.computer ?? "") !== (saved.value.computer ?? "") || now.tools.join("\n") !== saved.value.tools.join("\n");
+    return (
+      now.name !== saved.value.name ||
+      (now.computer ?? "") !== (saved.value.computer ?? "") ||
+      now.model !== saved.value.model ||
+      now.tools.join("\n") !== saved.value.tools.join("\n")
+    );
   return now[id] !== saved.value[id];
 }
+/** What its work runs on now: its own choice while that is offered, else the first; a new bot has to choose. */
+const model = computed(() => (draft.value?.model && props.models.includes(draft.value.model) ? draft.value.model : props.bot ? (props.models[0] ?? "") : ""));
+const modelOptions = computed((): PickerOption[] => props.models.map((value) => ({ value, label: value })));
 /** A 子 bot without a duty or without tools can do nothing. */
-const valid = computed(() => !!draft.value && !!draft.value.name.trim() && !!draft.value.duty.trim() && draft.value.tools.length > 0);
+const valid = computed(
+  () =>
+    !!draft.value &&
+    !!draft.value.name.trim() &&
+    !!draft.value.duty.trim() &&
+    draft.value.tools.length > 0 &&
+    (!!props.bot || props.models.length < 2 || !!model.value),
+);
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */
 const toolChoices = computed(() => [...new Set([...props.tools, ...(draft.value?.tools ?? [])])]);
 const computerOptions = computed((): PickerOption[] => [
@@ -167,7 +188,7 @@ async function save() {
     name,
     ...(dirty("duty") ? { duty: now.duty } : {}),
     ...(dirty("persona") ? { persona: now.persona } : {}),
-    ...(dirty("config") ? { tools: now.tools, computer: now.computer ?? null } : {}),
+    ...(dirty("config") ? { tools: now.tools, computer: now.computer ?? null, ...(now.model !== saved.value.model ? { model: now.model } : {}) } : {}),
     ...(props.bot && dirty("lessons") ? { lessons: now.lessons } : {}),
   };
   if (!(await send(request))) return;

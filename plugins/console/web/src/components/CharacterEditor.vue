@@ -7,7 +7,7 @@
     :text="{ persona: soul, memory: main ? memory.text : lessons, agents, config: undefined }[tab]"
     :error="error || state.error"
     :busy="busy || state.busy || state.loading"
-    :valid="!!preset || !cardDirty || !!name.trim()"
+    :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
     @close="emit('close')"
     @save="save"
@@ -53,6 +53,10 @@
         <label class="field"
           ><span class="field-name">自称</span><Input v-model="nickname" :maxlength="ROLE_CARD_NAME_MAX" :placeholder="name" :disabled="locked"
         /></label>
+      </div>
+      <div v-if="!main && models.length > 1" class="field">
+        <span class="field-name">默认模型</span>
+        <PickerMenu v-model="model" field label="默认模型" :options="modelOptions" />
       </div>
       <div v-if="card" class="pair">
         <div v-for="item in ROLE_CARD_PICTURES" :key="item.key" class="field">
@@ -123,6 +127,7 @@ const tab = ref<CharacterFile>("persona"),
   agents = ref(""),
   lessons = ref(""),
   preset = ref(""),
+  model = ref(""),
   memory = ref({ dirty: false, text: "" }),
   memoryFile = ref<InstanceType<typeof MemoryFile>>(),
   pictureInput = ref<HTMLInputElement>(),
@@ -139,8 +144,12 @@ const namesDirty = computed(() => name.value !== savedName.value || nickname.val
 const cardDirty = computed(() => soul.value !== savedSoul.value || namesDirty.value);
 const savedAgents = computed(() => (props.create ? "" : props.bot ? (props.bot.instructions ?? "") : (bots.data?.instructions ?? "")));
 const savedLessons = computed(() => props.bot?.lessons ?? "");
+/** The main bot speaks with the conversation's model; another one's work runs on its own choice or the first, and a new one has to choose. */
+const models = computed(() => bots.data?.models ?? []);
+const modelOptions = computed((): PickerOption[] => models.value.map((value) => ({ value, label: value })));
+const savedModel = computed(() => (props.create ? "" : props.bot?.model && models.value.includes(props.bot.model) ? props.bot.model : (models.value[0] ?? "")));
 const tabs = computed(() => {
-  const config = { id: "config" as const, label: "配置", dirty: !!preset.value || namesDirty.value };
+  const config = { id: "config" as const, label: "配置", dirty: !!preset.value || namesDirty.value || model.value !== savedModel.value };
   if (preset.value) return [config];
   return [
     { id: "persona" as const, label: "SOUL.md", note: "人设", dirty: soul.value !== savedSoul.value },
@@ -181,6 +190,7 @@ function reset() {
   resetCard();
   agents.value = savedAgents.value;
   lessons.value = savedLessons.value;
+  model.value = savedModel.value;
   memoryFile.value?.reset();
 }
 /** Opening reads the card afresh; a path that is only known later is read then. */
@@ -206,6 +216,9 @@ watch(savedAgents, (now, before) => {
 });
 watch(savedLessons, (now, before) => {
   if (lessons.value === before) lessons.value = now;
+});
+watch(savedModel, (now, before) => {
+  if (model.value === before) model.value = now;
 });
 
 /** Writes SOUL.md and the names into the card; without one it is made, from the chosen template, and roleplay switched on. */
@@ -251,8 +264,9 @@ async function save() {
       ...(character ? { character } : {}),
       ...(agents.value !== savedAgents.value || (made && agents.value) ? { agents: agents.value } : {}),
       ...(character && lessons.value !== savedLessons.value ? { lessons: lessons.value } : {}),
+      ...(character && model.value !== savedModel.value ? { model: model.value } : {}),
     };
-    if (files.agents !== undefined || files.lessons !== undefined) await api("/yesimbot/api/v1/agents/files", files);
+    if (Object.keys(files).some((key) => key !== "character")) await api("/yesimbot/api/v1/agents/files", files);
     if (main.value && memory.value.dirty && !(await memoryFile.value?.save())) {
       tab.value = "memory";
       return;

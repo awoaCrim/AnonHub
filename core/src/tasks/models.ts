@@ -5,6 +5,11 @@ export function taskModelChoices(configured: readonly string[] | undefined, curr
   return configured?.length ? [...configured] : current ? [current] : [];
 }
 
+/** The model a bot's work starts with: its default while that is one of the choices, else none of its own. */
+export function botModel(choices: readonly string[], bot: { readonly model?: string } | undefined): string | undefined {
+  return bot?.model && choices.includes(bot.model) ? bot.model : undefined;
+}
+
 /** Never substitute another route for a pinned or explicitly requested model. */
 export function selectTaskModel(choices: readonly string[], requested?: string, registered?: readonly string[]): string {
   const selected = requested ?? choices[0];
