@@ -199,6 +199,27 @@ it("opens another session for a 子 bot that is busy or does another kind of wor
   }
 });
 
+it("opens a new session for a bot whose session belongs to an archived conversation", async () => {
+  const { manager, create, configure, settled } = await harness([
+    { status: "succeeded", result: "第一次" },
+    { status: "succeeded", result: "第二次" },
+  ]);
+  try {
+    await configure.execute({ name: "资料", duty: "整理资料", tools: ["bash"] }, execution("0"));
+    const work = { agent: "资料", kind: "content", instruction: "整理", timeLimitMinutes: 10 };
+    const first = (await create.execute(work, execution("a"))) as { id: string };
+    await settled(first.id);
+    const after = { ...origin, session: "next.jsonl" };
+    const next = (manager.plugin(after).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
+    const second = (await next.execute(work, execution("b"))) as { id: string };
+    expect(second.id).not.toBe(first.id);
+    expect(await manager.store.get(second.id)).toMatchObject({ session: "next.jsonl" });
+    await settled(second.id);
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("keeps the instance's 子 bot within the limit", async () => {
   const { manager, configure } = await harness([]);
   try {

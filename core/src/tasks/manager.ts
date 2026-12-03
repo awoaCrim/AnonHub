@@ -761,12 +761,14 @@ export class Tasks {
           if (input.kind === "computer" && !agent.character && !agent.computer) throw taskError(TASK_ERRORS.task_agent_no_computer);
           const context = execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event"));
           const inherited = latest?.turnId === execution.turnId ? latest.messages : undefined;
-          // An idle 子 bot carries on in its session of this conversation; a busy one, or other work now, opens another.
+          // An idle 子 bot carries on in its session of this conversation; a busy one, other work now, or a conversation
+          // archived since opens another.
           const taskId = agent.sessions[origin.channel];
           const session = taskId ? await this.store.get(taskId) : undefined;
           if (
             session &&
             session.channel === origin.channel &&
+            session.session === origin.session &&
             session.kind === input.kind &&
             resumable(session) &&
             session.handoff?.state !== "pending" &&
