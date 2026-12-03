@@ -7,7 +7,6 @@
       <ol v-else class="grid grid-cols-1 gap-6">
         <li v-for="(message, index) in messages" :key="index" class="flex items-start gap-3">
           <span v-if="message.from === 'owner'" class="owner-mark" aria-hidden="true"><UserRound class="size-[18px]" /></span>
-          <BotAvatar v-else-if="message.from === 'main'" class="shrink-0 rounded-full" style="--avatar-size: 32px" />
           <button
             v-else
             type="button"
@@ -20,9 +19,7 @@
           </button>
           <div class="min-w-0 flex-1">
             <p class="flex items-baseline gap-2">
-              <strong class="shrink-0 text-[13px] font-semibold">{{
-                message.from === "owner" ? "我" : message.from === "main" ? botName : message.agent
-              }}</strong>
+              <strong class="shrink-0 text-[13px] font-semibold">{{ message.from === "owner" ? "我" : message.agent }}</strong>
               <span v-if="message.from === 'agent' && bots[message.agent]" class="truncate text-xs text-muted-foreground">{{ bots[message.agent]!.duty }}</span>
               <time class="shrink-0 text-xs text-muted-foreground" :datetime="new Date(message.at).toISOString()">{{ formatTime(message.at) }}</time>
               <span v-if="message.from === 'agent' && message.status && message.status !== 'succeeded'" class="shrink-0 text-xs text-muted-foreground">{{
@@ -30,7 +27,7 @@
               }}</span>
             </p>
             <p class="group-text">
-              <span v-if="message.from !== 'agent'" class="mr-1 font-medium">@{{ message.agent }}</span
+              <span v-if="message.from === 'owner'" class="mr-1 font-medium">@{{ message.agent }}</span
               >{{ message.text }}
             </p>
             <ChatAttachments v-if="message.changes" class="mt-2" :attachments="[changesFile(message.changes)]" @open="viewing = $event" />
@@ -79,7 +76,6 @@ import type { BotGroup, BotGroupMessage, BotGroupMessages, BotGroupSay, BotView 
 import type { ChatAttachment } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
 import { formatTime } from "../lib/format";
-import BotAvatar from "../shell/BotAvatar.vue";
 import AttachmentViewer from "./AttachmentViewer.vue";
 import ChatAttachments from "./ChatAttachments.vue";
 import LoadingRows from "./LoadingRows.vue";
@@ -89,11 +85,11 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
 /**
- * A group of bots: what its members were handed and what they reported, in order. The account holder hands a member
- * work by naming it with `@` (user, 2026-12-03); the bots themselves do not talk here. `revision` changes whenever
- * the bots' work did, and the messages are read again.
+ * A group of bots: what the account holder handed its members here by naming them with `@`, and what they reported, in
+ * order. Work the main bot hands a member is between those two and is not here. `revision` changes whenever the bots'
+ * work did, and the messages are read again.
  */
-const props = defineProps<{ group: BotGroup; botName: string; bots: Record<string, BotView | undefined>; revision: unknown }>();
+const props = defineProps<{ group: BotGroup; bots: Record<string, BotView | undefined>; revision: unknown }>();
 const emit = defineEmits<{ "edit-bot": [name: string] }>();
 const STATUS: Record<string, string> = { failed: "没有完成", waiting: "等你处理", cancelled: "已取消", unknown: "结果未确认" };
 const draft = ref(""),

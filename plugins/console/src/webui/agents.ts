@@ -4,17 +4,18 @@ import { dirname, join, resolve } from "node:path";
 import { readRoleCard, readRoleCardPicture, roleCardPictureType } from "@yesimbot/character-cards";
 import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
-import { contentHash, newId, readJson, toHttp, withPathLock, writeFileAtomic, writeJsonAtomic } from "@yesimbot/foundation";
+import { contentHash, newId, toHttp, writeFileAtomic } from "@yesimbot/foundation";
 import type { ChannelContext, CharacterBot } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
+import { BotGroups, groupFields } from "../bot-groups.js";
 import type { Host } from "../host.js";
 import type { BotGroup, BotGroupMessages, BotsSnapshot, BotView } from "../shared/agents.js";
 import { readRaw } from "./chat-uploads.js";
 import { authorizeOwner } from "./plugins.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, groups: 50, members: 20, messages: 200 };
+const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, messages: 200 };
 
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
 const ALWAYS = ["read", "read_tool_output"];
@@ -51,37 +52,6 @@ function parse(body: Record<string, unknown>) {
       ...(computer === undefined ? {} : { computer: computer as string | null }),
     },
   };
-}
-
-/** A group's title and members when they are of their kind. */
-function groupFields(title: unknown, members: unknown): { title?: string; members?: string[] } | undefined {
-  if (title !== undefined && (!text(title, LIMITS.name) || !(title as string).trim())) return undefined;
-  if (members !== undefined && (!Array.isArray(members) || members.length > LIMITS.members || members.some((name) => !text(name, LIMITS.name) || !name)))
-    return undefined;
-  return {
-    ...(title === undefined ? {} : { title: (title as string).trim() }),
-    ...(members === undefined ? {} : { members: [...new Set(members as string[])] }),
-  };
-}
-
-/** The account holder's groups of 子 bot, in the console's own data: small, read and rewritten whole. */
-class BotGroups {
-  constructor(private readonly path: string) {}
-  async list(): Promise<BotGroup[]> {
-    const rows = (await readJson(this.path, { parse: (value) => value as BotGroup[] })) ?? [];
-    return rows.filter((row) => !!row && typeof row.id === "string" && typeof row.title === "string" && Array.isArray(row.members));
-  }
-  /** Rewrites the groups; `change` returns the new list, or `undefined` to refuse. */
-  change(change: (rows: BotGroup[]) => BotGroup[] | undefined): Promise<boolean> {
-    return withPathLock(`${this.path}#groups`, async () => {
-      const next = change(await this.list());
-      if (next) {
-        await mkdir(dirname(this.path), { recursive: true });
-        await writeJsonAtomic(this.path, next);
-      }
-      return !!next;
-    });
-  }
 }
 
 /**
@@ -147,7 +117,12 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     const picture = await readFile(avatarPath(name)).catch(() => undefined);
     return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(agent) };
   };
-  const groups = new BotGroups(resolve(ctx.baseDir, "data/console-admin/bot-groups.json"));
+  const groups = new BotGroups(
+    resolve(ctx.baseDir, "data/console-admin/bot-groups.json"),
+    ctx.clock,
+    () => signal.emit(),
+    (id) => tasks().groupLog.remove(id),
+  );
   const snapshot = async (): Promise<BotsSnapshot> => ({
     items: (
       await Promise.all([
@@ -246,29 +221,19 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!authorizeOwner(http, auth, true)) return;
     const { action, id, title, members, ...rest } = body ?? {};
     const fields = groupFields(title, members);
-    const known = typeof id === "string" && /^[a-f0-9-]{36}$/.test(id);
-    const valid =
-      !Object.keys(rest).length &&
-      !!fields &&
-      (action === "create" ? id === undefined && !!fields.title && !!fields.members : (action === "update" || action === "remove") && known);
-    let changed = false;
-    const created = newId();
-    if (valid)
-      changed = await groups.change((rows) => {
-        if (action === "create")
-          return rows.length >= LIMITS.groups
-            ? undefined
-            : [...rows, { id: created, title: fields.title!, members: fields.members!, createdAt: ctx.clock.now() }];
-        if (!rows.some((row) => row.id === id)) return undefined;
-        return action === "remove" ? rows.filter((row) => row.id !== id) : rows.map((row) => (row.id === id ? { ...row, ...fields } : row));
-      });
-    if (!changed) {
+    let result: BotGroup | boolean | undefined;
+    if (!Object.keys(rest).length && fields) {
+      if (action === "create" && id === undefined && fields.title && fields.members)
+        result = await groups.create({ title: fields.title, members: fields.members });
+      else if (action === "update" && typeof id === "string") result = await groups.update(id, fields);
+      else if (action === "remove" && typeof id === "string") result = await groups.remove(id);
+    }
+    if (!result) {
       http.status = 400;
       http.body = { message: "invalid_group_request" };
       return;
     }
-    signal.emit();
-    http.body = { ok: true, ...(action === "create" ? { id: created } : {}) };
+    http.body = { ok: true, ...(action === "create" ? { id: (result as BotGroup).id } : {}) };
   });
   /** `BotGroupSay`: the account holder speaks in a group; each member named gets the words as its work (user, 2026-12-03). */
   ctx.server.post("/yesimbot/api/v1/agents/groups/messages", async (http) => {
@@ -298,7 +263,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         return;
       }
       const key = newId();
-      for (const name of word.to) await tasks().assign(name, word.text, origin, `group:${key}:${name}`);
+      for (const name of word.to) await tasks().assign(name, word.text, origin, `group:${key}:${name}`, group!.id);
       http.body = { ok: true };
     } catch (error) {
       const answer = toHttp(error);
@@ -306,12 +271,12 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** A group's messages: what the main bot or the account holder handed its members and what they reported, from Core's log of each. */
+  /** A group's messages: the account holder's words there and what the members answered them with, from Core's log of the group. */
   ctx.server.get("/yesimbot/api/v1/agents/groups/messages", async (http) => {
     if (!authorizeOwner(http, auth)) return;
     try {
       const group = (await groups.list()).find((row) => row.id === http.query.id);
-      const messages = group ? await tasks().exchanges.read(group.members, LIMITS.messages) : undefined;
+      const messages = group ? await tasks().groupLog.read(group.id, LIMITS.messages) : undefined;
       if (!authorizeOwner(http, auth)) return;
       if (!messages) {
         http.status = 404;
@@ -390,6 +355,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     }
   });
   return {
+    groups,
     characterSaved: async (id: string) => {
       await core?.tasks.characterSaved(id);
       signal.emit();

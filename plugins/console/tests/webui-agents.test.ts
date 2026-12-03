@@ -108,8 +108,7 @@ it("refuses malformed requests and anyone but the account holder", async () => {
   expect(await h.tasks.agents.list()).toEqual([]);
 });
 
-// User, 2026-12-02: groups of 子 bot are read only; they show what the main bot handed the members and what came back.
-it("keeps the account holder's groups and reads their members' exchanges", async () => {
+it("keeps the account holder's groups and what was said in each", async () => {
   const h = await fixture();
   const GROUPS = "/yesimbot/api/v1/agents/groups";
   for (const body of [
@@ -124,19 +123,24 @@ it("keeps the account holder's groups and reads their members' exchanges", async
   const [group] = ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { groups: { id: string; title: string; members: string[] }[] }).groups;
   expect(group).toMatchObject({ id: made.id, title: "运维群", members: ["运维", "巡检"], createdAt: 1000 });
   const changes = "执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- writeFile path=nodes.json → 完成";
-  await h.tasks.exchanges.append("运维", { from: "main", text: "切到新节点", taskId: "t1" });
-  await h.tasks.exchanges.append("别的", { from: "main", text: "和这个群无关", taskId: "t2" });
-  await h.tasks.exchanges.append("运维", { from: "agent", text: `已切好\n${changes}`, taskId: "t1", status: "succeeded" });
-  expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject({
+  const say = (id: string, from: "owner" | "agent", text: string) => h.tasks.groupLog.append(id, { agent: "运维", from, text, taskId: "t1" });
+  await say(group!.id, "owner", "切到新节点");
+  await say("another", "owner", "别的群里的话");
+  await say(group!.id, "agent", `已切好\n${changes}`);
+  const said = {
     messages: [
-      { agent: "运维", from: "main", text: "切到新节点" },
-      { agent: "运维", from: "agent", text: "已切好", changes, status: "succeeded" },
+      { agent: "运维", from: "owner", text: "切到新节点" },
+      { agent: "运维", from: "agent", text: "已切好", changes },
     ],
-  });
+  };
+  expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject(said);
   expect(await h.get(`${GROUPS}/messages`, { id: "nope" })).toMatchObject({ status: 404 });
   expect((await h.post({ action: "update", id: group!.id, members: ["巡检"] }, GROUPS)).body).toEqual({ ok: true });
-  expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toEqual({ messages: [] });
+  // What was said stays when a member leaves, and goes with the group.
+  expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject(said);
   expect((await h.post({ action: "remove", id: group!.id }, GROUPS)).body).toEqual({ ok: true });
+  expect(await h.tasks.groupLog.read(group!.id, 10)).toEqual([]);
+  expect(await h.tasks.groupLog.read("another", 10)).toHaveLength(1);
   h.current.session = { role: "member" };
   expect(await h.post({ action: "create", title: "x", members: [] }, GROUPS)).toMatchObject({ status: 403 });
 });
@@ -153,7 +157,7 @@ it("hands a group member the account holder's word when it is named with @", asy
   const { messages } = (await h.get(`${groups}/messages`, { id })).body as { messages: { agent: string; from: string; text: string }[] };
   expect(messages.filter((message) => message.from === "owner")).toMatchObject([{ agent: "运维二组", text: "查一下磁盘" }]);
   const [task] = await h.tasks.store.list("web");
-  expect(task).toMatchObject({ agent: "运维二组", direct: true, kind: "content", instruction: "查一下磁盘" });
+  expect(task).toMatchObject({ agent: "运维二组", group: id, kind: "content", instruction: "查一下磁盘" });
   await h.tasks.stop();
 });
 

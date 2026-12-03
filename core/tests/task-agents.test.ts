@@ -166,17 +166,6 @@ it("resumes an idle 子 bot's session with only the new work, and keeps its less
     expect(requests[1]!.messages).toContain("已激活");
     expect(requests[1]!.messages.match(/激活 agy/g)).toHaveLength(1);
     expect(requests[1]!.messages).toContain("主对话的新要求：它被重置了，再激活一次");
-    // The exchange is logged as it happened: the record of a resumed task holds only its latest result.
-    // A report is logged right after its result shows.
-    await vi.waitFor(async () =>
-      expect(await manager.exchanges.read(["agy 管家", "没有的"], 10)).toMatchObject([
-        { agent: "agy 管家", from: "main", text: "激活 agy", taskId: first.id },
-        { from: "agent", text: "已激活", status: "succeeded" },
-        { from: "main", text: "它被重置了，再激活一次" },
-        { from: "agent", text: "重置后又激活了", status: "succeeded" },
-      ]),
-    );
-    expect(await manager.exchanges.read(["agy 管家"], 1)).toMatchObject([{ text: "重置后又激活了" }]);
     const record = (await manager.store.get(first.id))!;
     expect(record).toMatchObject({ result: "重置后又激活了", timeLimitMinutes: 15, artifacts: ["workspace:///before.png", "workspace:///after.png"] });
     expect(record.followUp).toBeUndefined();
@@ -233,32 +222,59 @@ it("keeps both rewrites when two tasks of one 子 bot change the lessons at once
   expect(await memory.read({ name: "资料" })).toBe("任务一的经验\n\n任务二的经验");
 });
 
-it("takes the account holder's direct word for a bot, and wakes no conversation with its result", async () => {
-  const { manager, requests, configure, notify, settled } = await harness([
+it("answers the account holder's word in the group it was said in, and wakes no conversation with it", async () => {
+  const { manager, requests, configure, create, notify, settled } = await harness([
     { status: "succeeded", result: "磁盘还剩一半" },
     { status: "succeeded", result: "日志清掉了" },
+    { status: "succeeded", result: "另一个群的结果" },
+    { status: "succeeded", result: "给主 bot 的结果" },
+    { status: "succeeded", result: "接手后的结果" },
   ]);
+  const said = async (group: string) => (await manager.groupLog.read(group, 10)).map((message) => [message.agent, message.from, message.text]);
   try {
     await configure.execute({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
-    const first = await manager.assign("运维", "查一下磁盘", origin, "group:1");
-    expect(first).toMatchObject({ agent: "运维", kind: "computer", direct: true });
+    const first = await manager.assign("运维", "查一下磁盘", origin, "group:1", "g1");
+    expect(first).toMatchObject({ agent: "运维", kind: "computer", group: "g1" });
     await settled(first.id);
-    // More for the same bot carries on in its session.
-    const second = await manager.assign("运维", "把旧日志清掉", origin, "group:2");
+    // More for the same bot in the group carries on in its session there.
+    const second = await manager.assign("运维", "把旧日志清掉", origin, "group:2", "g1");
     expect(second.id).toBe(first.id);
     await vi.waitFor(async () => expect((await manager.store.get(first.id))?.result).toBe("日志清掉了"));
     expect(requests[1]!.messages).toContain("主人的新要求：把旧日志清掉");
     expect((await manager.store.get(first.id))?.notification).toBe("skipped");
-    expect(notify).not.toHaveBeenCalled();
+    const whole = [
+      ["运维", "owner", "查一下磁盘"],
+      ["运维", "agent", "磁盘还剩一半"],
+      ["运维", "owner", "把旧日志清掉"],
+      ["运维", "agent", "日志清掉了"],
+    ];
+    await vi.waitFor(async () => expect(await said("g1")).toEqual(whole));
+    expect(await manager.groupLog.read("g1", 1)).toMatchObject([{ text: "日志清掉了", status: "succeeded", taskId: first.id }]);
+
+    // Another group is another session, and shows only what was said in it.
+    const other = await manager.assign("运维", "看看内存", origin, "group:3", "g2");
+    expect(other.id).not.toBe(first.id);
+    await settled(other.id);
     await vi.waitFor(async () =>
-      expect(await manager.exchanges.read(["运维"], 10)).toMatchObject([
-        { from: "owner", text: "查一下磁盘" },
-        { from: "agent", text: "磁盘还剩一半" },
-        { from: "owner", text: "把旧日志清掉" },
-        { from: "agent", text: "日志清掉了" },
+      expect(await said("g2")).toEqual([
+        ["运维", "owner", "看看内存"],
+        ["运维", "agent", "另一个群的结果"],
       ]),
     );
-    await expect(manager.assign("没有的", "x", origin, "group:3")).rejects.toMatchObject({ code: "task_agent_unknown" });
+    expect(notify).not.toHaveBeenCalled();
+
+    // What the main bot hands the bot is between the two: its own session, its result to the main bot, in no group.
+    const main = (await create.execute({ agent: "运维", kind: "computer", instruction: "装个软件", timeLimitMinutes: 10 }, execution("m"))) as { id: string };
+    expect([first.id, other.id]).not.toContain(main.id);
+    await settled(main.id);
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
+    // A group's task the main bot carries on is the main bot's from then on.
+    await manager.update(first.id, "顺便看看负载", origin.channel);
+    await vi.waitFor(async () => expect((await manager.store.get(first.id))?.result).toBe("接手后的结果"));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    expect(await manager.store.get(first.id)).not.toHaveProperty("group");
+    expect(await said("g1")).toEqual(whole);
+    await expect(manager.assign("没有的", "x", origin, "group:4", "g1")).rejects.toMatchObject({ code: "task_agent_unknown" });
   } finally {
     await manager.stop();
   }

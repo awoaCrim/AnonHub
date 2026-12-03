@@ -189,10 +189,11 @@ it("lists what a task changed with its report, leaving out what it only read", a
   expect(result).toBe("清理完毕\n执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- computer_exec command=rm -f /tmp/q.py /tmp/sftp_put.py → 完成");
   // Read for a person, the list is apart from the report, whatever follows it and however long the report is.
   const changes = result.slice("清理完毕\n".length);
-  await manager.exchanges.append("运维", { from: "agent", text: `${result}\n后面的说明`, taskId: task.id, status: "succeeded" });
-  await manager.exchanges.append("运维", { from: "agent", text: `${"长".repeat(5000)}\n${changes}`, taskId: task.id, status: "succeeded" });
-  await manager.exchanges.append("运维", { from: "owner", text: result, taskId: task.id });
-  const [short, long, quoted] = await manager.exchanges.read(["运维"], 10);
+  const said = { agent: "运维", from: "agent", taskId: task.id, status: "succeeded" } as const;
+  await manager.groupLog.append("g", { ...said, text: `${result}\n后面的说明` });
+  await manager.groupLog.append("g", { ...said, text: `${"长".repeat(5000)}\n${changes}` });
+  await manager.groupLog.append("g", { agent: "运维", from: "owner", text: result, taskId: task.id });
+  const [short, long, quoted] = await manager.groupLog.read("g", 10);
   expect(short).toMatchObject({ text: "清理完毕\n后面的说明", changes });
   expect(long).toMatchObject({ text: "长".repeat(4000), changes });
   expect(quoted).toMatchObject({ text: result });

@@ -29,10 +29,10 @@ export interface TaskRecord {
   /** The 职能 it was delegated to (`TaskAgent.name`); absent on schedule runs and on records from before 职能. */
   agent?: string;
   /**
-   * The account holder handed its latest work to the bot directly, in a group of the console: the result is read
-   * there and wakes no conversation.
+   * The console's group the account holder handed its latest work over in: what is said to the bot there goes on in
+   * this task, and the result is read there and wakes no conversation.
    */
-  direct?: true;
+  group?: string;
   instruction: string;
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
@@ -121,7 +121,7 @@ export class TaskStore {
             row.after.some((id) => typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)))
         )
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "after" });
-        if (row.direct !== undefined && row.direct !== true) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "direct" });
+        if (row.group !== undefined && typeof row.group !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "group" });
         if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });
         if (!withinBudget(row.timeLimitMinutes, TASK_MINUTES) || (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt)))

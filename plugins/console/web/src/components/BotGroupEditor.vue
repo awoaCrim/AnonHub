@@ -54,7 +54,7 @@ const title = ref(""),
   members = ref<string[]>([]),
   busy = ref(false),
   error = ref("");
-/** The main bot is in every group. A member whose bot was removed stays listed, so it can be taken out. */
+/** The main bot is in no group. A member whose bot was removed stays listed, so it can be taken out. */
 const choices = computed(() => [...new Set([...props.bots.filter((bot) => !bot.main).map((bot) => bot.name), ...(props.group?.members ?? [])])]);
 watch(
   () => props.open,

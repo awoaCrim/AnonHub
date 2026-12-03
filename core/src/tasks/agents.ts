@@ -176,12 +176,11 @@ export class AgentMemory {
   }
 }
 
-/** One line of the exchange between the main bot and a 子 bot: work handed over, or what came back. */
-export interface AgentExchange {
+/** One line of a group: the account holder's word to a member, or the member's report. */
+export interface GroupMessage {
   readonly at: number;
   readonly agent: string;
-  /** `main`: the main bot (or a schedule) handing work over; `owner`: the account holder, in a group; `agent`: the bot's report. */
-  readonly from: "main" | "owner" | "agent";
+  readonly from: "owner" | "agent";
   readonly text: string;
   /** What the task changed, listed by the runtime beside the bot's own words; read from the end of the logged text. */
   readonly changes?: string;
@@ -191,42 +190,35 @@ export interface AgentExchange {
 }
 
 /** How much of a log's end one read takes. */
-const EXCHANGE_READ_BYTES = 512 * 1024;
+const GROUP_READ_BYTES = 512 * 1024;
 /** A logged text's length without its list of changes; the task record keeps the whole. */
-const EXCHANGE_TEXT_MAX = 4000;
+const GROUP_TEXT_MAX = 4000;
 
 /**
- * What the main bot handed each 子 bot and what it reported, one JSONL file per name beside its lessons (user,
- * 2026-12-02: the console shows their collaboration, read only). A resumed task keeps one record, so the record alone
- * cannot tell the exchanges apart; this log can. Appended only; a read takes its end.
+ * What was said in each group of the console, one JSONL file per group. Work the main bot hands a bot is between the
+ * two and is in no group. A resumed task keeps one record, so the record alone cannot tell what was said when; this log
+ * can. Appended only; a read takes its end.
  */
-export class AgentLog {
+export class GroupLog {
   constructor(
     private readonly directory: string,
     private readonly clock: Clock = systemClock(),
   ) {}
   /** `at` is when it happened, when that is earlier than now (a report is logged just after its result was stored). */
-  async append(agent: string, entry: Pick<AgentExchange, "from" | "text" | "taskId" | "status"> & { at?: number }): Promise<void> {
+  async append(group: string, entry: Pick<GroupMessage, "agent" | "from" | "text" | "taskId" | "status"> & { at?: number }): Promise<void> {
     await mkdir(this.directory, { recursive: true });
     const { text, changes } = entry.from === "agent" ? splitChanges(entry.text) : { text: entry.text };
-    const logged = `${text.slice(0, EXCHANGE_TEXT_MAX)}${changes ? `\n${changes}` : ""}`;
-    const line: AgentExchange = { agent, ...entry, at: entry.at ?? this.clock.now(), text: logged };
-    await appendFile(this.path(agent), `${JSON.stringify(line)}\n`);
+    const logged = `${text.slice(0, GROUP_TEXT_MAX)}${changes ? `\n${changes}` : ""}`;
+    const line: GroupMessage = { ...entry, at: entry.at ?? this.clock.now(), text: logged };
+    await appendFile(this.path(group), `${JSON.stringify(line)}\n`);
   }
-  /** The newest `limit` exchanges of these 子 bot together, oldest first. */
-  async read(agents: readonly string[], limit: number): Promise<AgentExchange[]> {
-    const rows = (await Promise.all([...new Set(agents)].map((agent) => this.tail(agent)))).flat();
-    return rows.sort((left, right) => left.at - right.at).slice(-limit);
-  }
-  async remove(agent: string): Promise<void> {
-    await rm(this.path(agent), { force: true });
-  }
-  private async tail(agent: string): Promise<AgentExchange[]> {
-    const handle = await open(this.path(agent), "r").catch(() => undefined);
+  /** The newest `limit` messages of a group, oldest first. */
+  async read(group: string, limit: number): Promise<GroupMessage[]> {
+    const handle = await open(this.path(group), "r").catch(() => undefined);
     if (!handle) return [];
     try {
       const { size } = await handle.stat();
-      const start = Math.max(0, size - EXCHANGE_READ_BYTES);
+      const start = Math.max(0, size - GROUP_READ_BYTES);
       const buffer = Buffer.alloc(size - start);
       await handle.read(buffer, 0, buffer.length, start);
       // A read from the middle starts inside a line, which is dropped.
@@ -234,21 +226,24 @@ export class AgentLog {
         .toString("utf8")
         .split("\n")
         .slice(start ? 1 : 0);
-      return lines.flatMap((line) => {
+      const rows = lines.flatMap((line) => {
         try {
-          const row = JSON.parse(line) as AgentExchange;
-          return typeof row?.at === "number" && typeof row.text === "string" && row.agent === agent
-            ? [row.from === "agent" ? { ...row, ...splitChanges(row.text) } : row]
-            : [];
+          const row = JSON.parse(line) as GroupMessage;
+          if (typeof row?.at !== "number" || typeof row.text !== "string") return [];
+          return [row.from === "agent" ? { ...row, ...splitChanges(row.text) } : row];
         } catch {
           return [];
         }
       });
+      return rows.sort((left, right) => left.at - right.at).slice(-limit);
     } finally {
       await handle.close();
     }
   }
-  private path(agent: string) {
-    return join(this.directory, `${encodeURIComponent(agent)}.log.jsonl`);
+  async remove(group: string): Promise<void> {
+    await rm(this.path(group), { force: true });
+  }
+  private path(group: string) {
+    return join(this.directory, `${encodeURIComponent(group)}.jsonl`);
   }
 }

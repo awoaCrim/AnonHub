@@ -27,11 +27,11 @@ import { toolOutputBudget } from "../tools/output-budget.js";
 import {
   AGENT_MEMORY_MAX,
   AGENT_PERSONA_MAX,
-  AgentLog,
+  GroupLog,
   AgentMemory,
   AgentRegistry,
   MAX_AGENTS,
-  type AgentExchange,
+  type GroupMessage,
   type CharacterBot,
   type CharacterBots,
   type TaskAgent,
@@ -214,8 +214,8 @@ export class Tasks {
   characters?: CharacterBots;
   /** What each bot learned, shared by its tasks. */
   readonly memory: AgentMemory;
-  /** What each 子 bot was handed and what it reported. */
-  readonly exchanges: AgentLog;
+  /** What was said in each group of the console. */
+  readonly groupLog: GroupLog;
   /** Runs not started yet, oldest first: each starts when a slot is free and the tasks it waits for stopped running. */
   private readonly pending: { id: string; start: () => Promise<void> }[] = [];
   private readonly running = new Set<Promise<void>>();
@@ -252,7 +252,7 @@ export class Tasks {
     this.store = new TaskStore(directory, clock);
     this.agents = new AgentRegistry(join(directory, "agents.json"), clock);
     this.memory = new AgentMemory(join(directory, "agents"), (character) => this.characters?.folder(character) ?? join(directory, "agents"));
-    this.exchanges = new AgentLog(join(directory, "agents"), clock);
+    this.groupLog = new GroupLog(join(directory, "groups"), clock);
   }
   async start() {
     await this.store.load();
@@ -345,7 +345,7 @@ export class Tasks {
       continues?: string;
       timeLimitMinutes?: number;
       after?: readonly string[];
-      direct?: boolean;
+      group?: string;
     } = {},
   ) {
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
@@ -371,7 +371,7 @@ export class Tasks {
       instruction,
       key,
       ...(options.agent ? { agent: options.agent } : {}),
-      ...(options.direct ? { direct: true as const } : {}),
+      ...(options.group ? { group: options.group } : {}),
       ...(source ? { source } : {}),
       ...(modelRef ? { modelRef } : {}),
       ...(continues ? { continues } : {}),
@@ -384,7 +384,7 @@ export class Tasks {
         if (row.status === "waiting" && row.pauseReason === "context_budget") row.continuedBy = result.record.id;
       });
     if (result.created) {
-      await this.exchanged(result.record, options.direct ? "owner" : "main", instruction);
+      await this.tellGroup(result.record, "owner", instruction);
       // A schedule run's context is Core's own (its due event first, which memory reads use for a private chat's user).
       const workerContext = kind === "schedule" ? [...context] : workerTaskContext(context);
       const controller = new AbortController();
@@ -427,6 +427,7 @@ export class Tasks {
    * with everything it did so far (user, 2026-12-01). A schedule's run and a budget-paused task another
    * task took over do not resume.
    */
+  /** `direct`: the account holder's own word, in a group or the task's window, rather than the main bot's. */
   async update(id: string, instruction: string, channel?: string, direct = false) {
     const current = await this.owned(id, channel);
     const stopped = current.status !== "queued" && current.status !== "running";
@@ -442,7 +443,7 @@ export class Tasks {
         if (row.followUp !== undefined || handoffPending) row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}补充：${instruction}`;
       });
       if (agent) agent.send(createUserMessage(`用户对当前任务的补充：${instruction}`), { ifBusy: "join" });
-      await this.exchanged(record, direct ? "owner" : "main", instruction);
+      if (direct) await this.tellGroup(record, "owner", instruction);
       this.changed();
       return record;
     }
@@ -462,13 +463,13 @@ export class Tasks {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       row.instruction += `\n后续：${instruction}`;
       row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${delegation.direct ? "主人" : "主对话"}的新要求：${instruction}`;
-      if (delegation.direct) row.direct = true;
-      else delete row.direct;
+      // Work the main bot hands over is between the two: its result goes to the main bot, not to a group.
+      if (!delegation.direct) delete row.group;
       row.status = "queued";
       row.notification = undefined;
       row.pauseReason = undefined;
     });
-    await this.exchanged(queued, delegation.direct ? "owner" : "main", instruction);
+    if (delegation.direct) await this.tellGroup(queued, "owner", instruction);
     const controller = new AbortController();
     this.controllers.set(current.id, controller);
     this.schedule(current.id, () => this.run(queued, delegation.context ?? [], controller, delegation.inherited));
@@ -673,41 +674,40 @@ export class Tasks {
     return saved;
   }
   /**
-   * The account holder hands a bot work directly (a group of the console, user 2026-12-03): as the main bot's
-   * delegation does, it carries on in the bot's session of the conversation, joins a run under way, or opens a task.
-   * Its result is read in the group and wakes no conversation.
+   * The account holder hands a bot work in a group of the console: it carries on in the bot's session of that group,
+   * joins a run under way there, or opens a task. What the main bot hands the same bot is another session, and so is
+   * every other group. Its result is read in the group and wakes no conversation.
    */
-  async assign(name: string, instruction: string, origin: TaskOrigin, key: string): Promise<TaskRecord> {
+  async assign(name: string, instruction: string, origin: TaskOrigin, key: string, group: string): Promise<TaskRecord> {
     const agent = (await this.bots(origin.channel)).find((item) => item.name === name);
     if (!agent) throw taskError(TASK_ERRORS.task_agent_unknown);
-    const taskId = agent.sessions[origin.channel];
-    const session = taskId ? await this.store.get(taskId) : undefined;
-    if (session && session.channel === origin.channel && session.kind !== "schedule" && !session.continuedBy && session.pauseReason !== "context_budget") {
-      if (session.status === "waiting" && session.handoff?.state === "pending") {
-        await this.resolveHandoff(session.id, session.handoff.id, instruction, origin.channel);
-        const resolved = await this.store.update(session.id, (row) => {
-          row.direct = true;
-        });
-        await this.exchanged(resolved, "owner", instruction);
-        return resolved;
-      }
-      return this.update(session.id, instruction, origin.channel, true);
+    // Newest first; a bot made anew under a removed one's name does not carry on its work.
+    const session = (await this.store.list(origin.channel)).find((row) => row.group === group && row.agent === name && row.createdAt >= agent.createdAt);
+    if (session && !session.continuedBy && session.pauseReason !== "context_budget") {
+      if (session.status !== "waiting" || session.handoff?.state !== "pending") return this.update(session.id, instruction, origin.channel, true);
+      const resolved = await this.resolveHandoff(session.id, session.handoff.id, instruction, origin.channel);
+      await this.tellGroup(resolved, "owner", instruction);
+      return resolved;
     }
-    const created = await this.create(origin, assignedKind(agent), instruction, key, [], { agent: name, direct: true });
-    await this.agents.session(name, origin.channel, created.id);
-    return created;
+    return this.create(origin, assignedKind(agent), instruction, key, [], { agent: name, group });
   }
-  /** Logs one side of a 子 bot's exchange; a task of no 子 bot logs nothing, and a failed write never fails the task. */
-  private async exchanged(record: TaskRecord, from: AgentExchange["from"], text: string) {
-    if (!record.agent) return;
-    await this.exchanges
-      .append(record.agent, { from, text, taskId: record.id, ...(from === "agent" ? { status: record.status, at: record.updatedAt } : {}) })
+  /** Logs one side in the task's group; a task of no group logs nothing, and a failed write never fails the task. */
+  private async tellGroup(record: TaskRecord, from: GroupMessage["from"], text: string) {
+    if (!record.group || !record.agent) return;
+    await this.groupLog
+      .append(record.group, {
+        agent: record.agent,
+        from,
+        text,
+        taskId: record.id,
+        ...(from === "agent" ? { status: record.status, at: record.updatedAt } : {}),
+      })
       .catch((error) => this.host.diagnostic(error));
   }
-  /** Removes a 子 bot with its lessons and its log; its tasks stay, without it. */
+  /** Removes a 子 bot with its lessons; its tasks and what it said in groups stay, without it. */
   async removeAgent(name: string): Promise<boolean> {
     const removed = await this.agents.remove(name);
-    if (removed) await Promise.all([this.memory.remove({ name }), this.exchanges.remove(name)]);
+    if (removed) await this.memory.remove({ name });
     this.changed();
     return removed;
   }
@@ -1267,7 +1267,7 @@ export class Tasks {
             };
           else if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
           // A schedule task's result reaches the main conversation only when it chose so, or needs the user's hand.
-          row.notification = row.direct ? "skipped" : row.kind !== "schedule" || notify || row.handoff?.state === "pending" ? "pending" : "skipped";
+          row.notification = row.group ? "skipped" : row.kind !== "schedule" || notify || row.handoff?.state === "pending" ? "pending" : "skipped";
         }
       });
     } catch (error) {
@@ -1295,7 +1295,7 @@ export class Tasks {
         else if (workerActivity && !this.stopped && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
         // A schedule task that failed before choosing tells nobody; its schedule records the failure.
-        row.notification = row.kind === "schedule" || row.direct ? "skipped" : "pending";
+        row.notification = row.kind === "schedule" || row.group ? "skipped" : "pending";
         delete row.followUp;
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);
@@ -1307,7 +1307,7 @@ export class Tasks {
       this.activities.delete(id);
       // What this run came to, for whoever follows the 子 bot's work; a run cut off by shutdown has nothing to say yet.
       const ended = await this.store.get(id).catch(() => undefined);
-      if (ended?.result && ended.status !== "queued" && ended.status !== "running") await this.exchanged(ended, "agent", ended.result);
+      if (ended?.result && ended.status !== "queued" && ended.status !== "running") await this.tellGroup(ended, "agent", ended.result);
       this.changed();
     }
     await this.notifyPending(id);
@@ -1394,7 +1394,7 @@ function resumable(task: TaskRecord) {
 /** A 普通 bot as tasks take any bot. With a conversation's tasks, its latest one there is its session, as a 子 bot's is. */
 function characterAgent(bot: CharacterBot, channel = "", tasks: readonly TaskRecord[] = []): TaskAgent {
   // Newest first.
-  const latest = tasks.find((row) => row.agent === bot.name && row.kind !== "schedule");
+  const latest = tasks.find((row) => row.agent === bot.name && row.kind !== "schedule" && !row.group);
   return {
     name: bot.name,
     duty: bot.about,

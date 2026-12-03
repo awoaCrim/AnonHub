@@ -171,6 +171,8 @@ interface Task {
   session: string;
   /** The 子 bot it was given to. */
   agent?: string;
+  /** The group it was handed over in. */
+  group?: string;
   handoff?: { id: string; state: "pending" | "resolved" | "cancelled"; instruction: string; deviceId?: string };
   status: Status;
   updatedAt: number;
@@ -181,8 +183,8 @@ interface Task {
   /** A later task carries on this paused task's work; it waits for nothing. */
   continuedBy?: string;
 }
-/** `agents` shows these 子 bot's tasks instead of one conversation's (a group's sidebar). */
-const props = defineProps<{ conversation?: { channel: string; session?: string }; agents?: string[]; avatars?: Record<string, string | undefined> }>();
+/** `group` shows the work handed over in that group instead of one conversation's (a group's sidebar). */
+const props = defineProps<{ conversation?: { channel: string; session?: string }; group?: string; avatars?: Record<string, string | undefined> }>();
 const labels: Record<Status, string> = {
   queued: "等待执行",
   running: "执行中",
@@ -215,8 +217,8 @@ const taskList = ref<HTMLElement>(),
   stepsError = ref("");
 const drafts = reactive<Record<string, string>>({});
 const scoped = computed(() =>
-  props.agents
-    ? items.value.filter((t) => !!t.agent && props.agents!.includes(t.agent))
+  props.group
+    ? items.value.filter((t) => t.group === props.group)
     : props.conversation
       ? items.value.filter((t) => t.channel === props.conversation!.channel && (!props.conversation!.session || t.session === props.conversation!.session))
       : [],

@@ -24,7 +24,7 @@
       </Teleport>
       <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
       <WebChat v-show="!group" :chat="chat" />
-      <BotGroupView v-if="group" :group="group" :bot-name="bot.name" :bots="bots" :revision="agents.data" @edit-bot="editBot" />
+      <BotGroupView v-if="group" :group="group" :bots="bots" :revision="agents.data" @edit-bot="editBot" />
     </div>
     <ChatSidebar
       :group="sidebarGroup"

@@ -3,7 +3,7 @@
   <div v-show="panel === 'schedules'" class="arrive">
     <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :agents="group?.members" :avatars="avatars" />
   </div>
-  <div v-show="panel === 'tasks'" class="arrive"><TaskPanel :conversation="conversation" :agents="group?.members" :avatars="avatars" /></div>
+  <div v-show="panel === 'tasks'" class="arrive"><TaskPanel :conversation="conversation" :group="group?.id" :avatars="avatars" /></div>
   <!-- The computer window has one bar: back, the computer and its tools, settings and close; the screen takes the rest. -->
   <div v-show="panel === 'computer'" class="arrive flex h-full min-h-0 flex-col gap-3">
     <ComputerScreen v-if="computers.length" :active="visible && panel === 'computer'" :computers="computers" :preferred-device-id="preferredDeviceId" embedded>

@@ -36,7 +36,7 @@ export interface BotsSnapshot {
   instructions: string;
 }
 
-/** A group the account holder put bots into: they follow the bots' work there and hand a member work by naming it with `@`. */
+/** A group of bots: the account holder hands a member work there by naming it with `@` and reads its report. */
 export interface BotGroup {
   id: string;
   title: string;
@@ -51,11 +51,11 @@ export type BotGroupRequest =
   | { action: "update"; id: string; title?: string; members?: string[] }
   | { action: "remove"; id: string };
 
-/** One line of a group: the main bot or the account holder handing a member work, or the member's report. */
+/** One line of a group: the account holder's word to a member, or the member's report. */
 export interface BotGroupMessage {
   at: number;
   agent: string;
-  from: "main" | "owner" | "agent";
+  from: "owner" | "agent";
   text: string;
   /** With a report: the commands and file writes the task ran, shown as a file. */
   changes?: string;
