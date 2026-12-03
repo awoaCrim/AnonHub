@@ -11,16 +11,15 @@ export const GROUP_ERRORS = ["group_not_found", "group_limit"] as const;
 
 /** The web chat's groups of bots, as the account holder sees and changes them there. */
 export function createGroupTools(ctx: Host, tool: InstanceToolFactory, groups: BotGroups): AgentTool[] {
-  /** Every bot a group can have: the main bot is in none, and hands its work over directly. */
+  /** Every bot a group can have, the main one too. */
   const bots = async () => {
     const { characters, agents } = ctx.yesimbot.tasks;
-    const others = ((await characters?.list()) ?? []).filter((bot) => bot.id !== characters?.main);
-    return [...others, ...(await agents.list())].map((bot) => bot.name);
+    return [...((await characters?.list()) ?? []), ...(await agents.list())].map((bot) => bot.name);
   };
   return [
     tool(
       "instance_groups",
-      "查看网页对话里由 bot 组成的群聊（不是 QQ、微信的群）：编号、名称和成员。主人在群里用 @ 直接给成员派活，成员在群里回报。你不在群里；你用 task_create 派的活只在你和那个 bot 之间，不会出现在群里。",
+      "查看网页对话里由 bot 组成的群聊（不是 QQ、微信的群）：编号、名称和成员。主人和成员在群里直接说话，用 @ 点名。你也可以是成员，那时你在群里用另一个会话说话，这里看不到群里的内容，群里也看不到这里的。你用 task_create 派的活只在你和那个 bot 之间，不会出现在群里。",
       false,
       {},
       async () => ({ groups: (await groups.list()).map(shown) }),

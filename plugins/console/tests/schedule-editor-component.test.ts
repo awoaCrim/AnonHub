@@ -33,6 +33,7 @@ interface Bindings {
 const groups = [
   { id: "g1", title: "运维群", members: ["运维"] },
   { id: "g2", title: "巡检群", members: ["巡检"] },
+  { id: "g3", title: "大家", members: ["凛", "巡检"] },
 ];
 
 function harness(overrides: Record<string, unknown> = {}) {
@@ -68,7 +69,7 @@ function harness(overrides: Record<string, unknown> = {}) {
         },
         "../lib/api": { api, ApiError },
         "../lib/editor-guard": { trackEditor: () => {} },
-        "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "运维" }], tools: [], groups } }) },
+        "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "凛", main: true }, { name: "运维" }], tools: [], groups } }) },
         "../lib/dialog": { confirmDiscard },
         "./PickerMenu.vue": { default: {} },
       })[name] ?? ui(name),
@@ -190,11 +191,30 @@ it("offers the groups the bot in charge is in, and leaves a group with that bot"
     h.state.form.agent = "巡检";
     await vue.nextTick();
     expect(h.state.form.groupId).toBe("");
-    expect(h.state.groupOptions.value.map((option) => option.value)).toEqual(["", "g2"]);
+    expect(h.state.groupOptions.value.map((option) => option.value)).toEqual(["", "g2", "g3"]);
     h.state.form.agent = "";
     await vue.nextTick();
-    expect(h.state.groupOptions.value).toEqual([]);
+    expect(h.state.groupOptions.value.map((option) => option.value)).toEqual(["", "g3"]);
   } finally {
     h.dispose();
+  }
+});
+
+it("names the main bot on a group's schedule, and nobody on one of the private chat", () => {
+  const toGroup = harness({ platform: "web", type: "direct", agent: null, groupId: null });
+  try {
+    toGroup.state.form.groupId = "g3";
+    expect(toGroup.state.patch()).toMatchObject({ agent: "凛", groupId: "g3" });
+  } finally {
+    toGroup.dispose();
+  }
+  const toChat = harness({ platform: "web", type: "direct", agent: "凛", groupId: "g3", delivery: "silent" });
+  try {
+    expect(toChat.state.form.agent).toBe("");
+    expect(toChat.state.patch()).toEqual({});
+    toChat.state.form.groupId = "";
+    expect(toChat.state.patch()).toMatchObject({ agent: "", groupId: "" });
+  } finally {
+    toChat.dispose();
   }
 });

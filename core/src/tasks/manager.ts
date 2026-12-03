@@ -702,11 +702,18 @@ export class Tasks {
   }
   /** Whom the main bot can hand work to in a conversation: every bot but itself. */
   async bots(channel: string): Promise<TaskAgent[]> {
-    const others = ((await this.characters?.list()) ?? []).filter((item) => item.id !== this.characters?.main);
-    if (!others.length) return this.agents.list();
+    return (await this.everyBot(channel)).filter((bot) => !bot.character || bot.character !== this.characters?.main);
+  }
+  /**
+   * Who can be in a group: the main bot too, as the character it is. It speaks there from a session of its own, like
+   * any member, and not from the conversation the account holder has with it.
+   */
+  private async everyBot(channel: string): Promise<TaskAgent[]> {
+    const characters = (await this.characters?.list()) ?? [];
+    if (!characters.length) return this.agents.list();
     const rows = await this.store.list(channel);
     const models = await this.readCharacterModels();
-    return [...others.map((item) => characterAgent(item, models[item.id], channel, rows)), ...(await this.agents.list())];
+    return [...characters.map((item) => characterAgent(item, models[item.id], channel, rows)), ...(await this.agents.list())];
   }
   /** Makes a 普通 bot or changes it for the main bot's `task_agent`: `persona` is its SOUL.md, `duty` its AGENTS.md. */
   private async saveCharacter(name: string, change: TaskAgentChange) {
@@ -764,10 +771,10 @@ export class Tasks {
     await Promise.all(to.map((name) => this.wake(name, word, origin, `${key}:${name}`, group, { asked: named.length > 0 || members.length === 1 })));
     this.changed();
   }
-  /** A group's members that still are bots work can be handed to. */
+  /** A group's members that still are bots. */
   private async members(group: string, channel: string): Promise<string[]> {
     const members = (await this.groups?.get(group))?.members ?? [];
-    const bots = new Set((await this.bots(channel)).map((bot) => bot.name));
+    const bots = new Set((await this.everyBot(channel)).map((bot) => bot.name));
     return members.filter((name) => bots.has(name));
   }
   /**
@@ -778,7 +785,7 @@ export class Tasks {
    */
   private async wake(name: string, word: GroupMessage, origin: TaskOrigin, key: string, group: string, { asked = false, note = "" } = {}): Promise<void> {
     try {
-      const agent = (await this.bots(origin.channel)).find((item) => item.name === name);
+      const agent = (await this.everyBot(origin.channel)).find((item) => item.name === name);
       if (!agent) throw taskError(TASK_ERRORS.task_agent_unknown);
       // Newest first. A bot made anew under a removed one's name does not carry on its work, and a task of an archived
       // conversation cannot run again. A schedule's run is no session, but one that waits for the account holder is
@@ -1477,7 +1484,7 @@ export class Tasks {
   }
   private async groupBrief(task: TaskRecord, id: string): Promise<string> {
     const group = await this.groups?.get(id);
-    const others = (await this.bots(task.channel)).filter((bot) => bot.name !== task.agent && group?.members.includes(bot.name));
+    const others = (await this.everyBot(task.channel)).filter((bot) => bot.name !== task.agent && group?.members.includes(bot.name));
     return groupBrief(group, others, task.kind === "schedule");
   }
   private async notifyPending(id: string) {

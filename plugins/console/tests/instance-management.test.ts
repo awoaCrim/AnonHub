@@ -614,13 +614,17 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
   expect(made).toEqual({ id: expect.any(String), title: "运维群", members: ["运维", "助手"] });
   expect(await f.call("instance_groups", {}, "main")).toEqual({ groups: [made] });
   expect(f.groupsChanged).toHaveBeenCalledOnce();
-  // The main bot hands its work over directly, so it is no member to add.
-  expect(await write({ action: "update", id: made.id, members: ["运维", "主角", "没有的"] })).toEqual({
+  expect(await write({ action: "update", id: made.id, members: ["运维", "没有的"] })).toEqual({
     error: "group_member_unknown",
-    unknown: ["主角", "没有的"],
-    bots: ["助手", "运维", "巡检"],
+    unknown: ["没有的"],
+    bots: ["主角", "助手", "运维", "巡检"],
   });
-  expect(await write({ action: "update", id: made.id, title: "巡检群" })).toEqual({ ...made, title: "巡检群" });
+  // The main bot can be a member like any other.
+  expect(await write({ action: "update", id: made.id, title: "巡检群", members: ["运维", "主角"] })).toEqual({
+    ...made,
+    title: "巡检群",
+    members: ["运维", "主角"],
+  });
   for (const value of [
     { action: "create", title: "少成员" },
     { action: "create", title: " ", members: [] },

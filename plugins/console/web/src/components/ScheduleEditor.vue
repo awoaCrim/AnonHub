@@ -31,8 +31,8 @@
     <label class="field">做法记录<Textarea v-model="form.notes" maxlength="2000" rows="4" :disabled="busy"></Textarea></label>
     <label v-if="agentOptions.length > 1" class="field">负责的 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
     <label v-if="groupOptions.length > 1" class="field">所属会话<PickerMenu v-model="form.groupId" field :options="groupOptions" :disabled="busy" /></label>
-    <!-- A 子 bot works in the background, so its schedule has no other way to run. -->
-    <label v-if="!form.agent" class="field"
+    <!-- A 子 bot and a group's member work in the background, so their schedule has no other way to run. -->
+    <label v-if="!form.agent && !form.groupId" class="field"
       >{{ form.purpose === "heartbeat" ? "心跳方式" : "发送方式"
       }}<PickerMenu v-model="form.delivery" field :options="form.purpose === 'heartbeat' ? HEARTBEAT_DELIVERY_OPTIONS : DELIVERY_OPTIONS" :disabled="busy"
     /></label>
@@ -80,10 +80,13 @@ const HEARTBEAT_DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
   { value: "channel", label: "显式：在对话里唤醒它" },
 ];
 const agents = useTopic<BotsSnapshot>("agents");
+/** The main bot by name, which a group's schedule names like any member; elsewhere no name means the main bot. */
+const mainName = computed(() => (agents.data?.items ?? []).find((item) => item.main)?.name ?? "");
+const groupOfMain = () => !!props.task.groupId && !!mainName.value && props.task.agent === mainName.value;
 /** The conversation's own bot first; a 子 bot that is gone stays listed as what the schedule is set to. */
 const agentOptions = computed((): PickerOption[] => {
   const names = (agents.data?.items ?? []).filter((item) => !item.main).map((item) => item.name);
-  const current = props.task.agent && !names.includes(props.task.agent) ? [props.task.agent] : [];
+  const current = props.task.agent && !names.includes(props.task.agent) && !groupOfMain() ? [props.task.agent] : [];
   return [{ value: "", label: "主 Bot" }, ...[...names, ...current].map((name) => ({ value: name, label: name }))];
 });
 const two = (value: number) => String(value).padStart(2, "0");
@@ -96,7 +99,7 @@ const form = reactive({
   title: props.task.title,
   prompt: props.task.prompt,
   notes: props.task.notes ?? "",
-  agent: props.task.agent ?? "",
+  agent: groupOfMain() ? "" : (props.task.agent ?? ""),
   groupId: props.task.groupId ?? "",
   delivery: props.task.delivery,
   mode: props.task.kind === "once" ? "once" : daily ? "daily" : "cron",
@@ -104,17 +107,18 @@ const form = reactive({
   at: props.task.at ? new Date(Date.parse(props.task.at) + 8 * 3600_000).toISOString().slice(0, 16) : "",
   cron: props.task.cron ?? "0 9 * * *",
 });
+const inCharge = computed(() => form.agent || mainName.value);
 /** The private chat first, then the groups the bot in charge is in; a heartbeat belongs to the conversation. */
 const groupOptions = computed((): PickerOption[] => {
-  if (props.task.platform !== "web" || !form.agent || form.purpose === "heartbeat") return [];
-  const joined = (agents.data?.groups ?? []).filter((group) => group.members.includes(form.agent) || group.id === props.task.groupId);
+  if (props.task.platform !== "web" || !inCharge.value || form.purpose === "heartbeat") return [];
+  const joined = (agents.data?.groups ?? []).filter((group) => group.members.includes(inCharge.value) || group.id === props.task.groupId);
   return [{ value: "", label: "单聊" }, ...joined.map((group) => ({ value: group.id, label: `# ${group.title}` }))];
 });
 // Another bot may not be in the chosen group. Nothing is dropped before the groups are known.
 watch(
   () => form.agent,
   () => {
-    if (agents.data && !agents.data.groups.some((group) => group.id === form.groupId && group.members.includes(form.agent))) form.groupId = "";
+    if (agents.data && !agents.data.groups.some((group) => group.id === form.groupId && group.members.includes(inCharge.value))) form.groupId = "";
   },
 );
 watch(
@@ -173,9 +177,10 @@ onBeforeUnmount(() => {
 function patch(): Record<string, unknown> {
   const changes: Record<string, unknown> = {};
   for (const key of ["title", "prompt"] as const) if (form[key] !== props.task[key]) changes[key] = form[key];
-  if (form.agent !== (props.task.agent ?? "")) changes.agent = form.agent;
+  const agent = form.groupId ? inCharge.value : form.agent;
+  if (agent !== (props.task.agent ?? "")) changes.agent = agent;
   if (form.groupId !== (props.task.groupId ?? "")) changes.groupId = form.groupId;
-  if (!form.agent && form.delivery !== props.task.delivery) changes.delivery = form.delivery;
+  if (!agent && form.delivery !== props.task.delivery) changes.delivery = form.delivery;
   if (form.purpose !== (props.task.purpose ?? "task")) changes.purpose = form.purpose;
   // Cleared notes are sent as "" (the store drops them).
   if (form.notes.trim() !== (props.task.notes ?? "")) changes.notes = form.notes.trim();

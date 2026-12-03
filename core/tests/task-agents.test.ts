@@ -391,6 +391,36 @@ it("lets the members of a group wake each other with @, each carrying on in its 
   }
 });
 
+it("has the main bot in a group as a member with a session of its own, and still hands it no work", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-group-main-"));
+  dirs.push(path);
+  const systems: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      systems.push(options.prompt.flatMap((message) => (message.role === "system" ? [String(message.content)] : [])).join("\n"));
+      return report({ status: "succeeded", result: "我在", notify: true }, `call-${systems.length}`) as never;
+    },
+  });
+  const notify = vi.fn(async () => "delivered" as const);
+  const manager = new Tasks(path, { prepare: async () => ({ config: { model, tools: workerTools } }), notify, diagnostic: vi.fn(), changed: vi.fn() });
+  await manager.start();
+  try {
+    manager.useCharacters(characters(path, "rin", [{ id: "rin", name: "凛", about: "高中生", soul: "# 身份\n高中生" }]));
+    await manager.saveAgent("运维", { duty: "服务器", tools: ["computer_exec"] });
+    manager.useGroups(groupsOf({ g1: ["凛", "运维"] }));
+    await manager.say("g1", "@凛 在吗", origin, "group:1");
+    await vi.waitFor(async () => expect(await manager.groupLog.read("g1", 10)).toMatchObject([{ from: "owner" }, { agent: "凛", text: "我在" }]));
+    expect(systems).toHaveLength(1);
+    expect(systems[0]).toContain("你是「凛」");
+    expect(systems[0]).toContain("还有这些 bot：运维（服务器）");
+    // The private chat hears nothing of it, and the main bot is nobody to delegate to.
+    expect(notify).not.toHaveBeenCalled();
+    expect((await manager.bots(origin.channel)).map((bot) => bot.name)).toEqual(["运维"]);
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("ends a round of members waking each other at the limit, until the account holder speaks again", async () => {
   const { manager, runs, said, quiet } = await chat((name) => ({ result: name === "运维" ? "@巡检 到你" : "@运维 到你", notify: true }), 3);
   try {
