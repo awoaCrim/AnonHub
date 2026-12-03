@@ -14,6 +14,7 @@ import { MemoryStore } from "../../memorizer/src/store/memory.js";
 import { sqliteMemoryTable } from "../../memorizer/src/store/sqlite.js";
 import { AccountStore } from "../src/accounts.js";
 import { AdminAuth } from "../src/admin-auth.js";
+import { BotGroups } from "../src/bot-groups.js";
 import { ConfigStore } from "../src/config/store.js";
 import { createInstanceTools } from "../src/instance-management.js";
 import { webChatContext } from "../src/webui/chat-bot.js";
@@ -99,7 +100,18 @@ async function fixture() {
   await evidence.append(memory.id, [source]);
   const config = new ConfigStore(ctx, { selfService: true });
   const tools = (role: "main" | "service" = "service", scope = webChatContext, transport = bot, runtime = ctx) =>
-    createInstanceTools(runtime, config, { scope, bot: transport, role, logSecrets: new Set() });
+    createInstanceTools(runtime, config, {
+      scope,
+      bot: transport,
+      role,
+      logSecrets: new Set(),
+      groups: new BotGroups(
+        "/nonexistent/groups.json",
+        { now: () => 0 },
+        () => {},
+        async () => {},
+      ),
+    });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>
     tools(role)
       .find((tool) => tool.name === name)!

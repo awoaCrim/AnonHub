@@ -6,6 +6,7 @@ import { AppError, defineModuleConfig } from "@yesimbot/foundation";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
+import { BotGroups } from "../src/bot-groups.js";
 import { ConfigStore } from "../src/config/store.js";
 import type { InstalledPackage } from "../src/host.js";
 import { createInstanceTools, installInstanceManagement } from "../src/instance-management.js";
@@ -88,8 +89,13 @@ async function fixture() {
   const extensions = { list: vi.fn((): InstalledPackage[] => []), install: vi.fn((name: unknown) => ({ name: String(name) })), remove: vi.fn(async () => {}) };
   Object.assign(ctx, { extensions });
   const logSecrets = new Set<string>();
+  const directory = await mkdtemp(join(tmpdir(), "yib-instance-groups-"));
+  cleanup.push(() => rm(directory, { recursive: true, force: true }));
+  const groupsChanged = vi.fn();
+  const forget = vi.fn(async () => {});
+  const groups = new BotGroups(join(directory, "groups.json"), { now: () => 1000 }, groupsChanged, forget);
   const tools = (role: "main" | "computer" | "content" | "service" = "service") =>
-    createInstanceTools(host, store, { scope: webChatContext, bot, role, logSecrets });
+    createInstanceTools(host, store, { scope: webChatContext, bot, role, logSecrets, groups });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>
     tools(role)
       .find((tool) => tool.name === name)!
@@ -104,6 +110,9 @@ async function fixture() {
     store,
     extensions,
     logSecrets,
+    groups,
+    groupsChanged,
+    forget,
     tools,
     call,
     use,
@@ -115,7 +124,7 @@ async function fixture() {
 
 it("registers the same instance service for every role, with writes for the main agent and a service worker only", async () => {
   const f = await fixture();
-  installInstanceManagement(f.host, f.logSecrets);
+  installInstanceManagement(f.host, f.logSecrets, f.groups);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
   const main = plugin.setup(webChatContext, f.bot, { executionRole: "main" });
   const worker = plugin.setup(webChatContext, f.bot, { executionRole: "service" });
@@ -154,6 +163,7 @@ it("derives the instance from its trusted transport and rejects forged, expired 
       bot: f.bot,
       role: "service",
       logSecrets: other.logSecrets,
+      groups: other.groups,
     }),
   ).toEqual([]);
   expect(
@@ -162,6 +172,7 @@ it("derives the instance from its trusted transport and rejects forged, expired 
       bot: f.bot,
       role: "service",
       logSecrets: f.logSecrets,
+      groups: f.groups,
     }),
   ).toEqual([]);
   expect(
@@ -170,6 +181,7 @@ it("derives the instance from its trusted transport and rejects forged, expired 
       bot: { platform: "web", selfId: "bot" } as never,
       role: "service",
       logSecrets: f.logSecrets,
+      groups: f.groups,
     }),
   ).toEqual([]);
   const retained = f.tools().find((tool) => tool.name === "instance_config_write")!;
@@ -583,4 +595,47 @@ it("lets the main agent see, change and delete schedules across every conversati
   vi.spyOn(f.store, "permitted").mockReturnValue(false);
   expect(await f.call("instance_schedules", {}, "main")).toEqual({ error: "schedules_not_permitted" });
   expect(manager.update).toHaveBeenCalledTimes(2);
+});
+
+it("lets the main agent, and no worker, make, change and remove the web chat's groups of bots", async () => {
+  const f = await fixture();
+  const characters = {
+    main: "c1",
+    list: async () => [
+      { id: "c1", name: "主角" },
+      { id: "c2", name: "助手" },
+    ],
+  };
+  Object.assign(f.core, { tasks: { characters, agents: { list: async () => [{ name: "运维" }, { name: "巡检" }] } } });
+  for (const role of ["computer", "content", "service"] as const) expect(f.tools(role).some((tool) => tool.name.startsWith("instance_group"))).toBe(false);
+  const write = (value: unknown) => f.call("instance_group_write", value, "main");
+
+  const made = (await write({ action: "create", title: " 运维群 ", members: ["运维", "助手", "运维"] })) as { id: string };
+  expect(made).toEqual({ id: expect.any(String), title: "运维群", members: ["运维", "助手"] });
+  expect(await f.call("instance_groups", {}, "main")).toEqual({ groups: [made] });
+  expect(f.groupsChanged).toHaveBeenCalledOnce();
+  // The main bot hands its work over directly, so it is no member to add.
+  expect(await write({ action: "update", id: made.id, members: ["运维", "主角", "没有的"] })).toEqual({
+    error: "group_member_unknown",
+    unknown: ["主角", "没有的"],
+    bots: ["助手", "运维", "巡检"],
+  });
+  expect(await write({ action: "update", id: made.id, title: "巡检群" })).toEqual({ ...made, title: "巡检群" });
+  for (const value of [
+    { action: "create", title: "少成员" },
+    { action: "create", title: " ", members: [] },
+    { action: "remove" },
+    { action: "say", id: made.id },
+  ])
+    expect(await write(value)).toEqual({ error: "invalid_instance_request" });
+  expect(await write({ action: "remove", id: "nope" })).toEqual({ error: "group_not_found" });
+  expect(await write({ action: "remove", id: made.id })).toEqual({ removed: true });
+  expect(await f.groups.list()).toEqual([]);
+  expect(f.forget.mock.calls).toEqual([[made.id]]);
+  expect(f.groupsChanged).toHaveBeenCalledTimes(3);
+  // An expired login stops a change, even through a tool the turn already holds.
+  const held = f.tools("main").find((tool) => tool.name === "instance_group_write")!;
+  f.expire();
+  expect(await held.execute({ action: "create", title: "x", members: [] }, {} as never)).toEqual({ error: "instance_authentication_required" });
+  expect(await f.groups.list()).toEqual([]);
 });

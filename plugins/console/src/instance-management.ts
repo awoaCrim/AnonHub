@@ -5,9 +5,11 @@ import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
 import { toolActors, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
+import type { BotGroups } from "./bot-groups.js";
 import { collectSecretValues, isObject } from "./config/secrets.js";
 import { ConfigError, ConfigStore } from "./config/store.js";
 import type { Host } from "./host.js";
+import { createGroupTools, GROUP_ERRORS } from "./instance-groups.js";
 import { createWorkTools, WORK_ERRORS } from "./instance-work.js";
 import { deviceFileBytes, installMcpScript, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName } from "./mcp-scripts.js";
 import type { MemoryService } from "./memory-service.js";
@@ -27,6 +29,7 @@ const MEMORY_ERRORS = new Map([
 ]);
 const SAFE_ERRORS = new Set<string>([
   ...WORK_ERRORS,
+  ...GROUP_ERRORS,
   ...MCP_SCRIPT_ERRORS,
   "invalid_instance_request",
   "instance_authentication_required",
@@ -35,10 +38,10 @@ const SAFE_ERRORS = new Set<string>([
 const INSTANCE_ADMIN_SKILL = {
   name: "instance-admin",
   description:
-    "查看和管理这个实例本身：插件配置、扩展、MCP 服务器、服务连接、全部长期记忆，以及所有会话的后台任务和定时任务。要改设置、装扩展、加 MCP、开群管理、盘点或删改记忆、查看别的会话的任务时读它。",
+    "查看和管理这个实例本身：插件配置、扩展、MCP 服务器、服务连接、全部长期记忆、网页里由 bot 组成的群聊，以及所有会话的后台任务和定时任务。要改设置、装扩展、加 MCP、开群管理、盘点或删改记忆、建或改 bot 群聊、查看别的会话的任务时读它。",
   instructions: `# 管理实例
 
-instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆，以及所有会话的后台任务（instance_tasks、instance_task_control）和定时任务（instance_schedules、instance_schedule_update、instance_schedule_delete）。task_*、schedule_* 只管当前会话，instance_* 管全部会话。
+instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆、bot 群聊（instance_groups、instance_group_write），以及所有会话的后台任务（instance_tasks、instance_task_control）和定时任务（instance_schedules、instance_schedule_update、instance_schedule_delete）。task_*、schedule_* 只管当前会话，instance_* 管全部会话。
 
 ## 改动
 - 改动前先读最新 revision；改配置还要先读 schema。以工具回执核实结果。
@@ -66,11 +69,12 @@ interface InstanceToolContext {
   bot: ChatAccount;
   role: "main" | "computer" | "content" | "service" | "schedule";
   logSecrets: Set<string>;
+  groups: BotGroups;
 }
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
-  const { scope, bot, role, logSecrets } = context;
+  const { scope, bot, role, logSecrets, groups } = context;
   const core = ctx.yesimbot;
   const identity = core.identity;
   const trusted = () => isWebChatTransport(bot) && bot.belongsToRuntime(core) && ctx.yesimbot.identity === identity && bot.isAuthenticatedContext(scope);
@@ -231,6 +235,8 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   return [
     ...reads,
     ...work.writes,
+    // Who works together is the main bot's to arrange, like the bots themselves (`task_agent`).
+    ...(role === "main" ? createGroupTools(ctx, tool, groups) : []),
     tool(
       "instance_memory_write",
       "按用户明确要求修改或删除本实例已选中的长期记忆；先用 instance_memory_read 读取，并携带最新 revision，冲突时重新读取。action=update 修改正文，需要 id、revision、content；只编辑正文时省略 visibility，保留原范围，改变范围须显式选择，visibility=shared 会向本实例其他会话公开正文，必须是用户明确选择。action=delete 删除记忆及其记忆证据文件，需要 id、revision；删除不会删除聊天历史、会话摘要或归档，也不能代替清空聊天记录。聊天历史和原始证据不由此编辑。",
@@ -333,7 +339,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
 }
 
 /** Register as a normal channel plugin, so service workers receive the same trusted stores. */
-export function installInstanceManagement(ctx: Host, logSecrets: Set<string>) {
+export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, groups: BotGroups) {
   const store = new ConfigStore(ctx, { selfService: true });
   ctx.on("internal/schema", () => store.catalog.invalidate());
   ctx.on("config", () => store.catalog.invalidate());
@@ -341,7 +347,7 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>) {
     const dispose = scope.yesimbot.agent.use({
       id: "yesimbot-instance-management",
       setup: (context, bot, runtime) => {
-        const tools = createInstanceTools(scope, store, { scope: context, bot, role: runtime?.executionRole ?? "main", logSecrets });
+        const tools = createInstanceTools(scope, store, { scope: context, bot, role: runtime?.executionRole ?? "main", logSecrets, groups });
         // Managing the instance is occasional: its rules and tools wait in a skill until the work comes up.
         return tools.length ? { name: "instance-management", tools, skills: [{ ...INSTANCE_ADMIN_SKILL, tools: tools.map((tool) => tool.name) }] } : null;
       },

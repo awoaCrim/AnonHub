@@ -17,6 +17,7 @@ import { createMessage } from "../../../core/src/messages/index.js";
 import { Messenger } from "../../../core/src/messengers/index.js";
 import type { ImagePart, Part } from "../../../packages/contracts/src/parts.js";
 import { AdminAuth } from "../src/admin-auth.js";
+import { BotGroups } from "../src/bot-groups.js";
 import { ConfigStore } from "../src/config/store.js";
 import { buildConversationIndex, readConversationDetail } from "../src/conversation-history.js";
 import { installInstanceManagement } from "../src/instance-management.js";
@@ -210,7 +211,16 @@ it("updates its own configuration through a real web-origin service task, and of
     unload: vi.fn(),
   });
   const store = new ConfigStore(f.host, { selfService: true });
-  installInstanceManagement(f.host, new Set());
+  installInstanceManagement(
+    f.host,
+    new Set(),
+    new BotGroups(
+      join(f.host.baseDir, "groups.json"),
+      f.host.clock,
+      () => {},
+      async () => {},
+    ),
+  );
   let requested = false,
     updated = false,
     readSkill = false;
