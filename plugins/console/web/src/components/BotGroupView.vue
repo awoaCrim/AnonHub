@@ -32,7 +32,7 @@
               >{{ message.text }}
             </p>
             <div v-else class="group-text"><ChatMarkdown :text="message.text" /></div>
-            <ChatAttachments v-if="message.changes" class="mt-2" :attachments="[changesFile(message.changes)]" @open="viewing = $event" />
+            <ChatAttachments v-if="message.lists" class="mt-2" :attachments="message.lists.map(listFile)" @open="viewing = $event" />
           </div>
         </li>
       </ol>
@@ -106,9 +106,9 @@ const messages = ref<BotGroupMessage[]>();
 const failed = ref(false);
 const viewing = ref<ChatAttachment>();
 /** The list is in the message already, so its address carries it; a cut emoji's half cannot be in an address. */
-const changesFile = (text: string): ChatAttachment => ({
+const listFile = ({ name, text }: { name: string; text: string }): ChatAttachment => ({
   kind: "file",
-  name: "执行过的改动.txt",
+  name,
   url: `data:text/plain;charset=utf-8,${encodeURIComponent(text.replace(/\p{Cs}/gu, "\ufffd"))}`,
 });
 const scroller = ref<HTMLElement>();

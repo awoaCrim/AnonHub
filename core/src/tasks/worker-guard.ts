@@ -1,7 +1,7 @@
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import type { ModelMessage } from "ai";
 
-import { CHANGES_HEADING } from "./changes.js";
+import { CALLS_HEADING, CHANGES_HEADING } from "./changes.js";
 import { rejectedTaskReportDraft } from "./failure.js";
 import { readOnlyCommand } from "./shell-command.js";
 import { LiveSteps } from "./steps.js";
@@ -74,7 +74,7 @@ export class WorkerActivity {
     const recent = this.recent.map((call, index) => `${index + 1}. ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
     return (
       rejectedTaskReportDraft(
-        `已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。\n停止前代理一共调用了 ${this.total} 次工具（${counts}），最后 ${this.recent.length} 次：\n${recent}`,
+        `已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。\n${CALLS_HEADING}${this.total} 次工具（${counts}），最后 ${this.recent.length} 次：\n${recent}`,
       ) + this.changes()
     );
   }

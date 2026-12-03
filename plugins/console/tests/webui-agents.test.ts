@@ -130,7 +130,7 @@ it("keeps the account holder's groups and what was said in each", async () => {
   const said = {
     messages: [
       { agent: "运维", from: "owner", text: "切到新节点" },
-      { agent: "运维", from: "agent", text: "已切好", changes },
+      { agent: "运维", from: "agent", text: "已切好", lists: [{ name: "执行过的改动.txt", text: changes }] },
     ],
   };
   expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject(said);

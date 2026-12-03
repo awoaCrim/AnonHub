@@ -1,9 +1,9 @@
 import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
+import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
-import { splitChanges } from "./changes.js";
+import { splitLists, type ResultList } from "./changes.js";
 
 /** What one 子 bot learned, rewritten whole by a worker in its report; longer rewrites are refused. */
 export const AGENT_MEMORY_MAX = 4000;
@@ -178,20 +178,22 @@ export class AgentMemory {
 
 /** One line of a group: the account holder's word to a member, or the member's report. */
 export interface GroupMessage {
+  readonly id?: string;
   readonly at: number;
   readonly agent: string;
   readonly from: "owner" | "agent";
   readonly text: string;
-  /** What the task changed, listed by the runtime beside the bot's own words; read from the end of the logged text. */
-  readonly changes?: string;
-  readonly taskId: string;
+  /** What the runtime listed beside the bot's own words (what the task changed, its last calls); read from the logged text. */
+  readonly lists?: readonly ResultList[];
+  /** The task a member spoke from. */
+  readonly taskId?: string;
   /** The task's status with a report. */
   readonly status?: string;
 }
 
 /** How much of a log's end one read takes. */
 const GROUP_READ_BYTES = 512 * 1024;
-/** A logged text's length without its list of changes; the task record keeps the whole. */
+/** A logged text's length without the runtime's lists; the task record keeps the whole. */
 const GROUP_TEXT_MAX = 4000;
 
 /**
@@ -204,13 +206,17 @@ export class GroupLog {
     private readonly directory: string,
     private readonly clock: Clock = systemClock(),
   ) {}
-  /** `at` is when it happened, when that is earlier than now (a report is logged just after its result was stored). */
-  async append(group: string, entry: Pick<GroupMessage, "agent" | "from" | "text" | "taskId" | "status"> & { at?: number }): Promise<void> {
+  /**
+   * `at` is when it happened, when that is earlier than now (a report is logged just after its result was stored).
+   * Returns the message as a read gives it.
+   */
+  async append(group: string, entry: Pick<GroupMessage, "agent" | "from" | "text" | "taskId" | "status"> & { at?: number }): Promise<GroupMessage> {
     await mkdir(this.directory, { recursive: true });
-    const { text, changes } = entry.from === "agent" ? splitChanges(entry.text) : { text: entry.text };
-    const logged = `${text.slice(0, GROUP_TEXT_MAX)}${changes ? `\n${changes}` : ""}`;
-    const line: GroupMessage = { ...entry, at: entry.at ?? this.clock.now(), text: logged };
-    await appendFile(this.path(group), `${JSON.stringify(line)}\n`);
+    const { text, lists = [] } = entry.from === "agent" ? splitLists(entry.text) : { text: entry.text };
+    const message: GroupMessage = { ...entry, id: newId(), at: entry.at ?? this.clock.now(), text: text.slice(0, GROUP_TEXT_MAX) };
+    const logged = [message.text, ...lists.map((list) => list.text)].join("\n");
+    await appendFile(this.path(group), `${JSON.stringify({ ...message, text: logged })}\n`);
+    return lists.length ? { ...message, lists } : message;
   }
   /** The newest `limit` messages of a group, oldest first. */
   async read(group: string, limit: number): Promise<GroupMessage[]> {
@@ -230,7 +236,7 @@ export class GroupLog {
         try {
           const row = JSON.parse(line) as GroupMessage;
           if (typeof row?.at !== "number" || typeof row.text !== "string") return [];
-          return [row.from === "agent" ? { ...row, ...splitChanges(row.text) } : row];
+          return [row.from === "agent" ? { ...row, ...splitLists(row.text) } : row];
         } catch {
           return [];
         }

@@ -194,9 +194,14 @@ it("lists what a task changed with its report, leaving out what it only read", a
   await manager.groupLog.append("g", { ...said, text: `${"长".repeat(5000)}\n${changes}` });
   await manager.groupLog.append("g", { agent: "运维", from: "owner", text: result, taskId: task.id });
   const [short, long, quoted] = await manager.groupLog.read("g", 10);
-  expect(short).toMatchObject({ text: "清理完毕\n后面的说明", changes });
-  expect(long).toMatchObject({ text: "长".repeat(4000), changes });
+  const lists = [{ name: "执行过的改动.txt", text: changes }];
+  expect(short).toMatchObject({ text: "清理完毕\n后面的说明", lists });
+  expect(long).toMatchObject({ text: "长".repeat(4000), lists });
   expect(quoted).toMatchObject({ text: result });
-  expect(quoted).not.toHaveProperty("changes");
+  expect(quoted).not.toHaveProperty("lists");
+  // A task that failed also lists its last calls, which are a file of their own.
+  const calls = "停止前代理一共调用了 2 次工具（computer_exec 2），最后 2 次：\n1. computer_exec ls → 完成\n2. computer_exec rm → 失败";
+  await manager.groupLog.append("failed", { ...said, status: "failed", text: `出错了\n请先核实。\n${calls}\n${changes}` });
+  expect(await manager.groupLog.read("failed", 10)).toMatchObject([{ text: "出错了\n请先核实。", lists: [{ name: "最后的调用.txt", text: calls }, ...lists] }]);
   await manager.stop();
 });
