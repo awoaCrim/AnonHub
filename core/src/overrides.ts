@@ -7,6 +7,8 @@ import { type ChannelContext, type ChannelKey, deriveChannelKey } from "./channe
 export interface ChannelOverride {
   /** Full chat model ID; ignored while that model is not registered. */
   chatModel?: string;
+  /** What its owner adds to its prompt (a group's members); a change builds the conversation's runtime anew. */
+  prompt?: string;
 }
 
 export class ChannelOverrides {
@@ -20,7 +22,7 @@ export class ChannelOverrides {
 
   public async set(context: ChannelContext, value: ChannelOverride | undefined): Promise<void> {
     const key = deriveChannelKey(context);
-    const next: ChannelOverride = value?.chatModel ? { chatModel: value.chatModel } : {};
+    const next: ChannelOverride = { ...(value?.chatModel ? { chatModel: value.chatModel } : {}), ...(value?.prompt ? { prompt: value.prompt } : {}) };
     const previous = this.values.get(key);
     if (JSON.stringify(previous ?? {}) === JSON.stringify(next)) return;
     if (Object.keys(next).length) this.values.set(key, next);

@@ -93,7 +93,7 @@ async function fixture() {
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const groupsChanged = vi.fn();
   const forget = vi.fn(async () => {});
-  const groups = new BotGroups(join(directory, "groups.json"), { now: () => 1000 }, groupsChanged, forget);
+  const groups = new BotGroups(join(directory, "groups.json"), { now: () => 1000 }, groupsChanged, forget, async () => "主角");
   const tools = (role: "main" | "computer" | "content" | "service" = "service") =>
     createInstanceTools(host, store, { scope: webChatContext, bot, role, logSecrets, groups });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>
@@ -611,7 +611,7 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
   const write = (value: unknown) => f.call("instance_group_write", value, "main");
 
   const made = (await write({ action: "create", title: " 运维群 ", members: ["运维", "助手", "运维"] })) as { id: string };
-  expect(made).toEqual({ id: expect.any(String), title: "运维群", members: ["运维", "助手"] });
+  expect(made).toEqual({ id: expect.any(String), title: "运维群", members: ["主角", "运维", "助手"] });
   expect(await f.call("instance_groups", {}, "main")).toEqual({ groups: [made] });
   expect(f.groupsChanged).toHaveBeenCalledOnce();
   expect(await write({ action: "update", id: made.id, members: ["运维", "没有的"] })).toEqual({
@@ -619,11 +619,11 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
     unknown: ["没有的"],
     bots: ["主角", "助手", "运维", "巡检"],
   });
-  // The main bot can be a member like any other.
+  // The main bot is in every group, named or not.
   expect(await write({ action: "update", id: made.id, title: "巡检群", members: ["运维", "主角"] })).toEqual({
     ...made,
     title: "巡检群",
-    members: ["运维", "主角"],
+    members: ["主角", "运维"],
   });
   for (const value of [
     { action: "create", title: "少成员" },

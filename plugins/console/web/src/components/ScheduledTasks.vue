@@ -208,6 +208,8 @@ watch(editing, (value) => emit("dirty", !!value));
 const snapshot = ref<SchedulesSnapshot>();
 // The page of every bot lists the instance's schedules; beside a conversation there are only its own (user, 2026-12-02).
 const instanceWide = computed(() => props.layout === "list");
+/** The group a schedule is in: one of its members', or the main bot's own, made in its conversation there. */
+const groupOf = (task: ScheduledTask) => agents.data?.groups.find((group) => (task.groupId ? group.id === task.groupId : group.channel === task.channelId));
 /** The web chat is one conversation to its owner, also for schedules made in an earlier one of it. */
 const inScope = (task: ScheduledTask) =>
   task.platform === props.scope.platform &&
@@ -217,7 +219,7 @@ const inScope = (task: ScheduledTask) =>
 const recentness = (task: ScheduledTask) => Date.parse(task.createdAt ?? task.updatedAt ?? "") || 0;
 const tasks = computed(() =>
   (snapshot.value?.tasks ?? [])
-    .filter((task) => (props.group ? task.groupId === props.group : instanceWide.value || (inScope(task) && !task.groupId)))
+    .filter((task) => (props.group ? groupOf(task)?.id === props.group : instanceWide.value || (inScope(task) && !task.groupId && !groupOf(task))))
     .sort((a, b) => recentness(b) - recentness(a)),
 );
 const selected = computed(() => tasks.value.find((task) => task.id === selectedId.value));
@@ -291,7 +293,7 @@ function rule(task: ScheduledTask): string {
   return daily ? `每天 ${daily[2].padStart(2, "0")}:${daily[1].padStart(2, "0")}` : `重复 · ${task.cron ?? "—"}`;
 }
 const agents = useTopic<BotsSnapshot>("agents");
-const groupTitle = (task: ScheduledTask) => task.groupId && agents.data?.groups.find((group) => group.id === task.groupId)?.title;
+const groupTitle = (task: ScheduledTask) => groupOf(task)?.title;
 function destination(task: ScheduledTask): string {
   if (task.platform === "web") return "网页对话";
   const kind = task.type === "direct" ? "私聊" : task.type === "shared" ? "共享会话" : "群聊";

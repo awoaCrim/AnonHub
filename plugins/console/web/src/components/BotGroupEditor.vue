@@ -21,7 +21,7 @@
         <label class="grid gap-2 text-sm font-medium">名称<Input v-model="title" maxlength="40" required /></label>
         <div class="grid gap-2">
           <span class="text-sm font-medium">成员</span>
-          <p v-if="!bots.length" class="text-sm text-muted-foreground">暂无 Bot</p>
+          <p v-if="!choices.length" class="text-sm text-muted-foreground">暂无 Bot</p>
           <ToggleGroup v-else v-model="members" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="成员">
             <ToggleGroupItem v-for="name in choices" :key="name" :value="name" class="px-3">{{ name }}</ToggleGroupItem>
           </ToggleGroup>
@@ -48,20 +48,20 @@ import { Input } from "./ui/input";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /** A group's name and which bots are in it; without `group` it makes a new one. */
-const props = defineProps<{ open: boolean; group?: BotGroup; bots: BotView[] }>();
+const props = defineProps<{ open: boolean; group?: BotGroup; bots: BotView[]; main: string }>();
 const emit = defineEmits<{ close: []; created: [id: string]; removed: [] }>();
 const title = ref(""),
   members = ref<string[]>([]),
   busy = ref(false),
   error = ref("");
-/** A member whose bot was removed stays listed, so it can be taken out. */
-const choices = computed(() => [...new Set([...props.bots.map((bot) => bot.name), ...(props.group?.members ?? [])])]);
+/** The main bot is in every group. A member whose bot was removed stays listed, so it can be taken out. */
+const choices = computed(() => [...new Set([...props.bots.map((bot) => bot.name), ...(props.group?.members ?? [])])].filter((name) => name !== props.main));
 watch(
   () => props.open,
   (open) => {
     if (!open) return;
     title.value = props.group?.title ?? "";
-    members.value = [...(props.group?.members ?? [])];
+    members.value = (props.group?.members ?? []).filter((name) => name !== props.main);
     error.value = "";
   },
   { immediate: true },

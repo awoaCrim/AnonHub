@@ -219,6 +219,7 @@ it("updates its own configuration through a real web-origin service task, and of
       f.host.clock,
       () => {},
       async () => {},
+      async () => "",
     ),
   );
   let requested = false,

@@ -42,7 +42,10 @@ async function fixture() {
     get: (name: string) => (name === "yesimbotSchedule" ? schedules : undefined),
     on: vi.fn(),
     inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) =>
-      callback({ yesimbot: { tasks, instructions, taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }) }, on: vi.fn() }),
+      callback({
+        yesimbot: { tasks, instructions, agent: { use: vi.fn(() => () => {}) }, taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }) },
+        on: vi.fn(),
+      }),
     ),
     server: {
       post: (route: string, handler: (http: unknown) => unknown) => routes.set(route, handler),
@@ -52,7 +55,11 @@ async function fixture() {
   const saved = installAgents(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => true } as never, topics, {
     context: async () => ({}) as never,
     authenticate,
-  }).characterSaved;
+    typingIn: () => false,
+    subscribe: () => () => {},
+    onSpoke: () => () => {},
+    attachmentsOf: () => {},
+  } as never).characterSaved;
   return {
     path,
     tasks,
@@ -124,7 +131,7 @@ it("keeps the account holder's groups and what was said in each", async () => {
   const made = (await h.post({ action: "create", title: "运维群", members: ["运维", "巡检", "运维"] }, GROUPS)).body as { ok: boolean; id: string };
   expect(made.ok).toBe(true);
   const [group] = ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { groups: { id: string; title: string; members: string[] }[] }).groups;
-  expect(group).toMatchObject({ id: made.id, title: "运维群", members: ["运维", "巡检"], createdAt: 1000 });
+  expect(group).toMatchObject({ id: made.id, title: "运维群", members: ["主 Bot", "运维", "巡检"], createdAt: 1000 });
   const changes = "执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- writeFile path=nodes.json → 完成";
   const say = (id: string, from: "owner" | "agent", text: string) => h.tasks.groupLog.append(id, { agent: "运维", from, text, taskId: "t1" });
   await say(group!.id, "owner", "切到新节点");
@@ -188,7 +195,7 @@ it("hands the account holder's word to the members named with @, or to every one
   const { messages } = (await h.get(`${groups}/messages`, { id })).body as { messages: { id: string; role: string; text: string }[] };
   expect(messages.filter((message) => message.role === "user")).toMatchObject([{ id: clientId(1), text: "@运维二组 查一下磁盘" }]);
   expect(await h.tasks.store.list("web")).toMatchObject([{ agent: "运维二组", group: id, kind: "content", instruction: "@运维二组 查一下磁盘" }]);
-  expect((await h.post({ conversation: id, text: "都在吗", clientId: clientId(2) }, `${groups}/messages`)).body).toEqual({ messageId: clientId(2) });
+  expect((await h.post({ conversation: id, text: "@运维 在吗", clientId: clientId(2) }, `${groups}/messages`)).body).toEqual({ messageId: clientId(2) });
   expect((await h.tasks.store.list("web")).map((task) => task.agent).sort()).toEqual(["运维", "运维二组"]);
   await h.tasks.stop();
 });

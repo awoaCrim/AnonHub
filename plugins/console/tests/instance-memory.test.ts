@@ -110,6 +110,7 @@ async function fixture() {
         { now: () => 0 },
         () => {},
         async () => {},
+        async () => "",
       ),
     });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>

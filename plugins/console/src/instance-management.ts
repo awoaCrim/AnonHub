@@ -68,15 +68,13 @@ interface InstanceToolContext {
   scope: ChannelContext;
   bot: ChatAccount;
   role: "main" | "computer" | "content" | "service" | "schedule";
-  /** The main bot; in a group it works as a task. */
-  main?: boolean;
   logSecrets: Set<string>;
   groups: BotGroups;
 }
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
-  const { scope, bot, role, main = role === "main", logSecrets, groups } = context;
+  const { scope, bot, role, logSecrets, groups } = context;
   const core = ctx.yesimbot;
   const identity = core.identity;
   const trusted = () => isWebChatTransport(bot) && bot.belongsToRuntime(core) && ctx.yesimbot.identity === identity && bot.isAuthenticatedContext(scope);
@@ -238,7 +236,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     ...reads,
     ...work.writes,
     // Who works together is the main bot's to arrange, like the bots themselves (`task_agent`).
-    ...(main ? createGroupTools(ctx, tool, groups) : []),
+    ...(role === "main" ? createGroupTools(ctx, tool, groups) : []),
     tool(
       "instance_memory_write",
       "按用户明确要求修改或删除本实例已选中的长期记忆；先用 instance_memory_read 读取，并携带最新 revision，冲突时重新读取。action=update 修改正文，需要 id、revision、content；只编辑正文时省略 visibility，保留原范围，改变范围须显式选择，visibility=shared 会向本实例其他会话公开正文，必须是用户明确选择。action=delete 删除记忆及其记忆证据文件，需要 id、revision；删除不会删除聊天历史、会话摘要或归档，也不能代替清空聊天记录。聊天历史和原始证据不由此编辑。",
@@ -353,7 +351,6 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, gr
           scope: context,
           bot,
           role: runtime?.executionRole ?? "main",
-          ...(runtime?.group?.main ? { main: true } : {}),
           logSecrets,
           groups,
         });

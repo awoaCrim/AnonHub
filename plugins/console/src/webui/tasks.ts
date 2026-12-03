@@ -1,12 +1,14 @@
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
+import type { BotGroup } from "../shared/agents.js";
 import type { TaskStepsResponse } from "../shared/work.js";
+import { groupStorage } from "./group-chat.js";
 import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 /** The authenticated tenant relay selects the instance; no tenant argument is accepted. */
-export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
+export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, groups: () => Promise<readonly BotGroup[]>) {
   const signal = new ChangeSignal();
   /** Core while it runs. Reading the service before Core is up (a page open during a restart) warns and fails. */
   let core: Host["yesimbot"] | undefined;
@@ -32,7 +34,14 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
     // What a bot only said in a group is in the group; a run that did something there is work to follow.
     const talk = (task: (typeof rows)[number]) => !!task.group && task.kind !== "schedule" && !task.workedAt && task.handoff?.state !== "pending";
     // A heartbeat's run is the bot's own routine, not work to follow; one that waits for the user still shows.
-    return rows.filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))));
+    // What the main bot hands over from its conversation in a group is that group's work too.
+    const channels = new Map((await groups()).map((group) => [groupStorage(group.id), group.id]));
+    return rows
+      .filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))))
+      .map((task) => {
+        const group = task.group ?? channels.get(task.channel);
+        return group ? { ...task, group } : task;
+      });
   };
   /** How the keys of heartbeat runs start (`schedule:<id>:<occurrence>`, from the schedule plugin). */
   const heartbeatKeys = async () =>
@@ -112,11 +121,7 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
     try {
       const session = auth.sessionFromCookie(http.get("cookie"));
       const body = (await readAdminLoginBody(http, 12000)) as Record<string, unknown>;
-      if (
-        Object.keys(body).some((key) => !["id", "action", "handoffId"].includes(key)) ||
-        typeof body.id !== "string" ||
-        !/^[a-f0-9-]{36}$/.test(body.id)
-      )
+      if (Object.keys(body).some((key) => !["id", "action", "handoffId"].includes(key)) || typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))
         throw Error("invalid_task_request");
       if (auth.sessionFromCookie(http.get("cookie")) !== session) {
         http.status = 401;

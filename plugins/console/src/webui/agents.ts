@@ -6,14 +6,17 @@ import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import type { ChannelContext, CharacterBot, GroupMessage } from "koishi-plugin-yesimbot/kernel";
+import type { CharacterBot, GroupMessage } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
 import type { Host } from "../host.js";
+import { relayChatUsername } from "../relay-chat-identity.js";
 import type { BotGroup, BotGroupsActivity, BotsSnapshot, BotView } from "../shared/agents.js";
 import type { ChatMessage, ChatSendResponse, ChatSnapshot } from "../shared/chat.js";
 import { readRaw } from "./chat-uploads.js";
+import type { installChat } from "./chat.js";
+import { groupChannel, installGroupChat } from "./group-chat.js";
 import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
@@ -48,6 +51,8 @@ function chatMessage(message: GroupMessage, index: number): ChatMessage {
     ...(bot ? { sender: message.agent } : {}),
     ...(bot && message.status && message.status !== "succeeded" ? { outcome: message.status } : {}),
     ...(message.lists ? { lists: message.lists } : {}),
+    ...(message.attachments ? { attachments: [...message.attachments] } : {}),
+    ...(message.choices ? { choices: [...message.choices] } : {}),
   };
 }
 
@@ -81,13 +86,9 @@ function parse(body: Record<string, unknown>) {
  * The instance's bots: the account holder sees what the main bot set up, and sets up or changes them too.
  * `conversation` is the web chat, which work handed over in a group belongs to.
  */
-export function installAgents(
-  ctx: Host,
-  auth: AdminAuth,
-  topics: TopicRegistry,
-  chat: { context(): Promise<ChannelContext>; authenticate(authenticated: () => boolean): Promise<void> },
-) {
+export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry, chat: ReturnType<typeof installChat>) {
   const signal = new ChangeSignal();
+  const main = installGroupChat(ctx, chat, () => groups);
   let core: Host["yesimbot"] | undefined;
   const runtime = () => {
     if (!core) throw new Error("runtime_not_ready");
@@ -100,7 +101,7 @@ export function installAgents(
     const off = [
       current.tasks.subscribe(() => signal.emit()),
       current.instructions.subscribe(() => signal.emit()),
-      current.tasks.useGroups({ get: async (id) => (await groups.list()).find((group) => group.id === id) }),
+      current.tasks.useGroups({ get: async (id) => (await groups.list()).find((group) => group.id === id), origin: main.origin, tell: main.tell }),
     ];
     scope.on("dispose", () => {
       for (const stop of off) stop();
@@ -141,11 +142,14 @@ export function installAgents(
     ctx.clock,
     () => signal.emit(),
     async (id) => {
+      await main.forget(id);
       await tasks().groupLog.remove(id);
       // A group's schedules are its own, like what was said in it.
       const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
-      for (const schedule of (await manager?.list()) ?? []) if (schedule.groupId === id) await manager!.delete(schedule.id, schedule.revision);
+      for (const schedule of (await manager?.list()) ?? [])
+        if (schedule.groupId === id || schedule.channelId === groupChannel(id)) await manager!.delete(schedule.id, schedule.revision);
     },
+    () => tasks().mainName(),
   );
   const snapshot = async (): Promise<BotsSnapshot> => ({
     items: (
@@ -157,7 +161,8 @@ export function installAgents(
     ).filter((item) => !!item),
     tools: toolChoices(),
     models: [...tasks().models()],
-    groups: await groups.list(),
+    main: await tasks().mainName(),
+    groups: (await groups.list()).map((group) => ({ ...group, channel: groupChannel(group.id) })),
     instructions: tasks().characters?.main ? "" : await runtime().instructions.read(),
   });
   const unregister = topics.register({
@@ -290,8 +295,9 @@ export function installAgents(
         http.body = { message: "invalid_group_request" };
         return;
       }
-      await chat.authenticate(() => auth.sessionFromCookie(cookie) === session);
-      await tasks().say(group.id, words, await runtime().taskOrigin(await chat.context()), clientId as string);
+      const authenticated = () => auth.sessionFromCookie(cookie) === session;
+      main.login(group.id, { username: relayChatUsername(http, session!.username), authenticated });
+      await tasks().say(group.id, words, clientId as string);
       http.body = { messageId: clientId as string } satisfies ChatSendResponse;
     } catch (error) {
       const answer = toHttp(error);
@@ -301,8 +307,11 @@ export function installAgents(
   });
   /** Who is answering in each group; a schedule's run speaks only when it has something. */
   const replying = async () => {
+    const speaker = await tasks().mainName();
     const rows = (await tasks().store.list()).filter((row) => row.group && row.kind !== "schedule" && (row.status === "queued" || row.status === "running"));
-    return (group: string) => [...new Set(rows.flatMap((row) => (row.group === group && row.agent ? [row.agent] : [])))];
+    return (group: string) => [
+      ...new Set([...(main.replying(group) ? [speaker] : []), ...rows.flatMap((row) => (row.group === group && row.agent ? [row.agent] : []))]),
+    ];
   };
   const unregisterGroups = topics.register({
     name: "groups",
@@ -311,7 +320,10 @@ export function installAgents(
       const answering = await replying();
       return Object.fromEntries((await groups.list()).map(({ id }) => [id, { said: tasks().groupLog.revision(id), replying: answering(id) }]));
     },
-    subscribe: (listener) => signal.subscribe(listener),
+    subscribe: (listener) => {
+      const off = [signal.subscribe(listener), chat.subscribe(listener)];
+      return () => off.forEach((stop) => stop());
+    },
   });
   ctx.on("dispose", unregisterGroups);
   /** A group as the chat shows a conversation, from Core's log of it. */

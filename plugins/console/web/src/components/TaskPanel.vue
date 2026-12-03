@@ -230,7 +230,9 @@ const scoped = computed(() =>
   props.group
     ? items.value.filter((t) => t.group === props.group)
     : props.conversation
-      ? items.value.filter((t) => t.channel === props.conversation!.channel && (!props.conversation!.session || t.session === props.conversation!.session))
+      ? items.value.filter(
+          (t) => t.group || (t.channel === props.conversation!.channel && (!props.conversation!.session || t.session === props.conversation!.session)),
+        )
       : [],
 );
 trackEditor(

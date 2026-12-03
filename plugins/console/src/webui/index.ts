@@ -61,7 +61,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   installUsageRead(ctx, auth, topics);
   const chat = installChat(ctx, auth, topics);
   installDefaultHeartbeat(ctx, chat.context);
-  installTasks(ctx, auth, topics);
+  installTasks(ctx, auth, topics, () => agents.groups.list());
   const agents = installAgents(ctx, auth, topics, chat);
   installExtensions(ctx, auth);
   const { store, catalog, logSecrets } = installPlugins(ctx, auth, topics);

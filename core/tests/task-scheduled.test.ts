@@ -116,9 +116,13 @@ it("tells a group the result of its schedule when there is something to tell, an
   const { manager, notify } = await fixture(model);
   try {
     await manager.agents.save("运维", { duty: "照看节点", tools: ["computer_exec"] });
-    manager.useGroups({ get: async () => ({ title: "机房", members }) });
+    const tell = vi.fn(async () => {});
+    manager.useGroups({ get: async () => ({ title: "机房", members }), origin: async () => ({ channel: "group-channel", session: "g.jsonl" }), tell });
     const request = (key: string) => ({ instruction: "定时任务「巡检」\n看节点", key, agent: "运维", group: "g1" });
-    expect(await manager.runScheduled(due, request("a"))).toMatchObject({ task: { group: "g1", agent: "运维", notification: "delivered" } });
+    expect(await manager.runScheduled(due, request("a"))).toMatchObject({
+      // It works in the group's own conversation, whose directory the members share.
+      task: { group: "g1", agent: "运维", notification: "delivered", channel: "group-channel" },
+    });
     expect(prompts[0]).toContain("你在群聊「机房」里");
     expect(prompts[0]).toContain("按计划执行群里的一项定时任务");
     expect(await manager.runScheduled(due, request("b"))).toMatchObject({ task: { group: "g1", notification: "skipped" } });

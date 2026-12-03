@@ -20,22 +20,30 @@ export class BotGroups {
     private readonly clock: Pick<Clock, "now">,
     private readonly changed: () => void,
     private readonly forget: (id: string) => Promise<void>,
+    /** The main bot, which is in every group: it is kept in none and listed first in each. */
+    private readonly main: () => Promise<string>,
   ) {}
   async list(): Promise<BotGroup[]> {
+    const main = await this.main();
+    return (await this.read()).map((group) => withMain(group, main));
+  }
+  private async read(): Promise<BotGroup[]> {
     const rows = (await readJson(this.path, { parse: (value) => value as BotGroup[] })) ?? [];
     return rows.filter((row) => !!row && typeof row.id === "string" && typeof row.title === "string" && Array.isArray(row.members));
   }
   /** Makes a group; nothing when there are too many. */
-  create(fields: Required<BotGroupFields>): Promise<BotGroup | undefined> {
-    const group: BotGroup = { id: newId(), ...fields, createdAt: this.clock.now() };
-    return this.write((rows) => (rows.length < GROUP_LIMITS.groups ? { rows: [...rows, group], result: group } : undefined));
+  async create(fields: Required<BotGroupFields>): Promise<BotGroup | undefined> {
+    const main = await this.main();
+    const group: BotGroup = { id: newId(), title: fields.title, members: fields.members.filter((name) => name !== main), createdAt: this.clock.now() };
+    return this.write((rows) => (rows.length < GROUP_LIMITS.groups ? { rows: [...rows, group], result: withMain(group, main) } : undefined));
   }
   /** Changes the named fields; nothing when the group is gone. */
-  update(id: string, fields: BotGroupFields): Promise<BotGroup | undefined> {
+  async update(id: string, fields: BotGroupFields): Promise<BotGroup | undefined> {
+    const main = await this.main();
     return this.write((rows) => {
       const current = rows.find((row) => row.id === id);
-      const group = current && { ...current, ...fields };
-      return group && { rows: rows.map((row) => (row === current ? group : row)), result: group };
+      const group = current && { ...current, ...fields, members: (fields.members ?? current.members).filter((name) => name !== main) };
+      return group && { rows: rows.map((row) => (row === current ? group : row)), result: withMain(group, main) };
     });
   }
   /** Removes a group with what was said in it and its schedules. */
@@ -46,7 +54,7 @@ export class BotGroups {
   }
   private async write<T>(change: (rows: BotGroup[]) => { rows: BotGroup[]; result: T } | undefined): Promise<T | undefined> {
     const next = await withPathLock(`${this.path}#groups`, async () => {
-      const next = change(await this.list());
+      const next = change(await this.read());
       if (next) {
         await mkdir(dirname(this.path), { recursive: true });
         await writeJsonAtomic(this.path, next.rows);
@@ -57,6 +65,8 @@ export class BotGroups {
     return next?.result;
   }
 }
+
+const withMain = (group: BotGroup, main: string): BotGroup => ({ ...group, members: [main, ...group.members.filter((name) => name !== main)] });
 
 /** A group's title and members when they are of their kind; `undefined` when one is not. */
 export function groupFields(title: unknown, members: unknown): BotGroupFields | undefined {

@@ -4,7 +4,14 @@ import { AppError, detectImageType, newId, type Clock } from "@yesimbot/foundati
 import { CHANNEL_TYPE, parseMarkupParts, type ChannelContext, type CoreService, type WebChatAccount } from "koishi-plugin-yesimbot/kernel";
 
 import { computerPath } from "./chat-attachments.js";
-import { WEB_CHAT_TRANSPORT, webConversationContext, type ProjectedAttachment, type ProjectedChat, type WebChatTransport } from "./chat-bot.js";
+import {
+  WEB_CHAT_TRANSPORT,
+  webConversationContext,
+  type ProjectedAttachment,
+  type ProjectedChat,
+  type SentMessage,
+  type WebChatTransport,
+} from "./chat-bot.js";
 
 /** A Satori-shaped element, as `partsFromElements` reads it. */
 interface ElementView {
@@ -29,7 +36,7 @@ export class WebChat implements WebChatTransport, WebChatAccount {
   public constructor(
     private readonly core: CoreService,
     /** A bot message was written to this conversation. */
-    private readonly changed: (conversation: string) => void,
+    private readonly changed: (conversation: string, message: SentMessage) => void,
     private readonly clock: Clock,
     /** Whether the account is online . */
     private readonly online: () => boolean,
@@ -163,7 +170,7 @@ export class WebChat implements WebChatTransport, WebChatAccount {
       ...(projected.choices.length ? [element("web-choices", { options: projected.choices })] : []),
     ]);
     await this.core.conversation.recordSent(context, { messageId: id, timestamp, parts });
-    this.changed(conversation);
+    this.changed(conversation, { id, parts });
     return [{ id, timestamp, parts }];
   }
 }

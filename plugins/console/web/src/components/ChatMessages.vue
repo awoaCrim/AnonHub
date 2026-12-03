@@ -48,9 +48,15 @@
             row.message.reaction
           }}</span>
           <div v-if="row.message.choices?.length && row.message === messages.at(-1)" class="choices" role="group" aria-label="可以直接点选回复">
-            <Button v-for="choice in row.message.choices" :key="choice" variant="outline" size="sm" class="rounded-full" @click="choose(choice)">{{
-              choice
-            }}</Button>
+            <Button
+              v-for="choice in row.message.choices"
+              :key="choice"
+              variant="outline"
+              size="sm"
+              class="rounded-full"
+              @click="choose(row.message.sender ? `@${row.message.sender} ${choice}` : choice)"
+              >{{ choice }}</Button
+            >
           </div>
           <small v-if="statusText(row.message)" class="meta"
             >{{ statusText(row.message)

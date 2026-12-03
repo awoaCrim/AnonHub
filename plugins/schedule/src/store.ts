@@ -506,7 +506,9 @@ export function directUserId(platform: string, channelId: string, userId?: strin
   return userId ?? undefined;
 }
 
+/** A group's schedules are found by the group alone: some were made in the private chat. */
 function scopeQuery(scope: ScheduleScope): ScheduleQuery {
+  if (scope.groupId) return { groupId: scope.groupId };
   return { type: scope.type, platform: scope.platform, selfId: scope.selfId, channelId: scope.channelId, groupId: scope.groupId ?? null };
 }
 

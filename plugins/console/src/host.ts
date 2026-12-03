@@ -5,7 +5,7 @@ import type { CoreService, Event as YesImBotEvent } from "koishi-plugin-yesimbot
 import type { WebSocket } from "ws";
 
 import type { WebUILogEntry } from "./shared/webui.js";
-import type { ProjectedChat, WebChatTransport } from "./webui/chat-bot.js";
+import type { ProjectedChat, SentMessage, WebChatTransport } from "./webui/chat-bot.js";
 
 /** Koishi `Status.ONLINE`. */
 export const BOT_ONLINE = 1;
@@ -139,7 +139,7 @@ export interface Host {
   /** Registered dynamic schemas, by name. */
   readonly schema: { get(name: string): { toJSON(): unknown } | undefined } | undefined;
   /** Registers the web chat as a chat account of Core; `changed` is called when the bot writes to a conversation. */
-  openWebChat(changed: (conversation: string) => void): WebChatTransport;
+  openWebChat(changed: (conversation: string, message: SentMessage) => void): WebChatTransport;
   /** A saved web chat message as text, attachments and choices. */
   projectChatContent(content: string): ProjectedChat;
   /** Every log record from now on, until the returned function is called. */

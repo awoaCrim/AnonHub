@@ -74,6 +74,7 @@
       :open="creatingGroup || editingGroup"
       :group="editingGroup ? group : undefined"
       :bots="agents.data?.items ?? []"
+      :main="agents.data?.main ?? ''"
       @close="creatingGroup = editingGroup = false"
       @created="selectGroup"
       @removed="selectGroup('')"
@@ -87,7 +88,7 @@ import { SidebarRight as PanelRight } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import type { BotsSnapshot } from "../../../src/shared/agents";
+import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
 import type { ChatSnapshot } from "../../../src/shared/chat";
 import BotGroupEditor from "../components/BotGroupEditor.vue";
 import BotGroupView from "../components/BotGroupView.vue";
@@ -120,7 +121,14 @@ const route = useRoute(),
 const agents = useTopic<BotsSnapshot>("agents");
 const groups = computed(() => agents.data?.groups ?? []);
 const group = computed(() => groups.value.find((item) => item.id === route.query.g));
-const bots = computed(() => Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot])));
+const bots = computed((): Record<string, BotView> => {
+  const main = agents.data?.main ?? "";
+  // A main bot without a character is none of the listed bots, and in every group all the same.
+  return {
+    [main]: { name: main, main: true, duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 },
+    ...Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot])),
+  };
+});
 const sidebarGroup = computed(
   () =>
     group.value && {
@@ -144,7 +152,7 @@ function editBot(name: string) {
   if (!bot) return;
   editedName.value = bot.main ? "" : name;
   file.value = undefined;
-  editing.value = bot.character ? "bot" : "sub";
+  editing.value = bot.character || bot.main ? "bot" : "sub";
 }
 function closeEditor() {
   editing.value = undefined;

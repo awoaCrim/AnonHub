@@ -43,7 +43,7 @@ async function fixture(status: TaskStatus = "unknown") {
       post: (path: string, handler: (http: unknown) => unknown) => routes.set("POST " + path, handler),
     },
   };
-  installTasks(ctx as never, { sessionFromCookie, sameOrigin: () => current.sameOrigin } as never, new TopicRegistry());
+  installTasks(ctx as never, { sessionFromCookie, sameOrigin: () => current.sameOrigin } as never, new TopicRegistry(), async () => []);
   const cancel = vi.spyOn(tasks, "cancel");
   async function request(changes: Record<string, unknown> = {}) {
     const http = {

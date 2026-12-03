@@ -9,12 +9,13 @@ import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
 import type { ChatAttachment, ChatConversation, ChatMessage, ChatSendRequest, ChatSnapshot } from "../shared/chat.js";
 import { assetUrl, computerFileUrl, computerPath, installChatAttachments } from "./chat-attachments.js";
-import { webConversationContext, type ProjectedChat, type WebChatTransport } from "./chat-bot.js";
+import { webConversationContext, type ProjectedChat, type SentMessage, type WebChatTransport } from "./chat-bot.js";
 import { ChatConversations, type StoredConversation } from "./chat-conversations.js";
 import { sentByUser, webReactionPlugin } from "./chat-reactions.js";
 import { installChatUploads } from "./chat-uploads.js";
 import { authorizeOwner, type HttpContext } from "./plugins.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
+import { projectChatParts } from "./web-chat.js";
 
 export const CHAT_PATH = "/yesimbot/api/v1/chat";
 
@@ -28,6 +29,9 @@ const MAX_RECEIPTS = 4096;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type Core = Host["yesimbot"];
+
+/** What the bot sent, as a chat shows it. */
+export type SpokenMessage = Pick<ChatMessage, "id" | "text" | "attachments" | "choices">;
 
 interface Receipt {
   message: ChatMessage;
@@ -45,6 +49,9 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
    * showing the earlier 「检索…」 for minutes while the turn wrapped up).
    */
   const turns = new Map<string, { conversation: string; activity?: string; replied?: boolean }>();
+  const spoke = new Set<(conversation: string, message: SpokenMessage) => void>();
+  /** Whether a conversation that is not in the list is a group's, whose files are shown too. */
+  let groupConversation: (conversation: string) => Promise<boolean> = async () => false;
   const conversations = new ChatConversations(resolve(ctx.baseDir, "data/console-admin/web-chat.json"), ctx.clock);
   const loaded = conversations.load();
   const uploads = installChatUploads(
@@ -60,7 +67,9 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     core: () => binding?.core,
     context: async (conversation) => {
       await loaded;
-      return isConversationId(conversation) && conversations.get(conversation) ? webConversationContext(conversation) : undefined;
+      return isConversationId(conversation) && (conversations.get(conversation) || (await groupConversation(conversation)))
+        ? webConversationContext(conversation)
+        : undefined;
     },
   });
   /** Core keeps each conversation's choices in memory only: hand them over whenever Core starts. */
@@ -73,12 +82,13 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
 
   ctx.inject(["yesimbot"], (scope) => {
     const current = {
-      bot: scope.openWebChat((conversation) => {
+      bot: scope.openWebChat((conversation, message) => {
         for (const turn of turns.values()) {
           if (turn.conversation !== conversation) continue;
           turn.replied = true;
           delete turn.activity;
         }
+        for (const listener of spoke) listener(conversation, spokenMessage(conversation, message));
         // The list order is cosmetic: a failed write never disturbs the chat.
         void conversations
           .touch(conversation, undefined)
@@ -119,7 +129,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       setup: (context) => {
         if (context.type !== "direct" || context.platform !== WEB_CHAT.platform || context.selfId !== WEB_CHAT.selfId) return null;
         const conversation = webChatConversation(context.userId);
-        if (conversation === undefined) return null;
+        // Reactions are kept with the conversation list, which holds no group.
+        if (conversation === undefined || !conversations.get(conversation)) return null;
         return webReactionPlugin({
           isUserMessage: async (messageId) => {
             // Core refuses an ID it does not have: that is simply not the user's message here.
@@ -427,12 +438,62 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       await loaded;
       return webConversationContext(conversations.current);
     },
-    /** The account holder spoke in a group: what its bots do in the open conversation's name rests on that login. */
-    authenticate: async (authenticated: () => boolean) => {
+    /** The web conversation a context is, if it is one. */
+    conversationOf: (context: ChannelContext) =>
+      context.type === "direct" && context.platform === WEB_CHAT.platform && context.selfId === WEB_CHAT.selfId
+        ? webChatConversation(context.userId)
+        : undefined,
+    /** What the open conversation chose apart from the settings. */
+    choices: async () => {
       await loaded;
-      binding?.bot.authenticate(conversations.current, authenticated);
+      return overrideOf(conversations.get(conversations.current)!);
     },
+    typingIn,
+    /** Resolves once no turn runs in the conversation. */
+    idle: (conversation: string) =>
+      new Promise<void>((resolve) => {
+        const running = () => [...turns.values()].some((turn) => turn.conversation === conversation);
+        if (!running()) return resolve();
+        const stop = signal.subscribe(() => {
+          if (running()) return;
+          stop();
+          resolve();
+        });
+      }),
+    subscribe: (listener: () => void) => signal.subscribe(listener),
+    onSpoke: (listener: (conversation: string, message: SpokenMessage) => void) => {
+      spoke.add(listener);
+      return () => spoke.delete(listener);
+    },
+    attachmentsOf: (known: (conversation: string) => Promise<boolean>) => {
+      groupConversation = known;
+    },
+    /** The account holder's word to the bot in a group. */
+    receive: async (username: string, text: string, messageId: string, at: number, conversation: string, authenticated: () => boolean) => {
+      if (!binding) throw new Error("runtime_not_ready");
+      await binding.bot.receive(username, text, messageId, at, conversation, [], authenticated);
+    },
+    /** What is done in a conversation's name rests on this login from now on. */
+    authenticate: (conversation: string, authenticated: () => boolean) => binding?.bot.authenticate(conversation, authenticated),
+    /** The login behind the latest word in a conversation. */
+    loginOf: (context: ChannelContext) => binding?.bot.captureAuthentication(context) ?? (() => false),
   };
+}
+
+/** A message the bot just sent, with its files' console URLs. */
+function spokenMessage(conversation: string, { id, parts }: SentMessage): SpokenMessage {
+  const { text, choices } = projectChatParts(parts);
+  const attachments = parts.flatMap((part): ChatAttachment[] => {
+    if (part.type === "image" || part.type === "file") {
+      const name = part.title || (part.type === "image" ? "图片" : "文件");
+      return [{ kind: part.type, name, ...(part.asset ? { url: assetUrl(conversation, part.asset, name) } : {}) }];
+    }
+    if (part.type !== "workspace-file") return [];
+    const path = computerPath(part.uri);
+    const name = part.title || "文件";
+    return [{ kind: part.kind === "image" ? "image" : "file", name, ...(path ? { url: computerFileUrl(conversation, path, name) } : {}) }];
+  });
+  return { id, text, ...(attachments.length ? { attachments } : {}), ...(choices.length ? { choices } : {}) };
 }
 
 /** What Core should use for one conversation: only the choices it made. */

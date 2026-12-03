@@ -140,6 +140,26 @@ export class Messenger {
     return outcome ? { kind: "run", messageId, outcome } : { kind: "run", messageId };
   }
 
+  /**
+   * Someone else's word in a conversation of the web chat that is a group, stored as a message of `user`; with `wake`
+   * it starts a turn, after any running one. Resolves once it is stored.
+   */
+  public async hear(context: ChannelContext, word: Pick<MessageRecord, "messageId" | "user" | "timestamp" | "parts">, wake: boolean): Promise<void> {
+    if (this.stopped) throw new AppError(MESSENGER_ERRORS.messenger_closed, { effect: "none" });
+    if (context.platform !== WEB_CHAT.platform || !matchesAllowedChannel(context, undefined))
+      throw new AppError(MESSENGER_ERRORS.web_chat_target_denied, { effect: "none" });
+    const bot = this.requireAccount(context.platform, context.selfId!);
+    const runtime = await this.options.runtimes.get(await this.options.channels.resolve(context), bot);
+    const record: MessageRecord = {
+      platform: context.platform,
+      selfId: context.selfId!,
+      channel: { id: context.channelId, type: CHANNEL_TYPE.direct },
+      ...word,
+    };
+    const result = await runtime.post(record, { trigger: wake, ifBusy: "defer", historyMode: "conversation" });
+    if (result.kind === "run") void this.track(result.done.catch((cause: unknown) => log.warn("messenger.turn_failed", { cause })));
+  }
+
   public async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;

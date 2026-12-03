@@ -45,7 +45,7 @@ import SubBotAvatar from "./SubBotAvatar.vue";
 
 /**
  * A group of bots, as the private chat shows its conversation. A word names its readers with `@`; the account holder's
- * without a name wakes every member. Work the main bot hands a member is between those two and is not here. The
+ * without a name is for the main bot. Work the main bot hands a member is between those two and is not here. The
  * component lives as long as its group is open (`key`).
  */
 const props = defineProps<{ group: BotGroup; bots: Record<string, BotView | undefined> }>();

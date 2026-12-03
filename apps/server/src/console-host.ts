@@ -124,7 +124,7 @@ export class ConsoleHost implements Host {
   public projectChatContent = projectChatContent;
 
   /** The web chat as a chat account of the running Core, for as long as this scope lives. */
-  public openWebChat(changed: (conversation: string) => void): WebChat {
+  public openWebChat(changed: Parameters<Host["openWebChat"]>[0]): WebChat {
     const core = this.core;
     if (!core) throw new Error("web chat needs Core");
     const chat = new WebChat(core, changed, this.deps.clock, () => !this.disposed);

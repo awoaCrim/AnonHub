@@ -35,7 +35,10 @@ export interface BotsSnapshot {
   tools: string[];
   /** The models a bot's work may run on, the default one first. */
   models: string[];
-  groups: BotGroup[];
+  /** The main bot's name, which is in every group. */
+  main: string;
+  /** With the channel of the main bot's conversation in each, which its schedules made there carry. */
+  groups: (BotGroup & { channel: string })[];
   /** AGENTS.md of a main bot without a character. */
   instructions: string;
 }
@@ -44,7 +47,7 @@ export interface BotsSnapshot {
 export interface BotGroup {
   id: string;
   title: string;
-  /** Names of its bots; one that was removed since is still named here. */
+  /** Names of its bots, the main one first; one that was removed since is still named here. */
   members: string[];
   createdAt: number;
 }

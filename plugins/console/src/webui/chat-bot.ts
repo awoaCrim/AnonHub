@@ -1,3 +1,4 @@
+import type { Part } from "@yesimbot/contracts/parts";
 import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
 import type { ChannelContext, CoreService } from "koishi-plugin-yesimbot/kernel";
 
@@ -21,6 +22,12 @@ export interface ProjectedChat {
   text: string;
   attachments: ProjectedAttachment[];
   choices: string[];
+}
+
+/** What the bot just sent to a conversation, as it was recorded. */
+export interface SentMessage {
+  readonly id: string;
+  readonly parts: readonly Part[];
 }
 
 /** The web chat's account in Core: the only way a console message becomes an inbound message. */

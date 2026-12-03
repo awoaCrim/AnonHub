@@ -191,6 +191,9 @@ export interface GroupMessage {
   readonly text: string;
   /** What the runtime listed beside the bot's own words (what the task changed, its last calls); read from the logged text. */
   readonly lists?: readonly ResultList[];
+  /** Files the main bot sent with it, and the replies it offers, as the console shows them. */
+  readonly attachments?: readonly { readonly kind: "image" | "file"; readonly name: string; readonly url?: string }[];
+  readonly choices?: readonly string[];
   /** The task a member spoke from. */
   readonly taskId?: string;
   /** The task's status with a report. */
@@ -225,7 +228,7 @@ export class GroupLog {
    */
   async append(
     group: string,
-    entry: Pick<GroupMessage, "agent" | "from" | "text" | "taskId" | "status"> & { id?: string; at?: number },
+    entry: Pick<GroupMessage, "agent" | "from" | "text" | "attachments" | "choices" | "taskId" | "status"> & { id?: string; at?: number },
   ): Promise<GroupMessage> {
     await mkdir(this.directory, { recursive: true });
     const { text, lists = [] } = entry.from === "agent" ? splitLists(entry.text) : { text: entry.text };
