@@ -105,7 +105,7 @@ it("lets the main bot configure a 子 bot, and delegates only to one that exists
       "你是子 bot「agy 管家」，负责：照看 agy 账号的激活和额度\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n话少，只报结论。",
     );
     // Of what a computer task offers it gets the tools it was given, its report and the reader of its own long outputs.
-    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_report"]);
+    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_checkpoint", "task_report"]);
     // The same 子 bot serves every conversation, each with its own session.
     const elsewhere = manager.plugin({ channel: "channel-b", session: "first.jsonl" }).tools as AgentTool[];
     expect(await elsewhere.find((tool) => tool.name === "task_status")!.execute({}, execution("t"))).toMatchObject({ agents: [{ name: "agy 管家" }] });

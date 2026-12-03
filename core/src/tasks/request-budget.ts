@@ -11,8 +11,8 @@ export const DEFAULT_WORKER_CONTEXT_TOKENS = 128 * 1024;
 /** Independent resource guard for accumulated text; native image bytes are excluded. */
 export const WORKER_REQUEST_TEXT_BYTES = 1024 * 1024;
 /**
- * Share of the budget from which older tool results are shortened in requests, so a task carries on instead of stopping
- * to report: steps no longer end a task, the context does.
+ * Share of the budget from which older tool results are shortened in requests. Close to the whole budget the worker
+ * writes a checkpoint and carries on from it: neither steps nor the context end a task.
  */
 const COMPACT_FROM = 0.5;
 /** The latest tool results, which the next steps build on, are never shortened. */
@@ -127,10 +127,10 @@ export function workerRequestBudget(limit?: WorkerModelLimit): {
             {
               role: "user",
               content:
-                "本次执行已接近内部上下文预算，只能调用 task_report 保存已完成工作、证据、资源和具体剩余步骤。已经完成可报告 succeeded；未完成报告 waiting，并明确原因是内部上下文预算。预算暂停不需要用户补充信息或接管电脑，不要填写 handoff，也不要声称执行工具原本不存在；不要重复已执行的操作。",
+                "（执行提示，不是新的要求）这个会话快满了，现在只有两个工具可用。已经做完就调用 task_report 提交结果；还没做完就调用 task_checkpoint 写下进展，写完接着做，之前的经过不再出现在请求里。不要重复已执行的操作。",
             },
           ],
-          activeTools: ["task_report"],
+          activeTools: ["task_report", "task_checkpoint"],
         };
       }
       return messages;

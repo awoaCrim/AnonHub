@@ -239,30 +239,84 @@ it("reports known setup failures with a safe code and keeps arbitrary exception 
   }
 });
 
-it.each(["waiting", "succeeded"] as const)("records a host-confirmed budget %s report without creating human handoff", async (status) => {
+function requestText(options: { prompt: unknown }) {
+  return JSON.stringify((options.prompt as { role: string }[]).filter((message) => message.role !== "system"));
+}
+
+it("has a worker whose session is nearly full write a checkpoint and carry on from it", async () => {
+  const requests: string[] = [];
+  const probe = {
+    name: "probe",
+    description: "probe",
+    executionKind: "content",
+    inputSchema: jsonSchema({ type: "object" }),
+    execute: async () => "探到的结果",
+  };
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
-      expect(options.tools?.map((tool) => tool.name)).toEqual(["task_report"]);
-      expect(JSON.stringify(options.prompt)).toContain("内部上下文预算");
+      requests.push(requestText(options));
+      const tools = options.tools?.map((tool) => tool.name).sort();
+      if (requests.length === 1) {
+        // The provider counts this request as nearly the whole window.
+        const stream = toolStream("probe", {}, "probe-1");
+        return {
+          stream: stream.stream.pipeThrough(
+            new TransformStream({
+              transform: (part, controller) =>
+                controller.enqueue(part.type === "finish" ? { ...part, usage: { inputTokens: { total: 100000 }, outputTokens: { total: 1 } } } : part),
+            }),
+          ),
+        };
+      }
+      if (requests.length === 2) {
+        expect(tools).toEqual(["task_checkpoint", "task_report"]);
+        expect(requests[1]).toContain("这个会话快满了");
+        return toolStream("task_checkpoint", { progress: "已经探过一次，还差核对。" }, "checkpoint-1");
+      }
+      expect(tools).toContain("probe");
+      return toolStream("task_report", { status: "succeeded", result: "核对完了。" }, "report-1");
+    },
+  });
+  const { manager, diagnostic } = await fixture(async () => ({ config: { model, tools: [probe as never] } }));
+  try {
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "checkpoint");
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "核对完了。" });
+    expect((await manager.store.get(task.id))?.pauseReason).toBeUndefined();
+    // What came before the checkpoint left the requests; the delegation and the progress written are what remains.
+    expect(requests).toHaveLength(3);
+    expect(requests[2]).not.toContain("探到的结果");
+    expect(requests[2]).toContain("当前的委派：\\n探一下再核对");
+    expect(requests[2]).toContain("已经探过一次，还差核对。");
+    expect(diagnostic).not.toHaveBeenCalled();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("resumes a session that is already full from its last report instead of failing", async () => {
+  const requests: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(requestText(options));
       return toolStream(
         "task_report",
-        { status, result: "已保存已完成步骤和资源。", ...(status === "waiting" ? { handoff: "请接管电脑后交还" } : {}) },
-        "budget-report",
+        { status: "succeeded", result: requests.length === 1 ? "第一件事办完了。" : "第二件事也办完了。" },
+        `report-${requests.length}`,
       );
     },
   });
-  const { manager, diagnostic } = await fixture(async () => ({ modelLimit: { context: 1024 * 1024, output: 8192 }, config: { model } }));
+  const { manager } = await fixture(async () => ({ modelLimit: { context: 40000, output: 4000 }, config: { model } }));
   try {
-    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "x".repeat(900000), "budget-" + status);
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", `第一件事${"甲".repeat(30000)}`, "full");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    const record = (await manager.store.get(task.id))!;
-    expect(record.status).toBe(status);
-    expect(record.handoff).toBeUndefined();
-    if (status === "waiting") {
-      expect(record.pauseReason).toBe("context_budget");
-      expect(record.result).toContain("无需用户接管");
-    } else expect(record.pauseReason).toBeUndefined();
-    expect(diagnostic).not.toHaveBeenCalled();
+    await manager.update(task.id, `第二件事${"乙".repeat(12000)}`, "channel");
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.result).toBe("第二件事也办完了。"));
+    expect((await manager.store.get(task.id))?.status).toBe("succeeded");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toContain("这个会话上一次提交的报告：\\n第一件事办完了。");
+    expect(requests[1]).toContain("主对话的新要求：第二件事");
+    expect(requests[1]).not.toContain("甲甲");
   } finally {
     await manager.stop();
   }

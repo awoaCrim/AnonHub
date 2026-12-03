@@ -39,7 +39,7 @@ export class WorkerActivity {
   readonly plugin: AgentPlugin = {
     name: "core.task-activity",
     afterToolCall: (call) => {
-      if (call.toolName === "task_report") return;
+      if (call.toolName === "task_report" || call.toolName === "task_checkpoint") return;
       this.total++;
       this.counts.set(call.toolName, (this.counts.get(call.toolName) ?? 0) + 1);
       const entry = { tool: call.toolName, detail: callDetail(call.args), outcome: callOutcome(call.result, call.isError) };
@@ -76,6 +76,11 @@ export class WorkerActivity {
         `已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。\n停止前代理一共调用了 ${this.total} 次工具（${counts}），最后 ${this.recent.length} 次：\n${recent}`,
       ) + this.changes()
     );
+  }
+
+  /** How many tools it called so far. */
+  get calls(): number {
+    return this.total;
   }
 
   /** What a running task has done so far, for the main conversation's overtime notice. */

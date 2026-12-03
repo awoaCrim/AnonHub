@@ -52,12 +52,12 @@ describe("worker context capacity", () => {
     await budget.guard(current);
     budget.observe(12000);
     const guarded = await budget.guard(current);
-    expect(guarded).toMatchObject({ activeTools: ["task_report"] });
+    expect(guarded).toMatchObject({ activeTools: ["task_report", "task_checkpoint"] });
     expect(budget.finalizing).toMatchObject({ reason: "context_tokens", estimatedTokens: 12000, inputTokenLimit: 12400 });
-    expect(JSON.stringify(guarded)).toContain("不需要用户补充信息或接管电脑");
+    expect(JSON.stringify(guarded)).toContain("task_checkpoint");
     // Once saving a report, a shorter next request must not re-enable execution tools.
     budget.observe(100);
-    expect(await budget.guard(request([]))).toMatchObject({ activeTools: ["task_report"] });
+    expect(await budget.guard(request([]))).toMatchObject({ activeTools: ["task_report", "task_checkpoint"] });
   });
 
   it("stops a request that exceeds actual model capacity before calling the provider again", async () => {
@@ -90,7 +90,7 @@ describe("worker context capacity", () => {
   it("bounds accumulated text independently of a large model window and cheap measured usage", async () => {
     const budget = workerRequestBudget({ context: 2000000, output: 8192 });
     const current = request([{ role: "user", content: "x".repeat(Math.floor(WORKER_REQUEST_TEXT_BYTES * 0.9)) }]);
-    expect(await budget.guard(current)).toMatchObject({ activeTools: ["task_report"] });
+    expect(await budget.guard(current)).toMatchObject({ activeTools: ["task_report", "task_checkpoint"] });
     budget.observe(1000);
     await expect(budget.guard(request([{ role: "user", content: "x".repeat(WORKER_REQUEST_TEXT_BYTES) }]))).rejects.toMatchObject({
       code: "task_worker_budget_exceeded",
