@@ -8,6 +8,7 @@ import ts from "typescript";
 import { expect, it, vi } from "vitest";
 import * as vue from "vue";
 
+import LimitedList from "../web/src/components/LimitedList.vue";
 import WorkStepView from "../web/src/components/WorkStepView.vue";
 import { api, ApiError } from "../web/src/lib/api";
 import * as summaries from "../web/src/lib/document-summary";
@@ -72,6 +73,7 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         "../lib/use-topic": { useTopic: () => ({ data: undefined }) },
         "../lib/work-steps": workSteps,
         "./ui/dialog": dialog,
+        "./LimitedList.vue": { default: LimitedList },
         "./ChatMarkdown.vue": {
           default: vue.defineComponent({ props: ["text"], setup: (props) => () => vue.h("p", props.text) }),
         },

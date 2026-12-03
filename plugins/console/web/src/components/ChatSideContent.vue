@@ -1,11 +1,21 @@
 <template>
   <!-- Each panel fades in when it is shown again (a v-show restart replays the animation). -->
-  <div v-show="panel === 'schedules'" class="arrive">
-    <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :group="group?.id" :avatars="avatars" />
-  </div>
   <div v-show="panel === 'tasks'" class="arrive">
     <TaskPanel :conversation="conversation" :group="group?.id" :group-titles="group ? undefined : titles" :avatars="avatars" />
   </div>
+  <div v-show="schedulesShown" class="arrive" :class="{ 'mt-8': group }">
+    <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :group="group?.id" :avatars="avatars" />
+  </div>
+  <section v-if="group" v-show="panel === 'bots'" class="arrive" aria-label="群里的 Bot">
+    <p v-if="!group.members.length" class="text-sm text-muted-foreground">暂无 Bot</p>
+    <button v-for="name in group.members" :key="name" type="button" class="side-row" :disabled="!bots[name]" @click="emit('edit-bot', name)">
+      <SubBotAvatar :name="name" :avatar="bots[name]?.avatar" />
+      <span class="grid min-w-0 flex-1 text-left">
+        <strong class="plain-title">{{ name }}</strong>
+        <span class="truncate text-xs text-muted-foreground">{{ bots[name]?.duty ?? "已删除" }}</span>
+      </span>
+    </button>
+  </section>
   <!-- The computer window has one bar: back, the computer and its tools, settings and close; the screen takes the rest. -->
   <div v-show="panel === 'computer'" class="arrive flex h-full min-h-0 flex-col gap-3">
     <ComputerScreen v-if="computers.length" :active="visible && panel === 'computer'" :computers="computers" :preferred-device-id="preferredDeviceId" embedded>
@@ -45,6 +55,7 @@ import type { BotGroup, BotView } from "../../../src/shared/agents";
 import type { ChatPanel } from "./ChatSidebar.vue";
 import ComputerScreen from "./ComputerScreen.vue";
 import ScheduledTasks from "./ScheduledTasks.vue";
+import SubBotAvatar from "./SubBotAvatar.vue";
 import TaskPanel from "./TaskPanel.vue";
 import { Button } from "./ui/button";
 const props = defineProps<{
@@ -62,7 +73,9 @@ const props = defineProps<{
   busy?: boolean;
   bots: Record<string, BotView | undefined>;
 }>();
-const emit = defineEmits<{ back: []; close: [] }>();
+const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string] }>();
+/** A group's schedules are listed under its work. */
+const schedulesShown = computed(() => props.panel === (props.group ? "tasks" : "schedules"));
 const titles = computed(() => Object.fromEntries(props.groups.map((group) => [group.id, group.title])));
 const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot?.avatar])));
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
@@ -70,7 +83,7 @@ const conversationId = computed(() => props.conversation?.id ?? "");
 const scheduleScope = computed(() => ({ platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser(conversationId.value) }));
 const schedules = ref<InstanceType<typeof ScheduledTasks>>();
 // In a group the members' work changes `bots`: a plan one of them made there shows when it is made.
-watch([() => props.visible && props.panel === "schedules", () => props.busy, () => props.group && props.bots], ([shown, busy]) => {
+watch([() => props.visible && schedulesShown.value, () => props.busy, () => props.group && props.bots], ([shown, busy]) => {
   if (shown && !busy) schedules.value?.reload();
 });
 </script>

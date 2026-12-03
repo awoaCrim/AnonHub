@@ -19,8 +19,15 @@
             ><Archive class="size-4"
           /></Button>
         </div>
-        <div class="grid min-w-0 grid-cols-1 gap-1">
-          <template v-for="task in group.items" :key="task.id">
+        <LimitedList
+          :items="group.items"
+          :limit="props.group ? undefined : Infinity"
+          :open="listOpen === group.label"
+          :button-label="`查看全部 ${group.items.length} 项`"
+          :dialog-title="group.label"
+          @update:open="(value: boolean) => (listOpen = value ? group.label : '')"
+        >
+          <template #row="{ item: task }">
             <button type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
               <span
                 class="plain-icon"
@@ -47,7 +54,7 @@
               </span>
             </button>
           </template>
-        </div>
+        </LimitedList>
       </section>
     </template>
     <Dialog :open="!!selected" @update:open="updateOpen">
@@ -156,6 +163,7 @@ import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
+import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
@@ -217,6 +225,7 @@ const taskList = ref<HTMLElement>(),
   tab = ref(""),
   follow = ref(false),
   tabOpen = ref(false),
+  listOpen = ref(""),
   items = ref<Task[]>([]),
   loading = ref(true),
   error = ref(""),
@@ -267,6 +276,7 @@ function openTask(task: Task, event?: MouseEvent) {
   if (busy.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
   error.value = "";
+  listOpen.value = "";
   selectedId.value = task.id;
   // It opens on its newest step: what a running task is doing now, what one that ended did last.
   tab.value = "";
@@ -347,6 +357,7 @@ async function archive(list: Task[], archived = true) {
     if (archived) {
       items.value = items.value.filter((task) => !ids.has(task.id));
       if (ids.has(selectedId.value)) selectedId.value = "";
+      listOpen.value = "";
       toast("已归档", "ok", undefined, { label: "撤销", run: () => void archive(list, false) });
     } else {
       items.value = [...items.value.filter((task) => !ids.has(task.id)), ...list];

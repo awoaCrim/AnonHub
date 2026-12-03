@@ -31,17 +31,19 @@
           ><X class="size-4"
         /></Button>
         <template v-if="group">
+          <div class="identity-members" aria-hidden="true">
+            <SubBotAvatar
+              v-for="member in group.members.slice(0, 5)"
+              :key="member.name"
+              :name="member.name"
+              :avatar="member.avatar"
+              style="--avatar-size: 44px"
+            />
+          </div>
           <DialogTitle class="identity-name">{{ group.title }}</DialogTitle>
           <button type="button" class="text-xs text-muted-foreground hover:text-foreground" @click="emit('manage-group')">
             {{ group.members.length }} 位成员
           </button>
-          <ul v-if="group.members.length" class="identity-members" aria-label="群成员">
-            <li v-for="member in group.members" :key="member.name" class="min-w-0">
-              <button type="button" class="identity-member" :title="member.name" :disabled="!member.known" @click="emit('edit-member', member.name)">
-                <SubBotAvatar :name="member.name" :avatar="member.avatar" style="--avatar-size: 40px" /><span class="w-full truncate">{{ member.name }}</span>
-              </button>
-            </li>
-          </ul>
         </template>
         <template v-else>
           <button type="button" class="identity-edit" aria-label="编辑文件" title="编辑文件" @click="emit('edit')">
@@ -97,7 +99,7 @@
   </DialogRoot>
 </template>
 <script setup lang="ts">
-import { ArrowRightUp as ArrowUpRight, Clock, Checklist as ListTodo, Monitor, Pen as Pencil, PenSquare as SquarePen, X } from "reicon-vue";
+import { ArrowRightUp as ArrowUpRight, Clock, Checklist as ListTodo, Monitor, Pen as Pencil, PenSquare as SquarePen, Users, X } from "reicon-vue";
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
 
@@ -107,8 +109,11 @@ import BotAvatar from "../shell/BotAvatar.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import WindowEdges from "./ui/dialog/WindowEdges.vue";
-export type ChatPanel = "schedules" | "tasks" | "computer";
-/** Two tabs, 定时任务 and 活动 (user, 2026-12-02). With `group` the panel is that group's: its members in place of the bot. */
+export type ChatPanel = "schedules" | "tasks" | "bots" | "computer";
+/**
+ * Beside the private chat two tabs, 定时任务 and 活动. With `group` the panel is that group's: 任务 holds both, and Bot
+ * lists its members.
+ */
 const props = defineProps<{
   open: boolean;
   desktop: boolean;
@@ -116,7 +121,7 @@ const props = defineProps<{
   startingSession: boolean;
   botName: string;
   status?: string;
-  group?: { title: string; members: { name: string; avatar?: string; known: boolean }[] };
+  group?: { title: string; members: { name: string; avatar?: string }[] };
 }>();
 const inline = computed(() => props.desktop && props.panel !== "computer");
 const layers = provideDialogLayers();
@@ -128,15 +133,7 @@ watch(
   },
   { flush: "post" },
 );
-const emit = defineEmits<{
-  "update:open": [value: boolean];
-  select: [value: ChatPanel];
-  edit: [];
-  "manage-group": [];
-  "edit-member": [name: string];
-  "new-session": [];
-  "new-group": [];
-}>();
+const emit = defineEmits<{ "update:open": [value: boolean]; select: [value: ChatPanel]; edit: []; "manage-group": []; "new-session": []; "new-group": [] }>();
 /** The computer opens as a window like any dialog; the panel beside the chat stays where it is. */
 const computerWindow = useWindowFrame();
 /** The last thing it said it was doing stays while the line closes, so the line shrinks away instead of emptying at once. */
@@ -167,10 +164,17 @@ watch(
   },
 );
 onBeforeUnmount(() => clearTimeout(settle));
-const panels = [
-  { id: "schedules", label: "定时任务", icon: Clock },
-  { id: "tasks", label: "活动", icon: ListTodo },
-] as const;
+const panels = computed(() =>
+  props.group
+    ? ([
+        { id: "tasks", label: "任务", icon: ListTodo },
+        { id: "bots", label: "Bot", icon: Users },
+      ] as const)
+    : ([
+        { id: "schedules", label: "定时任务", icon: Clock },
+        { id: "tasks", label: "活动", icon: ListTodo },
+      ] as const),
+);
 </script>
 <style scoped>
 @reference "../styles/app.css";
@@ -296,27 +300,16 @@ const panels = [
   border: 1px solid var(--line-strong);
   border-radius: 999px;
 }
-/* Every member of a group with its name; a large group scrolls here, so the panel below keeps its room. */
+/* A group's members overlap in a row; the page colour rings each so they read apart. */
 .identity-members {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 4px;
-  width: 100%;
-  max-height: min(304px, 36dvh);
-  margin-top: 12px;
-  overflow-y: auto;
+  display: flex;
+  margin-bottom: 8px;
 }
-.identity-member {
-  @apply text-xs text-muted-foreground;
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 4px;
-  border-radius: 12px;
+.identity-members > * {
+  box-shadow: 0 0 0 2px var(--panel);
 }
-.identity-member:enabled:hover {
-  @apply bg-muted text-foreground;
+.identity-members > * + * {
+  margin-left: -12px;
 }
 .identity-name {
   @apply font-semibold text-foreground;

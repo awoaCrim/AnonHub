@@ -33,17 +33,16 @@
       :status="chat.typing.value ? chat.activity.value || '正在回复…' : ''"
       :open="panelOpen"
       :desktop="desktop"
-      :panel="panel"
+      :panel="shownPanel"
       :starting-session="startingSession"
       @update:open="setPanelOpen"
       @select="setPanel"
       @new-session="newSession"
       @edit="openFile('persona')"
       @manage-group="editingGroup = true"
-      @edit-member="editBot"
     >
       <ChatSideContent
-        :panel="panel"
+        :panel="shownPanel"
         :visible="panelOpen"
         :computers="computers"
         :devices-loading="devicesLoading"
@@ -56,6 +55,7 @@
         :busy="chat.typing.value"
         @back="setPanel('tasks')"
         @close="setPanelOpen(false)"
+        @edit-bot="editBot"
       />
     </ChatSidebar>
     <!-- After the sidebar: on a phone that is a sheet, and these open over it. -->
@@ -124,7 +124,7 @@ const sidebarGroup = computed(
   () =>
     group.value && {
       title: group.value.title,
-      members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar, known: !!bots.value[name] })),
+      members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar })),
     },
 );
 /** Which bot's files are open: the main one's from the sidebar's avatar or a link (`?document=role|memory`), any from a group's message. */
@@ -166,6 +166,8 @@ const desktop = useMediaQuery("(min-width: 1100px)");
 const phone = useMediaQuery("(max-width: 900px)");
 const panel = ref<ChatPanel>("tasks"),
   panelOpen = ref(desktop.value);
+/** The tab of the private chat a group has not, and the other way round, shows the tasks. */
+const shownPanel = computed((): ChatPanel => (panel.value === (group.value ? "schedules" : "bots") ? "tasks" : panel.value));
 // Hiding the retained sidebar never discards a document or resets the selected panel.
 function setPanel(value: ChatPanel) {
   panel.value = value;
@@ -196,7 +198,7 @@ watch(
   () => [route.query.panel, route.query.view],
   ([requested, legacyView]) => {
     const value = requested ?? (legacyView === "screen" ? "computer" : undefined);
-    if (value === "schedules" || value === "computer" || value === "tasks") {
+    if (value === "schedules" || value === "bots" || value === "computer" || value === "tasks") {
       panel.value = value;
       panelOpen.value = true;
     }

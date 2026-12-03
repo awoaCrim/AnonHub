@@ -71,6 +71,7 @@ function harness(platform = "web", layout?: "list", group?: string) {
         "../lib/dialog": { confirmDialog: confirm },
         "../lib/toast": { toast },
         "../lib/use-topic": { useTopic: () => ({ data: { items: [], groups: [{ id: "g1", title: "运维群" }] } }) },
+        "./LimitedList.vue": { default: {} },
         "./LoadingRows.vue": { default: {} },
         "./ScheduleEditor.vue": { default: {} },
         "./ScheduleRunHistory.vue": { default: {} },

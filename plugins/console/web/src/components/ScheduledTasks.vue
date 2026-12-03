@@ -1,5 +1,6 @@
 <template>
   <section ref="taskList" class="tasks" :aria-label="instanceWide ? '我的定时计划' : '本会话定时任务'" :aria-busy="loading">
+    <h4 v-if="group" class="text-xs font-normal text-muted-foreground">定时任务</h4>
     <Alert v-if="!enabled" variant="warn" as="p">定时任务已关闭，任务不会执行。</Alert>
     <Alert v-if="error && !selected" variant="destructive" as="p" role="alert"
       >{{ error }}<span v-if="snapshot?.available"> 以下是上次加载的列表。</span></Alert
@@ -7,8 +8,17 @@
     <LoadingRows v-if="!snapshot && loading" label="正在读取计划" />
     <p v-else-if="snapshot && !snapshot.available" class="arrive text-sm text-muted-foreground">暂不可用</p>
     <p v-else-if="snapshot?.available && !tasks.length" class="arrive text-sm text-muted-foreground">暂无计划</p>
-    <div v-else-if="snapshot?.available" class="arrive grid min-w-0 grid-cols-1 gap-1">
-      <template v-for="task in tasks" :key="task.id">
+    <!-- A group's panel holds its work too, so it shows the first few. -->
+    <LimitedList
+      v-else-if="snapshot?.available"
+      v-model:open="allOpen"
+      class="arrive"
+      :items="tasks"
+      :limit="group ? undefined : Infinity"
+      :button-label="`查看全部 ${tasks.length} 项`"
+      dialog-title="定时任务"
+    >
+      <template #row="{ item: task }">
         <div v-if="layout === 'list'" class="plan-row">
           <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
             <strong class="truncate text-sm font-medium">{{ task.title }}</strong
@@ -42,7 +52,7 @@
           />
         </div>
       </template>
-    </div>
+    </LimitedList>
     <Dialog :open="!!selected" @update:open="updateOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
         <template v-if="selected && !editing" #actions>
@@ -151,6 +161,7 @@ import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
+import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import ScheduleEditor from "./ScheduleEditor.vue";
 import ScheduleRunHistory from "./ScheduleRunHistory.vue";
@@ -181,6 +192,7 @@ const taskList = ref<HTMLElement>(),
   scheduleEditor = ref<{ cancel(): Promise<void> }>(),
   editing = ref("");
 const deleting = ref("");
+const allOpen = ref(false);
 const runsOpen = ref(false);
 let runsTrigger: HTMLElement | undefined;
 watch(selectedId, () => (runsOpen.value = false));
@@ -214,6 +226,7 @@ let lastTrigger: HTMLElement | undefined,
 function openTask(task: ScheduledTask, event?: MouseEvent) {
   if (deleting.value || editing.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
+  allOpen.value = false;
   selectedId.value = task.id;
 }
 /** Closing never saves and never asks: an open edit is dropped with the dialog unless it is being saved. */
@@ -320,6 +333,7 @@ watch(
 watch(
   () => props.group,
   () => {
+    allOpen.value = false;
     editing.value = "";
     selectedId.value = "";
   },
