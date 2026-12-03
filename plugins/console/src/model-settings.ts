@@ -20,6 +20,7 @@ import type {
   ModelSettingsSave,
   ModelSettingsSnapshot,
 } from "./model-settings-types.js";
+import { MODEL_SAMPLING } from "./model-settings-types.js";
 
 const requiredRoles = ["chatModel", "auxiliaryModel", "visionModel", "embeddingModel"] as const;
 
@@ -29,7 +30,7 @@ const roles = [...requiredRoles, ...imageRoles] as const;
 
 const options = ["format", "webSearch", "thinking", "imageToolResultSupport", "imageToolResultPlacement", "imageToolResultMediaTypes"] as const;
 
-const modelFields = ["id", "toolCall", "reasoning", "thinkingLevel", "thinkingLevelMap"] as const;
+const modelFields = ["id", "toolCall", "reasoning", "thinkingLevel", "thinkingLevelMap", "limit", ...MODEL_SAMPLING.map((item) => item.key)] as const;
 
 const imageModelFields = ["id", "name", "hidden"] as const;
 
@@ -569,6 +570,13 @@ function publicModel(value: ObjectValue): ModelSettingsModel {
       if (mapped === null || nativeLevels.includes(text(mapped)))
         result.thinkingLevelMap[level as keyof NonNullable<ModelSettingsModel["thinkingLevelMap"]>] = mapped as string | null;
     }
+  }
+  const tokens = (count: unknown): count is number => Number.isSafeInteger(count) && (count as number) > 0 && (count as number) <= 100_000_000;
+  if (object(value.limit) && tokens(value.limit.context) && tokens(value.limit.output))
+    result.limit = { context: value.limit.context, output: value.limit.output };
+  for (const { key, min, max, ...rest } of MODEL_SAMPLING) {
+    const set = value[key];
+    if (typeof set === "number" && set >= min && set <= max && (!("integer" in rest) || Number.isInteger(set))) result[key] = set;
   }
   return result;
 }

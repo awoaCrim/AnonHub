@@ -170,6 +170,15 @@ function chatModels(
             .optional()
             .meta({ title: `思考等级；留空时${defaultBehavior}` }),
           thinkingLevelMap: thinkingLevelMapConfig(native).default({}).meta({ title: mapNote }),
+          limit: z
+            .object({ context: z.int().positive().meta({ title: "上下文窗口（token）" }), output: z.int().positive().meta({ title: "最大输出（token）" }) })
+            .optional()
+            .meta({ title: "上下文窗口和最大输出" }),
+          temperature: z.number().min(0).max(2).optional().meta({ title: "温度" }),
+          topP: z.number().min(0).max(1).optional().meta({ title: "top_p" }),
+          topK: z.int().positive().optional().meta({ title: "top_k" }),
+          frequencyPenalty: z.number().min(-2).max(2).optional().meta({ title: "频率惩罚" }),
+          presencePenalty: z.number().min(-2).max(2).optional().meta({ title: "存在惩罚" }),
         }),
       )
       // Koishi filled each default entry through the item schema; spelling that out keeps the parsed value the same.

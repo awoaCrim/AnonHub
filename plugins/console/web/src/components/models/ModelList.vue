@@ -89,6 +89,53 @@
             </div>
           </GroupRow>
         </SettingsGroup>
+        <SettingsGroup title="参数">
+          <GroupRow title="上下文窗口">
+            <span class="unit-field"
+              ><Input
+                class="field-input mono-input"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                step="1"
+                aria-label="上下文窗口"
+                placeholder="默认"
+                :value="chat(activeModel)!.limit?.context ?? ''"
+                @change="setLimit('context', ($event.target as HTMLInputElement).value)"
+              />token</span
+            >
+          </GroupRow>
+          <GroupRow title="最大输出">
+            <span class="unit-field"
+              ><Input
+                class="field-input mono-input"
+                type="number"
+                inputmode="numeric"
+                min="1"
+                step="1"
+                aria-label="最大输出"
+                placeholder="默认"
+                :value="chat(activeModel)!.limit?.output ?? ''"
+                @change="setLimit('output', ($event.target as HTMLInputElement).value)"
+              />token</span
+            >
+          </GroupRow>
+          <GroupRow v-for="item in MODEL_SAMPLING" :key="item.key" :title="item.title">
+            <Input
+              class="picker field-input mono-input"
+              type="number"
+              inputmode="decimal"
+              :min="item.min"
+              :max="item.max"
+              :step="'integer' in item ? 1 : 0.05"
+              :aria-label="item.title"
+              placeholder="默认"
+              :value="chat(activeModel)![item.key] ?? ''"
+              @change="setSampling(item, $event.target as HTMLInputElement)"
+            />
+          </GroupRow>
+        </SettingsGroup>
+        <p v-if="paramProblem" class="problem" role="alert">{{ paramProblem }}</p>
         <SettingsGroup v-if="mapLevels.length" title="思考等级映射">
           <GroupRow v-for="level in mapLevels" :key="level" :title="level">
             <Input
@@ -112,7 +159,13 @@
 import { Bulb as Brain, Add as Plus, Tuning as SlidersHorizontal, Tag, Trash2, Gear as Wrench } from "reicon-vue";
 import { computed, inject, ref, watch } from "vue";
 
-import type { ModelSettingsConnection, ModelSettingsImageModel, ModelSettingsModel } from "../../../../src/model-settings-types";
+import {
+  MODEL_LIMIT_DEFAULT,
+  MODEL_SAMPLING,
+  type ModelSettingsConnection,
+  type ModelSettingsImageModel,
+  type ModelSettingsModel,
+} from "../../../../src/model-settings-types";
 import { confirmDialog } from "../../lib/dialog";
 import { modelThinkingHint, modelThinkingLevels, modelThinkingOptions, selectModelThinkingLevel } from "../../lib/model-thinking";
 import { servesImages } from "../../state/model-settings-state";
@@ -214,6 +267,47 @@ function setLevel(level: NonNullable<ModelSettingsModel["thinkingLevel"]>, text:
   });
 }
 
+// ---------- 参数 ----------
+const paramProblem = ref("");
+watch(selectedModelKey, () => (paramProblem.value = ""));
+/** One side of the window and output pair; the other takes its default, and clearing both drops the pair. */
+function setLimit(side: "context" | "output", text: string) {
+  const model = chat(activeModel.value);
+  if (!model) return;
+  const value = text.trim() ? Number(text) : undefined;
+  if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0)) {
+    paramProblem.value = "填一个正整数。";
+    return;
+  }
+  const other = side === "context" ? "output" : "context";
+  const next = value === undefined && !model.limit ? undefined : { ...MODEL_LIMIT_DEFAULT, ...model.limit, [side]: value ?? MODEL_LIMIT_DEFAULT[side] };
+  const cleared = value === undefined && model.limit?.[other] === MODEL_LIMIT_DEFAULT[other];
+  if (next && !cleared && next.output > next.context / 2) {
+    paramProblem.value = "最大输出不能超过上下文窗口的一半。";
+    return;
+  }
+  paramProblem.value = "";
+  void changeModel(model, side === "context" ? "上下文窗口" : "最大输出", (target) => {
+    if (next && !cleared) target.limit = next;
+    else delete target.limit;
+  });
+}
+function setSampling(item: (typeof MODEL_SAMPLING)[number], input: HTMLInputElement) {
+  const model = chat(activeModel.value);
+  if (!model) return;
+  const value = input.value.trim() ? Number(input.value) : undefined;
+  if (value !== undefined && (!Number.isFinite(value) || value < item.min || value > item.max || ("integer" in item && !Number.isInteger(value)))) {
+    paramProblem.value = `${item.title}取 ${item.min} 到 ${item.max}${"integer" in item ? " 的整数" : ""}。`;
+    return;
+  }
+  paramProblem.value = "";
+  if (model[item.key] === value) return;
+  void changeModel(model, item.title, (target) => {
+    if (value === undefined) delete target[item.key];
+    else target[item.key] = value;
+  });
+}
+
 async function remove() {
   const model = activeModel.value;
   if (model && (await confirmDialog({ title: `删除模型“${model.id}”？`, confirmLabel: "删除", danger: true }))) void removeModel(model);
@@ -266,6 +360,16 @@ async function remove() {
   margin: 0;
   padding: 0;
   border: 0;
+}
+.unit-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.unit-field .field-input {
+  width: 152px;
 }
 .picker {
   width: 200px;

@@ -84,7 +84,8 @@ export function resolveContextBudget(config: ContextBudgetOptions, limit?: { con
   // and capacity is derived from it.
   const contextWindow = limit ? limit.context : derivedContextWindow(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS);
   positiveInteger(contextWindow);
-  const outputTokens = limit ? Math.min(OUTPUT_RESERVE_TOKENS, limit.output) : OUTPUT_RESERVE_TOKENS;
+  // The model's configured output is what a request may write (thinking included), up to half its window.
+  const outputTokens = limit ? Math.min(limit.output, Math.floor(contextWindow / 2)) : OUTPUT_RESERVE_TOKENS;
   const marginTokens = Math.max(1024, Math.ceil(contextWindow * 0.1));
   const inputTokens = contextWindow - outputTokens - marginTokens;
   positiveInteger(inputTokens);

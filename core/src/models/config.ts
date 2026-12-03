@@ -22,9 +22,18 @@ export interface ChatModelConfig {
   thinkingLevel?: ThinkingLevel;
   thinkingLevelMap?: ThinkingLevelMap;
   limit?: { context: number; output: number };
+  /** Sampling settings sent with every request to this model; absent ones are the provider's own. */
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
   modalities?: { input?: ChatModelModality[]; output?: ChatModelModality[] };
   variants?: Record<string, unknown>;
 }
+
+/** The sampling settings of a chat model entry, as the AI SDK names them. */
+export const SAMPLING_SETTINGS = ["temperature", "topP", "topK", "frequencyPenalty", "presencePenalty"] as const;
 
 export interface EmbeddingModelConfig {
   id: string;

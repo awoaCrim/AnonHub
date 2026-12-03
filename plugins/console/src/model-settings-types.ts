@@ -23,7 +23,27 @@ export interface ModelSettingsModel {
   reasoning?: boolean;
   thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   thinkingLevelMap?: Partial<Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max", string | null>>;
+  /** The model's window and the most it may write in one answer, in tokens; absent: the defaults (`MODEL_LIMIT_DEFAULT`). */
+  limit?: { context: number; output: number };
+  /** Sampling settings sent with every request; absent ones are the provider's own. */
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  frequencyPenalty?: number;
+  presencePenalty?: number;
 }
+
+/** What a chat model without `limit` is taken to have. */
+export const MODEL_LIMIT_DEFAULT = { context: 131072, output: 8192 } as const;
+
+/** The sampling settings with the range each accepts; `integer` ones take whole numbers. */
+export const MODEL_SAMPLING = [
+  { key: "temperature", title: "温度", min: 0, max: 2 },
+  { key: "topP", title: "top_p", min: 0, max: 1 },
+  { key: "topK", title: "top_k", min: 1, max: 100000, integer: true },
+  { key: "frequencyPenalty", title: "频率惩罚", min: -2, max: 2 },
+  { key: "presencePenalty", title: "存在惩罚", min: -2, max: 2 },
+] as const;
 
 export interface ModelSettingsOptions {
   format?: "chat" | "responses";
