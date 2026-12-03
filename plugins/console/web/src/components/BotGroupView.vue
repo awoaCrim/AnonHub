@@ -59,7 +59,7 @@
           @keydown="keydown"
           @input="track"
           @click="track"
-          @blur="at = -1"
+          @blur="caret = -1"
         ></Textarea>
         <Button variant="default" class="send" type="submit" :disabled="sending || !draft.trim() || !members.length" aria-label="发送">
           <ArrowUp class="size-4" />
@@ -99,8 +99,8 @@ const draft = ref(""),
   sending = ref(false),
   error = ref(""),
   input = ref<{ $el: HTMLTextAreaElement }>(),
-  // Where the `@` being typed is, and which member of the list is picked; -1: no list.
-  at = ref(-1),
+  // Where the caret is, and which member of the list is picked; -1: no list.
+  caret = ref(-1),
   picked = ref(0);
 const messages = ref<BotGroupMessage[]>();
 const failed = ref(false);
@@ -150,23 +150,28 @@ watch(
 /** The members there still are. */
 const members = computed(() => props.group.members.filter((name) => props.bots[name]));
 const rows = computed(() => Math.min(6, draft.value.split("\n").length));
+/**
+ * Where the `@` of the word the caret is in stands; -1: in none. Computed, because `track` hears a keystroke before
+ * `draft` has its text.
+ */
+const at = computed(() => {
+  const before = draft.value.slice(0, Math.max(0, caret.value));
+  const start = before.lastIndexOf("@");
+  return /\s/.test(before.slice(start)) ? -1 : start;
+});
 const choices = computed(() => {
   if (at.value < 0) return [];
-  const typed = draft.value.slice(at.value + 1, input.value?.$el.selectionStart ?? draft.value.length).toLowerCase();
+  const typed = draft.value.slice(at.value + 1, caret.value).toLowerCase();
   return members.value.filter((name) => name.toLowerCase().includes(typed));
 });
-/** Opens the member list while the caret is in a word that starts with `@`. */
 function track() {
-  const caret = input.value?.$el.selectionStart ?? draft.value.length;
-  const start = draft.value.lastIndexOf("@", caret - 1);
-  at.value = start >= 0 && !/\s/.test(draft.value.slice(start, caret)) ? start : -1;
+  caret.value = input.value?.$el.selectionStart ?? draft.value.length;
   picked.value = 0;
 }
 function mention(name: string) {
-  const caret = input.value?.$el.selectionStart ?? draft.value.length;
   const head = `${draft.value.slice(0, at.value)}@${name} `;
-  draft.value = head + draft.value.slice(caret);
-  at.value = -1;
+  draft.value = head + draft.value.slice(caret.value);
+  caret.value = -1;
   void nextTick(() => {
     input.value?.$el.focus();
     input.value?.$el.setSelectionRange(head.length, head.length);
@@ -188,7 +193,7 @@ function keydown(event: KeyboardEvent) {
     }
     if (event.key === "Escape") {
       event.preventDefault();
-      at.value = -1;
+      caret.value = -1;
       return;
     }
   }
