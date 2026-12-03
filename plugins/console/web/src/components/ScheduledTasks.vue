@@ -7,17 +7,8 @@
     <LoadingRows v-if="!snapshot && loading" label="正在读取计划" />
     <p v-else-if="snapshot && !snapshot.available" class="arrive text-sm text-muted-foreground">暂不可用</p>
     <p v-else-if="snapshot?.available && !tasks.length" class="arrive text-sm text-muted-foreground">暂无计划</p>
-    <!-- The page of every bot lists all of them at once; the narrow sidebar the first few. -->
-    <LimitedList
-      v-else-if="snapshot?.available"
-      v-model:open="allOpen"
-      class="arrive"
-      :items="tasks"
-      :limit="instanceWide ? Infinity : undefined"
-      :button-label="`查看全部 ${tasks.length} 项`"
-      dialog-title="定时任务"
-    >
-      <template #row="{ item: task }">
+    <div v-else-if="snapshot?.available" class="arrive grid min-w-0 grid-cols-1 gap-1">
+      <template v-for="task in tasks" :key="task.id">
         <div v-if="layout === 'list'" class="plan-row">
           <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
             <strong class="truncate text-sm font-medium">{{ task.title }}</strong
@@ -47,7 +38,7 @@
           />
         </div>
       </template>
-    </LimitedList>
+    </div>
     <Dialog :open="!!selected" @update:open="updateOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
         <template v-if="selected && !editing" #actions>
@@ -151,7 +142,6 @@ import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
 import { toast } from "../lib/toast";
-import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import ScheduleEditor from "./ScheduleEditor.vue";
 import ScheduleRunHistory from "./ScheduleRunHistory.vue";
@@ -182,7 +172,6 @@ const taskList = ref<HTMLElement>(),
   scheduleEditor = ref<{ cancel(): Promise<void> }>(),
   editing = ref("");
 const deleting = ref("");
-const allOpen = ref(false);
 const runsOpen = ref(false);
 let runsTrigger: HTMLElement | undefined;
 watch(selectedId, () => (runsOpen.value = false));
@@ -216,7 +205,6 @@ let lastTrigger: HTMLElement | undefined,
 function openTask(task: ScheduledTask, event?: MouseEvent) {
   if (deleting.value || editing.value) return;
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
-  allOpen.value = false;
   selectedId.value = task.id;
 }
 /** Closing never saves and never asks: an open edit is dropped with the dialog unless it is being saved. */
