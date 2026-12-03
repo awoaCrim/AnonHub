@@ -26,10 +26,12 @@
                 STATUS[message.status] ?? message.status
               }}</span>
             </p>
-            <p class="group-text">
-              <span v-if="message.from === 'owner'" class="mr-1 font-medium">@{{ message.agent }}</span
+            <!-- What a bot wrote is Markdown, as in the private chat; the account holder's words show as typed. -->
+            <p v-if="message.from === 'owner'" class="group-text">
+              <span class="mr-1 font-medium">@{{ message.agent }}</span
               >{{ message.text }}
             </p>
+            <div v-else class="group-text"><ChatMarkdown :text="message.text" /></div>
             <ChatAttachments v-if="message.changes" class="mt-2" :attachments="[changesFile(message.changes)]" @open="viewing = $event" />
           </div>
         </li>
@@ -78,6 +80,7 @@ import { api, ApiError } from "../lib/api";
 import { formatTime } from "../lib/format";
 import AttachmentViewer from "./AttachmentViewer.vue";
 import ChatAttachments from "./ChatAttachments.vue";
+import ChatMarkdown from "./ChatMarkdown.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Alert } from "./ui/alert";
@@ -341,6 +344,8 @@ watch(
   font-size: 15px;
   line-height: 1.75;
   overflow-wrap: anywhere;
+}
+p.group-text {
   white-space: pre-wrap;
 }
 </style>
