@@ -11,7 +11,8 @@ export type BotGroupFields = Partial<Pick<BotGroup, "title" | "members">>;
 
 /**
  * The instance's groups of bots, in the console's own data: small, read and rewritten whole. The account holder changes
- * them on the page, the main bot with its tools; `changed` runs after either, `forget` drops a removed group's messages.
+ * them on the page, the main bot with its tools; `changed` runs after either, `forget` drops what a
+ * removed group had: its messages and its schedules.
  */
 export class BotGroups {
   constructor(
@@ -37,7 +38,7 @@ export class BotGroups {
       return group && { rows: rows.map((row) => (row === current ? group : row)), result: group };
     });
   }
-  /** Removes a group with what was said in it. */
+  /** Removes a group with what was said in it and its schedules. */
   async remove(id: string): Promise<boolean> {
     const removed = await this.write((rows) => (rows.some((row) => row.id === id) ? { rows: rows.filter((row) => row.id !== id), result: true } : undefined));
     if (removed) await this.forget(id);

@@ -66,6 +66,8 @@ export type Schedule = {
   notes?: string;
   /** The 子 bot that does it, in the background (delivery is then `silent`); absent: the conversation's bot. */
   agent?: string;
+  /** The console's group it belongs to, where its bot's results go; absent: its conversation. */
+  groupId?: string;
   purpose?: "task" | "heartbeat";
   delivery: ScheduleDelivery;
   state: ScheduleState;
@@ -91,8 +93,11 @@ export type ScheduleUpdateInput = {
   purpose?: "task" | "heartbeat";
 } & ({ kind?: "once"; at?: string; cron?: never } | { kind?: "cron"; cron?: string; at?: never });
 
-/** What the console may change: the fields, and pausing or resuming (fields first, then the state). */
-export type ManagedScheduleUpdate = ScheduleUpdateInput & { state?: "enabled" | "paused" };
+/**
+ * What the console may change: the fields, the group it belongs to (`""` takes it out), and pausing or resuming (fields
+ * first, then the state).
+ */
+export type ManagedScheduleUpdate = ScheduleUpdateInput & { groupId?: string; state?: "enabled" | "paused" };
 
 /**
  * The compact, tool-facing view of a Schedule: identity, lifecycle, and next
@@ -128,6 +133,7 @@ export type ScheduleRow = {
   prompt: string;
   notes: string | null;
   agent: string | null;
+  groupId: string | null;
   purpose?: "task" | "heartbeat";
   delivery: ScheduleDelivery;
   kind: "once" | "cron";

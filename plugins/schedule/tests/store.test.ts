@@ -49,6 +49,21 @@ describe("ScheduleStore", () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
   });
 
+  it("keeps a group's schedules apart from its conversation's", async () => {
+    const group = { ...directScope, groupId: "g1" };
+    const input = { title: "巡检", prompt: "看节点", kind: "cron", cron: "0 9 * * *" } as const;
+    await expect(store.create(group, input)).rejects.toMatchObject({ code: "schedule_agent_invalid" });
+    await expect(store.create({ ...group, platform: "web" }, { ...input, agent: "运维", purpose: "heartbeat" })).rejects.toMatchObject({
+      code: "invalid_purpose",
+    });
+    const ours = await store.create(group, { ...input, agent: "运维" });
+    expect(ours).toMatchObject({ groupId: "g1", agent: "运维", delivery: "silent" });
+    const own = await store.create(directScope, { ...input, agent: "运维" });
+    expect((await store.list(group)).map((row) => row.id)).toEqual([ours.id]);
+    expect((await store.list(directScope)).map((row) => row.id)).toEqual([own.id]);
+    await expect(store.update(directScope, ours.id, { title: "改" })).rejects.toMatchObject({ code: "schedule_not_found" });
+  });
+
   it("records an old unsupported-platform heartbeat call as a known rejection with no schedule write and replays that result", async () => {
     const scope = { ...directScope, platform: "xiaoheihe" };
     const root = await journalDirectory();

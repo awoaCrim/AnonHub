@@ -40,6 +40,7 @@ function setup() {
     } as never,
     { sessionFromCookie: () => session.value, sameOrigin: () => origin.value } as never,
     () => allowed.value,
+    { list: async () => [{ id: "g1", title: "运维群", members: ["运维"], createdAt: 1 }] } as never,
   );
   return {
     get,
@@ -111,6 +112,31 @@ it("blocks anonymous, parent member, forbidden plugin and cross-site reads befor
   h.allowed.value = true;
   expect((await h.request({ origin: "https://foreign.test" })).status).toBe(403);
   expect(h.get).not.toHaveBeenCalled();
+});
+
+it("puts a schedule only in a group its bot is a member of", async () => {
+  const h = setup();
+  h.origin.value = true;
+  const revision = "a".repeat(64);
+  const web = { platform: "web", selfId: "bot", channelId: "owner", type: "direct", revision };
+  h.get.mockResolvedValue([
+    { ...web, id: "ops", agent: "运维" },
+    { ...web, id: "watch", agent: "巡检" },
+    { ...web, id: "grouped", agent: "运维", groupId: "g1" },
+    { ...web, id: "qq", platform: "onebot", agent: "运维" },
+  ]);
+  const change = (id: string, patch: Record<string, unknown>) => h.write("update", { id, revision, patch });
+  for (const [id, patch] of [
+    ["ops", { groupId: "gone" }],
+    ["watch", { groupId: "g1" }],
+    ["grouped", { agent: "巡检" }],
+    ["qq", { groupId: "g1" }],
+  ] as const)
+    expect((await change(id, patch)).status, id).toBe(400);
+  expect(h.model.update).not.toHaveBeenCalled();
+  expect((await change("ops", { groupId: "g1" })).status).toBe(200);
+  expect((await change("grouped", { groupId: "", agent: "" })).status).toBe(200);
+  expect(h.model.update).toHaveBeenCalledTimes(2);
 });
 
 it("distinguishes unavailable service, empty tasks and failed reads", async () => {

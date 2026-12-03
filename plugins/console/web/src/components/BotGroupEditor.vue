@@ -91,7 +91,11 @@ async function save() {
 }
 
 async function remove() {
-  if (!props.group || !(await confirmDialog({ title: `删除「${props.group.title}」？`, confirmLabel: "删除", danger: true }))) return;
+  if (
+    !props.group ||
+    !(await confirmDialog({ title: `删除「${props.group.title}」？`, message: "群里的记录和定时任务一起删除。", confirmLabel: "删除", danger: true }))
+  )
+    return;
   if (!(await send({ action: "remove", id: props.group.id }))) return;
   toast("已删除");
   emit("removed");

@@ -20,6 +20,7 @@ interface TaskFixture {
   selfId?: string;
   channelId?: string;
   type?: string;
+  groupId?: string;
 }
 
 interface SnapshotFixture {
@@ -46,7 +47,7 @@ interface Bindings {
   saved(task?: TaskFixture): Promise<void>;
 }
 
-function harness(platform = "web", layout?: "list") {
+function harness(platform = "web", layout?: "list", group?: string) {
   let dispose = () => {};
   const confirm = vi.fn(async () => true);
   const toast = vi.fn();
@@ -69,6 +70,7 @@ function harness(platform = "web", layout?: "list") {
         "../lib/editor-guard": { trackEditor: () => {} },
         "../lib/dialog": { confirmDialog: confirm },
         "../lib/toast": { toast },
+        "../lib/use-topic": { useTopic: () => ({ data: { items: [], groups: [{ id: "g1", title: "运维群" }] } }) },
         "./LoadingRows.vue": { default: {} },
         "./ScheduleEditor.vue": { default: {} },
         "./ScheduleRunHistory.vue": { default: {} },
@@ -77,7 +79,7 @@ function harness(platform = "web", layout?: "list") {
         "@yesimbot/contracts/platforms": platforms,
       })[name] ?? ui(name),
   });
-  const props = vue.reactive({ enabled: true, scope: { platform, selfId: "bot", channelId: "owner", type: "direct" }, layout });
+  const props = vue.reactive({ enabled: true, scope: { platform, selfId: "bot", channelId: "owner", type: "direct" }, layout, group });
   const scope = vue.effectScope();
   const state = scope.run(() => module.exports.default.setup(props, { expose: () => {}, emit: () => {} }))!;
   return {
@@ -273,6 +275,30 @@ it("lists only the web chat's own schedules beside it, and the whole instance on
   } finally {
     beside.dispose();
     h.dispose();
+  }
+});
+
+it("lists a group's schedules only in that group and on the page of every bot", async () => {
+  const beside = harness();
+  const inside = harness("web", undefined, "g1");
+  const every = harness("web", "list");
+  try {
+    const web = { platform: "web", selfId: "bot", channelId: "owner", type: "direct" };
+    const rows = [
+      { id: "private", ...web },
+      { id: "ours", ...web, groupId: "g1" },
+      { id: "theirs", ...web, groupId: "g2" },
+    ];
+    const shown = async (h: ReturnType<typeof harness>) => {
+      await vi.waitFor(() => expect(h.state.loading.value).toBe(false));
+      h.state.snapshot.value = { available: true, tasks: rows };
+      return h.state.tasks.value.map((task) => task.id).sort();
+    };
+    expect(await shown(beside)).toEqual(["private"]);
+    expect(await shown(inside)).toEqual(["ours"]);
+    expect(await shown(every)).toEqual(["ours", "private", "theirs"]);
+  } finally {
+    for (const h of [beside, inside, every]) h.dispose();
   }
 });
 

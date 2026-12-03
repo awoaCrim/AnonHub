@@ -299,6 +299,7 @@ export class YesImBotCore implements CoreService {
           executionRole: record.kind,
           taskSource,
           ...(computer === undefined ? {} : { computer }),
+          ...(record.group && record.agent ? { group: { id: record.group, agent: record.agent } } : {}),
           rolePromptsManaged: true,
         });
         if (signal.aborted) {

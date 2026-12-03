@@ -102,6 +102,46 @@ it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule 
   }
 });
 
+it("tells a group the result of its schedule when there is something to tell, and the main bot once the group's bot is gone", async () => {
+  const prompts: string[] = [];
+  const notices = [true, false, true, true];
+  let members = ["运维"];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      prompts.push(JSON.stringify(options.prompt));
+      const notify = notices[prompts.length - 1]!;
+      return toolStream("task_report", { status: "succeeded", result: `第 ${prompts.length} 次`, notify }, `r${prompts.length}`);
+    },
+  });
+  const { manager, notify } = await fixture(model);
+  try {
+    await manager.agents.save("运维", { duty: "照看节点", tools: ["computer_exec"] });
+    manager.useGroups({ get: async () => ({ title: "机房", members }) });
+    const request = (key: string) => ({ instruction: "定时任务「巡检」\n看节点", key, agent: "运维", group: "g1" });
+    expect(await manager.runScheduled(due, request("a"))).toMatchObject({ task: { group: "g1", agent: "运维", notification: "delivered" } });
+    expect(prompts[0]).toContain("你在群聊「机房」里");
+    expect(prompts[0]).toContain("按计划执行群里的一项定时任务");
+    expect(await manager.runScheduled(due, request("b"))).toMatchObject({ task: { group: "g1", notification: "skipped" } });
+    // The result alone: nobody in the group asked for it, and the main conversation hears nothing.
+    const said = [{ agent: "运维", from: "agent", text: "第 1 次", status: "succeeded" }];
+    await vi.waitFor(async () => expect(await manager.groupLog.read("g1", 10)).toMatchObject(said));
+    expect(notify).not.toHaveBeenCalled();
+    // One that left the group does it for the main conversation.
+    members = [];
+    const left = await manager.runScheduled(due, request("d"));
+    expect(left.kind === "run" && left.task).toMatchObject({ agent: "运维" });
+    expect(left.kind === "run" && left.task.group).toBeUndefined();
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    await manager.removeAgent("运维");
+    const gone = await manager.runScheduled(due, request("c"));
+    expect(gone.kind === "run" && gone.task.group).toBeUndefined();
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    expect(await manager.groupLog.read("g1", 10)).toHaveLength(1);
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("keeps a silent schedule's run from the main conversation when the worker finds nothing worth telling", async () => {
   const prompts: string[] = [];
   const model = new MockLanguageModelV3({

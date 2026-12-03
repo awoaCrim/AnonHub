@@ -29,10 +29,11 @@ import type {
   ManagedScheduleUpdate,
   ScheduleUpdateInput,
 } from "./types.js";
-export type ScheduleScope = ChannelContext & { readonly selfId: string; readonly channelId: string };
+/** A conversation, or with `groupId` one group of the console there: each has schedules of its own. */
+export type ScheduleScope = ChannelContext & { readonly selfId: string; readonly channelId: string; readonly groupId?: string };
 
 /** Equality filter over row columns; `sqliteScheduleTable` turns it into SQL. */
-export type ScheduleQuery = Partial<Pick<ScheduleRow, "id" | "type" | "platform" | "selfId" | "channelId" | "state">>;
+export type ScheduleQuery = Partial<Pick<ScheduleRow, "id" | "type" | "platform" | "selfId" | "channelId" | "groupId" | "state">>;
 
 /** The one table the Store reads and writes; `sqliteScheduleTable` implements it. */
 export interface ScheduleTable {
@@ -73,6 +74,7 @@ export class ScheduleStore {
       const now = this.now();
       validateCreate(input, now);
       validatePurpose(input.purpose, scope.platform, scope.type, input.kind);
+      validateGroup(scope.groupId, agentOf(input.agent, null), input.purpose);
       await this.assertEnabledCapacity(scope);
       const rule: ScheduleRule = input.kind === "once" ? { kind: "once", at: input.at } : { kind: "cron", cron: input.cron };
       const row: ScheduleRow = {
@@ -86,6 +88,7 @@ export class ScheduleStore {
         prompt: input.prompt,
         notes: null,
         agent: agentOf(input.agent, null),
+        groupId: scope.groupId ?? null,
         purpose: input.purpose ?? "task",
         delivery: deliveryOf(input.delivery, agentOf(input.agent, null), "channel"),
         kind: rule.kind,
@@ -129,7 +132,7 @@ export class ScheduleStore {
       const { state, ...fields } = input;
       let row = await this.managedRow(id, revision);
       if (Object.keys(fields).length) {
-        await this.updateRow(row, fields as ScheduleUpdateInput);
+        await this.updateRow(row, fields as Omit<ManagedScheduleUpdate, "state">);
         row = (await this.table.get({ id }))[0] ?? row;
       }
       if (state === "paused") await this.pauseRow(row);
@@ -165,7 +168,7 @@ export class ScheduleStore {
     return row;
   }
 
-  private async updateRow(row: ScheduleRow, input: ScheduleUpdateInput): Promise<Schedule> {
+  private async updateRow(row: ScheduleRow, input: Omit<ManagedScheduleUpdate, "state">): Promise<Schedule> {
     const ruleChanged = input.kind !== undefined || input.at !== undefined || input.cron !== undefined;
     if (ruleChanged && (row.state === "cancelled" || row.state === "completed")) {
       throw reject("invalid_schedule_state", `schedule ${row.id} cannot change its rule`);
@@ -175,6 +178,7 @@ export class ScheduleStore {
     const prompt = input.prompt ?? row.prompt;
     const agent = agentOf(input.agent, row.agent ?? null);
     const delivery = deliveryOf(input.delivery, agent, row.delivery ?? "channel");
+    const groupId = input.groupId === undefined ? (row.groupId ?? null) : input.groupId.trim() || null;
     if (!title.trim()) throw reject("invalid_schedule", "title must not be empty");
     if (!prompt.trim()) throw reject("invalid_schedule", "prompt must not be empty");
     if (delivery !== "channel" && delivery !== "silent") throw reject("invalid_schedule", "invalid delivery");
@@ -208,9 +212,10 @@ export class ScheduleStore {
       if (row.state === "enabled") next = nextRunAt(rule, now);
     }
     validatePurpose(purpose, row.platform, row.type, kind);
+    validateGroup(groupId, agent, purpose);
     const updatedAt = this.now().toISOString();
-    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, agent, delivery, kind, at, cron, nextRunAt: next, updatedAt });
-    return toSchedule({ ...row, purpose, title, prompt, notes, agent, delivery, kind, at, cron, nextRunAt: next, updatedAt });
+    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, nextRunAt: next, updatedAt });
+    return toSchedule({ ...row, purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, nextRunAt: next, updatedAt });
   }
 
   public pause(scope: ScheduleScope, id: string): Promise<Schedule> {
@@ -230,7 +235,13 @@ export class ScheduleStore {
 
   private async resumeRow(row: ScheduleRow): Promise<Schedule> {
     if (row.state !== "paused") throw reject("invalid_schedule_state", `schedule ${row.id} is not paused`);
-    await this.assertEnabledCapacity({ type: row.type, platform: row.platform, selfId: row.selfId, channelId: row.channelId } as ScheduleScope);
+    await this.assertEnabledCapacity({
+      type: row.type,
+      platform: row.platform,
+      selfId: row.selfId,
+      channelId: row.channelId,
+      groupId: row.groupId ?? undefined,
+    } as ScheduleScope);
     const now = this.now();
     const rule = ruleOfRow(row);
     if (rule.kind === "once" && Date.parse(rule.at) <= now.getTime()) {
@@ -496,7 +507,7 @@ export function directUserId(platform: string, channelId: string, userId?: strin
 }
 
 function scopeQuery(scope: ScheduleScope): ScheduleQuery {
-  return { type: scope.type, platform: scope.platform, selfId: scope.selfId, channelId: scope.channelId };
+  return { type: scope.type, platform: scope.platform, selfId: scope.selfId, channelId: scope.channelId, groupId: scope.groupId ?? null };
 }
 
 /** The occurrence of an overdue row at most `REPLAY_GRACE_MS` before `nowMs`, if there is one. */
@@ -539,6 +550,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     prompt: row.prompt,
     ...(row.notes ? { notes: row.notes } : {}),
     ...(row.agent ? { agent: row.agent } : {}),
+    ...(row.groupId ? { groupId: row.groupId } : {}),
     purpose: row.purpose ?? "task",
     delivery: row.delivery ?? "channel",
     state: row.state,
@@ -559,6 +571,13 @@ function compareByNextRun(a: Schedule, b: Schedule): number {
 
 function scheduleRevision(task: Schedule): string {
   return contentHash(JSON.stringify(task));
+}
+
+/** A group's schedule is one of its bots' work: it names the bot, and the group has no heartbeat. */
+function validateGroup(groupId: string | null | undefined, agent: string | null, purpose: unknown): void {
+  if (!groupId) return;
+  if (!agent) throw reject("schedule_agent_invalid", "a group's schedule needs a bot");
+  if (purpose === "heartbeat") throw reject("invalid_purpose", "a group has no heartbeat");
 }
 
 function validatePurpose(purpose: unknown, platform: string, type: string, kind: string): void {

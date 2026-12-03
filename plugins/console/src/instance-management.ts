@@ -229,7 +229,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       },
     ),
   ];
-  const work = createWorkTools(ctx, tool, () => store.permitted("yesimbot-schedule"));
+  const work = createWorkTools(ctx, tool, () => store.permitted("yesimbot-schedule"), groups);
   reads.push(...work.reads);
   if (role !== "main" && role !== "service" && role !== "schedule") return reads;
   return [

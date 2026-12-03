@@ -18,6 +18,7 @@ const DDL = [
     prompt TEXT NOT NULL,
     notes TEXT,
     agent TEXT,
+    group_id TEXT,
     purpose TEXT NOT NULL DEFAULT 'task',
     delivery TEXT NOT NULL DEFAULT 'channel',
     kind TEXT NOT NULL,
@@ -44,6 +45,7 @@ const COLUMNS = {
   prompt: "prompt",
   notes: "notes",
   agent: "agent",
+  groupId: "group_id",
   purpose: "purpose",
   delivery: "delivery",
   kind: "kind",
@@ -103,12 +105,12 @@ export function sqliteScheduleTable(): ScheduleTable {
   };
 }
 
-/** Equality on every given field; an empty query selects every row. */
-function filter(query: ScheduleQuery): { where: string; params: Record<string, string> } {
+/** Equality on every given field, `null` for none; an empty query selects every row. */
+function filter(query: ScheduleQuery): { where: string; params: Record<string, string | null> } {
   const fields = (Object.keys(query) as Array<keyof ScheduleQuery>).filter((field) => query[field] !== undefined);
   return {
-    where: fields.length ? ` WHERE ${fields.map((field) => `${COLUMNS[field]} = :${COLUMNS[field]}`).join(" AND ")}` : "",
-    params: Object.fromEntries(fields.map((field) => [COLUMNS[field], query[field] as string])),
+    where: fields.length ? ` WHERE ${fields.map((field) => `${COLUMNS[field]} IS :${COLUMNS[field]}`).join(" AND ")}` : "",
+    params: Object.fromEntries(fields.map((field) => [COLUMNS[field], query[field] as string | null])),
   };
 }
 

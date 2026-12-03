@@ -27,7 +27,7 @@ export function createGroupTools(ctx: Host, tool: InstanceToolFactory, groups: B
     ),
     tool(
       "instance_group_write",
-      "创建、修改或删除网页对话里由 bot 组成的群聊。action=create 需要 title 和 members（bot 的名字）；action=update 需要 id，title 和 members 只写要改的，members 是改后的完整名单；action=remove 需要 id，群和群里的记录从主人的网页上消失，不能恢复，成员 bot 和它们的任务不受影响。",
+      "创建、修改或删除网页对话里由 bot 组成的群聊。action=create 需要 title 和 members（bot 的名字）；action=update 需要 id，title 和 members 只写要改的，members 是改后的完整名单；action=remove 需要 id，群、群里的记录和群的定时任务一起删除，不能恢复，成员 bot 和它们的任务不受影响。",
       true,
       {
         action: z.enum(["create", "update", "remove"]),

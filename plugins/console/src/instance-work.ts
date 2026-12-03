@@ -2,8 +2,9 @@ import type { AgentTool } from "@yesimbot/agent-runtime";
 import type { TaskRecord } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
+import type { BotGroups } from "./bot-groups.js";
 import type { Host } from "./host.js";
-import { projectRun, projectTask, scheduleErrorCode, validatePatch, type ScheduleManager } from "./webui/schedules.js";
+import { checkScheduleGroup, projectRun, projectTask, scheduleErrorCode, validatePatch, type ScheduleManager } from "./webui/schedules.js";
 
 /** Fixed task and schedule failures a tool may name; anything else is `instance_operation_failed`. */
 export const WORK_ERRORS = [
@@ -38,7 +39,12 @@ export type InstanceToolFactory = (
  * The account holder's background tasks and schedules across every conversation of this instance, as the
  * 任务 and 定时任务 pages show and change them. The per-conversation `task_*` and `schedule_*` tools stay as they are.
  */
-export function createWorkTools(ctx: Host, tool: InstanceToolFactory, schedulesPermitted: () => boolean): { reads: AgentTool[]; writes: AgentTool[] } {
+export function createWorkTools(
+  ctx: Host,
+  tool: InstanceToolFactory,
+  schedulesPermitted: () => boolean,
+  groups: BotGroups,
+): { reads: AgentTool[]; writes: AgentTool[] } {
   const tasks = () => ctx.yesimbot.tasks;
   const schedules = () => {
     if (!schedulesPermitted()) throw Error("schedules_not_permitted");
@@ -158,7 +164,7 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory, schedulesP
     ),
     tool(
       "instance_schedule_update",
-      "修改本实例任一会话的一个定时任务或心跳；必须携带 instance_schedules 拿到的最新 revision。patch 可含 title、prompt、notes、delivery（channel|silent）、purpose（task|heartbeat）和规则（kind=once 配 at，或 kind=cron 配 cron），只改给出的字段。标题和提示词是用户定的，只在用户要求时改。冲突（schedule_changed）时重新读取。",
+      "修改本实例任一会话的一个定时任务或心跳；必须携带 instance_schedules 拿到的最新 revision。patch 可含 title、prompt、notes、delivery（channel|silent）、purpose（task|heartbeat）、agent（负责的 bot，空字符串表示交还给你）、groupId（所属的 bot 群聊，编号见 instance_groups；负责的 bot 须是群成员，结果发到群里；空字符串移出群）和规则（kind=once 配 at，或 kind=cron 配 cron），只改给出的字段。标题和提示词是用户定的，只在用户要求时改。冲突（schedule_changed）时重新读取。",
       true,
       { id: z.string().max(128), revision: z.string().max(64), patch: z.record(z.string(), z.unknown()) },
       async (value, authorize) => {
@@ -172,7 +178,10 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory, schedulesP
         }
         const manager = schedules();
         authorize();
-        await changeSchedule(() => manager.update(id, revision, patch));
+        await changeSchedule(async () => {
+          await checkScheduleGroup(manager, groups, id, patch);
+          await manager.update(id, revision, patch);
+        });
         const row = (await manager.list().catch(() => [])).find((item) => item.id === id);
         return { ok: true, ...(row ? { schedule: projectTask(row) } : {}) };
       },

@@ -1,6 +1,8 @@
+import { isOwnerChat } from "@yesimbot/contracts/platforms";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
+import type { BotGroups } from "../bot-groups.js";
 import type { Host } from "../host.js";
 import type { ScheduledTask, ScheduleRun, ScheduleRunsSnapshot, SchedulesSnapshot } from "../shared/schedules.js";
 import { authorizeOwner } from "./plugins.js";
@@ -31,7 +33,7 @@ export interface ScheduleManager {
   delete(id: string, revision: string): Promise<void>;
 }
 
-export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => boolean) {
+export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => boolean, groups: BotGroups) {
   ctx.server.get(`${SCHEDULES_PATH}/:id/runs`, async (http) => {
     if (!authorizeOwner(http, auth)) return;
     const allowed = () => {
@@ -133,8 +135,10 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
         const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
         if (!manager) throw new Error("schedules_unavailable");
         mutating = true;
-        if (operation === "update") await manager.update(input.id, input.revision, patch!);
-        else await manager.delete(input.id, input.revision);
+        if (operation === "update") {
+          await checkScheduleGroup(manager, groups, input.id, patch!);
+          await manager.update(input.id, input.revision, patch!);
+        } else await manager.delete(input.id, input.revision);
         if (operation === "delete") {
           if (authorized()) http.body = { ok: true, id: input.id };
           return;
@@ -195,7 +199,7 @@ export function validatePatch(value: unknown, state = false): Record<string, unk
   if (
     !Object.keys(patch).length ||
     Object.keys(patch).some(
-      (key) => ![...(state ? ["state"] : []), "title", "prompt", "notes", "agent", "purpose", "delivery", "kind", "at", "cron"].includes(key),
+      (key) => ![...(state ? ["state"] : []), "title", "prompt", "notes", "agent", "groupId", "purpose", "delivery", "kind", "at", "cron"].includes(key),
     )
   )
     throw new Error("invalid_schedule");
@@ -203,6 +207,8 @@ export function validatePatch(value: unknown, state = false): Record<string, unk
   if ("notes" in patch && (typeof patch.notes !== "string" || patch.notes.length > 2000)) throw new Error("invalid_schedule");
   // An empty name gives the schedule back to the conversation's bot.
   if ("agent" in patch && (typeof patch.agent !== "string" || patch.agent.length > 40)) throw new Error("invalid_schedule");
+  // An empty ID takes it out of its group.
+  if ("groupId" in patch && (typeof patch.groupId !== "string" || patch.groupId.length > 36)) throw new Error("invalid_schedule");
   for (const [key, limit] of [
     ["title", 120],
     ["prompt", 2000],
@@ -225,6 +231,17 @@ export function validatePatch(value: unknown, state = false): Record<string, unk
   return patch;
 }
 
+/** A group's schedule is one of its members' work, and groups belong to the web chat: any other change is refused. */
+export async function checkScheduleGroup(manager: ScheduleManager, groups: BotGroups, id: string, patch: Record<string, unknown>): Promise<void> {
+  if (patch.groupId === undefined && patch.agent === undefined) return;
+  const row = (await manager.list()).find((item) => item.id === id);
+  const groupId = patch.groupId ?? row?.groupId;
+  if (!row || !groupId) return;
+  const agent = patch.agent ?? row.agent;
+  const group = (await groups.list()).find((item) => item.id === groupId);
+  if (!isOwnerChat(row.platform, row.type) || !group || !group.members.some((name) => name === agent)) throw new Error("invalid_schedule");
+}
+
 export function projectTask(row: ScheduledTask): ScheduledTask {
   return {
     id: row.id,
@@ -233,6 +250,7 @@ export function projectTask(row: ScheduledTask): ScheduledTask {
     prompt: row.prompt,
     notes: row.notes ?? null,
     agent: row.agent ?? null,
+    groupId: row.groupId ?? null,
     platform: row.platform,
     selfId: row.selfId,
     channelId: row.channelId,

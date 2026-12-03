@@ -34,9 +34,11 @@ async function fixture() {
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
   const topics = new TopicRegistry();
+  const schedules = { list: vi.fn(async (): Promise<{ id: string; revision: string; groupId?: string }[]> => []), delete: vi.fn(async () => {}) };
   const ctx = {
     baseDir: path,
     clock: { now: () => 1000 },
+    get: (name: string) => (name === "yesimbotSchedule" ? schedules : undefined),
     on: vi.fn(),
     inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) =>
       callback({ yesimbot: { tasks, instructions, taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }) }, on: vi.fn() }),
@@ -58,6 +60,7 @@ async function fixture() {
     saved,
     current,
     topics,
+    schedules,
     post: async (body: unknown, route = "/yesimbot/api/v1/agents", query: Record<string, string> = {}) => {
       const raw = body instanceof Uint8Array;
       const http = {
@@ -138,9 +141,16 @@ it("keeps the account holder's groups and what was said in each", async () => {
   expect((await h.post({ action: "update", id: group!.id, members: ["巡检"] }, GROUPS)).body).toEqual({ ok: true });
   // What was said stays when a member leaves, and goes with the group.
   expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject(said);
+  h.schedules.list.mockResolvedValue([
+    { id: "ours", revision: "r1", groupId: group!.id },
+    { id: "private", revision: "r2" },
+    { id: "theirs", revision: "r3", groupId: "another" },
+  ]);
   expect((await h.post({ action: "remove", id: group!.id }, GROUPS)).body).toEqual({ ok: true });
   expect(await h.tasks.groupLog.read(group!.id, 10)).toEqual([]);
   expect(await h.tasks.groupLog.read("another", 10)).toHaveLength(1);
+  // Its schedules go with it, and only its.
+  expect(h.schedules.delete.mock.calls).toEqual([["ours", "r1"]]);
   h.current.session = { role: "member" };
   expect(await h.post({ action: "create", title: "x", members: [] }, GROUPS)).toMatchObject({ status: 403 });
 });

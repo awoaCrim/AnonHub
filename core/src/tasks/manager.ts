@@ -159,6 +159,8 @@ export interface ScheduledRun {
   readonly instruction: string;
   /** The 子 bot the schedule was given to; one that is gone leaves the run to a plain schedule task. */
   readonly agent?: string;
+  /** The console's group the schedule belongs to, which hears of the result; only while its bot is there. */
+  readonly group?: string;
   /** One per occurrence: the same key never starts a second run. */
   readonly key: string;
   /** Gives the run the conversation's recent messages first (a heartbeat). */
@@ -554,6 +556,10 @@ export class Tasks {
     const target = await this.host.scheduled?.(event, request.history === true);
     if (!target) throw taskError(TASK_ERRORS.task_conversation_missing);
     const previous = request.previous ? await this.store.get(request.previous) : undefined;
+    const agent = request.agent && (await this.bot(request.agent)) ? request.agent : undefined;
+    // A bot that left the group still does its schedule, for the main conversation.
+    const group = agent && request.group && (!this.groups || (await this.groups.get(request.group))?.members.includes(agent)) ? request.group : undefined;
+    if (group) this.relays.delete(group);
     const record = await this.create(
       target.origin,
       "schedule",
@@ -564,7 +570,7 @@ export class Tasks {
         ...(target.history ? [target.history] : []),
         ...(previous?.kind === "schedule" && previous.channel === target.origin.channel ? [previousRunContext(previous)] : []),
       ],
-      { timeLimitMinutes: SCHEDULE_TASK_MINUTES, ...(request.agent && (await this.bot(request.agent)) ? { agent: request.agent } : {}) },
+      { timeLimitMinutes: SCHEDULE_TASK_MINUTES, agent, group },
     );
     return this.settled(record.id, request.onStart);
   }

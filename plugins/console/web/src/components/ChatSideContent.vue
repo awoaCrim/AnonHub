@@ -1,7 +1,7 @@
 <template>
   <!-- Each panel fades in when it is shown again (a v-show restart replays the animation). -->
   <div v-show="panel === 'schedules'" class="arrive">
-    <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :agents="group?.members" :avatars="avatars" />
+    <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :group="group?.id" :avatars="avatars" />
   </div>
   <div v-show="panel === 'tasks'" class="arrive">
     <TaskPanel :conversation="conversation" :group="group?.id" :group-titles="group ? undefined : titles" :avatars="avatars" />
@@ -69,7 +69,8 @@ const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map
 const conversationId = computed(() => props.conversation?.id ?? "");
 const scheduleScope = computed(() => ({ platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser(conversationId.value) }));
 const schedules = ref<InstanceType<typeof ScheduledTasks>>();
-watch([() => props.visible && props.panel === "schedules", () => props.busy], ([shown, busy]) => {
+// In a group the members' work changes `bots`: a plan one of them made there shows when it is made.
+watch([() => props.visible && props.panel === "schedules", () => props.busy, () => props.group && props.bots], ([shown, busy]) => {
   if (shown && !busy) schedules.value?.reload();
 });
 </script>

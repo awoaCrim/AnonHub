@@ -249,6 +249,7 @@ export class ScheduleScheduler {
       const result = await this.deps.tasks.runScheduled(event, {
         instruction: backgroundInstruction(row),
         ...(row.agent ? { agent: row.agent } : {}),
+        ...(row.groupId ? { group: row.groupId } : {}),
         key: `schedule:${row.id}:${occurrenceAt}`,
         history: row.purpose === "heartbeat",
         previous: await this.store.latestTaskId(row.id),

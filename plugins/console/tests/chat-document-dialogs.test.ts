@@ -69,6 +69,7 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         "../lib/editor-guard": { trackEditor() {} },
         "../lib/format": { formatTime: () => "刚刚" },
         "../lib/toast": { toast() {} },
+        "../lib/use-topic": { useTopic: () => ({ data: undefined }) },
         "../lib/work-steps": workSteps,
         "./ui/dialog": dialog,
         "./ChatMarkdown.vue": {

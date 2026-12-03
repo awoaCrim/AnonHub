@@ -1,5 +1,12 @@
 import { AppError, logger, type Clock, type Logger } from "@yesimbot/foundation";
-import { protectPluginTools, type ChannelContext, type ChannelPlugin, type ChatAccount, type SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
+import {
+  protectPluginTools,
+  type ChannelContext,
+  type ChannelPlugin,
+  type ChannelPluginSetupContext,
+  type ChatAccount,
+  type SkillfulPlugin,
+} from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
 import { isRejection } from "./errors.js";
@@ -106,9 +113,10 @@ export class ScheduleService implements ChannelPlugin {
     }
   }
 
-  public async setup(scope: ChannelContext, bot: ChatAccount): Promise<SkillfulPlugin | null> {
+  public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
     if (!this.scheduler) return null;
-    const scheduleScope = { ...scope, selfId: bot.selfId } as ScheduleScope;
+    const group = runtime?.group;
+    const scheduleScope = { ...scope, selfId: bot.selfId, ...(group ? { groupId: group.id } : {}) } as ScheduleScope;
     return protectPluginTools(
       {
         name: "schedule",
@@ -118,6 +126,7 @@ export class ScheduleService implements ChannelPlugin {
             this.store,
             () => this.scheduler?.rearm() ?? Promise.resolve(),
             async (name) => this.deps.host.tasks.bot?.(name),
+            group?.agent,
           ),
         skills: [SCHEDULE_EDIT_SKILL],
       } satisfies SkillfulPlugin,

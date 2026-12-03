@@ -30,10 +30,17 @@ type MutationResult = ScheduleProjection | ScheduleToolRejection | PartialReject
  * Builds the three current-channel Schedule management tools for an AgentPlugin
  * runtime. Every tool operates on the factory's captured ChannelContext only:
  * no schema accepts a scope, channel, or Session parameter, and every Store
- * call passes the captured scope.
+ * call passes the captured scope. In a group of the console (`scope.groupId`) the schedules are the group's, and the
+ * member at work (`member`) does what it creates there.
  */
-export function createScheduleTools(scope: ScheduleScope, store: ScheduleStore, rearm?: () => Promise<void>, agents?: AgentLookup): AgentTool[] {
-  return [createTool(scope, store, rearm, agents), listTool(scope, store), updateTool(scope, store, rearm, agents)];
+export function createScheduleTools(
+  scope: ScheduleScope,
+  store: ScheduleStore,
+  rearm?: () => Promise<void>,
+  agents?: AgentLookup,
+  member?: string,
+): AgentTool[] {
+  return [createTool(scope, store, rearm, agents, member), listTool(scope, store), updateTool(scope, store, rearm, agents)];
 }
 
 /** Refuses a bot that does not exist; without a lookup none does. */
@@ -41,18 +48,28 @@ async function knownAgent(agents: AgentLookup | undefined, name: string | undefi
   if (name?.trim() && !(await agents?.(name.trim()))) throw reject("schedule_agent_invalid", "unknown agent");
 }
 
+/** What a group's schedule never chooses: its bot does it in the background and the group gets the result. */
+const CONVERSATION_FIELDS = ["purpose", "delivery", "agent"];
+
+/** Leaves the conversation's own choices out of a group's schema. */
+function forScope<T extends z.ZodRawShape>(scope: ScheduleScope, shape: T): T {
+  return scope.groupId ? (Object.fromEntries(Object.entries(shape).filter(([name]) => !CONVERSATION_FIELDS.includes(name))) as unknown as T) : shape;
+}
+
 /** Flat create input: title, prompt, and exactly one canonical rule form. */
 function createSchema(scope: ScheduleScope) {
   return z
-    .strictObject({
-      title: z.string().min(1).max(120).describe("任务标题，最长 120 字符"),
-      prompt: z.string().min(1).max(2000).describe("到期时交给 Agent 的提示词，最长 2000 字符"),
-      purpose: purposeSchema(scope).optional(),
-      delivery: z.enum(["channel", "silent"]).describe(DELIVERY_DESCRIPTION).optional(),
-      agent: z.string().min(1).max(40).describe(AGENT_DESCRIPTION).optional(),
-      at: z.iso.datetime({ offset: true }).describe("一次性执行：一个未来的 RFC 3339 时刻，如 2030-01-01T08:00:00+08:00").optional(),
-      cron: z.string().describe("周期执行：Asia/Shanghai 时区的五段式 cron 表达式（分 时 日 月 周），相邻两次执行至少间隔 15 分钟").optional(),
-    })
+    .strictObject(
+      forScope(scope, {
+        title: z.string().min(1).max(120).describe("任务标题，最长 120 字符"),
+        prompt: z.string().min(1).max(2000).describe("到期时交给 Agent 的提示词，最长 2000 字符"),
+        purpose: purposeSchema(scope).optional(),
+        delivery: z.enum(["channel", "silent"]).describe(DELIVERY_DESCRIPTION).optional(),
+        agent: z.string().min(1).max(40).describe(AGENT_DESCRIPTION).optional(),
+        at: z.iso.datetime({ offset: true }).describe("一次性执行：一个未来的 RFC 3339 时刻，如 2030-01-01T08:00:00+08:00").optional(),
+        cron: z.string().describe("周期执行：Asia/Shanghai 时区的五段式 cron 表达式（分 时 日 月 周），相邻两次执行至少间隔 15 分钟").optional(),
+      }),
+    )
     .refine((input) => (input.at === undefined) !== (input.cron === undefined), { message: "at 与 cron 必须且只能提供一个" });
 }
 
@@ -60,31 +77,33 @@ function createSchema(scope: ScheduleScope) {
 function updateSchema(scope: ScheduleScope) {
   return (
     z
-      .strictObject({
-        id: z.string().describe("要更新的定时任务 ID"),
-        title: z.string().min(1).max(120).describe("新标题，最长 120 字符").optional(),
-        prompt: z.string().min(1).max(2000).describe("新提示词，最长 2000 字符").optional(),
-        notes: z
-          .string()
-          .max(2000)
-          .describe(
-            "你自己的做法记录，整段替换，空字符串清空：怎么做成的、用哪个工具、点哪里、避开什么。到期时会附在任务后面。不得记录密码、cookie、token 或验证码",
-          )
-          .optional(),
-        purpose: purposeSchema(scope).optional(),
-        delivery: z
-          .enum(["channel", "silent"])
-          .describe("新的" + DELIVERY_DESCRIPTION)
-          .optional(),
-        agent: z
-          .string()
-          .max(40)
-          .describe(AGENT_DESCRIPTION + "空字符串表示交还给你自己")
-          .optional(),
-        at: z.iso.datetime({ offset: true }).describe("新的一次性执行时刻（RFC 3339，需在未来）").optional(),
-        cron: z.string().describe("新的五段式 cron 表达式（Asia/Shanghai，最小间隔 15 分钟）").optional(),
-        state: z.enum(["enabled", "paused", "cancelled"]).describe("目标状态：enabled 恢复已暂停的任务，paused 暂停，cancelled 取消（不可逆）").optional(),
-      })
+      .strictObject(
+        forScope(scope, {
+          id: z.string().describe("要更新的定时任务 ID"),
+          title: z.string().min(1).max(120).describe("新标题，最长 120 字符").optional(),
+          prompt: z.string().min(1).max(2000).describe("新提示词，最长 2000 字符").optional(),
+          notes: z
+            .string()
+            .max(2000)
+            .describe(
+              "你自己的做法记录，整段替换，空字符串清空：怎么做成的、用哪个工具、点哪里、避开什么。到期时会附在任务后面。不得记录密码、cookie、token 或验证码",
+            )
+            .optional(),
+          purpose: purposeSchema(scope).optional(),
+          delivery: z
+            .enum(["channel", "silent"])
+            .describe("新的" + DELIVERY_DESCRIPTION)
+            .optional(),
+          agent: z
+            .string()
+            .max(40)
+            .describe(AGENT_DESCRIPTION + "空字符串表示交还给你自己")
+            .optional(),
+          at: z.iso.datetime({ offset: true }).describe("新的一次性执行时刻（RFC 3339，需在未来）").optional(),
+          cron: z.string().describe("新的五段式 cron 表达式（Asia/Shanghai，最小间隔 15 分钟）").optional(),
+          state: z.enum(["enabled", "paused", "cancelled"]).describe("目标状态：enabled 恢复已暂停的任务，paused 暂停，cancelled 取消（不可逆）").optional(),
+        }),
+      )
       // Rule replacement is optional, but at most one of at/cron may be present.
       .refine((input) => input.at === undefined || input.cron === undefined, { message: "at 与 cron 至多提供一个" })
   );
@@ -137,22 +156,25 @@ function createTool(
   store: ScheduleStore,
   rearm: (() => Promise<void>) | undefined,
   agents: AgentLookup | undefined,
+  member: string | undefined,
 ): AgentTool<CreateToolInput, MutationResult> {
   return {
     name: "schedule_create",
-    description:
-      (supportsHeartbeat(scope.platform, scope.type)
-        ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建当前会话的心跳（例如 cron=*/30 * * * *）。`
-        : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
-      "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，唤醒你执行并发送结果）或 silent（交给后台任务模型执行，有值得告诉对方的事才转给你）。cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化，每次核对实际状态，有变化才转给你。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
+    description: scope.groupId
+      ? "在当前群聊创建定时任务：到期时由你在后台执行，结果发到这个群里。at（一次性执行）或 cron（周期执行）二选一。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。"
+      : (supportsHeartbeat(scope.platform, scope.type)
+          ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建当前会话的心跳（例如 cron=*/30 * * * *）。`
+          : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
+        "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，唤醒你执行并发送结果）或 silent（交给后台任务模型执行，有值得告诉对方的事才转给你）。cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化，每次核对实际状态，有变化才转给你。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
     inputSchema: createSchema(scope),
     execute: async (input) => {
+      const agent = member ?? input.agent;
       const createInput: ScheduleCreateInput =
         input.at !== undefined
-          ? { title: input.title, prompt: input.prompt, agent: input.agent, delivery: input.delivery, purpose: input.purpose, kind: "once", at: input.at }
-          : { title: input.title, prompt: input.prompt, agent: input.agent, delivery: input.delivery, purpose: input.purpose, kind: "cron", cron: input.cron! };
+          ? { title: input.title, prompt: input.prompt, agent, delivery: input.delivery, purpose: input.purpose, kind: "once", at: input.at }
+          : { title: input.title, prompt: input.prompt, agent, delivery: input.delivery, purpose: input.purpose, kind: "cron", cron: input.cron! };
       return mutateSchedule(async () => {
-        await knownAgent(agents, input.agent);
+        await knownAgent(agents, agent);
         return store.create(scope, createInput);
       }, rearm);
     },

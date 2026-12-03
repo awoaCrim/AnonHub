@@ -72,7 +72,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   installToolCatalog(ctx, auth);
   installMemory(ctx, auth);
   installContacts(ctx, auth);
-  installSchedules(ctx, auth, () => store.permitted("yesimbot-schedule"));
+  installSchedules(ctx, auth, () => store.permitted("yesimbot-schedule"), agents.groups);
   installGoogle(ctx, auth, store, options.features.tenant, assets.get("/google-callback.html")?.body.toString("utf8"));
   const calls = installCallCounter(ctx, resolve(ctx.baseDir, "data/console-admin/today-calls.json"));
   installSummary(ctx, auth, topics, calls);

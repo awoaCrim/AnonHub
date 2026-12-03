@@ -33,6 +33,8 @@ export interface ChannelPluginSetupContext {
   readonly taskSource?: TaskSource;
   /** A 子 bot's own computer: a device ID, or `null` when it uses none. Absent: the conversation's computer. */
   readonly computer?: string | null;
+  /** The console's group a background task works in, and the member doing it; absent outside a group. */
+  readonly group?: { readonly id: string; readonly agent: string };
   readonly imageProjection: EphemeralImageProjectionStore;
   /** The selected execution model's native image route; absent never authorizes image projection. */
   readonly nativeImageInput?: NativeImageInputPolicy;

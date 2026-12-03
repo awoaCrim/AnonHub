@@ -15,18 +15,25 @@ interface Bindings {
     prompt: string;
     notes: string;
     agent: string;
+    groupId: string;
     delivery: "channel" | "silent";
     time: string;
     at: string;
     purpose: "task" | "heartbeat";
   };
   agentOptions: vue.Ref<{ value: string }[]>;
+  groupOptions: vue.Ref<{ value: string }[]>;
   terminal: boolean;
   error: vue.Ref<string>;
   patch(): Record<string, unknown>;
   save(): Promise<void>;
   cancel(): Promise<void>;
 }
+
+const groups = [
+  { id: "g1", title: "运维群", members: ["运维"] },
+  { id: "g2", title: "巡检群", members: ["巡检"] },
+];
 
 function harness(overrides: Record<string, unknown> = {}) {
   let dispose = () => {};
@@ -61,7 +68,7 @@ function harness(overrides: Record<string, unknown> = {}) {
         },
         "../lib/api": { api, ApiError },
         "../lib/editor-guard": { trackEditor: () => {} },
-        "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "运维" }], tools: [] } }) },
+        "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "运维" }], tools: [], groups } }) },
         "../lib/dialog": { confirmDiscard },
         "./PickerMenu.vue": { default: {} },
       })[name] ?? ui(name),
@@ -173,3 +180,21 @@ function deferred() {
   const promise = new Promise<never>((_resolve, fail) => (reject = fail));
   return { promise, reject };
 }
+
+it("offers the groups the bot in charge is in, and leaves a group with that bot", async () => {
+  const h = harness({ platform: "web", type: "direct", agent: "运维", groupId: null });
+  try {
+    expect(h.state.groupOptions.value.map((option) => option.value)).toEqual(["", "g1"]);
+    h.state.form.groupId = "g1";
+    expect(h.state.patch()).toMatchObject({ groupId: "g1" });
+    h.state.form.agent = "巡检";
+    await vue.nextTick();
+    expect(h.state.form.groupId).toBe("");
+    expect(h.state.groupOptions.value.map((option) => option.value)).toEqual(["", "g2"]);
+    h.state.form.agent = "";
+    await vue.nextTick();
+    expect(h.state.groupOptions.value).toEqual([]);
+  } finally {
+    h.dispose();
+  }
+});

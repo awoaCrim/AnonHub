@@ -13,6 +13,7 @@ import type { Host } from "../host.js";
 import type { BotGroup, BotGroupMessages, BotsSnapshot, BotView } from "../shared/agents.js";
 import { readRaw } from "./chat-uploads.js";
 import { authorizeOwner } from "./plugins.js";
+import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, messages: 200 };
@@ -110,7 +111,12 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     resolve(ctx.baseDir, "data/console-admin/bot-groups.json"),
     ctx.clock,
     () => signal.emit(),
-    (id) => tasks().groupLog.remove(id),
+    async (id) => {
+      await tasks().groupLog.remove(id);
+      // A group's schedules are its own, like what was said in it.
+      const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
+      for (const schedule of (await manager?.list()) ?? []) if (schedule.groupId === id) await manager!.delete(schedule.id, schedule.revision);
+    },
   );
   const snapshot = async (): Promise<BotsSnapshot> => ({
     items: (

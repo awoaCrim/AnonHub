@@ -8,6 +8,8 @@ export interface ScheduledTask {
   notes: string | null;
   /** The 子 bot that does it in the background; null: the conversation's bot. */
   agent: string | null;
+  /** The group it belongs to, where its bot's results go; null: its conversation. */
+  groupId: string | null;
   platform: string;
   selfId: string;
   channelId: string;

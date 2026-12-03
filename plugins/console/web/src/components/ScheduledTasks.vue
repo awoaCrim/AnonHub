@@ -12,7 +12,11 @@
         <div v-if="layout === 'list'" class="plan-row">
           <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
             <strong class="truncate text-sm font-medium">{{ task.title }}</strong
-            ><span class="truncate text-xs text-muted-foreground">负责：{{ task.agent ?? destination(task) }} · 下次：{{ when(task) }}</span>
+            ><span class="truncate text-xs text-muted-foreground"
+              >负责：{{ task.agent ?? destination(task) }}<template v-if="groupTitle(task)"> · # {{ groupTitle(task) }}</template> · 下次：{{
+                when(task)
+              }}</span
+            >
           </button>
           <button v-if="switchable(task)" type="button" class="plan-state" :disabled="!enabled || switching === task.id" @click="toggle(task)">
             {{ states[task.state] }}
@@ -84,7 +88,8 @@
               </div>
               <div>
                 <dt>所属会话</dt>
-                <dd>
+                <dd v-if="groupTitle(selected)"># {{ groupTitle(selected) }}</dd>
+                <dd v-else>
                   {{ platformLabel(selected.platform) }} · {{ selected.type === "direct" ? "私聊" : selected.type === "shared" ? "共享会话" : "群聊" }}
                   {{ displayChannelId(selected.platform, selected.channelId) }}
                 </dd>
@@ -109,9 +114,11 @@
                       ? selected.delivery === "silent"
                         ? "静默（后台检查）"
                         : "显式（在对话里唤醒）"
-                      : selected.delivery === "silent"
-                        ? "后台执行"
-                        : "发送到会话"
+                      : selected.groupId
+                        ? "发到群聊"
+                        : selected.delivery === "silent"
+                          ? "后台执行"
+                          : "发送到会话"
                   }}
                 </dd>
               </div>
@@ -137,11 +144,13 @@ import { displayChannelId, platformLabel } from "@yesimbot/contracts/platforms";
 import { History, Pen as Pencil, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
+import type { BotsSnapshot } from "../../../src/shared/agents";
 import type { ScheduledTask, SchedulesSnapshot } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
 import { toast } from "../lib/toast";
+import { useTopic } from "../lib/use-topic";
 import LoadingRows from "./LoadingRows.vue";
 import ScheduleEditor from "./ScheduleEditor.vue";
 import ScheduleRunHistory from "./ScheduleRunHistory.vue";
@@ -151,12 +160,12 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Switch } from "./ui/switch";
 
-/** `agents` keeps only the schedules given to these 子 bot (a group's sidebar). */
+/** `group` shows that group's schedules instead of the conversation's (a group's sidebar). */
 const props = withDefaults(
   defineProps<{
     enabled?: boolean;
     scope: { platform: string; selfId?: string; channelId: string; type: string };
-    agents?: string[];
+    group?: string;
     /** 子 bot pictures by name, for the rows. */
     avatars?: Record<string, string | undefined>;
     /** `list` is the page's own layout: rows parted by hairlines, the state at the right. */
@@ -196,7 +205,7 @@ const inScope = (task: ScheduledTask) =>
 const recentness = (task: ScheduledTask) => Date.parse(task.createdAt ?? task.updatedAt ?? "") || 0;
 const tasks = computed(() =>
   (snapshot.value?.tasks ?? [])
-    .filter((task) => (props.agents ? !!task.agent && props.agents.includes(task.agent) : instanceWide.value || inScope(task)))
+    .filter((task) => (props.group ? task.groupId === props.group : instanceWide.value || (inScope(task) && !task.groupId)))
     .sort((a, b) => recentness(b) - recentness(a)),
 );
 const selected = computed(() => tasks.value.find((task) => task.id === selectedId.value));
@@ -268,6 +277,8 @@ function rule(task: ScheduledTask): string {
   const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(task.cron ?? "");
   return daily ? `每天 ${daily[2].padStart(2, "0")}:${daily[1].padStart(2, "0")}` : `重复 · ${task.cron ?? "—"}`;
 }
+const agents = useTopic<BotsSnapshot>("agents");
+const groupTitle = (task: ScheduledTask) => task.groupId && agents.data?.groups.find((group) => group.id === task.groupId)?.title;
 function destination(task: ScheduledTask): string {
   if (task.platform === "web") return "网页对话";
   const kind = task.type === "direct" ? "私聊" : task.type === "shared" ? "共享会话" : "群聊";
@@ -304,6 +315,14 @@ watch(
     void load();
   },
   { immediate: true },
+);
+// Another group, or the private chat, shows other rows of the same list: a plan left open there is closed.
+watch(
+  () => props.group,
+  () => {
+    editing.value = "";
+    selectedId.value = "";
+  },
 );
 
 const switchable = (task: ScheduledTask) => task.state === "enabled" || task.state === "paused";

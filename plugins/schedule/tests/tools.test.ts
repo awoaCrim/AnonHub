@@ -69,6 +69,21 @@ describe("schedule agent tools", () => {
     expect(store.update).toHaveBeenCalledWith(scope, "s-1", { agent: "" });
   });
 
+  it("makes a group's schedule the work of the member that creates it", async () => {
+    const store = createStoreDouble();
+    store.create.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent", groupId: "g1" }));
+    const inside = { ...scope, groupId: "g1" };
+    const [create, , update] = createScheduleTools(inside, store as unknown as ScheduleStore, undefined, async () => ({}), "运维");
+    const input = { title: "巡检", prompt: "看节点", cron: "0 9 * * *" };
+    expect(validator(create!)(input)).toBe(true);
+    for (const own of [{ agent: "巡检" }, { delivery: "channel" }, { purpose: "heartbeat" }]) {
+      expect(validator(create!)({ ...input, ...own })).toBe(false);
+      expect(validator(update!)({ id: "s-1", ...own })).toBe(false);
+    }
+    await execute(create!, input);
+    expect(store.create).toHaveBeenCalledWith(inside, expect.objectContaining({ agent: "运维" }));
+  });
+
   it("exposes exactly the three schedule management tools in order", () => {
     expect(createTools(createStoreDouble()).map((tool) => tool.name)).toEqual([...TOOL_NAMES]);
   });
