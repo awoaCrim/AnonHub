@@ -185,8 +185,17 @@ it("lists what a task changed with its report, leaving out what it only read", a
   const task = await manager.create(origin, "computer", "清理临时文件", "key", [], { timeLimitMinutes: 30 });
   // The result is handed over after the task ends; stopping before that write lands leaves it writing into a removed directory.
   await vi.waitFor(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
-  expect((await manager.store.get(task.id))?.result).toBe(
-    "清理完毕\n执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- computer_exec command=rm -f /tmp/q.py /tmp/sftp_put.py → 完成",
-  );
+  const result = (await manager.store.get(task.id))!.result!;
+  expect(result).toBe("清理完毕\n执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- computer_exec command=rm -f /tmp/q.py /tmp/sftp_put.py → 完成");
+  // Read for a person, the list is apart from the report, whatever follows it and however long the report is.
+  const changes = result.slice("清理完毕\n".length);
+  await manager.exchanges.append("运维", { from: "agent", text: `${result}\n后面的说明`, taskId: task.id, status: "succeeded" });
+  await manager.exchanges.append("运维", { from: "agent", text: `${"长".repeat(5000)}\n${changes}`, taskId: task.id, status: "succeeded" });
+  await manager.exchanges.append("运维", { from: "owner", text: result, taskId: task.id });
+  const [short, long, quoted] = await manager.exchanges.read(["运维"], 10);
+  expect(short).toMatchObject({ text: "清理完毕\n后面的说明", changes });
+  expect(long).toMatchObject({ text: "长".repeat(4000), changes });
+  expect(quoted).toMatchObject({ text: result });
+  expect(quoted).not.toHaveProperty("changes");
   await manager.stop();
 });

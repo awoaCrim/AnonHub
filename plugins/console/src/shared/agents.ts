@@ -57,6 +57,8 @@ export interface BotGroupMessage {
   agent: string;
   from: "main" | "owner" | "agent";
   text: string;
+  /** With a report: the commands and file writes the task ran, shown as a file. */
+  changes?: string;
   taskId: string;
   /** The task's status with a report. */
   status?: string;

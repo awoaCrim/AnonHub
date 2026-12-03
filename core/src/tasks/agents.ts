@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 
 import { readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
+import { splitChanges } from "./changes.js";
+
 /** What one 子 bot learned, rewritten whole by a worker in its report; longer rewrites are refused. */
 export const AGENT_MEMORY_MAX = 4000;
 
@@ -181,6 +183,8 @@ export interface AgentExchange {
   /** `main`: the main bot (or a schedule) handing work over; `owner`: the account holder, in a group; `agent`: the bot's report. */
   readonly from: "main" | "owner" | "agent";
   readonly text: string;
+  /** What the task changed, listed by the runtime beside the bot's own words; read from the end of the logged text. */
+  readonly changes?: string;
   readonly taskId: string;
   /** The task's status with a report. */
   readonly status?: string;
@@ -188,7 +192,7 @@ export interface AgentExchange {
 
 /** How much of a log's end one read takes. */
 const EXCHANGE_READ_BYTES = 512 * 1024;
-/** A logged text's length; the task record keeps the whole. */
+/** A logged text's length without its list of changes; the task record keeps the whole. */
 const EXCHANGE_TEXT_MAX = 4000;
 
 /**
@@ -204,7 +208,9 @@ export class AgentLog {
   /** `at` is when it happened, when that is earlier than now (a report is logged just after its result was stored). */
   async append(agent: string, entry: Pick<AgentExchange, "from" | "text" | "taskId" | "status"> & { at?: number }): Promise<void> {
     await mkdir(this.directory, { recursive: true });
-    const line: AgentExchange = { agent, ...entry, at: entry.at ?? this.clock.now(), text: entry.text.slice(0, EXCHANGE_TEXT_MAX) };
+    const { text, changes } = entry.from === "agent" ? splitChanges(entry.text) : { text: entry.text };
+    const logged = `${text.slice(0, EXCHANGE_TEXT_MAX)}${changes ? `\n${changes}` : ""}`;
+    const line: AgentExchange = { agent, ...entry, at: entry.at ?? this.clock.now(), text: logged };
     await appendFile(this.path(agent), `${JSON.stringify(line)}\n`);
   }
   /** The newest `limit` exchanges of these 子 bot together, oldest first. */
@@ -231,7 +237,9 @@ export class AgentLog {
       return lines.flatMap((line) => {
         try {
           const row = JSON.parse(line) as AgentExchange;
-          return typeof row?.at === "number" && typeof row.text === "string" && row.agent === agent ? [row] : [];
+          return typeof row?.at === "number" && typeof row.text === "string" && row.agent === agent
+            ? [row.from === "agent" ? { ...row, ...splitChanges(row.text) } : row]
+            : [];
         } catch {
           return [];
         }

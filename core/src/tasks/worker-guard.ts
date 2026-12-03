@@ -1,6 +1,7 @@
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import type { ModelMessage } from "ai";
 
+import { CHANGES_HEADING } from "./changes.js";
 import { rejectedTaskReportDraft } from "./failure.js";
 import { readOnlyCommand } from "./shell-command.js";
 import { LiveSteps } from "./steps.js";
@@ -60,7 +61,7 @@ export class WorkerActivity {
     if (!this.changeTotal) return "";
     const shown = this.recentChanges.length < this.changeTotal ? `，最近 ${this.recentChanges.length} 项` : "";
     const lines = this.recentChanges.map((call) => `- ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
-    return rejectedTaskReportDraft(`\n执行过的改动（不是只读的命令和文件写入，共 ${this.changeTotal} 项${shown}）：\n${lines}`);
+    return rejectedTaskReportDraft(`\n${CHANGES_HEADING}${this.changeTotal} 项${shown}）：\n${lines}`);
   }
 
   /**

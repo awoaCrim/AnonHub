@@ -33,6 +33,7 @@
               <span v-if="message.from !== 'agent'" class="mr-1 font-medium">@{{ message.agent }}</span
               >{{ message.text }}
             </p>
+            <ChatAttachments v-if="message.changes" class="mt-2" :attachments="[changesFile(message.changes)]" @open="viewing = $event" />
           </div>
         </li>
       </ol>
@@ -67,6 +68,7 @@
       </div>
       <p v-if="error" class="composer-error" role="alert">{{ error }}</p>
     </form>
+    <AttachmentViewer :attachment="viewing" @close="viewing = undefined" />
   </section>
 </template>
 <script setup lang="ts">
@@ -74,9 +76,12 @@ import { ArrowUp, User as UserRound } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { BotGroup, BotGroupMessage, BotGroupMessages, BotGroupSay, BotView } from "../../../src/shared/agents";
+import type { ChatAttachment } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
 import { formatTime } from "../lib/format";
 import BotAvatar from "../shell/BotAvatar.vue";
+import AttachmentViewer from "./AttachmentViewer.vue";
+import ChatAttachments from "./ChatAttachments.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Alert } from "./ui/alert";
@@ -100,6 +105,13 @@ const draft = ref(""),
   picked = ref(0);
 const messages = ref<BotGroupMessage[]>();
 const failed = ref(false);
+const viewing = ref<ChatAttachment>();
+/** The list is in the message already, so its address carries it; a cut emoji's half cannot be in an address. */
+const changesFile = (text: string): ChatAttachment => ({
+  kind: "file",
+  name: "执行过的改动.txt",
+  url: `data:text/plain;charset=utf-8,${encodeURIComponent(text.replace(/\p{Cs}/gu, "\ufffd"))}`,
+});
 const scroller = ref<HTMLElement>();
 let disposed = false,
   reading = 0;

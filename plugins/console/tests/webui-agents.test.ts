@@ -123,13 +123,14 @@ it("keeps the account holder's groups and reads their members' exchanges", async
   expect(made.ok).toBe(true);
   const [group] = ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { groups: { id: string; title: string; members: string[] }[] }).groups;
   expect(group).toMatchObject({ id: made.id, title: "运维群", members: ["运维", "巡检"], createdAt: 1000 });
+  const changes = "执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- writeFile path=nodes.json → 完成";
   await h.tasks.exchanges.append("运维", { from: "main", text: "切到新节点", taskId: "t1" });
   await h.tasks.exchanges.append("别的", { from: "main", text: "和这个群无关", taskId: "t2" });
-  await h.tasks.exchanges.append("运维", { from: "agent", text: "已切好", taskId: "t1", status: "succeeded" });
+  await h.tasks.exchanges.append("运维", { from: "agent", text: `已切好\n${changes}`, taskId: "t1", status: "succeeded" });
   expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject({
     messages: [
       { agent: "运维", from: "main", text: "切到新节点" },
-      { agent: "运维", from: "agent", text: "已切好", status: "succeeded" },
+      { agent: "运维", from: "agent", text: "已切好", changes, status: "succeeded" },
     ],
   });
   expect(await h.get(`${GROUPS}/messages`, { id: "nope" })).toMatchObject({ status: 404 });
