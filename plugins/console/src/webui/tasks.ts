@@ -113,7 +113,7 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
       const session = auth.sessionFromCookie(http.get("cookie"));
       const body = (await readAdminLoginBody(http, 12000)) as Record<string, unknown>;
       if (
-        Object.keys(body).some((key) => !["id", "action", "instruction", "handoffId"].includes(key)) ||
+        Object.keys(body).some((key) => !["id", "action", "handoffId"].includes(key)) ||
         typeof body.id !== "string" ||
         !/^[a-f0-9-]{36}$/.test(body.id)
       )
@@ -124,15 +124,8 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
         return;
       }
       if (body.action === "cancel") http.body = await tasks().cancel(body.id);
-      else if (
-        body.action === "resolve-handoff" &&
-        typeof body.handoffId === "string" &&
-        /^[a-f0-9-]{36}$/.test(body.handoffId) &&
-        (body.instruction === undefined || (typeof body.instruction === "string" && body.instruction.length <= 8000))
-      )
-        http.body = await tasks().resolveHandoff(body.id, body.handoffId, (body.instruction as string | undefined) ?? "");
-      else if (body.action === "update" && typeof body.instruction === "string" && body.instruction.trim() && body.instruction.length <= 8000)
-        http.body = await tasks().update(body.id, body.instruction.trim(), undefined, "owner");
+      else if (body.action === "resolve-handoff" && typeof body.handoffId === "string" && /^[a-f0-9-]{36}$/.test(body.handoffId))
+        http.body = await tasks().resolveHandoff(body.id, body.handoffId);
       else throw Error("invalid_task_request");
     } catch (error) {
       http.status = 400;

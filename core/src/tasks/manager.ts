@@ -143,11 +143,8 @@ const GROUP_READ_MESSAGES = 60;
 /** How often bots may wake each other after one word of the account holder, where the host sets nothing. */
 const GROUP_RELAYS = 20;
 
-/**
- * Whose word a task gets: the main bot's, the account holder's own in the task's window, or a group's, whose lines say
- * who spoke and are logged there already.
- */
-type Voice = "main" | "owner" | "group";
+/** Whose word a task gets: the main bot's, or a group's, whose lines say who spoke and are logged there already. */
+type Voice = "main" | "group";
 
 type TaskOutcome = {
   status: "succeeded" | "failed" | "waiting";
@@ -484,7 +481,6 @@ export class Tasks {
           row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}${voice === "group" ? said : "补充"}：${instruction}`;
       });
       if (agent) agent.send(createUserMessage(`${voice === "group" ? said : "用户对当前任务的补充"}：${instruction}`), { ifBusy: "join" });
-      if (voice === "owner") await this.tellGroup(record, "owner", instruction);
       this.changed();
       return record;
     }
@@ -501,7 +497,7 @@ export class Tasks {
   ) {
     const unknown = current.status === "unknown";
     const voice = delegation.voice ?? "main";
-    const said = { main: "主对话的新要求", owner: "主人的新要求", group: "群里的新消息" }[voice];
+    const said = { main: "主对话的新要求", group: "群里的新消息" }[voice];
     const queued = await this.store.update(current.id, (row) => {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       if (delegation.modelRef) row.modelRef = delegation.modelRef;
@@ -513,7 +509,6 @@ export class Tasks {
       row.notification = undefined;
       row.pauseReason = undefined;
     });
-    if (voice === "owner") await this.tellGroup(queued, "owner", instruction);
     const controller = new AbortController();
     this.controllers.set(current.id, controller);
     this.schedule(current.id, () => this.run(queued, delegation.context ?? [], controller, delegation.inherited));
@@ -843,16 +838,17 @@ export class Tasks {
     const note = used + to.length >= limit ? LAST_RELAY : "";
     await Promise.all(to.map((name) => this.wake(name, word, origin, `relay:${word.id}:${name}`, group, { note })));
   }
-  /** Logs one side in the task's group; a task of no group logs nothing, and a failed write never fails the task. */
-  private async tellGroup(record: TaskRecord, from: GroupMessage["from"], text: string): Promise<GroupMessage | undefined> {
+  /** Logs a member's result in the task's group; a task of no group logs nothing, and a failed write never fails the task. */
+  private async tellGroup(record: TaskRecord, text: string): Promise<GroupMessage | undefined> {
     if (!record.group || !record.agent) return;
     try {
       return await this.groupLog.append(record.group, {
         agent: record.agent,
-        from,
+        from: "agent",
         text,
         taskId: record.id,
-        ...(from === "agent" ? { status: record.status, at: record.updatedAt } : {}),
+        status: record.status,
+        at: record.updatedAt,
       });
     } catch (error) {
       this.host.diagnostic(error);
@@ -1500,7 +1496,7 @@ export class Tasks {
       const ended = await this.store.get(id).catch(() => undefined);
       const told = ended?.kind === "schedule" ? ended.notification === "delivered" : ended?.notification !== "skipped";
       if (told && ended?.result && ended.status !== "queued" && ended.status !== "running") {
-        const word = await this.tellGroup(ended, "agent", ended.result);
+        const word = await this.tellGroup(ended, ended.result);
         if (word && !this.stopped && ended.status !== "cancelled") await this.relay(ended, ended.group!, word).catch((error) => this.host.diagnostic(error));
       }
       this.changed();

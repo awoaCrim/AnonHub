@@ -120,21 +120,11 @@
             <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
             <WorkStepView v-if="shownStep" :step="shownStep.step" :index="shownStep.index" />
           </section>
-          <!-- What the owner says to an open task stays at the window's bottom edge, like the chat's own box. -->
-          <form v-if="active(selected)" class="task-bar" @submit.prevent="act(selected, 'update')">
-            <p v-if="pendingHandoff(selected)" class="bar-note">{{ selected.handoff.instruction }}</p>
-            <Textarea
-              v-model="drafts[selected.id]"
-              rows="1"
-              maxlength="8000"
-              placeholder="补充说明…"
-              aria-label="补充任务说明"
-              class="max-h-40 min-h-9 resize-none"
-              :disabled="!!busy"
-            />
-            <Button type="submit" variant="outline" :disabled="!!busy || !drafts[selected.id]?.trim()">提交补充</Button>
-            <Button v-if="pendingHandoff(selected)" type="button" :disabled="!!busy" @click="act(selected, 'resolve-handoff')">已处理，继续任务</Button>
-          </form>
+          <!-- What a task waits for stays at the window's bottom edge. -->
+          <div v-if="pendingHandoff(selected)" class="task-bar">
+            <p class="bar-note">{{ selected.handoff.instruction }}</p>
+            <Button type="button" :disabled="!!busy" @click="act(selected, 'resolve-handoff')">已处理，继续任务</Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -153,7 +143,7 @@ import {
   User as UserRound,
   X,
 } from "reicon-vue";
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
 import { api, ApiError } from "../lib/api";
@@ -168,7 +158,6 @@ import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
-import { Textarea } from "./ui/textarea";
 import WorkStepView from "./WorkStepView.vue";
 
 /** How often an open running task's steps are read again. */
@@ -235,7 +224,6 @@ const taskList = ref<HTMLElement>(),
   stepsTotal = ref(0),
   stepsLoading = ref(false),
   stepsError = ref("");
-const drafts = reactive<Record<string, string>>({});
 const scoped = computed(() =>
   props.group
     ? items.value.filter((t) => t.group === props.group)
@@ -244,7 +232,7 @@ const scoped = computed(() =>
       : [],
 );
 trackEditor(
-  () => scoped.value.some((task) => !!drafts[task.id]?.trim()),
+  () => false,
   () => !!busy.value,
 );
 function iconFor(task: Task) {
@@ -320,10 +308,8 @@ watch(
     if (status && before && !live(status)) follow.value = false;
   },
 );
-/** Closing never asks (user, 2026-11-16): an unsent 补充说明 goes with the dialog. */
 function updateOpen(open: boolean) {
   if (open || busy.value) return;
-  if (selected.value) drafts[selected.value.id] = "";
   selectedId.value = "";
 }
 function restoreFocus(event: Event) {
@@ -415,19 +401,17 @@ async function refresh() {
     loading.value = false;
   }
 }
-async function act(task: Task, action: "cancel" | "update" | "resolve-handoff") {
+async function act(task: Task, action: "cancel" | "resolve-handoff") {
   if (busy.value) return;
   busy.value = task.id;
   try {
     const updated = await api<Task>("/yesimbot/api/v1/tasks/update", {
       id: task.id,
       action,
-      ...(action === "update" || action === "resolve-handoff" ? { instruction: drafts[task.id] ?? "" } : {}),
       ...(action === "resolve-handoff" ? { handoffId: task.handoff?.id } : {}),
     });
     if (disposed) return;
     items.value = items.value.map((item) => (item.id === updated.id ? updated : item));
-    drafts[task.id] = "";
     error.value = "";
     if (!(await refresh()) && !disposed) error.value = "操作已保存，暂时无法刷新任务列表，请稍后重试。";
   } catch (cause) {

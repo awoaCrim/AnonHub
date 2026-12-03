@@ -25,12 +25,12 @@ function fixture() {
       post: (path: string, handler: (http: unknown) => unknown) => routes.set("POST " + path, handler),
     },
   };
-  installTasks(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => current.sameOrigin } as never, new TopicRegistry());
+  installTasks(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => current.sameOrigin } as never, new TopicRegistry(), async () => []);
   const id = "11111111-1111-4111-8111-111111111111";
   return {
     tasks,
     current,
-    request: async (action: "update" | "resolve-handoff", extra: Record<string, unknown> = {}) => {
+    request: async (action: "resolve-handoff", extra: Record<string, unknown> = {}) => {
       const http = {
         status: 200,
         body: undefined as unknown,
@@ -40,7 +40,6 @@ function fixture() {
           body: {
             id,
             action,
-            instruction: "continue",
             ...(action === "resolve-handoff" ? { handoffId: id } : {}),
             ...extra,
           },
@@ -52,10 +51,11 @@ function fixture() {
   };
 }
 
-it.each(["update", "resolve-handoff"] as const)("returns the safe model validation error from %s without hiding its reason", async (action) => {
+it("returns the safe model validation error of a continued task without hiding its reason", async () => {
+  const action = "resolve-handoff";
   const h = fixture();
   const error = taskError(TASK_ERRORS.task_model_not_allowed);
-  const update = action === "update" ? h.tasks.update : h.tasks.resolveHandoff;
+  const update = h.tasks.resolveHandoff;
   update.mockRejectedValueOnce(error);
   const http = await h.request(action);
   expect(http.status).toBe(400);
@@ -69,13 +69,13 @@ it.each(["update", "resolve-handoff"] as const)("returns the safe model validati
 it("keeps task model policy on the authenticated instance and rejects client routing fields", async () => {
   const h = fixture();
   h.current.session = { role: "member" };
-  expect((await h.request("update")).status).toBe(403);
+  expect((await h.request("resolve-handoff")).status).toBe(403);
   h.current.session = { role: "owner" };
   h.current.sameOrigin = false;
-  expect((await h.request("update")).status).toBe(403);
+  expect((await h.request("resolve-handoff")).status).toBe(403);
   h.current.sameOrigin = true;
-  expect((await h.request("update", { model: "other:model" })).status).toBe(400);
-  expect((await h.request("update", { tenant: "other" })).status).toBe(400);
+  expect((await h.request("resolve-handoff", { model: "other:model" })).status).toBe(400);
+  expect((await h.request("resolve-handoff", { tenant: "other" })).status).toBe(400);
   expect(h.tasks.update).not.toHaveBeenCalled();
 });
 
@@ -96,7 +96,7 @@ it("answers 'not ready' before Core is up, without reading the service", async (
       post: (path: string, handler: (http: unknown) => unknown) => routes.set("POST " + path, handler),
     },
   };
-  installTasks(ctx as never, { sessionFromCookie: () => ({ role: "owner" }), sameOrigin: () => true } as never, topics);
+  installTasks(ctx as never, { sessionFromCookie: () => ({ role: "owner" }), sameOrigin: () => true } as never, topics, async () => []);
   const http = { status: 200, body: undefined as unknown, set: vi.fn(), get: () => "", query: {} };
   await routes.get("GET /yesimbot/api/v1/tasks")!(http);
   expect(http).toMatchObject({ status: 503, body: { message: "tasks_unavailable" } });

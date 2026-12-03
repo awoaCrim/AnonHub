@@ -133,7 +133,6 @@ interface BackgroundTask {
 }
 
 interface TaskBindings {
-  drafts: Record<string, string>;
   selected: vue.ComputedRef<BackgroundTask | undefined>;
   groups: vue.ComputedRef<Array<{ label: string; items: BackgroundTask[] }>>;
   busy: vue.Ref<string>;
@@ -334,25 +333,17 @@ it("clears a previous task error when opening another detail dialog", async () =
   }
 });
 
-it("preserves supplement and cancellation actions for waiting tasks", async () => {
+it("cancels a waiting task, and offers no box to write to it", async () => {
   const task = backgroundTask({ status: "waiting" });
-  const queued = { ...task, status: "queued" as const, instruction: `${task.instruction}\n用户补充：目标文件是 plan.md` };
-  const cancelled = { ...queued, status: "cancelled" as const, result: "任务已取消" };
+  const cancelled = { ...task, status: "cancelled" as const, result: "任务已取消" };
   const c = taskPanel([task]);
   try {
     c.state.openTask(task);
-    expect((await c.render()).dialog).toContain("提交补充");
-    c.state.drafts[task.id] = "目标文件是 plan.md";
-    c.request.mockResolvedValueOnce(queued).mockResolvedValueOnce({ items: [queued] });
-    await c.state.act(task, "update");
-    expect(c.request).toHaveBeenCalledWith("/yesimbot/api/v1/tasks/update", { id: task.id, action: "update", instruction: "目标文件是 plan.md" });
-    expect(c.state.drafts[task.id]).toBe("");
-    expect(c.state.selected.value?.status).toBe("queued");
+    expect((await c.render()).dialog).not.toMatch(/提交补充|补充说明|textarea/);
     c.request.mockResolvedValueOnce(cancelled).mockResolvedValueOnce({ items: [cancelled] });
-    await c.state.act(queued, "cancel");
+    await c.state.act(task, "cancel");
     expect(c.request).toHaveBeenCalledWith("/yesimbot/api/v1/tasks/update", { id: task.id, action: "cancel" });
     expect(c.state.selected.value?.status).toBe("cancelled");
-    expect((await c.render()).dialog).not.toContain("提交补充");
   } finally {
     c.dispose();
   }
@@ -372,7 +363,6 @@ it("shows task content, handoff, and results only in its detail dialog and prese
   const request = vi.fn(async (path: string, body?: unknown) => (path.startsWith(STEPS_PATH) ? NO_STEPS : body ? task : { items: [task] }));
   const discard = vi.fn(async () => false);
   const c = documentComponent<{
-    drafts: Record<string, string>;
     selected: vue.ComputedRef<unknown>;
     openTask(task: unknown): void;
     updateOpen(open: boolean): void;
@@ -397,22 +387,16 @@ it("shows task content, handoff, and results only in its detail dialog and prese
     expect(opened.dialog).toContain("验证码");
     expect(opened.dialog).toContain("已处理，继续任务");
     expect(opened.dialog).toContain("取消任务");
-    // Closing never asks: an unsent supplement goes with the dialog.
-    c.state.drafts[task.id] = "草稿不会保留";
     c.state.updateOpen(false);
     expect(discard).not.toHaveBeenCalled();
     expect(c.state.selected.value).toBeUndefined();
-    expect(c.state.drafts[task.id]).toBe("");
     c.state.openTask(task);
-    c.state.drafts[task.id] = "补充任务说明";
     await c.state.act(task, "resolve-handoff");
     expect(request).toHaveBeenCalledWith("/yesimbot/api/v1/tasks/update", {
       id: task.id,
       action: "resolve-handoff",
-      instruction: "补充任务说明",
       handoffId: "handoff-1",
     });
-    expect(c.state.drafts[task.id]).toBe("");
     await c.state.updateOpen(false);
     expect(c.state.selected.value).toBeUndefined();
   } finally {
