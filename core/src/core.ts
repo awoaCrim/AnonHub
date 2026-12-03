@@ -30,7 +30,7 @@ import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
-import { Tasks } from "./tasks/manager.js";
+import { Tasks, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
@@ -103,6 +103,8 @@ export interface CoreService {
   readonly identity: RuntimeIdentity;
   readonly devices: Devices;
   readonly tasks: Tasks;
+  /** A conversation as the origin of a task made for it outside a turn of its own. */
+  taskOrigin(scope: ChannelContext): Promise<TaskOrigin>;
   /** The bots' AGENTS.md; without a character, the main bot's. */
   readonly instructions: Pick<Instructions, "read" | "write" | "subscribe">;
   /** One conversation's own reply model (the web chat's choice). */
@@ -237,6 +239,11 @@ export class YesImBotCore implements CoreService {
     }
   }
 
+  public async taskOrigin(scope: ChannelContext): Promise<TaskOrigin> {
+    const channel = await this.channels.resolve(scope);
+    return { scope, channel: channelStorageDirectory(scope), session: `${channel.conversation.currentSessionId()}.jsonl` };
+  }
+
   private taskHost(): ConstructorParameters<typeof Tasks>[1] {
     const config = this.config;
     return {
@@ -324,7 +331,7 @@ export class YesImBotCore implements CoreService {
         const scope = contextFromRecord(event);
         if (!scope?.selfId || !this.host.account(scope.platform, scope.selfId)) return undefined;
         const channel = await this.channels.resolve(scope);
-        const origin = { scope, channel: channelStorageDirectory(scope), session: `${channel.conversation.currentSessionId()}.jsonl` };
+        const origin = await this.taskOrigin(scope);
         if (!history) return { origin };
         const records = await channel.conversation.read({ limit: SCHEDULE_HISTORY_MESSAGES });
         return { origin, history: conversationTaskContext(records.map((record) => conversationLine(record))) };

@@ -178,8 +178,8 @@ export class AgentMemory {
 export interface AgentExchange {
   readonly at: number;
   readonly agent: string;
-  /** `main`: the main bot (or a schedule) handing work over; `agent`: the 子 bot's report. */
-  readonly from: "main" | "agent";
+  /** `main`: the main bot (or a schedule) handing work over; `owner`: the account holder, in a group; `agent`: the bot's report. */
+  readonly from: "main" | "owner" | "agent";
   readonly text: string;
   readonly taskId: string;
   /** The task's status with a report. */

@@ -14,6 +14,7 @@ import {
   type AgentConfig,
   type ToolJournal,
 } from "@yesimbot/agent-runtime";
+import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { AppError, newId, systemClock, toToolResult, type Clock } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
 import { z } from "zod/v4";
@@ -30,6 +31,7 @@ import {
   AgentMemory,
   AgentRegistry,
   MAX_AGENTS,
+  type AgentExchange,
   type CharacterBot,
   type CharacterBots,
   type TaskAgent,
@@ -343,6 +345,7 @@ export class Tasks {
       continues?: string;
       timeLimitMinutes?: number;
       after?: readonly string[];
+      direct?: boolean;
     } = {},
   ) {
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
@@ -368,6 +371,7 @@ export class Tasks {
       instruction,
       key,
       ...(options.agent ? { agent: options.agent } : {}),
+      ...(options.direct ? { direct: true as const } : {}),
       ...(source ? { source } : {}),
       ...(modelRef ? { modelRef } : {}),
       ...(continues ? { continues } : {}),
@@ -380,7 +384,7 @@ export class Tasks {
         if (row.status === "waiting" && row.pauseReason === "context_budget") row.continuedBy = result.record.id;
       });
     if (result.created) {
-      await this.exchanged(result.record, "main", instruction);
+      await this.exchanged(result.record, options.direct ? "owner" : "main", instruction);
       // A schedule run's context is Core's own (its due event first, which memory reads use for a private chat's user).
       const workerContext = kind === "schedule" ? [...context] : workerTaskContext(context);
       const controller = new AbortController();
@@ -423,7 +427,7 @@ export class Tasks {
    * with everything it did so far (user, 2026-12-01). A schedule's run and a budget-paused task another
    * task took over do not resume.
    */
-  async update(id: string, instruction: string, channel?: string) {
+  async update(id: string, instruction: string, channel?: string, direct = false) {
     const current = await this.owned(id, channel);
     const stopped = current.status !== "queued" && current.status !== "running";
     const handoffPending = current.status === "waiting" && current.handoff?.state === "pending";
@@ -438,11 +442,11 @@ export class Tasks {
         if (row.followUp !== undefined || handoffPending) row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}补充：${instruction}`;
       });
       if (agent) agent.send(createUserMessage(`用户对当前任务的补充：${instruction}`), { ifBusy: "join" });
-      await this.exchanged(record, "main", instruction);
+      await this.exchanged(record, direct ? "owner" : "main", instruction);
       this.changed();
       return record;
     }
-    return this.resume(current, instruction);
+    return this.resume(current, instruction, { direct });
   }
   /**
    * Runs a stopped task again on its own transcript, whose next input is only the new work; a delegation that resumes a
@@ -451,18 +455,20 @@ export class Tasks {
   private async resume(
     current: TaskRecord,
     instruction: string,
-    delegation: { context?: readonly AgentMessage[]; inherited?: readonly ModelMessage[]; timeLimitMinutes?: number } = {},
+    delegation: { context?: readonly AgentMessage[]; inherited?: readonly ModelMessage[]; timeLimitMinutes?: number; direct?: boolean } = {},
   ) {
     const unknown = current.status === "unknown";
     const queued = await this.store.update(current.id, (row) => {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       row.instruction += `\n后续：${instruction}`;
-      row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}主对话的新要求：${instruction}`;
+      row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${delegation.direct ? "主人" : "主对话"}的新要求：${instruction}`;
+      if (delegation.direct) row.direct = true;
+      else delete row.direct;
       row.status = "queued";
       row.notification = undefined;
       row.pauseReason = undefined;
     });
-    await this.exchanged(queued, "main", instruction);
+    await this.exchanged(queued, delegation.direct ? "owner" : "main", instruction);
     const controller = new AbortController();
     this.controllers.set(current.id, controller);
     this.schedule(current.id, () => this.run(queued, delegation.context ?? [], controller, delegation.inherited));
@@ -666,8 +672,33 @@ export class Tasks {
     this.changed();
     return saved;
   }
+  /**
+   * The account holder hands a bot work directly (a group of the console, user 2026-12-03): as the main bot's
+   * delegation does, it carries on in the bot's session of the conversation, joins a run under way, or opens a task.
+   * Its result is read in the group and wakes no conversation.
+   */
+  async assign(name: string, instruction: string, origin: TaskOrigin, key: string): Promise<TaskRecord> {
+    const agent = (await this.bots(origin.channel)).find((item) => item.name === name);
+    if (!agent) throw taskError(TASK_ERRORS.task_agent_unknown);
+    const taskId = agent.sessions[origin.channel];
+    const session = taskId ? await this.store.get(taskId) : undefined;
+    if (session && session.channel === origin.channel && session.kind !== "schedule" && !session.continuedBy && session.pauseReason !== "context_budget") {
+      if (session.status === "waiting" && session.handoff?.state === "pending") {
+        await this.resolveHandoff(session.id, session.handoff.id, instruction, origin.channel);
+        const resolved = await this.store.update(session.id, (row) => {
+          row.direct = true;
+        });
+        await this.exchanged(resolved, "owner", instruction);
+        return resolved;
+      }
+      return this.update(session.id, instruction, origin.channel, true);
+    }
+    const created = await this.create(origin, assignedKind(agent), instruction, key, [], { agent: name, direct: true });
+    await this.agents.session(name, origin.channel, created.id);
+    return created;
+  }
   /** Logs one side of a 子 bot's exchange; a task of no 子 bot logs nothing, and a failed write never fails the task. */
-  private async exchanged(record: TaskRecord, from: "main" | "agent", text: string) {
+  private async exchanged(record: TaskRecord, from: AgentExchange["from"], text: string) {
     if (!record.agent) return;
     await this.exchanges
       .append(record.agent, { from, text, taskId: record.id, ...(from === "agent" ? { status: record.status, at: record.updatedAt } : {}) })
@@ -1236,7 +1267,7 @@ export class Tasks {
             };
           else if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
           // A schedule task's result reaches the main conversation only when it chose so, or needs the user's hand.
-          row.notification = row.kind !== "schedule" || notify || row.handoff?.state === "pending" ? "pending" : "skipped";
+          row.notification = row.direct ? "skipped" : row.kind !== "schedule" || notify || row.handoff?.state === "pending" ? "pending" : "skipped";
         }
       });
     } catch (error) {
@@ -1264,7 +1295,7 @@ export class Tasks {
         else if (workerActivity && !this.stopped && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
         // A schedule task that failed before choosing tells nobody; its schedule records the failure.
-        row.notification = row.kind === "schedule" ? "skipped" : "pending";
+        row.notification = row.kind === "schedule" || row.direct ? "skipped" : "pending";
         delete row.followUp;
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);
@@ -1383,6 +1414,18 @@ function agentBrief(agent: TaskAgent, lessons: string, conventions: string) {
   if (agent.character)
     return `你是「${agent.name}」，这次在后台做事${persona}${conventions ? `\n你做事的约定（AGENTS.md）：\n${conventions}` : ""}${learned}\n`;
   return `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}${learned}\n`;
+}
+
+/**
+ * The kind of work the account holder's direct word opens for a bot, which names none: its computer's when it has
+ * one (that covers files too), else the kind most of its tools belong to.
+ */
+function assignedKind(agent: TaskAgent): Exclude<TaskKind, "schedule"> {
+  if (agent.character || agent.computer) return "computer";
+  const declared = new Map(builtinToolDeclarations().map((tool) => [tool.name, tool]));
+  const kinds = agent.tools.map((name) => executionKind(declared.get(name) ?? { name }));
+  const count = (kind: string) => kinds.filter((item) => item === kind).length;
+  return count("service") > count("content") ? "service" : "content";
 }
 
 /** Tools every worker keeps whatever its 子 bot is configured with: its report, and reading what it was handed. */

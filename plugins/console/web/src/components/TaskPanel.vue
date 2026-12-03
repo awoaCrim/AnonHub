@@ -77,19 +77,7 @@
                 {{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
               </p>
             </header>
-            <div ref="tabList" class="task-tabs" role="tablist" aria-orientation="vertical" aria-label="任务和每次工具调用" @keydown="moveTab">
-              <button
-                type="button"
-                role="tab"
-                class="task-tab"
-                :aria-selected="tab === ''"
-                :tabindex="tab === '' ? 0 : -1"
-                aria-controls="task-pane"
-                @click="pick('')"
-              >
-                <span class="tab-icon" aria-hidden="true"><LayoutList class="size-4" /></span>
-                <span class="tab-text"><strong>概览</strong></span>
-              </button>
+            <div ref="tabList" class="task-tabs" role="tablist" aria-orientation="vertical" aria-label="每次工具调用" @keydown="moveTab">
               <button
                 v-for="item in tabs"
                 :key="item.step.id"
@@ -119,33 +107,12 @@
           </aside>
           <section id="task-pane" ref="pane" class="task-pane" role="tabpanel" aria-live="polite">
             <Button variant="ghost" size="sm" class="task-back" type="button" @click="tabOpen = false"><ArrowLeft class="size-4" />返回</Button>
+            <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
             <WorkStepView v-if="shownStep" :step="shownStep.step" :index="shownStep.index" />
-            <template v-else>
-              <h3 class="pane-title">{{ statusLabel(selected) }}</h3>
-              <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
-              <p v-if="selected.status === 'unknown'" class="text-sm text-muted-foreground">{{ interruptedNote(selected) }}</p>
-              <section v-if="pendingHandoff(selected)" class="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
-                <h4 class="text-sm font-medium">需要你处理</h4>
-                <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ selected.handoff.instruction }}</p>
-                <p v-if="selected.handoff.deviceId" class="text-sm text-muted-foreground">在电脑面板完成操作并交还电脑后，点击继续。</p>
-                <p class="text-sm text-muted-foreground">超过一天没有处理，任务会自动结束。</p>
-              </section>
-              <section v-if="selected.result" class="min-w-0 space-y-2">
-                <h4 class="text-sm font-medium">执行结果</h4>
-                <ChatMarkdown :text="selected.result" />
-              </section>
-              <p v-if="selected.notification === 'unknown'" class="text-sm text-muted-foreground">结果未确认送达对话，请以这里的记录为准；任务没有重新执行。</p>
-              <ul v-if="selected.artifacts?.length" class="space-y-1 text-sm text-muted-foreground">
-                <li v-for="artifact in selected.artifacts" :key="artifact" class="break-all">{{ artifact }}</li>
-              </ul>
-              <section class="min-w-0 space-y-2">
-                <h4 class="text-sm font-medium">任务内容</h4>
-                <p class="whitespace-pre-wrap break-words text-sm leading-relaxed [overflow-wrap:anywhere]">{{ selected.instruction }}</p>
-              </section>
-            </template>
           </section>
           <!-- What the owner says to an open task stays at the window's bottom edge, like the chat's own box. -->
           <form v-if="active(selected)" class="task-bar" @submit.prevent="act(selected, 'update')">
+            <p v-if="pendingHandoff(selected)" class="bar-note">{{ selected.handoff.instruction }}</p>
             <Textarea
               v-model="drafts[selected.id]"
               rows="1"
@@ -170,7 +137,6 @@ import {
   Check,
   HelpCircle as CircleHelp,
   Clock as Clock3,
-  ListSquare as LayoutList,
   Loader as LoaderCircle,
   Minus,
   StopCircle,
@@ -187,7 +153,6 @@ import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
-import ChatMarkdown from "./ChatMarkdown.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
@@ -234,7 +199,7 @@ const taskList = ref<HTMLElement>(),
   tabList = ref<HTMLElement>(),
   pane = ref<HTMLElement>(),
   selectedId = ref(""),
-  // The open task's tab: "" is 概览, otherwise a step's call ID. `follow` keeps a running task on its newest step;
+  // The open task's tab: a step's call ID. `follow` keeps the task on its newest step until the user picks one;
   // `tabOpen` shows the tab instead of the list on a narrow screen.
   tab = ref(""),
   follow = ref(false),
@@ -278,16 +243,6 @@ function title(task: Task) {
   return documentPreview(line) || line || "后台任务";
 }
 
-/** Says who checks an interrupted task; a result that never reached the conversation is explained further down. */
-function interruptedNote(task: Task) {
-  const handover =
-    task.notification === "obsolete"
-      ? "原来的对话已经结束，结果没有交给 bot。"
-      : task.notification === "unknown" || task.notification === "skipped"
-        ? ""
-        : "结果交给对话里的 bot 核实，不需要你处理。";
-  return `任务停止时还有操作的结果没确认，没有自动重试。${handover}`;
-}
 const selected = computed(() => scoped.value.find((task) => task.id === selectedId.value));
 // Only another conversation closes an open task; a new snapshot of the same one (a new object) does not.
 watch(
@@ -300,18 +255,18 @@ function openTask(task: Task, event?: MouseEvent) {
   lastTrigger = event?.currentTarget as HTMLElement | undefined;
   error.value = "";
   selectedId.value = task.id;
-  // A running task opens on what it is doing now; one that ended opens on its result.
+  // It opens on its newest step: what a running task is doing now, what one that ended did last.
   tab.value = "";
-  follow.value = live(task.status);
+  follow.value = true;
   tabOpen.value = false;
 }
 
-// ---------- Tabs: 概览, then each tool call in order ----------
+// ---------- Tabs: each tool call in order ----------
 const tabs = computed(() => steps.value.map((step, index) => ({ step, index, view: describeStep(step), icon: stepIcon(step.tool) })));
 const shownStep = computed(() => (tab.value ? tabs.value.find((item) => item.step.id === tab.value) : undefined));
 function pick(id: string) {
   tab.value = id;
-  follow.value = !!id && id === steps.value.at(-1)?.id && !!selected.value && live(selected.value.status);
+  follow.value = id === steps.value.at(-1)?.id && !!selected.value && live(selected.value.status);
   tabOpen.value = true;
   pane.value?.scrollTo({ top: 0 });
 }
@@ -337,8 +292,9 @@ watch(
 );
 watch(
   () => selected.value?.status,
-  (status) => {
-    if (status && !live(status)) follow.value = false;
+  (status, before) => {
+    // A task that ends while open stays on the step being read; one opened after it ended still goes to its last step.
+    if (status && before && !live(status)) follow.value = false;
   },
 );
 /** Closing never asks (user, 2026-11-16): an unsent 补充说明 goes with the dialog. */
@@ -537,7 +493,7 @@ onBeforeUnmount(() => {
 <style scoped>
 @reference "../styles/app.css";
 
-/* UI-EXCEPTION task-window: one task's window, its tabs (概览 and each tool call) left and the open tab right, like 设置. */
+/* UI-EXCEPTION task-window: one task's window, its tool calls as tabs left and the open one right, like 设置. */
 .task-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -662,8 +618,16 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.bar-note {
+  flex-basis: 100%;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .task-bar {
   display: flex;
+  flex-wrap: wrap;
   grid-column: 2;
   align-items: flex-end;
   gap: 8px;
@@ -673,11 +637,6 @@ onBeforeUnmount(() => {
 .task-back {
   display: none;
   justify-self: start;
-}
-.pane-title {
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
 }
 @media (max-width: 760px) {
   /* Phones: the list fills the window; a tab opens over it with 返回. */

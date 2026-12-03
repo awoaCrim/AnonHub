@@ -207,8 +207,8 @@ it("opens a running task on its newest call, lists every call as a tab in order,
     await vi.waitFor(() => expect(c.state.tab.value).toBe("b"));
     const running = (await c.render()).dialog;
     expect(running).toContain("已执行 2 步");
-    // The tabs: 概览, then each call in the order it was made, each with its one-line summary.
-    expect(running.indexOf("概览")).toBeLessThan(running.indexOf("uname -a"));
+    // The tabs: each call in the order it was made, each with its one-line summary; no overview of the task.
+    expect(running).not.toContain("概览");
     expect(running.indexOf("uname -a")).toBeLessThan(running.indexOf("curl -O"));
     // The open tab heads with what this call does.
     expect(await pane()).toMatch(/第 2 步[\s\S]*正在执行[\s\S]*curl -O https:\/\/example.com\/k.tgz/);
@@ -220,9 +220,8 @@ it("opens a running task on its newest call, lists every call as a tab in order,
     expect((await c.render()).dialog).toContain("已执行 3 步");
     expect(c.state.tab.value).toBe("b");
     expect(await pane()).toContain("saved");
-    c.state.pick("");
-    expect(await pane()).toContain("下载好了");
-    expect(await pane()).toContain("任务内容");
+    // The delegation and the report are read where they were said (the chat, a group), not here.
+    expect((await c.render()).dialog).not.toMatch(/下载好了|任务内容/);
   } finally {
     c.dispose();
   }
@@ -246,22 +245,8 @@ it("lists an interrupted task with the finished ones and leaves checking it to t
     expect(list).not.toMatch(/结果待核实|已关闭提醒|text-destructive/);
     c.state.openTask(task);
     const opened = await c.render();
-    expect(opened.dialog).toContain("任务停止时还有操作的结果没确认，没有自动重试。结果交给对话里的 bot 核实，不需要你处理。");
-    expect(opened.dialog).toContain(task.result);
+    expect(opened.dialog).toContain("已中断");
     expect(opened.dialog).not.toMatch(/不再提醒|过期的人工操作|已处理，继续任务|等待你处理|取消任务|提交补充|textarea|<(details|summary)[\s>]/);
-    for (const [notification, note] of [
-      ["obsolete", "原来的对话已经结束，结果没有交给 bot。"],
-      ["unknown", "结果未确认送达对话"],
-    ] as const) {
-      c.topic.data = { items: [{ ...task, notification }, waiting, closedEarlier, succeeded] };
-      await vue.nextTick();
-      const dialog = (await c.render()).dialog;
-      expect(dialog).toContain(note);
-      expect(dialog).not.toContain("不需要你处理");
-    }
-    c.state.openTask(succeeded);
-    expect((await c.render()).dialog).toContain("结果未确认送达对话");
-    expect((await c.render()).dialog).not.toContain("任务停止时");
   } finally {
     c.dispose();
   }
@@ -405,8 +390,7 @@ it("shows task content, handoff, and results only in its detail dialog and prese
     c.state.openTask(task);
     const opened = await c.render();
     expect(opened.list).not.toContain("完整任务正文");
-    expect(opened.dialog).toContain("完整任务正文");
-    expect(opened.dialog).toContain("完整执行结果");
+    expect(opened.dialog).not.toMatch(/完整任务正文|完整执行结果/);
     expect(opened.dialog).toContain("验证码");
     expect(opened.dialog).toContain("已处理，继续任务");
     expect(opened.dialog).toContain("取消任务");

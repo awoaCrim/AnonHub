@@ -233,6 +233,37 @@ it("keeps both rewrites when two tasks of one 子 bot change the lessons at once
   expect(await memory.read({ name: "资料" })).toBe("任务一的经验\n\n任务二的经验");
 });
 
+it("takes the account holder's direct word for a bot, and wakes no conversation with its result", async () => {
+  const { manager, requests, configure, notify, settled } = await harness([
+    { status: "succeeded", result: "磁盘还剩一半" },
+    { status: "succeeded", result: "日志清掉了" },
+  ]);
+  try {
+    await configure.execute({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
+    const first = await manager.assign("运维", "查一下磁盘", origin, "group:1");
+    expect(first).toMatchObject({ agent: "运维", kind: "computer", direct: true });
+    await settled(first.id);
+    // More for the same bot carries on in its session.
+    const second = await manager.assign("运维", "把旧日志清掉", origin, "group:2");
+    expect(second.id).toBe(first.id);
+    await vi.waitFor(async () => expect((await manager.store.get(first.id))?.result).toBe("日志清掉了"));
+    expect(requests[1]!.messages).toContain("主人的新要求：把旧日志清掉");
+    expect((await manager.store.get(first.id))?.notification).toBe("skipped");
+    expect(notify).not.toHaveBeenCalled();
+    await vi.waitFor(async () =>
+      expect(await manager.exchanges.read(["运维"], 10)).toMatchObject([
+        { from: "owner", text: "查一下磁盘" },
+        { from: "agent", text: "磁盘还剩一半" },
+        { from: "owner", text: "把旧日志清掉" },
+        { from: "agent", text: "日志清掉了" },
+      ]),
+    );
+    await expect(manager.assign("没有的", "x", origin, "group:3")).rejects.toMatchObject({ code: "task_agent_unknown" });
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("does not resume a schedule's run or a paused task another task took over", async () => {
   const { manager } = await harness([]);
   try {

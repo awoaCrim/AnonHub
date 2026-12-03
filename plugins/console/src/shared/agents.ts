@@ -36,7 +36,7 @@ export interface BotsSnapshot {
   instructions: string;
 }
 
-/** A group the account holder put bots into, to follow their work together. It is read only: nobody speaks in it. */
+/** A group the account holder put bots into: they follow the bots' work there and hand a member work by naming it with `@`. */
 export interface BotGroup {
   id: string;
   title: string;
@@ -51,11 +51,11 @@ export type BotGroupRequest =
   | { action: "update"; id: string; title?: string; members?: string[] }
   | { action: "remove"; id: string };
 
-/** One line of a group: the main bot handing a member work, or the member's report. */
+/** One line of a group: the main bot or the account holder handing a member work, or the member's report. */
 export interface BotGroupMessage {
   at: number;
   agent: string;
-  from: "main" | "agent";
+  from: "main" | "owner" | "agent";
   text: string;
   taskId: string;
   /** The task's status with a report. */
@@ -65,6 +65,15 @@ export interface BotGroupMessage {
 /** `GET /yesimbot/api/v1/agents/groups/messages?id=`: the newest messages, oldest first. */
 export interface BotGroupMessages {
   messages: BotGroupMessage[];
+}
+
+/**
+ * `POST /yesimbot/api/v1/agents/groups/messages`: the account holder's word in a group. Each member named with `@`
+ * gets it as work; a group of one needs no name. `mention_required` when nobody is named.
+ */
+export interface BotGroupSay {
+  id: string;
+  text: string;
 }
 
 /** `POST /yesimbot/api/v1/agents`: sets up a 子 bot or changes the named fields; `remove` deletes it with its lessons. */
