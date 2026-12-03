@@ -421,6 +421,53 @@ it("has the main bot in a group as a member with a session of its own, and still
   }
 });
 
+it("gives a 普通 bot every kind of tool in a group, and the main bot the means to arrange the bots too", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-group-tools-"));
+  dirs.push(path);
+  const offered: string[][] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      offered.push((options.tools ?? []).map((tool) => tool.name));
+      return report({ status: "succeeded", result: "好", notify: true }, `call-${offered.length}`) as never;
+    },
+  });
+  const manager = new Tasks(path, {
+    prepare: async () => ({ config: { model, tools: workerTools } }),
+    origin: async () => origin as never,
+    notify: vi.fn(),
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+  });
+  await manager.start();
+  try {
+    const soul = "# 身份\n某人";
+    manager.useCharacters(
+      characters(path, "rin", [
+        { id: "rin", name: "凛", about: "某人", soul },
+        { id: "ed", name: "小编", about: "某人", soul },
+      ]),
+    );
+    manager.useGroups(groupsOf({ g1: ["凛", "小编"] }));
+    const idle = async (count: number) =>
+      vi.waitFor(async () => {
+        expect(offered).toHaveLength(count);
+        expect((await manager.groupLog.read("g1", 10)).filter((message) => message.from === "agent")).toHaveLength(count);
+      });
+    await manager.say("g1", "@凛 在吗", origin, "m1");
+    await idle(1);
+    expect(offered[0]).toEqual(expect.arrayContaining(["computer_exec", "bash", "gmail_send", "task_agent", "task_status", "task_report"]));
+    // Work goes to the others with @, and nothing said in the group goes to the private chat.
+    expect(offered[0]).not.toContain("task_create");
+    expect(offered[0]).not.toContain("task_control");
+    await manager.say("g1", "@小编 在吗", origin, "m2");
+    await idle(2);
+    expect(offered[1]).toEqual(expect.arrayContaining(["computer_exec", "bash", "gmail_send"]));
+    expect(offered[1]).not.toContain("task_agent");
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("takes a repeated word of the account holder once, and marks a run in a group as work only when it uses a tool", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-group-work-"));
   dirs.push(path);

@@ -51,6 +51,29 @@ export class WebChatClient {
     return (await this.messages()).filter((message) => message.role === "bot");
   }
 
+  /** A console API call as the page makes it: with a body it is a POST. */
+  async call<T>(path: string, body?: unknown): Promise<T> {
+    const response = await fetch(`${this.url}/yesimbot/api/v1/${path}`, {
+      headers: { cookie: this.cookie, origin: this.url, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error(`${path} failed: ${response.status} ${await response.text()}`);
+    return (await response.json()) as T;
+  }
+
+  /** Follows live topics as the page does; `received` grows with the stream. */
+  async follow(topics: string): Promise<{ received(): string; close(): void }> {
+    const stop = new AbortController();
+    const response = await fetch(`${this.url}/yesimbot/api/v1/events?topics=${topics}`, { headers: { cookie: this.cookie }, signal: stop.signal });
+    let text = "";
+    const read = async () => {
+      const decoder = new TextDecoder();
+      for await (const chunk of response.body!) text += decoder.decode(chunk as Uint8Array, { stream: true });
+    };
+    read().catch(() => {});
+    return { received: () => text, close: () => stop.abort() };
+  }
+
   /** A request without the session cookie, as a stranger's browser would send it. */
   static async anonymousSend(url: string, text: string): Promise<number> {
     const response = await fetch(`${url}/yesimbot/api/v1/chat/send`, {

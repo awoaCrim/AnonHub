@@ -30,7 +30,7 @@ import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
-import { Tasks, type TaskOrigin } from "./tasks/manager.js";
+import { GROUP_MAIN_TOOLS, taskRole, Tasks, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
@@ -291,15 +291,17 @@ export class YesImBotCore implements CoreService {
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
         // A 子 bot works on the computer it was given, or on none; a 普通 bot and other tasks use the conversation's.
         const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
+        const role = taskRole(record, agent);
+        const groupMain = this.tasks.isGroupMain(record, agent);
         const computer = agent && !agent.character ? (agent.computer ?? null) : undefined;
         const device = () => (computer === undefined ? this.devices.workspaceDevice(scope) : (computer ?? undefined));
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
-          executionRole: record.kind,
+          executionRole: role,
           taskSource,
           ...(computer === undefined ? {} : { computer }),
-          ...(record.group && record.agent ? { group: { id: record.group, agent: record.agent } } : {}),
+          ...(record.group && record.agent ? { group: { id: record.group, agent: record.agent, ...(groupMain ? { main: true as const } : {}) } } : {}),
           rolePromptsManaged: true,
         });
         if (signal.aborted) {
@@ -317,8 +319,8 @@ export class YesImBotCore implements CoreService {
             // A task acts for the request that created it: its sensitive tools need that request to come from admins.
             toolBoundary: runtimeToolBoundary(
               { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" },
-              record.kind,
-              ["task_report"],
+              role,
+              ["task_report", ...(groupMain ? GROUP_MAIN_TOOLS : [])],
               () => adminSource(scope, config.admins, taskSource),
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
