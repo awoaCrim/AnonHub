@@ -29,8 +29,10 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
   const listed = async () => {
     const rows = await tasks().store.list();
     const heartbeats = await heartbeatKeys();
+    // What a bot only said in a group is in the group; a run that did something there is work to follow.
+    const talk = (task: (typeof rows)[number]) => !!task.group && task.kind !== "schedule" && !task.workedAt && task.handoff?.state !== "pending";
     // A heartbeat's run is the bot's own routine, not work to follow; one that waits for the user still shows.
-    return rows.filter((task) => !task.archivedAt && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))));
+    return rows.filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))));
   };
   /** How the keys of heartbeat runs start (`schedule:<id>:<occurrence>`, from the schedule plugin). */
   const heartbeatKeys = async () =>

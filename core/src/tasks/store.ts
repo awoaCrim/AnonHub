@@ -35,6 +35,8 @@ export interface TaskRecord {
   group?: string;
   /** When the newest message of the group was said that its bot has read here. */
   heard?: number;
+  /** When a run in a group first used a tool: until then it only talks there, which is no work to follow. */
+  workedAt?: number;
   instruction: string;
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything

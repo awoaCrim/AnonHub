@@ -218,3 +218,17 @@ it("leaves a heartbeat's runs out of the list, except one that waits for the use
   await h.tasks.store.update(run.id, (task) => (task.status = "waiting"));
   expect(await listed()).toContain(run.id);
 });
+
+it("lists a run in a group once it used a tool or waits for the user, not what a bot only said there", async () => {
+  const h = await fixture("succeeded");
+  const add = async (key: string, kind: "computer" | "schedule" = "computer") => {
+    const { record } = await h.tasks.store.create({ key, channel: "web:owner", session: "today", kind, instruction: key, agent: "运维", group: "g1" });
+    return record.id;
+  };
+  const [talk, work, handoff, scheduled] = [await add("talk"), await add("work"), await add("handoff"), await add("scheduled", "schedule")];
+  await h.tasks.store.update(work, (task) => (task.workedAt = 1));
+  await h.tasks.store.update(handoff, (task) => (task.handoff = { id: "h", state: "pending" } as never));
+  const listed = ((await h.call("GET", "/yesimbot/api/v1/tasks")).body as { items: { id: string }[] }).items.map((task) => task.id);
+  expect(listed.sort()).toEqual([h.original.id, work, handoff, scheduled].sort());
+  expect(listed).not.toContain(talk);
+});

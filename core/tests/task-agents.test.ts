@@ -421,6 +421,41 @@ it("has the main bot in a group as a member with a session of its own, and still
   }
 });
 
+it("takes a repeated word of the account holder once, and marks a run in a group as work only when it uses a tool", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-group-work-"));
+  dirs.push(path);
+  let call = 0;
+  const bash = {
+    stream: convertArrayToReadableStream([
+      { type: "stream-start", warnings: [] },
+      { type: "tool-call", toolCallId: "bash-1", toolName: "bash", input: "{}" },
+      { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage },
+    ] as never),
+  };
+  const model = new MockLanguageModelV3({
+    doStream: async () => (++call === 2 ? bash : report({ status: "succeeded", result: `第 ${call} 次`, notify: true }, `call-${call}`)) as never,
+  });
+  const manager = new Tasks(path, { prepare: async () => ({ config: { model, tools: workerTools } }), notify: vi.fn(), diagnostic: vi.fn(), changed: vi.fn() });
+  await manager.start();
+  try {
+    await manager.saveAgent("写作", { duty: "文章", tools: ["bash"] });
+    manager.useGroups(groupsOf({ g1: ["写作"] }));
+    const said = async (count: number) => vi.waitFor(async () => expect(await manager.groupLog.read("g1", 10)).toHaveLength(count));
+    await manager.say("g1", "在吗", origin, "m1");
+    await said(2);
+    await manager.say("g1", "在吗", origin, "m1");
+    expect(await manager.groupLog.read("g1", 10)).toMatchObject([{ id: "m1", from: "owner" }, { from: "agent" }]);
+    expect(call).toBe(1);
+    expect((await manager.store.list())[0]!.workedAt).toBeUndefined();
+    expect(manager.groupLog.revision("g1")).toBe(2);
+    await manager.say("g1", "写一份", origin, "m2");
+    await said(4);
+    expect((await manager.store.list())[0]!.workedAt).toEqual(expect.any(Number));
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("ends a round of members waking each other at the limit, until the account holder speaks again", async () => {
   const { manager, runs, said, quiet } = await chat((name) => ({ result: name === "运维" ? "@巡检 到你" : "@运维 到你", notify: true }), 3);
   try {
