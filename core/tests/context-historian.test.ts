@@ -99,7 +99,7 @@ describe("four-tier historian", () => {
     expect(request.prompt).not.toContain("proof");
     expect(request.system).toContain("同一原文");
     expect(request.maxRetries).toBe(0);
-    expect(request.maxOutputTokens).toBe(8192);
+    expect(request.maxOutputTokens).toBeUndefined();
     expect(request.system).toContain("1200");
     expect(request.system).toContain("软限制");
     expect(request.system).toContain("未完成事项");
@@ -107,11 +107,10 @@ describe("four-tier historian", () => {
     expect(request.system.split("主要记录谁说了什么")).toHaveLength(2);
   });
   it.each([
-    [undefined, 8192],
-    [20000, 8192],
+    [undefined, undefined],
+    [20000, 20000],
     [1024, 1024],
-    [1, 1],
-  ] as const)("clamps auxiliary output limit %s to %s", async (outputLimit, expected) => {
+  ] as const)("gives the model its own output limit %s and no smaller cap (%s)", async (outputLimit, expected) => {
     generateText.mockResolvedValue({ text: JSON.stringify(draft) });
     await generateContextRegionDraft({ model: {} as never, outputLimit, records: [{ entryId: "u", role: "user", timestamp: 1, text: "source" }] });
     expect(generateText.mock.calls[0]![0].maxOutputTokens).toBe(expected);
