@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
+import { mentioned } from "../src/tasks/groups.js";
 import { Tasks } from "../src/tasks/manager.js";
 
 // User, 2026-12-01: work resumes on the session of who did it before, with the lessons kept. User, 2026-12-02: these are
@@ -243,42 +244,53 @@ it("keeps both rewrites when two tasks of one 子 bot change the lessons at once
   expect(await memory.read({ name: "资料" })).toBe("任务一的经验\n\n任务二的经验");
 });
 
+/** The console's groups as it hands them over. */
+const groupsOf = (groups: Record<string, string[]>) => ({
+  get: async (id: string) => (groups[id] ? { title: `群 ${id}`, members: groups[id] } : undefined),
+});
+
 it("answers the account holder's word in the group it was said in, and wakes no conversation with it", async () => {
   const { manager, requests, configure, create, notify, settled } = await harness([
-    { status: "succeeded", result: "磁盘还剩一半" },
-    { status: "succeeded", result: "日志清掉了" },
-    { status: "succeeded", result: "另一个群的结果" },
+    { status: "succeeded", result: "磁盘还剩一半", notify: true },
+    { status: "succeeded", result: "日志清掉了", notify: true },
+    { status: "succeeded", result: "另一个群的结果", notify: true },
     { status: "succeeded", result: "给主 bot 的结果" },
     { status: "succeeded", result: "接手后的结果" },
+    { status: "succeeded", result: "新会话的结果", notify: true },
   ]);
   const said = async (group: string) => (await manager.groupLog.read(group, 10)).map((message) => [message.agent, message.from, message.text]);
+  const newest = async (group: string) => (await manager.store.list(origin.channel)).find((row) => row.group === group)!;
   try {
     await configure.execute({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
-    const first = await manager.assign("运维", "查一下磁盘", origin, "group:1", "g1");
-    expect(first).toMatchObject({ agent: "运维", kind: "computer", group: "g1" });
+    manager.useGroups(groupsOf({ g1: ["运维"], g2: ["运维", "走了的"] }));
+    // A group of one needs no name.
+    await manager.say("g1", "查一下磁盘", origin, "group:1");
+    const first = await newest("g1");
+    expect(first).toMatchObject({ agent: "运维", kind: "computer", group: "g1", instruction: "查一下磁盘" });
     await settled(first.id);
     // More for the same bot in the group carries on in its session there.
-    const second = await manager.assign("运维", "把旧日志清掉", origin, "group:2", "g1");
-    expect(second.id).toBe(first.id);
+    await manager.say("g1", "把旧日志清掉", origin, "group:2");
+    expect((await newest("g1")).id).toBe(first.id);
     await vi.waitFor(async () => expect((await manager.store.get(first.id))?.result).toBe("日志清掉了"));
-    expect(requests[1]!.messages).toContain("主人的新要求：把旧日志清掉");
-    expect((await manager.store.get(first.id))?.notification).toBe("skipped");
+    expect(requests[1]!.messages).toContain("群里的新消息：\\n主人：把旧日志清掉");
+    expect((await manager.store.get(first.id))?.notification).toBe("delivered");
     const whole = [
-      ["运维", "owner", "查一下磁盘"],
+      ["", "owner", "查一下磁盘"],
       ["运维", "agent", "磁盘还剩一半"],
-      ["运维", "owner", "把旧日志清掉"],
+      ["", "owner", "把旧日志清掉"],
       ["运维", "agent", "日志清掉了"],
     ];
     await vi.waitFor(async () => expect(await said("g1")).toEqual(whole));
     expect(await manager.groupLog.read("g1", 1)).toMatchObject([{ text: "日志清掉了", status: "succeeded", taskId: first.id }]);
 
-    // Another group is another session, and shows only what was said in it.
-    const other = await manager.assign("运维", "看看内存", origin, "group:3", "g2");
+    // Another group is another session, and shows only what was said in it. A member that is gone is not woken.
+    await manager.say("g2", "看看内存", origin, "group:3");
+    const other = await newest("g2");
     expect(other.id).not.toBe(first.id);
     await settled(other.id);
     await vi.waitFor(async () =>
       expect(await said("g2")).toEqual([
-        ["运维", "owner", "看看内存"],
+        ["", "owner", "看看内存"],
         ["运维", "agent", "另一个群的结果"],
       ]),
     );
@@ -295,10 +307,114 @@ it("answers the account holder's word in the group it was said in, and wakes no 
     await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
     expect(await manager.store.get(first.id)).not.toHaveProperty("group");
     expect(await said("g1")).toEqual(whole);
-    await expect(manager.assign("没有的", "x", origin, "group:4", "g1")).rejects.toMatchObject({ code: "task_agent_unknown" });
+
+    // A task of an archived conversation cannot run again: the group goes on in a new one, told what was said before.
+    await manager.say("g2", "再看一次", { ...origin, session: "next.jsonl" }, "group:4");
+    const later = await newest("g2");
+    expect(later.id).not.toBe(other.id);
+    await settled(later.id);
+    expect(requests.at(-1)!.messages).toContain("群里之前的消息：\\n主人：看看内存");
+    await expect(manager.say("没有的群", "x", origin, "group:5")).rejects.toMatchObject({ code: "task_agent_unknown" });
   } finally {
     await manager.stop();
   }
+});
+
+/** A group whose members answer by name, whatever order they run in. */
+async function chat(answer: (name: string, messages: string, turn: number) => Record<string, unknown>, groupRelays?: number) {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-group-"));
+  dirs.push(path);
+  const runs: { name: string; system: string; messages: string }[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      const system = options.prompt.flatMap((message) => (message.role === "system" ? [String(message.content)] : [])).join("\n");
+      const name = /你是子 bot「(.+?)」/.exec(system)![1]!;
+      const messages = JSON.stringify(options.prompt.filter((message) => message.role !== "system"));
+      runs.push({ name, system, messages });
+      const turn = runs.filter((run) => run.name === name).length;
+      return report({ status: "succeeded", ...answer(name, messages, turn) }, `call-${runs.length}`) as never;
+    },
+  });
+  const diagnostic = vi.fn();
+  const manager = new Tasks(path, {
+    prepare: async () => ({ config: { model, tools: workerTools } }),
+    notify: async () => "delivered",
+    diagnostic,
+    changed: vi.fn(),
+    ...(groupRelays === undefined ? {} : { groupRelays }),
+  });
+  await manager.start();
+  for (const name of ["运维", "巡检", "写作"]) await manager.saveAgent(name, { duty: `${name}的事`, tools: ["computer_exec"] });
+  manager.useGroups(groupsOf({ g1: ["运维", "巡检", "写作"] }));
+  const said = async () => (await manager.groupLog.read("g1", 50)).map((message) => `${message.agent || "主人"}：${message.text}`);
+  const quiet = () => vi.waitFor(async () => expect((await manager.store.list()).every((row) => row.status === "succeeded")).toBe(true));
+  return { manager, runs, said, quiet, diagnostic };
+}
+
+it("wakes every member with a word that names none, and lets those with nothing to say keep silent", async () => {
+  const { manager, runs, said, quiet } = await chat((name) => ({ result: `${name}在`, notify: name !== "写作" }));
+  try {
+    await manager.say("g1", "都在吗", origin, "group:1");
+    await vi.waitFor(() => expect(runs).toHaveLength(3));
+    await quiet();
+    await vi.waitFor(async () => expect([...(await said())].sort()).toEqual(["主人：都在吗", "巡检：巡检在", "运维：运维在"].sort()));
+    expect(runs.map((run) => run.name).sort()).toEqual(["巡检", "写作", "运维"].sort());
+    expect(runs.find((run) => run.name === "运维")!.system).toContain("你在群聊「群 g1」里，群里有主人，还有这些 bot：巡检（巡检的事）、写作（写作的事）");
+    // Named, only that one is woken.
+    await manager.say("g1", "@写作 写个总结", origin, "group:2");
+    await vi.waitFor(() => expect(runs).toHaveLength(4));
+    expect(runs[3]!.name).toBe("写作");
+    // It reads what the others said meanwhile.
+    expect(runs[3]!.messages).toContain("运维：运维在");
+    await quiet();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("lets the members of a group wake each other with @, each carrying on in its own session", async () => {
+  const { manager, runs, said, quiet } = await chat((name, _messages, turn) => {
+    if (name === "巡检") return { result: "@运维 负载是 0.3", notify: true };
+    return turn === 1 ? { result: "@巡检 负载多少？", notify: true } : { result: "负载 0.3，正常。", notify: true };
+  });
+  try {
+    await manager.say("g1", "@运维 看看服务器正不正常", origin, "group:1");
+    await vi.waitFor(async () =>
+      expect(await said()).toEqual(["主人：@运维 看看服务器正不正常", "运维：@巡检 负载多少？", "巡检：@运维 负载是 0.3", "运维：负载 0.3，正常。"]),
+    );
+    await quiet();
+    expect(runs.map((run) => run.name)).toEqual(["运维", "巡检", "运维"]);
+    expect(runs[2]!.messages).toContain("群里的新消息：\\n巡检：@运维 负载是 0.3");
+    expect(await manager.store.list()).toHaveLength(2);
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("ends a round of members waking each other at the limit, until the account holder speaks again", async () => {
+  const { manager, runs, said, quiet } = await chat((name) => ({ result: name === "运维" ? "@巡检 到你" : "@运维 到你", notify: true }), 3);
+  try {
+    await manager.say("g1", "@运维 开始", origin, "group:1");
+    await vi.waitFor(async () => expect(await said()).toHaveLength(5));
+    await quiet();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(runs).toHaveLength(4);
+    expect(runs[2]!.messages).not.toContain("接力已经用完");
+    expect(runs[3]!.messages).toContain("接力已经用完");
+    await manager.say("g1", "@运维 再来", origin, "group:2");
+    await vi.waitFor(() => expect(runs).toHaveLength(8));
+    await quiet();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("reads whom a word in a group is for", () => {
+  expect(mentioned("@运维 @运维二组 一起查", ["运维", "运维二组"])).toEqual(["运维", "运维二组"]);
+  expect(mentioned("@运维二组 查", ["运维", "运维二组"])).toEqual(["运维二组"]);
+  expect(mentioned("写信给 me@bot.com，看 @botany", ["bot"])).toEqual([]);
+  expect(mentioned("让@bot看看", ["bot"])).toEqual(["bot"]);
+  expect(mentioned("查一下", ["运维"])).toEqual([]);
 });
 
 it("does not resume a schedule's run or a paused task another task took over", async () => {

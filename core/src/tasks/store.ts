@@ -29,10 +29,12 @@ export interface TaskRecord {
   /** The 职能 it was delegated to (`TaskAgent.name`); absent on schedule runs and on records from before 职能. */
   agent?: string;
   /**
-   * The console's group the account holder handed its latest work over in: what is said to the bot there goes on in
-   * this task, and the result is read there and wakes no conversation.
+   * The console's group its latest work came from: what is said to the bot there goes on in this task, and the result
+   * is read there and wakes no conversation.
    */
   group?: string;
+  /** When the newest message of the group was said that its bot has read here. */
+  heard?: number;
   instruction: string;
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
@@ -122,6 +124,7 @@ export class TaskStore {
         )
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "after" });
         if (row.group !== undefined && typeof row.group !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "group" });
+        if (row.heard !== undefined && typeof row.heard !== "number") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "heard" });
         if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });
         if (!withinBudget(row.timeLimitMinutes, TASK_MINUTES) || (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt)))
@@ -178,7 +181,7 @@ export class TaskStore {
   }
   async create(
     input: Pick<TaskRecord, "key" | "channel" | "session" | "kind" | "instruction"> &
-      Pick<Partial<TaskRecord>, "agent" | "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after">,
+      Pick<Partial<TaskRecord>, "agent" | "group" | "heard" | "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after">,
   ): Promise<{ record: TaskRecord; created: boolean }> {
     await this.load();
     return this.mutate((rows) => {

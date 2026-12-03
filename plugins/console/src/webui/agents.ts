@@ -55,21 +55,6 @@ function parse(body: Record<string, unknown>) {
 }
 
 /**
- * Whom a word said in a group is for: the members it names with `@`, or its only member. The names leave the text.
- * A longer name is looked for first, so one that starts with another's is not taken for it.
- */
-export function groupMentions(text: string, members: readonly string[]): { to: string[]; text: string } {
-  const to: string[] = [];
-  let rest = text;
-  for (const name of [...members].sort((left, right) => right.length - left.length)) {
-    if (!rest.includes(`@${name}`)) continue;
-    to.push(name);
-    rest = rest.split(`@${name}`).join(" ");
-  }
-  return { to: to.length || members.length !== 1 ? to : [...members], text: rest.trim() };
-}
-
-/**
  * The instance's bots: the account holder sees what the main bot set up, and sets up or changes them too.
  * `conversation` is the web chat, which work handed over in a group belongs to.
  */
@@ -84,7 +69,11 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
   ctx.inject(["yesimbot"], (scope) => {
     const current = scope.yesimbot;
     core = current;
-    const off = [current.tasks.subscribe(() => signal.emit()), current.instructions.subscribe(() => signal.emit())];
+    const off = [
+      current.tasks.subscribe(() => signal.emit()),
+      current.instructions.subscribe(() => signal.emit()),
+      current.tasks.useGroups({ get: async (id) => (await groups.list()).find((group) => group.id === id) }),
+    ];
     scope.on("dispose", () => {
       for (const stop of off) stop();
       if (core === current) core = undefined;
@@ -235,7 +224,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     }
     http.body = { ok: true, ...(action === "create" ? { id: (result as BotGroup).id } : {}) };
   });
-  /** `BotGroupSay`: the account holder speaks in a group; each member named gets the words as its work (user, 2026-12-03). */
+  /** `BotGroupSay`: the account holder speaks in a group, which wakes the members named or every one. */
   ctx.server.post("/yesimbot/api/v1/agents/groups/messages", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
     let body: Record<string, unknown>;
@@ -247,23 +236,14 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!authorizeOwner(http, auth, true)) return;
     const { id, text: said, ...rest } = body ?? {};
     try {
-      const group = Object.keys(rest).length || !text(said, LIMITS.text) ? undefined : (await groups.list()).find((row) => row.id === id);
-      const origin = group ? await runtime().taskOrigin(await conversation()) : undefined;
-      // A member removed since is still named in its group; it gets no work.
-      const bots = origin ? new Set((await tasks().bots(origin.channel)).map((bot) => bot.name)) : undefined;
-      const word = group
-        ? groupMentions(
-            said as string,
-            group.members.filter((name) => bots!.has(name)),
-          )
-        : undefined;
-      if (!origin || !word?.text || !word.to.length) {
+      const words = text(said, LIMITS.text) ? (said as string).trim() : "";
+      const group = Object.keys(rest).length || !words ? undefined : (await groups.list()).find((row) => row.id === id);
+      if (!group) {
         http.status = 400;
-        http.body = { message: !group ? "invalid_group_request" : word?.text ? "mention_required" : "text_required" };
+        http.body = { message: "invalid_group_request" };
         return;
       }
-      const key = newId();
-      for (const name of word.to) await tasks().assign(name, word.text, origin, `group:${key}:${name}`, group!.id);
+      await tasks().say(group.id, words, await runtime().taskOrigin(await conversation()), `group:${newId()}`);
       http.body = { ok: true };
     } catch (error) {
       const answer = toHttp(error);

@@ -36,7 +36,7 @@ export interface BotsSnapshot {
   instructions: string;
 }
 
-/** A group of bots: the account holder hands a member work there by naming it with `@` and reads its report. */
+/** A group of bots, where the account holder and they talk. */
 export interface BotGroup {
   id: string;
   title: string;
@@ -51,9 +51,10 @@ export type BotGroupRequest =
   | { action: "update"; id: string; title?: string; members?: string[] }
   | { action: "remove"; id: string };
 
-/** One line of a group: the account holder's word to a member, or the member's report. */
+/** One line of a group: what the account holder or a member said there. */
 export interface BotGroupMessage {
   at: number;
+  /** The member that spoke; with the account holder's word, the one it was said to in its task's window, else empty. */
   agent: string;
   from: "owner" | "agent";
   text: string;
@@ -70,8 +71,8 @@ export interface BotGroupMessages {
 }
 
 /**
- * `POST /yesimbot/api/v1/agents/groups/messages`: the account holder's word in a group. Each member named with `@`
- * gets it as work; a group of one needs no name. `mention_required` when nobody is named.
+ * `POST /yesimbot/api/v1/agents/groups/messages`: the account holder's word in a group. It wakes the members named with
+ * `@`, or every member when none is; a member wakes others the same way.
  */
 export interface BotGroupSay {
   id: string;

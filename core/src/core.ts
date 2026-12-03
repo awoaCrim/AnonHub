@@ -249,7 +249,12 @@ export class YesImBotCore implements CoreService {
     return {
       changed: () => {},
       instructions: { read: (character) => this.instructions.read(character), write: (text, character) => this.instructions.write(text, character) },
-      modelChoices: (origin) => this.modelChoices(origin.scope),
+      modelChoices: (origin) => this.modelChoices(origin?.scope),
+      groupRelays: config.groupRelays,
+      origin: async (channel) => {
+        const scope = await this.channels.storedContext(channel);
+        return scope && this.taskOrigin(scope);
+      },
       validateModel: async (record, origin) => {
         const scope = origin?.scope ?? (await this.channels.storedContext(record.channel));
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);

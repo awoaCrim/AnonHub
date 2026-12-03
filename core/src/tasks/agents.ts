@@ -176,10 +176,11 @@ export class AgentMemory {
   }
 }
 
-/** One line of a group: the account holder's word to a member, or the member's report. */
+/** One line of a group: what the account holder or a member said there. */
 export interface GroupMessage {
   readonly id?: string;
   readonly at: number;
+  /** The member that spoke; with the account holder's word, the one it was said to in its task's window, else empty. */
   readonly agent: string;
   readonly from: "owner" | "agent";
   readonly text: string;

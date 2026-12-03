@@ -130,7 +130,7 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry) 
       )
         http.body = await tasks().resolveHandoff(body.id, body.handoffId, (body.instruction as string | undefined) ?? "");
       else if (body.action === "update" && typeof body.instruction === "string" && body.instruction.trim() && body.instruction.length <= 8000)
-        http.body = await tasks().update(body.id, body.instruction.trim(), undefined, true);
+        http.body = await tasks().update(body.id, body.instruction.trim(), undefined, "owner");
       else throw Error("invalid_task_request");
     } catch (error) {
       http.status = 400;

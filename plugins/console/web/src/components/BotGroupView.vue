@@ -28,7 +28,7 @@
             </p>
             <!-- What a bot wrote is Markdown, as in the private chat; the account holder's words show as typed. -->
             <p v-if="message.from === 'owner'" class="group-text">
-              <span class="mr-1 font-medium">@{{ message.agent }}</span
+              <span v-if="message.agent" class="mr-1 font-medium">@{{ message.agent }}</span
               >{{ message.text }}
             </p>
             <div v-else class="group-text"><ChatMarkdown :text="message.text" /></div>
@@ -54,7 +54,7 @@
           class="min-h-0 border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
           :rows="rows"
           maxlength="4000"
-          placeholder="@"
+          :placeholder="`在${group.title}说点什么…`"
           :disabled="!members.length"
           @keydown="keydown"
           @input="track"
@@ -76,7 +76,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { BotGroup, BotGroupMessage, BotGroupMessages, BotGroupSay, BotView } from "../../../src/shared/agents";
 import type { ChatAttachment } from "../../../src/shared/chat";
-import { api, ApiError } from "../lib/api";
+import { api } from "../lib/api";
 import { formatTime } from "../lib/format";
 import AttachmentViewer from "./AttachmentViewer.vue";
 import ChatAttachments from "./ChatAttachments.vue";
@@ -88,8 +88,8 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 
 /**
- * A group of bots: what the account holder handed its members here by naming them with `@`, and what they reported, in
- * order. Work the main bot hands a member is between those two and is not here. `revision` changes whenever the bots'
+ * A group of bots: what the account holder and the members said here, in order. A word names its readers with `@`; the
+ * account holder's without a name wakes every member. Work the main bot hands a member is between those two and is not here. `revision` changes whenever the bots'
  * work did, and the messages are read again.
  */
 const props = defineProps<{ group: BotGroup; bots: Record<string, BotView | undefined>; revision: unknown }>();
@@ -207,10 +207,8 @@ async function send() {
     if (disposed) return;
     draft.value = "";
     await load();
-  } catch (cause) {
-    if (disposed) return;
-    const code = cause instanceof ApiError ? cause.code : "";
-    error.value = code === "mention_required" ? "用 @ 指明交给谁。" : code === "text_required" ? "写上要它做什么。" : "没有发出去，请稍后再试。";
+  } catch {
+    if (!disposed) error.value = "没有发出去，请稍后再试。";
   } finally {
     sending.value = false;
   }

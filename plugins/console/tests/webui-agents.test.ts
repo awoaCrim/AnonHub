@@ -9,7 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { Instructions } from "../../../core/src/agents/instructions.js";
 import { Tasks } from "../../../core/src/tasks/manager.js";
-import { groupMentions, installAgents } from "../src/webui/agents.js";
+import { installAgents } from "../src/webui/agents.js";
 import { TopicRegistry } from "../src/webui/topics.js";
 
 // User, 2026-12-02: the main bot sets up the 子 bot, and the account holder can too.
@@ -145,26 +145,24 @@ it("keeps the account holder's groups and what was said in each", async () => {
   expect(await h.post({ action: "create", title: "x", members: [] }, GROUPS)).toMatchObject({ status: 403 });
 });
 
-it("hands a group member the account holder's word when it is named with @", async () => {
+it("hands the account holder's word to the members named with @, or to every one", async () => {
   const h = await fixture();
   const groups = "/yesimbot/api/v1/agents/groups";
   for (const name of ["运维", "运维二组"]) await h.post({ name, duty: "服务器", tools: ["bash"] });
   const { id } = (await h.post({ action: "create", title: "机房", members: ["运维", "运维二组", "走了的"] }, groups)).body as { id: string };
-  expect(await h.post({ id, text: "查一下磁盘" }, `${groups}/messages`)).toMatchObject({ status: 400, body: { message: "mention_required" } });
-  expect(await h.post({ id, text: "@运维二组" }, `${groups}/messages`)).toMatchObject({ status: 400, body: { message: "text_required" } });
-  expect(await h.post({ id, text: "@走了的 查一下磁盘" }, `${groups}/messages`)).toMatchObject({ status: 400, body: { message: "mention_required" } });
+  for (const body of [
+    { id, text: " " },
+    { id: "nope", text: "在吗" },
+    { id, text: "在吗", extra: 1 },
+  ])
+    expect(await h.post(body, `${groups}/messages`)).toMatchObject({ status: 400, body: { message: "invalid_group_request" } });
   expect((await h.post({ id, text: "@运维二组 查一下磁盘" }, `${groups}/messages`)).body).toEqual({ ok: true });
   const { messages } = (await h.get(`${groups}/messages`, { id })).body as { messages: { agent: string; from: string; text: string }[] };
-  expect(messages.filter((message) => message.from === "owner")).toMatchObject([{ agent: "运维二组", text: "查一下磁盘" }]);
-  const [task] = await h.tasks.store.list("web");
-  expect(task).toMatchObject({ agent: "运维二组", group: id, kind: "content", instruction: "查一下磁盘" });
+  expect(messages.filter((message) => message.from === "owner")).toMatchObject([{ agent: "", text: "@运维二组 查一下磁盘" }]);
+  expect(await h.tasks.store.list("web")).toMatchObject([{ agent: "运维二组", group: id, kind: "content", instruction: "@运维二组 查一下磁盘" }]);
+  expect((await h.post({ id, text: "都在吗" }, `${groups}/messages`)).body).toEqual({ ok: true });
+  expect((await h.tasks.store.list("web")).map((task) => task.agent).sort()).toEqual(["运维", "运维二组"]);
   await h.tasks.stop();
-});
-
-it("reads whom a word in a group is for", () => {
-  expect(groupMentions("@运维 @运维二组 一起查", ["运维", "运维二组"])).toEqual({ to: ["运维二组", "运维"], text: "一起查" });
-  expect(groupMentions("查一下", ["运维"])).toEqual({ to: ["运维"], text: "查一下" });
-  expect(groupMentions("查一下", ["运维", "运维二组"])).toEqual({ to: [], text: "查一下" });
 });
 
 it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
