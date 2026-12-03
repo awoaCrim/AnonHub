@@ -90,7 +90,7 @@
           </GroupRow>
         </SettingsGroup>
         <SettingsGroup title="参数">
-          <GroupRow title="上下文窗口">
+          <GroupRow title="上下文窗口" :detail="MODEL_LIMIT_MEANING.context">
             <span class="unit-field"
               ><Input
                 class="field-input mono-input"
@@ -105,7 +105,7 @@
               />token</span
             >
           </GroupRow>
-          <GroupRow title="最大输出">
+          <GroupRow title="最大输出" :detail="MODEL_LIMIT_MEANING.output">
             <span class="unit-field"
               ><Input
                 class="field-input mono-input"
@@ -120,9 +120,9 @@
               />token</span
             >
           </GroupRow>
-          <GroupRow v-for="item in MODEL_SAMPLING" :key="item.key" :title="item.title">
+          <GroupRow v-for="item in MODEL_SAMPLING" :key="item.key" :title="item.title" :detail="item.meaning">
             <Input
-              class="picker field-input mono-input"
+              class="picker field-input mono-input param-input"
               type="number"
               inputmode="decimal"
               :min="item.min"
@@ -161,6 +161,7 @@ import { computed, inject, ref, watch } from "vue";
 
 import {
   MODEL_LIMIT_DEFAULT,
+  MODEL_LIMIT_MEANING,
   MODEL_SAMPLING,
   type ModelSettingsConnection,
   type ModelSettingsImageModel,
@@ -370,6 +371,13 @@ async function remove() {
 }
 .unit-field .field-input {
   width: 152px;
+}
+/* Phones: the meaning beside it keeps most of the row. */
+@media (max-width: 640px) {
+  .param-input,
+  .unit-field .field-input {
+    width: 96px;
+  }
 }
 .picker {
   width: 200px;

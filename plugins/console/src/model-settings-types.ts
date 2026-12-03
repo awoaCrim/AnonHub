@@ -36,13 +36,19 @@ export interface ModelSettingsModel {
 /** What a chat model without `limit` is taken to have. */
 export const MODEL_LIMIT_DEFAULT = { context: 131072, output: 8192 } as const;
 
-/** The sampling settings with the range each accepts and what a service uses when one is not sent; `integer` ones take whole numbers. */
+/** What each side of `limit` means, for someone who never set one (user, 2026-12-03). */
+export const MODEL_LIMIT_MEANING = {
+  context: "模型一次能读的总量，快满时较早的对话会被整理成摘要",
+  output: "一次回答最多写多少，思考也算在内",
+} as const;
+
+/** The sampling settings with the range each accepts, what a service uses when one is not sent and what each does; `integer` ones take whole numbers. */
 export const MODEL_SAMPLING = [
-  { key: "temperature", title: "温度", min: 0, max: 2, unset: "1" },
-  { key: "topP", title: "top_p", min: 0, max: 1, unset: "1" },
-  { key: "topK", title: "top_k", min: 1, max: 100000, integer: true, unset: "不限" },
-  { key: "frequencyPenalty", title: "频率惩罚", min: -2, max: 2, unset: "0" },
-  { key: "presencePenalty", title: "存在惩罚", min: -2, max: 2, unset: "0" },
+  { key: "temperature", title: "温度", min: 0, max: 2, unset: "1", meaning: "越高回答越随意，越低越稳定" },
+  { key: "topP", title: "top_p", min: 0, max: 1, unset: "1", meaning: "只在概率最高的一部分词里选，越小越保守；和温度调一个就够" },
+  { key: "topK", title: "top_k", min: 1, max: 100000, integer: true, unset: "不限", meaning: "每一步只在概率最高的这么多个词里选" },
+  { key: "frequencyPenalty", title: "频率惩罚", min: -2, max: 2, unset: "0", meaning: "正值让它少重复用过的词" },
+  { key: "presencePenalty", title: "存在惩罚", min: -2, max: 2, unset: "0", meaning: "正值让它更愿意说新的内容" },
 ] as const;
 
 export interface ModelSettingsOptions {
