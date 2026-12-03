@@ -41,6 +41,9 @@
                   ><span v-if="task.status !== 'succeeded'" class="shrink-0">{{ statusLabel(task) }}</span
                   ><span v-if="task.status !== 'succeeded'" aria-hidden="true">·</span><time class="shrink-0">{{ formatTime(task.updatedAt) }}</time></span
                 >
+                <span v-if="task.group && groupTitles?.[task.group]" class="side-row-meta"
+                  ><span class="truncate"># {{ groupTitles[task.group] }}</span></span
+                >
               </span>
             </button>
           </template>
@@ -183,8 +186,16 @@ interface Task {
   /** A later task carries on this paused task's work; it waits for nothing. */
   continuedBy?: string;
 }
-/** `group` shows the work handed over in that group instead of one conversation's (a group's sidebar). */
-const props = defineProps<{ conversation?: { channel: string; session?: string }; group?: string; avatars?: Record<string, string | undefined> }>();
+/**
+ * `group` shows the work handed over in that group instead of one conversation's (a group's sidebar); beside a
+ * conversation, work of a group names it (`groupTitles`, by ID).
+ */
+const props = defineProps<{
+  conversation?: { channel: string; session?: string };
+  group?: string;
+  groupTitles?: Record<string, string>;
+  avatars?: Record<string, string | undefined>;
+}>();
 const labels: Record<Status, string> = {
   queued: "等待执行",
   running: "执行中",

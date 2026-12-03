@@ -31,19 +31,17 @@
           ><X class="size-4"
         /></Button>
         <template v-if="group">
-          <div class="identity-members" aria-hidden="true">
-            <SubBotAvatar
-              v-for="member in group.members.slice(0, 5)"
-              :key="member.name"
-              :name="member.name"
-              :avatar="member.avatar"
-              style="--avatar-size: 44px"
-            />
-          </div>
           <DialogTitle class="identity-name">{{ group.title }}</DialogTitle>
           <button type="button" class="text-xs text-muted-foreground hover:text-foreground" @click="emit('manage-group')">
             {{ group.members.length }} 位成员
           </button>
+          <ul v-if="group.members.length" class="identity-members" aria-label="群成员">
+            <li v-for="member in group.members" :key="member.name" class="min-w-0">
+              <button type="button" class="identity-member" :title="member.name" :disabled="!member.known" @click="emit('edit-member', member.name)">
+                <SubBotAvatar :name="member.name" :avatar="member.avatar" style="--avatar-size: 40px" /><span class="w-full truncate">{{ member.name }}</span>
+              </button>
+            </li>
+          </ul>
         </template>
         <template v-else>
           <button type="button" class="identity-edit" aria-label="编辑文件" title="编辑文件" @click="emit('edit')">
@@ -118,7 +116,7 @@ const props = defineProps<{
   startingSession: boolean;
   botName: string;
   status?: string;
-  group?: { title: string; members: { name: string; avatar?: string }[] };
+  group?: { title: string; members: { name: string; avatar?: string; known: boolean }[] };
 }>();
 const inline = computed(() => props.desktop && props.panel !== "computer");
 const layers = provideDialogLayers();
@@ -130,7 +128,15 @@ watch(
   },
   { flush: "post" },
 );
-const emit = defineEmits<{ "update:open": [value: boolean]; select: [value: ChatPanel]; edit: []; "manage-group": []; "new-session": []; "new-group": [] }>();
+const emit = defineEmits<{
+  "update:open": [value: boolean];
+  select: [value: ChatPanel];
+  edit: [];
+  "manage-group": [];
+  "edit-member": [name: string];
+  "new-session": [];
+  "new-group": [];
+}>();
 /** The computer opens as a window like any dialog; the panel beside the chat stays where it is. */
 const computerWindow = useWindowFrame();
 /** The last thing it said it was doing stays while the line closes, so the line shrinks away instead of emptying at once. */
@@ -290,16 +296,27 @@ const panels = [
   border: 1px solid var(--line-strong);
   border-radius: 999px;
 }
-/* A group's members overlap in a row; the page colour rings each so they read apart. */
+/* Every member of a group with its name; a large group scrolls here, so the panel below keeps its room. */
 .identity-members {
-  display: flex;
-  margin-bottom: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 4px;
+  width: 100%;
+  max-height: min(304px, 36dvh);
+  margin-top: 12px;
+  overflow-y: auto;
 }
-.identity-members > * {
-  box-shadow: 0 0 0 2px var(--panel);
+.identity-member {
+  @apply text-xs text-muted-foreground;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 4px;
+  border-radius: 12px;
 }
-.identity-members > * + * {
-  margin-left: -12px;
+.identity-member:enabled:hover {
+  @apply bg-muted text-foreground;
 }
 .identity-name {
   @apply font-semibold text-foreground;

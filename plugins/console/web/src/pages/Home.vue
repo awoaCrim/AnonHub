@@ -40,6 +40,7 @@
       @new-session="newSession"
       @edit="openFile('persona')"
       @manage-group="editingGroup = true"
+      @edit-member="editBot"
     >
       <ChatSideContent
         :panel="panel"
@@ -50,6 +51,7 @@
         :preferred-device-id="chat.state.snapshot?.computerDeviceId"
         :conversation="chat.state.snapshot?.conversation"
         :group="group"
+        :groups="groups"
         :bots="bots"
         :busy="chat.typing.value"
         @back="setPanel('tasks')"
@@ -111,7 +113,11 @@ const groups = computed(() => agents.data?.groups ?? []);
 const group = computed(() => groups.value.find((item) => item.id === route.query.g));
 const bots = computed(() => Object.fromEntries((agents.data?.items ?? []).map((bot) => [bot.name, bot])));
 const sidebarGroup = computed(
-  () => group.value && { title: group.value.title, members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar })) },
+  () =>
+    group.value && {
+      title: group.value.title,
+      members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar, known: !!bots.value[name] })),
+    },
 );
 /** Which bot's files are open: the main one's from the sidebar's avatar or a link (`?document=role|memory`), any from a group's message. */
 const editing = ref<"bot" | "sub">(),

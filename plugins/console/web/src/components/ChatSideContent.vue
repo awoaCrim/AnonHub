@@ -3,7 +3,9 @@
   <div v-show="panel === 'schedules'" class="arrive">
     <ScheduledTasks v-if="conversation" ref="schedules" :scope="scheduleScope" :agents="group?.members" :avatars="avatars" />
   </div>
-  <div v-show="panel === 'tasks'" class="arrive"><TaskPanel :conversation="conversation" :group="group?.id" :avatars="avatars" /></div>
+  <div v-show="panel === 'tasks'" class="arrive">
+    <TaskPanel :conversation="conversation" :group="group?.id" :group-titles="group ? undefined : titles" :avatars="avatars" />
+  </div>
   <!-- The computer window has one bar: back, the computer and its tools, settings and close; the screen takes the rest. -->
   <div v-show="panel === 'computer'" class="arrive flex h-full min-h-0 flex-col gap-3">
     <ComputerScreen v-if="computers.length" :active="visible && panel === 'computer'" :computers="computers" :preferred-device-id="preferredDeviceId" embedded>
@@ -55,11 +57,13 @@ const props = defineProps<{
   conversation?: { id?: string; channel: string; session?: string };
   /** The group being shown instead of the private chat, with every 子 bot by name. */
   group?: BotGroup;
+  groups: BotGroup[];
   /** The bot is answering: what it did to its schedules shows when it is done. */
   busy?: boolean;
   bots: Record<string, BotView | undefined>;
 }>();
 const emit = defineEmits<{ back: []; close: [] }>();
+const titles = computed(() => Object.fromEntries(props.groups.map((group) => [group.id, group.title])));
 const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot?.avatar])));
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
 const conversationId = computed(() => props.conversation?.id ?? "");
