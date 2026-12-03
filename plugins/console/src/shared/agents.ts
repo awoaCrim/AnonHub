@@ -55,33 +55,8 @@ export type BotGroupRequest =
   | { action: "update"; id: string; title?: string; members?: string[] }
   | { action: "remove"; id: string };
 
-/** One line of a group: what the account holder or a member said there. */
-export interface BotGroupMessage {
-  at: number;
-  /** The member that spoke; with the account holder's word, the one it was said to in its task's window, else empty. */
-  agent: string;
-  from: "owner" | "agent";
-  text: string;
-  /** With a report: what the runtime listed beside it (the task's changes, its last calls), each shown as a file. */
-  lists?: readonly { name: string; text: string }[];
-  taskId?: string;
-  /** The task's status with a report. */
-  status?: string;
-}
-
-/** `GET /yesimbot/api/v1/agents/groups/messages?id=`: the newest messages, oldest first. */
-export interface BotGroupMessages {
-  messages: BotGroupMessage[];
-}
-
-/**
- * `POST /yesimbot/api/v1/agents/groups/messages`: the account holder's word in a group. It wakes the members named with
- * `@`, or every member when none is; a member wakes others the same way.
- */
-export interface BotGroupSay {
-  id: string;
-  text: string;
-}
+/** The `groups` topic, by group ID: `said` changes with each message there, `replying` are the members answering now. */
+export type BotGroupsActivity = Record<string, { said: number; replying: string[] }>;
 
 /** `POST /yesimbot/api/v1/agents`: sets up a 子 bot or changes the named fields; `remove` deletes it with its lessons. */
 export type SubBotRequest =

@@ -427,6 +427,11 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       await loaded;
       return webConversationContext(conversations.current);
     },
+    /** The account holder spoke in a group: what its bots do in the open conversation's name rests on that login. */
+    authenticate: async (authenticated: () => boolean) => {
+      await loaded;
+      binding?.bot.authenticate(conversations.current, authenticated);
+    },
   };
 }
 

@@ -3,14 +3,16 @@ import { dirname, join, resolve } from "node:path";
 
 import { readRoleCard, readRoleCardPicture, roleCardPictureType } from "@yesimbot/character-cards";
 import { builtinToolDeclarations } from "@yesimbot/contracts";
+import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
-import { contentHash, newId, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import type { ChannelContext, CharacterBot } from "koishi-plugin-yesimbot/kernel";
+import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
+import type { ChannelContext, CharacterBot, GroupMessage } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
 import type { Host } from "../host.js";
-import type { BotGroup, BotGroupMessages, BotsSnapshot, BotView } from "../shared/agents.js";
+import type { BotGroup, BotGroupsActivity, BotsSnapshot, BotView } from "../shared/agents.js";
+import type { ChatMessage, ChatSendResponse, ChatSnapshot } from "../shared/chat.js";
 import { readRaw } from "./chat-uploads.js";
 import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
@@ -30,6 +32,24 @@ function toolChoices(): string[] {
 }
 
 const text = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
+
+const CLIENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** One line of a group's log as the chat shows it. */
+function chatMessage(message: GroupMessage, index: number): ChatMessage {
+  const bot = message.from === "agent";
+  return {
+    // Lines from before messages had an ID.
+    id: message.id ?? `${message.at}-${index}`,
+    role: bot ? "bot" : "user",
+    // The account holder's word in a bot's task window names the bot only beside the text.
+    text: !bot && message.agent ? `@${message.agent} ${message.text}` : message.text,
+    at: message.at,
+    ...(bot ? { sender: message.agent } : {}),
+    ...(bot && message.status && message.status !== "succeeded" ? { outcome: message.status } : {}),
+    ...(message.lists ? { lists: message.lists } : {}),
+  };
+}
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
@@ -61,7 +81,12 @@ function parse(body: Record<string, unknown>) {
  * The instance's bots: the account holder sees what the main bot set up, and sets up or changes them too.
  * `conversation` is the web chat, which work handed over in a group belongs to.
  */
-export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry, conversation: () => Promise<ChannelContext>) {
+export function installAgents(
+  ctx: Host,
+  auth: AdminAuth,
+  topics: TopicRegistry,
+  chat: { context(): Promise<ChannelContext>; authenticate(authenticated: () => boolean): Promise<void> },
+) {
   const signal = new ChangeSignal();
   let core: Host["yesimbot"] | undefined;
   const runtime = () => {
@@ -243,9 +268,11 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     }
     http.body = { ok: true, ...(action === "create" ? { id: (result as BotGroup).id } : {}) };
   });
-  /** `BotGroupSay`: the account holder speaks in a group, which wakes the members named or every one. */
+  /** `ChatSendRequest` with the group as its `conversation`: wakes the members named or every one. A repeat says nothing twice. */
   ctx.server.post("/yesimbot/api/v1/agents/groups/messages", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
+    const cookie = http.get("cookie");
+    const session = auth.sessionFromCookie(cookie);
     let body: Record<string, unknown>;
     try {
       body = (await readAdminLoginBody(http, 32 * 1024)) as Record<string, unknown>;
@@ -253,36 +280,57 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       body = {};
     }
     if (!authorizeOwner(http, auth, true)) return;
-    const { id, text: said, ...rest } = body ?? {};
+    const { conversation: id, text: said, clientId, ...rest } = body ?? {};
     try {
       const words = text(said, LIMITS.text) ? (said as string).trim() : "";
-      const group = Object.keys(rest).length || !words ? undefined : (await groups.list()).find((row) => row.id === id);
+      const valid = !Object.keys(rest).length && !!words && typeof clientId === "string" && CLIENT_ID.test(clientId);
+      const group = valid ? (await groups.list()).find((row) => row.id === id) : undefined;
       if (!group) {
         http.status = 400;
         http.body = { message: "invalid_group_request" };
         return;
       }
-      await tasks().say(group.id, words, await runtime().taskOrigin(await conversation()), `group:${newId()}`);
-      http.body = { ok: true };
+      await chat.authenticate(() => auth.sessionFromCookie(cookie) === session);
+      await tasks().say(group.id, words, await runtime().taskOrigin(await chat.context()), clientId as string);
+      http.body = { messageId: clientId as string } satisfies ChatSendResponse;
     } catch (error) {
       const answer = toHttp(error);
       http.status = answer.status === 500 ? 503 : answer.status;
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** A group's messages: the account holder's words there and what the members answered them with, from Core's log of the group. */
+  /** Who is answering in each group; a schedule's run speaks only when it has something. */
+  const replying = async () => {
+    const rows = (await tasks().store.list()).filter((row) => row.group && row.kind !== "schedule" && (row.status === "queued" || row.status === "running"));
+    return (group: string) => [...new Set(rows.flatMap((row) => (row.group === group && row.agent ? [row.agent] : [])))];
+  };
+  const unregisterGroups = topics.register({
+    name: "groups",
+    authorize: (session) => session.role === "owner",
+    get: async (): Promise<BotGroupsActivity> => {
+      const answering = await replying();
+      return Object.fromEntries((await groups.list()).map(({ id }) => [id, { said: tasks().groupLog.revision(id), replying: answering(id) }]));
+    },
+    subscribe: (listener) => signal.subscribe(listener),
+  });
+  ctx.on("dispose", unregisterGroups);
+  /** A group as the chat shows a conversation, from Core's log of it. */
   ctx.server.get("/yesimbot/api/v1/agents/groups/messages", async (http) => {
     if (!authorizeOwner(http, auth)) return;
     try {
       const group = (await groups.list()).find((row) => row.id === http.query.id);
-      const messages = group ? await tasks().groupLog.read(group.id, LIMITS.messages) : undefined;
+      const snapshot = group && {
+        conversation: { platform: WEB_CHAT.platform, channel: group.id, session: "", id: group.id },
+        messages: (await tasks().groupLog.read(group.id, LIMITS.messages)).map(chatMessage),
+        replying: (await replying())(group.id),
+      };
       if (!authorizeOwner(http, auth)) return;
-      if (!messages) {
+      if (!snapshot) {
         http.status = 404;
         http.body = { message: "group_not_found" };
         return;
       }
-      http.body = { messages } satisfies BotGroupMessages;
+      http.body = { ...snapshot, typing: snapshot.replying.length > 0 } satisfies ChatSnapshot;
     } catch {
       http.status = 503;
       http.body = { message: "agents_unavailable" };

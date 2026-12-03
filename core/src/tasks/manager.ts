@@ -275,7 +275,7 @@ export class Tasks {
     this.store = new TaskStore(directory, clock);
     this.agents = new AgentRegistry(join(directory, "agents.json"), clock);
     this.memory = new AgentMemory(join(directory, "agents"), (character) => this.characters?.folder(character) ?? join(directory, "agents"));
-    this.groupLog = new GroupLog(join(directory, "groups"), clock);
+    this.groupLog = new GroupLog(join(directory, "groups"), clock, () => this.changed());
   }
   async start() {
     await this.store.load();
@@ -761,14 +761,15 @@ export class Tasks {
    * The account holder speaks in a group of the console: the members named with `@` are woken with it, or every member
    * when none is. Each answers there, or keeps silent; no conversation is woken.
    */
-  async say(group: string, text: string, origin: TaskOrigin, key: string): Promise<void> {
+  async say(group: string, text: string, origin: TaskOrigin, id: string): Promise<void> {
+    if ((await this.groupLog.read(group, GROUP_READ_MESSAGES)).some((message) => message.id === id)) return;
     const members = await this.members(group, origin.channel);
     if (!members.length) throw taskError(TASK_ERRORS.task_agent_unknown);
     const named = mentioned(text, members);
     const to = named.length ? named : members;
     this.relays.delete(group);
-    const word = await this.groupLog.append(group, { agent: "", from: "owner", text });
-    await Promise.all(to.map((name) => this.wake(name, word, origin, `${key}:${name}`, group, { asked: named.length > 0 || members.length === 1 })));
+    const word = await this.groupLog.append(group, { id, agent: "", from: "owner", text });
+    await Promise.all(to.map((name) => this.wake(name, word, origin, `group:${id}:${name}`, group, { asked: named.length > 0 || members.length === 1 })));
     this.changed();
   }
   /** A group's members that still are bots. */

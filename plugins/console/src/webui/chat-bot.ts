@@ -37,6 +37,8 @@ export interface WebChatTransport {
     files?: readonly { uri?: string; asset?: string; name: string; kind: string }[],
     authenticated?: () => boolean,
   ): Promise<void>;
+  /** The account holder's login behind their latest word, in the conversation or in a group worked from it. */
+  authenticate(conversation: string, authenticated: () => boolean): void;
   /** Fresh authentication check shared by instance services and private owner memory. */
   isAuthenticatedContext(context: ChannelContext): boolean;
   /** Bind one operation to the ingress session that authorized it, even if a later login sends another message. */

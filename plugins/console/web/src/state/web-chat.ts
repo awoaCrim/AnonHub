@@ -42,6 +42,7 @@ export function chatError(error: unknown): string {
       conversation_not_found: "这个对话已经不在列表里了，换一个对话再发。",
       invalid_chat_request: "消息不能为空，也不能超过 4000 个字。",
       login_required: "登录已过期，请重新登录。",
+      task_agent_unknown: "群里还没有 Bot，先加一个。",
     }[error.code] ?? "消息没有发出去，请稍后重试。"
   );
 }
@@ -51,13 +52,14 @@ const newClientId = () =>
   "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) => (Number(digit) ^ ((Math.random() * 16) >> (Number(digit) / 4))).toString(16));
 
 /**
- * The web chat with this account's own bot: the latest server snapshot plus what this page has just
+ * The web chat with this account's own bot, or a group of bots (`paths`): the latest server snapshot plus what this page has just
  * sent. A sent message shows at once and the caller clears its input at once. The message keeps its
  * client ID as its ID, so a send whose answer was lost is retried under the same ID (the server
  * deduplicates) and the snapshot lists it whether or not the answer arrived. Only a send the server
  * really refused (or that stayed unanswered through every retry) is marked failed, on the message.
  */
-export function createWebChat(request: typeof api = api, options: { retryDelays?: number[] } = {}) {
+export function createWebChat(request: typeof api = api, options: { retryDelays?: number[]; paths?: { read: string; send: string } } = {}) {
+  const paths = options.paths ?? { read: "/yesimbot/api/v1/chat", send: "/yesimbot/api/v1/chat/send" };
   const retryDelays = options.retryDelays ?? [1500, 4000];
   const state = reactive({
     snapshot: undefined as ChatSnapshot | undefined,
@@ -96,7 +98,7 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
   async function load() {
     const token = ++generation;
     try {
-      const snapshot = await request<ChatSnapshot>("/yesimbot/api/v1/chat", undefined, { fresh: true });
+      const snapshot = await request<ChatSnapshot>(paths.read, undefined, { fresh: true });
       if (token === generation) accept(snapshot);
     } catch (error) {
       if (token !== generation || state.snapshot) return;
@@ -109,7 +111,7 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
   async function deliver(item: Pending): Promise<boolean> {
     for (let attempt = 0; ; attempt++) {
       try {
-        const result = await request<ChatSendResponse>("/yesimbot/api/v1/chat/send", {
+        const result = await request<ChatSendResponse>(paths.send, {
           text: item.text,
           ...(item.uploads.length ? { uploads: item.uploads } : {}),
           clientId: item.clientId,
@@ -197,7 +199,7 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
     state.changing = true;
     try {
       await request<{ id: string }>("/yesimbot/api/v1/chat/conversations", body);
-      if (body.action !== "update") accept(await request<ChatSnapshot>("/yesimbot/api/v1/chat", undefined, { fresh: true }));
+      if (body.action !== "update") accept(await request<ChatSnapshot>(paths.read, undefined, { fresh: true }));
       return "";
     } catch (error) {
       if (!(error instanceof ApiError)) return "网络连接不上，请稍后再试。";

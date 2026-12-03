@@ -211,17 +211,29 @@ export class GroupLog {
   constructor(
     private readonly directory: string,
     private readonly clock: Clock = systemClock(),
+    /** Something was said in a group. */
+    private readonly changed: () => void = () => {},
   ) {}
+  private readonly revisions = new Map<string, number>();
+  /** Counts what was said in a group since Core started, for whoever follows it. */
+  revision(group: string): number {
+    return this.revisions.get(group) ?? 0;
+  }
   /**
    * `at` is when it happened, when that is earlier than now (a report is logged just after its result was stored).
    * Returns the message as a read gives it.
    */
-  async append(group: string, entry: Pick<GroupMessage, "agent" | "from" | "text" | "taskId" | "status"> & { at?: number }): Promise<GroupMessage> {
+  async append(
+    group: string,
+    entry: Pick<GroupMessage, "agent" | "from" | "text" | "taskId" | "status"> & { id?: string; at?: number },
+  ): Promise<GroupMessage> {
     await mkdir(this.directory, { recursive: true });
     const { text, lists = [] } = entry.from === "agent" ? splitLists(entry.text) : { text: entry.text };
-    const message: GroupMessage = { ...entry, id: newId(), at: entry.at ?? this.clock.now(), text: text.slice(0, GROUP_TEXT_MAX) };
+    const message: GroupMessage = { ...entry, id: entry.id ?? newId(), at: entry.at ?? this.clock.now(), text: text.slice(0, GROUP_TEXT_MAX) };
     const logged = [message.text, ...lists.map((list) => list.text)].join("\n");
     await appendFile(this.path(group), `${JSON.stringify({ ...message, text: logged })}\n`);
+    this.revisions.set(group, this.revision(group) + 1);
+    this.changed();
     return lists.length ? { ...message, lists } : message;
   }
   /** The newest `limit` messages of a group, oldest first. */

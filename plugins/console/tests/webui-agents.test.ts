@@ -34,6 +34,7 @@ async function fixture() {
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
   const topics = new TopicRegistry();
+  const authenticate = vi.fn(async (_check: () => boolean) => {});
   const schedules = { list: vi.fn(async (): Promise<{ id: string; revision: string; groupId?: string }[]> => []), delete: vi.fn(async () => {}) };
   const ctx = {
     baseDir: path,
@@ -48,16 +49,15 @@ async function fixture() {
       get: (route: string, handler: (http: unknown) => unknown) => routes.set(`GET ${route}`, handler),
     },
   };
-  const saved = installAgents(
-    ctx as never,
-    { sessionFromCookie: () => current.session, sameOrigin: () => true } as never,
-    topics,
-    async () => ({}) as never,
-  ).characterSaved;
+  const saved = installAgents(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => true } as never, topics, {
+    context: async () => ({}) as never,
+    authenticate,
+  }).characterSaved;
   return {
     path,
     tasks,
     saved,
+    authenticate,
     current,
     topics,
     schedules,
@@ -131,9 +131,11 @@ it("keeps the account holder's groups and what was said in each", async () => {
   await say("another", "owner", "别的群里的话");
   await say(group!.id, "agent", `已切好\n${changes}`);
   const said = {
+    conversation: { platform: "web", channel: group!.id, session: "", id: group!.id },
+    typing: false,
     messages: [
-      { agent: "运维", from: "owner", text: "切到新节点" },
-      { agent: "运维", from: "agent", text: "已切好", lists: [{ name: "执行过的改动.txt", text: changes }] },
+      { role: "user", text: "@运维 切到新节点" },
+      { role: "bot", sender: "运维", text: "已切好", lists: [{ name: "执行过的改动.txt", text: changes }] },
     ],
   };
   expect((await h.get(`${GROUPS}/messages`, { id: group!.id })).body).toMatchObject(said);
@@ -160,17 +162,33 @@ it("hands the account holder's word to the members named with @, or to every one
   const groups = "/yesimbot/api/v1/agents/groups";
   for (const name of ["运维", "运维二组"]) await h.post({ name, duty: "服务器", tools: ["bash"] });
   const { id } = (await h.post({ action: "create", title: "机房", members: ["运维", "运维二组", "走了的"] }, groups)).body as { id: string };
+  const clientId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
   for (const body of [
-    { id, text: " " },
-    { id: "nope", text: "在吗" },
-    { id, text: "在吗", extra: 1 },
+    { conversation: id, text: " ", clientId: clientId(0) },
+    { conversation: "nope", text: "在吗", clientId: clientId(0) },
+    { conversation: id, text: "在吗", clientId: "x" },
+    { conversation: id, text: "在吗", clientId: clientId(0), extra: 1 },
   ])
     expect(await h.post(body, `${groups}/messages`)).toMatchObject({ status: 400, body: { message: "invalid_group_request" } });
-  expect((await h.post({ id, text: "@运维二组 查一下磁盘" }, `${groups}/messages`)).body).toEqual({ ok: true });
-  const { messages } = (await h.get(`${groups}/messages`, { id })).body as { messages: { agent: string; from: string; text: string }[] };
-  expect(messages.filter((message) => message.from === "owner")).toMatchObject([{ agent: "", text: "@运维二组 查一下磁盘" }]);
+  expect(h.authenticate).not.toHaveBeenCalled();
+  const topic = h.topics.get("groups")!;
+  const activity = async () => (await topic.get({ role: "owner" } as never)) as Record<string, { said: number; replying: string[] }>;
+  expect(topic.authorize({ role: "member" } as never)).toBe(false);
+  expect(await activity()).toEqual({ [id]: { said: 0, replying: [] } });
+  const heard = vi.fn();
+  topic.subscribe(heard);
+  const first = { conversation: id, text: "@运维二组 查一下磁盘", clientId: clientId(1) };
+  expect((await h.post(first, `${groups}/messages`)).body).toEqual({ messageId: clientId(1) });
+  // The page hears of it, and what the bots do for it rests on this login.
+  expect(heard).toHaveBeenCalled();
+  expect((await activity())[id]!.said).toBeGreaterThan(0);
+  expect(h.authenticate).toHaveBeenCalledOnce();
+  // A repeat whose answer was lost is accepted and says nothing twice.
+  expect((await h.post(first, `${groups}/messages`)).body).toEqual({ messageId: clientId(1) });
+  const { messages } = (await h.get(`${groups}/messages`, { id })).body as { messages: { id: string; role: string; text: string }[] };
+  expect(messages.filter((message) => message.role === "user")).toMatchObject([{ id: clientId(1), text: "@运维二组 查一下磁盘" }]);
   expect(await h.tasks.store.list("web")).toMatchObject([{ agent: "运维二组", group: id, kind: "content", instruction: "@运维二组 查一下磁盘" }]);
-  expect((await h.post({ id, text: "都在吗" }, `${groups}/messages`)).body).toEqual({ ok: true });
+  expect((await h.post({ conversation: id, text: "都在吗", clientId: clientId(2) }, `${groups}/messages`)).body).toEqual({ messageId: clientId(2) });
   expect((await h.tasks.store.list("web")).map((task) => task.agent).sort()).toEqual(["运维", "运维二组"]);
   await h.tasks.stop();
 });

@@ -231,12 +231,15 @@ type View = {
   dragLeave(event: unknown): void;
   drop(event: unknown): void;
   paste(event: unknown): void;
-  keydown: (event: Partial<KeyboardEvent> & { preventDefault: () => void }) => void;
   submit: () => Promise<void>;
   state: ReturnType<typeof createWebChat>["state"];
   messages: vue.ComputedRef<{ text: string }[]>;
-  rows: vue.ComputedRef<{ message: { id: string }; first: boolean; last: boolean; stamp: string }[]>;
+};
+
+type Rows = {
+  rows: vue.ComputedRef<{ message: ChatSnapshot["messages"][number]; attachments: unknown[]; first: boolean; last: boolean; stamp: string }[]>;
   time: (value: number) => string;
+  statusText: (message: ChatSnapshot["messages"][number]) => string;
 };
 
 function mount(
@@ -273,12 +276,12 @@ function mount(
     "../lib/toast": { toast, dismissToast },
     "../state/accounts-health": { relativeTime: () => "" },
     "../state/web-chat": { createWebChat: () => createWebChat(request as never) },
-    "./ChatMarkdown.vue": { default: {} },
-    "./ChatAttachments.vue": { default: {} },
+    "./ChatComposer.vue": { default: {} },
+    "./ChatMessages.vue": { default: {} },
+    "./ChatPane.vue": { default: {} },
     "./AttachmentViewer.vue": { default: {} },
     "./PickerMenu.vue": { default: {} },
-    "reicon-vue": { ArrowDown: {}, Loader: {}, Microphone: {}, Add: {}, Stars: {}, Stop: {} },
-    "../lib/voice-input": { useVoiceInput },
+    "reicon-vue": { Loader: {}, Add: {}, Stars: {} },
   };
   const module = { exports: {} as { default: { setup: (props: unknown, context: unknown) => Record<string, unknown> } } };
   runInNewContext(code, { module, exports: module.exports, clearTimeout, setInterval, clearInterval, ...globals, require: (name: string) => imports[name] });
@@ -295,6 +298,19 @@ function mount(
       scope.stop();
     },
   };
+}
+
+/** The setup of a component the private chat and a group share, with what it needs given. */
+function part<T>(name: string, props: Record<string, unknown>, imports: Record<string, unknown>, emit: (...args: unknown[]) => void = () => {}): T {
+  const { descriptor } = parse(readFileSync(new URL(`../web/src/components/${name}.vue`, import.meta.url), "utf8"));
+  expect(compileTemplate({ source: descriptor.template!.content, filename: `${name}.vue`, id: name }).errors).toEqual([]);
+  const code = ts.transpileModule(compileScript(descriptor, { id: name }).content, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const module = { exports: {} as { default: { setup: (props: unknown, context: unknown) => T } } };
+  const all: Record<string, unknown> = { vue: { ...vue, onMounted: () => {} }, "reicon-vue": {}, ...imports };
+  runInNewContext(code, { module, exports: module.exports, require: (path: string) => all[path] ?? { default: {} } });
+  return vue.effectScope().run(() => module.exports.default.setup(props, { expose() {}, emit }))!;
 }
 
 function deferred<T>() {
@@ -518,7 +534,28 @@ it("does not restore a partially uploaded batch after switching away and back to
   }
 });
 
-it("sends with Enter, keeps Shift+Enter and input-method Enter for typing, and never refills the input after a send", async () => {
+it("submits with Enter, and keeps Shift+Enter and input-method Enter for typing", () => {
+  const emit = vi.fn();
+  const view = part<{ keydown: (event: unknown) => void }>(
+    "ChatComposer",
+    { modelValue: "第一行" },
+    { vue: { ...vue, useModel: () => vue.ref("第一行") }, "../lib/voice-input": { useVoiceInput }, "../lib/toast": { toast: vi.fn() } },
+    emit,
+  );
+  const press = (init: Partial<KeyboardEvent>) => {
+    const preventDefault = vi.fn();
+    view.keydown({ key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, ...init, preventDefault });
+    return preventDefault;
+  };
+  expect(press({ shiftKey: true })).not.toHaveBeenCalled();
+  expect(press({ isComposing: true })).not.toHaveBeenCalled();
+  expect(press({ keyCode: 229 })).not.toHaveBeenCalled();
+  expect(emit).not.toHaveBeenCalled();
+  expect(press({})).toHaveBeenCalled();
+  expect(emit.mock.calls).toEqual([["submit"]]);
+});
+
+it("empties the input before the server has answered, and never refills it after a send", async () => {
   const calls: unknown[] = [];
   let fail = false;
   const { view } = mount(
@@ -532,18 +569,8 @@ it("sends with Enter, keeps Shift+Enter and input-method Enter for typing, and n
     },
     { data: snapshot([]) },
   );
-  const press = (init: Partial<KeyboardEvent>) => {
-    const preventDefault = vi.fn();
-    view.keydown({ key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, ...init, preventDefault });
-    return preventDefault;
-  };
   view.draft.value = "第一行";
-  expect(press({ shiftKey: true })).not.toHaveBeenCalled();
-  expect(press({ isComposing: true })).not.toHaveBeenCalled();
-  expect(press({ keyCode: 229 })).not.toHaveBeenCalled();
-  expect(calls).toEqual([]);
-
-  expect(press({})).toHaveBeenCalled();
+  void view.submit();
   // Cleared before the server has answered.
   expect(view.draft.value).toBe("");
   await flush();
@@ -587,8 +614,9 @@ it("groups one side's messages within five minutes and puts a centred time at ea
   const now = new Date();
   const today = (h: number, m: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).getTime();
   const earlier = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 3, 9, 0).getTime();
-  const { view } = mount(async () => snapshot([]), {
-    data: snapshot([
+  const chat = createWebChat();
+  chat.accept(
+    snapshot([
       { id: "old", role: "user", text: "前几天", at: earlier },
       { id: "u1", role: "user", text: "在吗", at: today(0, 10) },
       { id: "b1", role: "bot", text: "在", at: today(0, 11) },
@@ -596,7 +624,8 @@ it("groups one side's messages within five minutes and puts a centred time at ea
       { id: "b3", role: "bot", text: "过了十四分钟", at: today(0, 26) },
       { id: "b4", role: "bot", text: "又过了十五分钟", at: today(0, 41) },
     ]),
-  });
+  );
+  const view = part<Rows>("ChatMessages", { chat, empty: "" }, { "../lib/format": { formatTime } });
   const day = new Date(earlier);
   const label = `${day.getMonth() + 1} 月 ${day.getDate()} 日`;
   expect(view.rows.value.map((row) => [row.message.id, row.first, row.last, row.stamp])).toEqual([
@@ -608,6 +637,42 @@ it("groups one side's messages within five minutes and puts a centred time at ea
     ["b4", true, true, "00:41"],
   ]);
   expect(view.time(today(0, 12))).toBe("00:12");
+});
+
+it("keeps the members of a group apart, says how work ended when not well, and shows a report's lists as files", () => {
+  const chat = createWebChat();
+  chat.accept(
+    snapshot([
+      { id: "a1", role: "bot", sender: "运维", text: "在", at: 1 },
+      { id: "a2", role: "bot", sender: "运维", text: "查好了", at: 2, lists: [{ name: "执行过的改动.txt", text: "改了" }] },
+      { id: "b1", role: "bot", sender: "巡检", text: "没查成", at: 3, outcome: "failed" },
+    ]),
+  );
+  const view = part<Rows>("ChatMessages", { chat, empty: "" }, { "../lib/format": { formatTime } });
+  expect(view.rows.value.map((row) => [row.message.id, row.first, row.last, view.statusText(row.message)])).toEqual([
+    ["a1", true, false, ""],
+    ["a2", false, true, ""],
+    ["b1", true, true, "没有完成"],
+  ]);
+  expect(view.rows.value[1]!.attachments).toEqual([
+    { kind: "file", name: "执行过的改动.txt", url: `data:text/plain;charset=utf-8,${encodeURIComponent("改了")}` },
+  ]);
+});
+
+it("reads and sends a group's messages at its own address, under the same retry rules", async () => {
+  const request = vi.fn(async (_path: string, body?: unknown) =>
+    body
+      ? { messageId: (body as { clientId: string }).clientId }
+      : { ...snapshot([]), conversation: { platform: "web", channel: "g1", session: "", id: "g1" } },
+  );
+  const chat = createWebChat(request as never, { paths: { read: "/groups?id=g1", send: "/groups" } });
+  await chat.load();
+  expect(await chat.send("都在吗")).toBe(true);
+  expect(request.mock.calls.map(([path, body]) => [path, body])).toEqual([
+    ["/groups?id=g1", undefined],
+    ["/groups", { text: "都在吗", clientId: expect.any(String), conversation: "g1" }],
+  ]);
+  expect(chat.messages.value).toMatchObject([{ role: "user", text: "都在吗", status: "sent" }]);
 });
 
 it("ignores an old-session snapshot arriving after a new web conversation", () => {

@@ -34,6 +34,12 @@ export interface ChatMessage {
   choices?: string[];
   /** The bot's emoji reaction to a user message. */
   reaction?: string;
+  /** In a group: the member that spoke. */
+  sender?: string;
+  /** In a group: how the member's work ended, when not well. */
+  outcome?: string;
+  /** In a group: what the runtime listed beside a report (its changes, its last calls), each shown as a file. */
+  lists?: readonly { name: string; text: string }[];
 }
 
 /** One of the web chat's conversations, each its own private chat with the bot. */
@@ -61,6 +67,8 @@ export interface ChatSnapshot {
   conversation: { platform: "web"; channel: string; session: string; id?: string };
   messages: ChatMessage[];
   typing: boolean;
+  /** In a group: the members answering now. */
+  replying?: string[];
   /** Ephemeral public action description; never a persisted message. */
   activity?: string;
   /** This conversation's recent computer and browser work. */

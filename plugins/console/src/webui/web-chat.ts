@@ -49,7 +49,7 @@ export class WebChat implements WebChatTransport, WebChatAccount {
     files: readonly { uri?: string; asset?: string; name: string; kind: string }[] = [],
     authenticated?: () => boolean,
   ): Promise<void> {
-    if (authenticated) this.authenticated.set(conversation, authenticated);
+    if (authenticated) this.authenticate(conversation, authenticated);
     const id = webChatUser(conversation);
     // An image is shown to the bot from the conversation's assets; its copy on the computer, or a file, by reference.
     const elements: ElementView[] = [
@@ -80,6 +80,10 @@ export class WebChat implements WebChatTransport, WebChatAccount {
       },
       true,
     );
+  }
+
+  public authenticate(conversation: string, authenticated: () => boolean): void {
+    this.authenticated.set(conversation, authenticated);
   }
 
   /** Fresh authentication check shared by instance services and private owner memory. */
