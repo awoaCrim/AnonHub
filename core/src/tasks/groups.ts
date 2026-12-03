@@ -47,6 +47,12 @@ export function unheard(log: readonly GroupMessage[], name: string, word: GroupM
     .map(groupLine);
 }
 
+/** The line of a message that asks `name` for something: the one that names it, else the first. */
+export function askedLine(text: string, name: string): string {
+  const lines = text.split("\n").filter((line) => line.trim());
+  return (lines.find((line) => mentioned(line, [name]).length) ?? lines[0] ?? "").trim().slice(0, 200);
+}
+
 /** Where a worker of a group is, whom it can talk to there and how. `others`: the other members with what each does. */
 export function groupBrief(group: TaskGroup | undefined, others: readonly { name: string; duty: string }[], { scheduled = false, main = false } = {}): string {
   const members = others.length ? `，还有这些 bot：${others.map((bot) => `${bot.name}（${bot.duty}）`).join("、")}` : "";

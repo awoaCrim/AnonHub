@@ -51,7 +51,7 @@ import {
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
-import { groupBrief, groupLine, LAST_RELAY, mentioned, unheard, type TaskGroups } from "./groups.js";
+import { askedLine, groupBrief, groupLine, LAST_RELAY, mentioned, unheard, type TaskGroups } from "./groups.js";
 import { MAX_RUNNING_TASKS, MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, SCHEDULE_TASK_MINUTES, TASK_MINUTES } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { workerInputTokenLimit, workerRequestBudget, type WorkerModelLimit } from "./request-budget.js";
@@ -378,6 +378,7 @@ export class Tasks {
       after?: readonly string[];
       group?: string;
       heard?: number;
+      title?: string;
       /** What the worker reads before its instruction, beside `context`. */
       background?: AgentMessage;
     } = {},
@@ -409,6 +410,7 @@ export class Tasks {
       ...(options.agent ? { agent: options.agent } : {}),
       ...(options.group ? { group: options.group } : {}),
       ...(options.heard === undefined ? {} : { heard: options.heard }),
+      ...(options.title ? { title: options.title } : {}),
       ...(source ? { source } : {}),
       ...(modelRef ? { modelRef } : {}),
       ...(continues ? { continues } : {}),
@@ -463,7 +465,7 @@ export class Tasks {
    * with everything it did so far (user, 2026-12-01). A schedule's run and a budget-paused task another
    * task took over do not resume.
    */
-  async update(id: string, instruction: string, channel?: string, voice: Voice = "main") {
+  async update(id: string, instruction: string, channel?: string, voice: Voice = "main", asked?: string) {
     const current = await this.owned(id, channel);
     const stopped = current.status !== "queued" && current.status !== "running";
     const handoffPending = current.status === "waiting" && current.handoff?.state === "pending";
@@ -477,6 +479,7 @@ export class Tasks {
       // A run not started yet reads it first: with the delegation, or as part of its follow-up when it resumes.
       const record = await this.store.update(id, (row) => {
         row.instruction += `\n${said}：${instruction}`;
+        if (asked) row.asked = asked;
         if (row.followUp !== undefined || handoffPending)
           row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}${voice === "group" ? said : "补充"}：${instruction}`;
       });
@@ -484,7 +487,7 @@ export class Tasks {
       this.changed();
       return record;
     }
-    return this.resume(current, instruction, { voice, modelRef });
+    return this.resume(current, instruction, { voice, modelRef, asked });
   }
   /**
    * Runs a stopped task again on its own transcript, whose next input is only the new work; a delegation that resumes a
@@ -493,7 +496,15 @@ export class Tasks {
   private async resume(
     current: TaskRecord,
     instruction: string,
-    delegation: { context?: readonly AgentMessage[]; inherited?: readonly ModelMessage[]; timeLimitMinutes?: number; voice?: Voice; modelRef?: string } = {},
+    delegation: {
+      context?: readonly AgentMessage[];
+      inherited?: readonly ModelMessage[];
+      timeLimitMinutes?: number;
+      voice?: Voice;
+      modelRef?: string;
+      title?: string;
+      asked?: string;
+    } = {},
   ) {
     const unknown = current.status === "unknown";
     const voice = delegation.voice ?? "main";
@@ -502,6 +513,8 @@ export class Tasks {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       if (delegation.modelRef) row.modelRef = delegation.modelRef;
       row.instruction += `\n后续：${instruction}`;
+      if (delegation.title) row.title = delegation.title;
+      if (delegation.asked) row.asked = delegation.asked;
       row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${said}：${instruction}`;
       // Work the main bot hands over is between the two: its result goes to the main bot, not to a group.
       if (voice === "main") delete row.group;
@@ -809,7 +822,13 @@ export class Tasks {
       if (!session || session.continuedBy || session.pauseReason === "context_budget") {
         const background = missed.length ? createUserMessage(`（背景，不是新的要求）群里之前的消息：\n${missed.join("\n")}`) : undefined;
         const instruction = `${word.from === "owner" ? word.text : groupLine(word)}${note}`;
-        await this.create(origin, assignedKind(agent), instruction, key, [], { agent: name, group, heard: word.at, background });
+        await this.create(origin, assignedKind(agent), instruction, key, [], {
+          agent: name,
+          group,
+          heard: word.at,
+          title: askedLine(word.text, name),
+          background,
+        });
         return;
       }
       await this.store.update(session.id, (row) => {
@@ -818,7 +837,7 @@ export class Tasks {
       const heard = `\n${[...missed, groupLine(word)].join("\n")}${note}`;
       if (asked && session.status === "waiting" && session.handoff?.state === "pending")
         await this.resolveHandoff(session.id, session.handoff.id, heard.trim(), origin.channel);
-      else await this.update(session.id, heard, origin.channel, "group");
+      else await this.update(session.id, heard, origin.channel, "group", askedLine(word.text, name));
     } catch (error) {
       this.host.diagnostic(error);
       await this.groupLog
@@ -931,6 +950,7 @@ export class Tasks {
               inherited,
               timeLimitMinutes: input.timeLimitMinutes,
               modelRef,
+              title: askedLine(input.instruction, name),
             });
           }
           const created = await this.create(origin, input.kind, input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
@@ -1265,11 +1285,14 @@ export class Tasks {
       // The turn under way was started again from a checkpoint and no request of it went through yet.
       let refitted = false;
       let worked = false;
-      const work = async (tool: string) => {
-        if (!group || worked || WORKER_OWN_TOOLS.includes(tool)) return;
+      const work = async (tool: string, input: unknown) => {
+        // Asking the account holder to do something is work to follow too.
+        if (!group || worked || (WORKER_OWN_TOOLS.includes(tool) && !(input as { handoff?: unknown } | undefined)?.handoff)) return;
         worked = true;
         await this.store.update(id, (row) => {
           row.workedAt = this.clock.now();
+          if (row.asked) row.title = row.asked;
+          delete row.asked;
         });
         this.changed();
       };
@@ -1294,7 +1317,7 @@ export class Tasks {
                   message:
                     "此前操作结果未知，只能核实已有状态并报告；不能继续写入或重做。可以用观察工具和只读命令（ls、cat、stat、ps、systemctl status 这类，不带写文件的重定向）核实。",
                 };
-              await work(tool.name);
+              await work(tool.name, input);
               const output = await tool.execute(input, context);
               if (!observation && computerOperationUnknown(tool.name, output)) unknownEffect = true;
               return output;

@@ -37,6 +37,10 @@ export interface TaskRecord {
   heard?: number;
   /** When a run in a group first used a tool: until then it only talks there, which is no work to follow. */
   workedAt?: number;
+  /** What its latest work was asked for, in one line; absent while that is the first line of `instruction`. */
+  title?: string;
+  /** In a group, the newest word it was given, in one line: the title once it does something for it. */
+  asked?: string;
   instruction: string;
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
@@ -126,6 +130,8 @@ export class TaskStore {
         )
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "after" });
         if (row.group !== undefined && typeof row.group !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "group" });
+        if (row.title !== undefined && typeof row.title !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "title" });
+        if (row.asked !== undefined && typeof row.asked !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "asked" });
         if (row.heard !== undefined && typeof row.heard !== "number") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "heard" });
         if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });

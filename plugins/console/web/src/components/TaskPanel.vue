@@ -167,6 +167,8 @@ type Status = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cance
 interface Task {
   id: string;
   instruction: string;
+  /** What its latest work was asked for, once that is not the first line of `instruction`. */
+  title?: string;
   channel: string;
   session: string;
   /** The 子 bot it was given to. */
@@ -248,7 +250,7 @@ function statusLabel(task: Task) {
   return pendingHandoff(task) ? "等待你处理" : labels[task.status];
 }
 function title(task: Task) {
-  const line = task.instruction.split("\n")[0]?.slice(0, 100) ?? "";
+  const line = (task.title ?? task.instruction).split("\n")[0]?.slice(0, 100) ?? "";
   // Shown as plain text: without the Markdown marks the instruction may carry.
   return documentPreview(line) || line || "任务";
 }

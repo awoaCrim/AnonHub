@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
-import { mentioned } from "../src/tasks/groups.js";
+import { askedLine, mentioned } from "../src/tasks/groups.js";
 import { Tasks } from "../src/tasks/manager.js";
 
 // User, 2026-12-01: work resumes on the session of who did it before, with the lessons kept. User, 2026-12-02: these are
@@ -466,6 +466,11 @@ it("gives a 普通 bot every kind of tool in a group, and the main bot the means
   } finally {
     await manager.stop();
   }
+});
+
+it("names a task after the line that asks its bot for something", () => {
+  expect(askedLine("好呀\n@运维 看一下磁盘", "运维")).toBe("@运维 看一下磁盘");
+  expect(askedLine("看一下磁盘\n急", "运维")).toBe("看一下磁盘");
 });
 
 it("takes a repeated word of the account holder once, and marks a run in a group as work only when it uses a tool", async () => {
