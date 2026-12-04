@@ -1297,7 +1297,7 @@ export class Tasks {
         name: "task_checkpoint",
         terminal: (_input, output) => output?.ok === true,
         description:
-          "会话快满时保存进展，然后接着做，不结束任务；收到会话快满的提示才用。之后的请求里只有委派说明和这份记录，所以 progress 要写全：目标和仍然有效的全部要求（包括中途补充的）、已经做成并核实的、关键事实和依据、用到的文件、地址和现场状态、试过无效的做法、剩余步骤。不写密码、cookie、token 或验证码，只写它们存在哪里。",
+          "会话快满时保存进展，然后带着全部工具接着做，不结束任务；收到会话快满的提示才用。之后的请求里只有委派说明和这份记录，所以 progress 要写全：目标和仍然有效的全部要求（包括中途补充的）、已经做成并核实的、关键事实和依据、用到的文件、地址和现场状态、试过无效的做法、剩余步骤。不写密码、cookie、token 或验证码，只写它们存在哪里。",
         inputSchema: jsonSchema({
           type: "object",
           properties: { progress: { type: "string", minLength: 1, maxLength: 8000 } },

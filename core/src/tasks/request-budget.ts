@@ -119,6 +119,8 @@ export function workerRequestBudget(limit?: WorkerModelLimit): {
         });
       }
       pending = { bytes: textBytes, tools: measured.toolResults, signal: context.signal };
+      // Close to the end the worker must write its checkpoint, the way a chat compacts itself: offered a way out instead,
+      // workers took the narrowed tools for lost ones and reported they could not go on.
       if (finalizing || textBytes >= WORKER_REQUEST_TEXT_BYTES * 0.85 || estimatedTokens >= inputTokenLimit * 0.9) {
         finalizing ??= pressure;
         return {
@@ -127,10 +129,11 @@ export function workerRequestBudget(limit?: WorkerModelLimit): {
             {
               role: "user",
               content:
-                "（执行提示，不是新的要求）这个会话快满了，现在只有两个工具可用。已经做完就调用 task_report 提交结果；还没做完就调用 task_checkpoint 写下进展，写完接着做，之前的经过不再出现在请求里。不要重复已执行的操作。",
+                "（执行提示，不是新的要求）这个会话快满了，先调用 task_checkpoint 写下进展。写完会接着做，所有工具照常可用，只是较早的经过不再出现在请求里。",
             },
           ],
-          activeTools: ["task_report", "task_checkpoint"],
+          activeTools: ["task_checkpoint"],
+          toolChoice: "required",
         };
       }
       return messages;

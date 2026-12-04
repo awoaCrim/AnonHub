@@ -269,7 +269,9 @@ it("has a worker whose session is nearly full write a checkpoint and carry on fr
         };
       }
       if (requests.length === 2) {
-        expect(tools).toEqual(["task_checkpoint", "task_report"]);
+        // Written, not offered: the worker cannot take the narrowed request for lost tools and report instead.
+        expect(tools).toEqual(["task_checkpoint"]);
+        expect(options.toolChoice).toEqual({ type: "required" });
         expect(requests[1]).toContain("这个会话快满了");
         return toolStream("task_checkpoint", { progress: "已经探过一次，还差核对。" }, "checkpoint-1");
       }

@@ -197,6 +197,20 @@ describe("request-only projection", () => {
     expect(tools?.map((tool) => tool.name)).toEqual(["finish"]);
   });
 
+  it("makes a step call a tool when its guard requires it", async () => {
+    const { model, requests } = modelWithCalls();
+    const agent = createAgent({
+      model,
+      tools: [
+        { name: "ctx_expand", inputSchema: jsonSchema({ type: "object", properties: {} }), execute: () => ({ ok: true }) },
+        { name: "finish", inputSchema: jsonSchema({ type: "object", properties: {} }), execute: () => ({ ok: true }) },
+      ],
+      beforeModelRequest: async (context) => ({ messages: context.messages, activeTools: ["finish"], toolChoice: "required" }),
+    });
+    await Array.fromAsync(agent.run(createUserMessage("now")));
+    expect(requests[0]?.toolChoice).toEqual({ type: "required" });
+  });
+
   it("resolves output cap using the actually plugin-selected model and preserves disabled requests", async () => {
     const initial = modelWithCalls();
     const selected = modelWithCalls(0, "replacement");

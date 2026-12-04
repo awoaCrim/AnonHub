@@ -102,6 +102,8 @@ export type AgentModelRequestGuardResult =
       readonly messages: readonly ModelMessage[];
       /** Optional per-step tool allow-list, applied by the AI SDK prepareStep boundary. */
       readonly activeTools?: readonly string[];
+      /** The step must call one of its active tools. */
+      readonly toolChoice?: "required";
     };
 
 export type AgentModelRequestGuard = (context: AgentModelRequestContext) => Promise<AgentModelRequestGuardResult | void>;
@@ -954,11 +956,12 @@ export function createAgent(config: AgentConfig): Agent {
             const guardedActiveTools = guardedObject?.activeTools;
             const activeTools = guardedActiveTools === undefined ? activeToolNames : activeToolNames.filter((name) => guardedActiveTools.includes(name));
             for (const name of [...currentToolCatalog.keys()]) if (!activeTools.includes(name)) currentToolCatalog.delete(name);
+            const toolChoice = guardedObject?.toolChoice ?? requestToolChoice;
             return {
               model: stepModel,
               messages: prepareRequestMessages(guardedMessages),
               activeTools,
-              ...(requestToolChoice ? { toolChoice: requestToolChoice } : {}),
+              ...(toolChoice ? { toolChoice } : {}),
               ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: outputCap() }),
             };
           },

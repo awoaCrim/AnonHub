@@ -46,18 +46,18 @@ describe("worker context capacity", () => {
     expect(budget.finalizing).toBeUndefined();
   });
 
-  it("uses actual provider usage to reserve a final report near the model limit", async () => {
+  it("makes the worker write a checkpoint near the model limit, measured by actual provider usage", async () => {
     const budget = workerRequestBudget({ context: 16000, output: 2000 });
     const current = request([{ role: "user", content: "instruction" }]);
     await budget.guard(current);
     budget.observe(12000);
     const guarded = await budget.guard(current);
-    expect(guarded).toMatchObject({ activeTools: ["task_report", "task_checkpoint"] });
+    expect(guarded).toMatchObject({ activeTools: ["task_checkpoint"], toolChoice: "required" });
     expect(budget.finalizing).toMatchObject({ reason: "context_tokens", estimatedTokens: 12000, inputTokenLimit: 12400 });
-    expect(JSON.stringify(guarded)).toContain("task_checkpoint");
-    // Once saving a report, a shorter next request must not re-enable execution tools.
+    expect(JSON.stringify(guarded)).toContain("所有工具照常可用");
+    // Until the checkpoint is written, a shorter next request must not re-enable execution tools.
     budget.observe(100);
-    expect(await budget.guard(request([]))).toMatchObject({ activeTools: ["task_report", "task_checkpoint"] });
+    expect(await budget.guard(request([]))).toMatchObject({ activeTools: ["task_checkpoint"], toolChoice: "required" });
   });
 
   it("stops a request that exceeds actual model capacity before calling the provider again", async () => {
@@ -90,7 +90,7 @@ describe("worker context capacity", () => {
   it("bounds accumulated text independently of a large model window and cheap measured usage", async () => {
     const budget = workerRequestBudget({ context: 2000000, output: 8192 });
     const current = request([{ role: "user", content: "x".repeat(Math.floor(WORKER_REQUEST_TEXT_BYTES * 0.9)) }]);
-    expect(await budget.guard(current)).toMatchObject({ activeTools: ["task_report", "task_checkpoint"] });
+    expect(await budget.guard(current)).toMatchObject({ activeTools: ["task_checkpoint"], toolChoice: "required" });
     budget.observe(1000);
     await expect(budget.guard(request([{ role: "user", content: "x".repeat(WORKER_REQUEST_TEXT_BYTES) }]))).rejects.toMatchObject({
       code: "task_worker_budget_exceeded",
