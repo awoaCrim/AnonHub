@@ -49,6 +49,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
    * showing the earlier 「检索…」 for minutes while the turn wrapped up).
    */
   const turns = new Map<string, { conversation: string; activity?: string; replied?: boolean }>();
+  /** Per conversation: why the bot's last turn ended without replying, until the user writes again or the bot replies. */
+  const failures = new Map<string, { text: string; at: number }>();
   const spoke = new Set<(conversation: string, message: SpokenMessage) => void>();
   /** Whether a conversation that is not in the list is a group's, whose files are shown too. */
   let groupConversation: (conversation: string) => Promise<boolean> = async () => false;
@@ -88,6 +90,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
           turn.replied = true;
           delete turn.activity;
         }
+        failures.delete(conversation);
         for (const listener of spoke) listener(conversation, spokenMessage(conversation, message));
         // The list order is cosmetic: a failed write never disturbs the chat.
         void conversations
@@ -99,7 +102,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     };
     binding = current;
     void loaded.then(() => Promise.all(conversations.list().map((entry) => apply(current.core, entry)))).catch(() => {});
-    scope.on("yesimbot/turn", ({ context, turnId, active, activity }) => {
+    scope.on("yesimbot/turn", ({ context, turnId, active, activity, failure }) => {
       if (context.platform !== WEB_CHAT.platform || context.type !== "direct" || context.selfId !== WEB_CHAT.selfId) return;
       const conversation = webChatConversation(context.userId);
       if (conversation === undefined) return;
@@ -107,6 +110,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       // End/failure removes the turn, so later replies cannot inherit this text.
       const stated = activity?.trim();
       const previous = turns.get(turnId);
+      if (active) failures.delete(conversation);
+      else if (failure) failures.set(conversation, { text: failure, at: ctx.clock.now() });
       if (!active) turns.delete(turnId);
       else if (stated) turns.set(turnId, { conversation, activity: stated });
       else
@@ -224,6 +229,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       messages: [...ordered.values()].sort((a, b) => a.at - b.at).slice(-50),
       typing: typingIn(id),
       activity: busyTurn(id)?.activity,
+      ...(failures.has(id) ? { failure: failures.get(id) } : {}),
       conversations: list,
       models: current.core.model.listChatModels().map(({ fullId }) => ({ id: fullId, label: modelLabel(fullId) })),
       ...(current.core.config.chatModel ? { defaultModel: current.core.config.chatModel } : {}),
@@ -329,6 +335,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       })),
     };
     receipts.set(request.clientId, { message, conversation, expires: ctx.clock.now() + RETRY_WINDOW });
+    failures.delete(conversation);
     void conversations.touch(conversation, request.text).catch(() => {});
     pending++;
     const username = relayChatUsername(http, session.username);

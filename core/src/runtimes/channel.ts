@@ -6,6 +6,7 @@ import {
   createAgent,
   createFileToolJournal,
   type Agent,
+  type AgentDiagnostic,
   type AgentEntry,
   type AgentHistoryMode,
   type AgentInternalEvent,
@@ -570,6 +571,8 @@ export class ChannelRuntime {
     let consumeFailed = false;
     let terminal: "done" | "failed" | "aborted" | undefined;
     let turnId = "";
+    // The failed turn and why, told to whoever it was answering when nothing was sent.
+    let failure: { turnId: string; text: string } | undefined;
     // Activity is announced per started turn, independent of delivery-tracker binding, so every
     // announced start is cleared exactly once even when the tracker rejects a mismatched turn ID.
     const started = new Set<string>();
@@ -637,6 +640,7 @@ export class ChannelRuntime {
         if (event.type === "turn.failed") {
           terminal = "failed";
           tracker.active = false;
+          failure = { turnId: event.turnId, text: turnFailureText(event.error) };
           this.logger.warn("runtime.turn.failed", { turnId: event.turnId, error: event.error.message });
           break;
         }
@@ -656,7 +660,7 @@ export class ChannelRuntime {
       this.logger.warn("runtime.turn.consume_failed", { turnId, cause });
     } finally {
       for (const id of started) {
-        this.announcer.announce(id, false);
+        this.announcer.announce(id, false, undefined, id === failure?.turnId && !tracker.delivered ? failure.text : undefined);
         this.announcer.clearQuiet(id);
       }
       tracker.active = false;
@@ -722,4 +726,9 @@ function renderAssistantText(content: AssistantContent): string | undefined {
   if (!Array.isArray(content)) return undefined;
   const text = content.map((part) => (typeof part === "string" ? part : part.type === "text" ? part.text : "")).join("");
   return text.trim() ? text : undefined;
+}
+
+/** A model failure keeps its public sentence without the diagnostic tag; anything else stays internal. */
+function turnFailureText(error: AgentDiagnostic): string {
+  return error.modelFailure ? error.message.replace(/\s*\[[^\]]*\]$/, "") : "处理这条消息时出错了。";
 }

@@ -145,7 +145,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
       },
     ]) {
       const f = await fixture([step]);
-      const activity: Array<{ active: boolean; turnId: string; context: unknown }> = [];
+      const activity: Array<{ active: boolean; turnId: string; context: unknown; failure?: string }> = [];
       f.ctx.on("yesimbot/turn", (event) => {
         activity.push(event);
       });
@@ -153,6 +153,8 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
       expect(activity.map((event) => event.active)).toEqual([true, false]);
       expect(activity[0].turnId).toBe(activity[1].turnId);
       expect(activity[0].context).toEqual(f.channel.context);
+      // A turn that failed without replying says why, in words without the diagnostic tag.
+      expect(activity[1].failure).toBe(step === finish ? undefined : "模型服务连接失败。");
     }
   });
   it("keeps the turn and its Will settlement intact when a turn activity listener throws", async () => {

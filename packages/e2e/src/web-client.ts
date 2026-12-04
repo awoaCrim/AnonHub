@@ -42,9 +42,18 @@ export class WebChatClient {
   }
 
   async messages(): Promise<WebChatMessage[]> {
+    return (await this.snapshot()).messages;
+  }
+
+  /** Why the bot's last turn ended without replying, as the page shows it under the conversation. */
+  async failure(): Promise<string | undefined> {
+    return (await this.snapshot()).failure?.text;
+  }
+
+  private async snapshot(): Promise<{ messages: WebChatMessage[]; failure?: { text: string } }> {
     const response = await fetch(`${this.url}/yesimbot/api/v1/chat`, { headers: { cookie: this.cookie } });
     if (!response.ok) throw new Error(`snapshot failed: ${response.status} ${await response.text()}`);
-    return ((await response.json()) as { messages: WebChatMessage[] }).messages;
+    return (await response.json()) as { messages: WebChatMessage[]; failure?: { text: string } };
   }
 
   async botMessages(): Promise<WebChatMessage[]> {

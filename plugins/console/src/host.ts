@@ -100,6 +100,8 @@ export interface TurnEvent {
   context: { platform: string; type: string; selfId: string; userId: string; channelId: string };
   turnId: string;
   active: boolean;
+  /** Why an ending turn stopped without replying. */
+  failure?: string;
   activity?: string;
 }
 

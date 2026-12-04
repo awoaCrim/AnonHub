@@ -71,6 +71,8 @@ export interface ChatSnapshot {
   replying?: string[];
   /** Ephemeral public action description; never a persisted message. */
   activity?: string;
+  /** Why the bot's last turn here ended without replying; gone once the user writes again or the bot replies. */
+  failure?: { text: string; at: number };
   /** This conversation's recent computer and browser work. */
   /** Every conversation, newest first. Absent from servers with a single web chat. */
   conversations?: ChatConversation[];

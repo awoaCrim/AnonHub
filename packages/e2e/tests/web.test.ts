@@ -76,6 +76,19 @@ describe("web chat in the console", () => {
     expect((await owner.botMessages()).at(-1)!.text).toContain('"conversations"');
   });
 
+  it("says why the bot did not reply when the model service fails, until it replies again", async () => {
+    model.script = () => {
+      throw new Error("model service down");
+    };
+    await owner.send("模型挂了也要告诉我");
+    await waitUntil(async () => (await owner.failure()) !== undefined, 30_000, debug);
+    expect(await owner.failure()).toBe("模型服务暂时不可用。");
+    model.script = replyOnce("恢复了");
+    await owner.send("现在呢");
+    await waitUntil(async () => (await owner.botMessages()).some((message) => message.text === "恢复了"), 20_000, debug);
+    expect(await owner.failure()).toBeUndefined();
+  });
+
   it("refuses a send without the owner's session", async () => {
     expect(await WebChatClient.anonymousSend(host.url, "陌生人")).toBe(401);
     await new Promise((resolve) => setTimeout(resolve, 1000));

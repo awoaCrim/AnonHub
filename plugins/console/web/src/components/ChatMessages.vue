@@ -72,6 +72,9 @@
           >
         </li>
       </template>
+      <li v-if="turnFailure && !typing" class="message bot failed">
+        <small class="meta" role="status">没有回复：{{ turnFailure }}</small>
+      </li>
       <li v-if="typing" class="message bot typing first last" :class="{ member: state.snapshot?.replying }">
         <span v-if="state.snapshot?.replying" class="faces" aria-hidden="true"
           ><SubBotAvatar
@@ -110,7 +113,7 @@ import { Skeleton } from "./ui/skeleton";
 /** What was said in a conversation, the private chat or a group of bots (`bots`: its members by name). It stands in a `.web-chat`. */
 const props = defineProps<{ chat: ReturnType<typeof createWebChat>; empty: string; botName?: string; bots?: Record<string, BotView | undefined> }>();
 const emit = defineEmits<{ open: [attachment: ChatAttachment]; "edit-bot": [name: string] }>();
-const { state, messages, typing, activity } = props.chat;
+const { state, messages, typing, activity, turnFailure } = props.chat;
 
 /** A clickable option is sent as the user's reply, as if typed. */
 function choose(choice: string) {
@@ -189,7 +192,7 @@ function scrollToEnd(force = false) {
   });
 }
 watch(
-  () => [messages.value.length, messages.value.at(-1)?.id, typing.value] as const,
+  () => [messages.value.length, messages.value.at(-1)?.id, typing.value, turnFailure.value] as const,
   () => scrollToEnd(),
 );
 

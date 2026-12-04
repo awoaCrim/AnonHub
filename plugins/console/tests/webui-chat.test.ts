@@ -459,6 +459,20 @@ it("retains the last intent between steps and clears it at turn end", async () =
   f.ctx.emit("yesimbot/turn", { ...turn, turnId: "next-turn", active: false });
 });
 
+it("says why the last turn ended without a reply, until the bot replies or starts again", async () => {
+  const f = await fixture();
+  const turn = { context: webChatContext, turnId: "broken", active: true };
+  f.ctx.emit("yesimbot/turn", turn);
+  f.ctx.emit("yesimbot/turn", { ...turn, active: false, failure: "模型服务连接失败。" });
+  expect((await f.chat.snapshot()).failure).toMatchObject({ text: "模型服务连接失败。" });
+  f.ctx.emit("yesimbot/turn", { ...turn, turnId: "again" });
+  expect((await f.chat.snapshot()).failure).toBeUndefined();
+  f.ctx.emit("yesimbot/turn", { ...turn, turnId: "again", active: false, failure: "模型请求超时。" });
+  expect((await f.chat.snapshot()).failure).toMatchObject({ text: "模型请求超时。" });
+  await sendTo(f.bot, "owner", "好了。");
+  expect((await f.chat.snapshot()).failure).toBeUndefined();
+});
+
 it("stops showing the turn as busy once the bot has replied, until it states new work", async () => {
   const f = await fixture();
   const turn = { context: webChatContext, turnId: "wrap-up", active: true };

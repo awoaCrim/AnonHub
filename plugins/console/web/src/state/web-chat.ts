@@ -263,6 +263,8 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
     historyLink,
     activity: computed(() => state.snapshot?.activity),
     typing: computed(() => !!state.snapshot?.typing),
+    /** Why the bot's last turn ended without replying. */
+    turnFailure: computed(() => state.snapshot?.failure?.text),
     accept,
     load,
     send,

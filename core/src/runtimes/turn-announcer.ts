@@ -21,7 +21,8 @@ export class TurnAnnouncer {
     private readonly isSuperseded: (turnId: string) => boolean,
   ) {}
 
-  public announce(turnId: string, active: boolean, activity?: string): void {
+  /** `failure`: why an ending turn stopped without replying, in words for the person it was answering. */
+  public announce(turnId: string, active: boolean, activity?: string, failure?: string): void {
     if (active) {
       if (this.isSuperseded(turnId) || this.quiet.has(turnId)) return;
       this.announced.add(turnId);
@@ -30,7 +31,13 @@ export class TurnAnnouncer {
       if (!this.announced.delete(turnId)) return;
     }
     try {
-      this.events.emit("yesimbot/turn", { context: this.context, turnId, active, ...(activity ? { activity } : {}) });
+      this.events.emit("yesimbot/turn", {
+        context: this.context,
+        turnId,
+        active,
+        ...(activity ? { activity } : {}),
+        ...(!active && failure ? { failure } : {}),
+      });
     } catch (cause) {
       this.logger.warn("runtime.turn_listener_failed", { turnId, active, cause });
     }

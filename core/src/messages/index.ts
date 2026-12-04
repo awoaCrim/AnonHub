@@ -112,7 +112,7 @@ export interface MessageEvents {
   "yesimbot/event"(input: Event): void;
   "yesimbot/message"(input: Message): void;
   "yesimbot/delivered"(payload: DeliveredPayload): void;
-  "yesimbot/turn"(payload: { context: ChannelContext; turnId: string; active: boolean; activity?: string }): void;
+  "yesimbot/turn"(payload: { context: ChannelContext; turnId: string; active: boolean; activity?: string; failure?: string }): void;
 }
 
 export interface RecordBase {
