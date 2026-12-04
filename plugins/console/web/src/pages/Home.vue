@@ -280,7 +280,9 @@ onBeforeUnmount(() => {
   /* Never scrollable itself, even by scrollIntoView (see AppShell's chat layout). */
   overflow: clip;
 }
+/* The bar floats over the messages, which scroll on under it. */
 .chat-main {
+  --chat-head: 56px;
   position: relative;
   display: flex;
   flex: 1;
@@ -294,8 +296,15 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  height: 56px;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: var(--chat-head);
   padding: 0 28px;
+  pointer-events: none;
+}
+.chat-head > * {
+  pointer-events: auto;
 }
 @media (max-width: 900px) {
   .chat-head {

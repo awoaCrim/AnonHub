@@ -216,8 +216,8 @@ defineExpose({ scrollToEnd });
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px var(--gutter) 20px;
-  scroll-padding-block: 24px;
+  padding: calc(16px + var(--chat-head, 0px)) var(--gutter) 20px;
+  scroll-padding-block: calc(24px + var(--chat-head, 0px)) 24px;
 }
 /* A quick load never flashes the placeholder: it fades in only after a quarter second. */
 .loading {
