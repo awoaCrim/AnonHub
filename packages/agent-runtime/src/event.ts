@@ -167,6 +167,7 @@ export function createDiagnostic(error: unknown): AgentDiagnostic {
       modelFailure: failure.kind,
       ...(failure.status === undefined ? {} : { status: failure.status }),
       ...(failure.requestId ? { requestId: failure.requestId } : {}),
+      ...(failure.cause ? { cause: failure.cause } : {}),
     };
   if (error instanceof Error) {
     return { name: error.name, message: error.message, cause: formatDiagnosticCause(error.cause) };

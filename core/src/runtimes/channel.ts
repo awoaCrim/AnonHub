@@ -641,7 +641,11 @@ export class ChannelRuntime {
           terminal = "failed";
           tracker.active = false;
           failure = { turnId: event.turnId, text: turnFailureText(event.error) };
-          this.logger.warn("runtime.turn.failed", { turnId: event.turnId, error: event.error.message });
+          this.logger.warn("runtime.turn.failed", {
+            turnId: event.turnId,
+            error: event.error.message,
+            ...(event.error.cause ? { chain: event.error.cause } : {}),
+          });
           break;
         }
         if (event.type === "turn.aborted") {

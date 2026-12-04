@@ -19,6 +19,8 @@ export interface ModelFailureInfo {
   readonly kind: ModelFailure;
   readonly status?: number;
   readonly requestId?: string;
+  /** For an unclassified failure: the error chain's names and system codes, never provider prose or request data. */
+  readonly cause?: string;
 }
 
 /** Classify privately; no provider prose, request data or credentials enter the public result. */
@@ -45,8 +47,10 @@ export function classifyModelFailure(status?: number, code = "", message = ""): 
 
 export function classifyModelError(error: unknown): ModelFailureInfo {
   const seen = new Set<unknown>();
+  const trail: string[] = [];
   for (let depth = 0; depth < 8 && object(error) && !seen.has(error); depth++) {
     seen.add(error);
+    trail.push(errorTrailItem(error));
     const saved = tagged.get(error);
     if (saved) return saved;
     if (APICallError.isInstance(error)) {
@@ -74,7 +78,18 @@ export function classifyModelError(error: unknown): ModelFailureInfo {
     if (error.name === "AI_LoadAPIKeyError") return { kind: "authentication" };
     error = error.lastError ?? (Array.isArray(error.errors) ? error.errors.at(-1) : undefined) ?? error.cause;
   }
-  return { kind: "network" };
+  return { kind: "network", ...(trail.length ? { cause: trail.join(" <- ") } : {}) };
+}
+
+/**
+ * A system error's code and message (`read ECONNRESET`, `other side closed`) say where a connection broke; an error part
+ * of a model stream (`{ code: 500, status: "INTERNAL" }`) keeps only its code and status.
+ */
+function errorTrailItem(error: Record<string, unknown>): string {
+  const name = typeof error.name === "string" ? error.name : "Error";
+  if (typeof error.code === "string") return `${name}(${error.code}${typeof error.message === "string" ? `: ${error.message.slice(0, 160)}` : ""})`;
+  const tags = [error.code, error.status].filter((value) => typeof value === "number" || typeof value === "string");
+  return tags.length ? `${name}(${tags.join(" ")})` : name;
 }
 
 /** Keep the SDK error identity and retry flags intact. */

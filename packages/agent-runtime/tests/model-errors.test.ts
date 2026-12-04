@@ -33,4 +33,12 @@ describe("safe model failure categories", () => {
     expect(formatErrorCause(markModelError("secret primitive error"))).not.toContain("secret");
     expect(classifyModelError(Object.assign(new Error("image unsupported"), { name: "AI_UnsupportedFunctionalityError" })).kind).toBe("invalid_request");
   });
+  it("keeps where an unclassified connection broke, without provider prose", () => {
+    const socket = Object.assign(new Error("other side closed"), { name: "SocketError", code: "UND_ERR_SOCKET" });
+    const fetch = new TypeError("fetch failed", { cause: socket });
+    expect(classifyModelError(fetch)).toEqual({ kind: "network", cause: "TypeError <- SocketError(UND_ERR_SOCKET: other side closed)" });
+    const part = { code: 500, status: "INTERNAL", message: "secret provider prose" };
+    expect(classifyModelError(part)).toEqual({ kind: "network", cause: "Error(500 INTERNAL)" });
+    expect(formatErrorCause(markModelError(part))).toBe("模型服务连接失败。 [network]");
+  });
 });
