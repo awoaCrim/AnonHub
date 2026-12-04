@@ -79,7 +79,8 @@ function validateContextPolicy(input) {
     object(value) &&
     Object.keys(value).every((key) => Object.hasOwn(shape, key)) &&
     Object.entries(shape).every(([key, rule]) => {
-      if (!Array.isArray(rule)) return valid(rule, value[key]);
+      // A section absent from the policy is an empty one: a section added later never invalidates an older policy.
+      if (!Array.isArray(rule)) return valid(rule, value[key] ?? {});
       const item = value[key];
       if (item === undefined) return rule[1] === null;
       return typeof item === "number" && Number.isFinite(item) && item >= rule[2] && (rule[0] !== "integer" || Number.isSafeInteger(item));

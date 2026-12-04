@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 
 import { isObject } from "./config/secrets.js";
 import definition from "./shared/context-policy.json";
@@ -29,8 +28,21 @@ export function readContextPolicy(file = CONTEXT_POLICY_FILE): Tree {
   const text = readFileSync(file, "utf8");
   if (text.length > 8192) throw new Error("invalid_context_policy");
   const parsed = JSON.parse(text);
-  if (!isObject(parsed) || parsed.version !== 1 || !isObject(parsed.session)) throw new Error("invalid_context_policy");
-  const normalized = contextPolicy(parsed.session);
-  if (!isDeepStrictEqual(parsed, normalized)) throw new Error("invalid_context_policy");
-  return normalized.session;
+  if (!isObject(parsed) || Object.keys(parsed).length !== 2 || parsed.version !== 1 || !conforms(definition, parsed.session))
+    throw new Error("invalid_context_policy");
+  return contextPolicy(parsed.session).session;
+}
+
+/**
+ * Only known keys, each a valid value, the way the account manager checks them. A section absent from the policy is an
+ * empty one: a section added later never invalidates an older policy.
+ */
+function conforms(shape: Tree, value: unknown): boolean {
+  if (!isObject(value) || Object.keys(value).some((key) => !Object.hasOwn(shape, key))) return false;
+  return Object.entries(shape).every(([key, rule]) => {
+    if (!Array.isArray(rule)) return conforms(rule as Tree, value[key] ?? {});
+    const item = value[key];
+    if (item === undefined) return rule[1] === null;
+    return typeof item === "number" && Number.isFinite(item) && item >= rule[2] && (rule[0] !== "integer" || Number.isSafeInteger(item));
+  });
 }

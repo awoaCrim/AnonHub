@@ -56,6 +56,15 @@ it("refuses a policy file that carries a key Core no longer reads", () => {
   }
 });
 
+it("reads a policy file from before a section existed, as that section empty", () => {
+  const h = fixture();
+  const { taskContext: _added, ...older } = h.policy.session;
+  writeFileSync(h.file, JSON.stringify({ version: 1, session: older }));
+  expect(readContextPolicy(h.file)).toEqual({ ...older, taskContext: {} });
+  writeFileSync(h.file, JSON.stringify({ version: 1, session: older, extra: 1 }));
+  expect(() => readContextPolicy(h.file)).toThrow("invalid_context_policy");
+});
+
 it("rejects an invalid policy file", () => {
   const h = fixture();
   writeFileSync(h.file, "{}");

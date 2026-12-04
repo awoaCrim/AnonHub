@@ -68,6 +68,10 @@ test("policy validation, supervised start/stop and persisted pause work without 
   const old = structuredClone(policy);
   old.session.compact = { mode: "compartment" };
   await assert.rejects(host.applyPolicy(old), /invalid_context_policy/);
+  // A policy from before a section existed stays valid.
+  const { taskContext: _added, ...older } = policy.session;
+  await host.applyPolicy({ version: 1, session: older });
+  await host.applyPolicy(policy);
   await host.setDesired(true);
   await host.queue;
   assert.equal(host.state, "running");

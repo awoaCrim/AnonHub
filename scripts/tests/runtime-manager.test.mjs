@@ -88,6 +88,10 @@ test("owner context policy reaches existing and future members and invalid updat
     );
   const policy = { version: 1, session: defaults(shape) };
   assert.equal(validateContextPolicy(policy), policy);
+  // A policy from before a section existed stays valid; an unknown section does not.
+  const { taskContext: _added, ...older } = policy.session;
+  assert.doesNotThrow(() => validateContextPolicy({ version: 1, session: older }));
+  assert.throws(() => validateContextPolicy({ version: 1, session: { ...policy.session, retired: {} } }));
   const source = root + "/owner-policy.json";
   fs.writeFileSync(source, JSON.stringify(policy), { mode: 0o600 });
   manager.config.contextPolicyFile = source;
