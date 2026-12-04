@@ -106,7 +106,7 @@ export interface CoreService {
   /** A conversation as the origin of a task made for it outside a turn of its own. */
   taskOrigin(scope: ChannelContext): Promise<TaskOrigin>;
   /** The bots' AGENTS.md; without a character, the main bot's. */
-  readonly instructions: Pick<Instructions, "read" | "write" | "subscribe">;
+  readonly instructions: Pick<Instructions, "read" | "write" | "subscribe" | "lessons">;
   /** One conversation's own reply model (the web chat's choice). */
   readonly overrides: Pick<ChannelOverrides, "get" | "set">;
   readonly conversation: ConversationAccess;
@@ -178,10 +178,7 @@ export class YesImBotCore implements CoreService {
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
-    this.instructions = new Instructions(
-      { path: (character) => join(folder(character), "AGENTS.md"), lessons: async () => (await this.tasks.mainLessons()) ?? "" },
-      (plugin) => this.agent.use(plugin),
-    );
+    this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
     this.messenger = new Messenger({
       allowedChannels: () => config.allowedChannels,
@@ -248,7 +245,12 @@ export class YesImBotCore implements CoreService {
     const config = this.config;
     return {
       changed: () => {},
-      instructions: { read: (character) => this.instructions.read(character), write: (text, character) => this.instructions.write(text, character) },
+      // Made after the tasks: read when a task runs.
+      instructions: {
+        read: (character) => this.instructions.read(character),
+        writeConventions: (text, character) => this.instructions.writeConventions(text, character),
+        writeLessons: (text, character, seen) => this.instructions.writeLessons(text, character, seen),
+      },
       modelChoices: (origin) => this.modelChoices(origin?.scope),
       groupRelays: config.groupRelays,
       origin: async (channel) => {

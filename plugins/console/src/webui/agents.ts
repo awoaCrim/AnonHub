@@ -12,7 +12,7 @@ import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
 import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
-import type { BotGroup, BotGroupsActivity, BotsSnapshot, BotView } from "../shared/agents.js";
+import { AGENTS_FILE_MAX, type BotGroup, type BotGroupsActivity, type BotsSnapshot, type BotView } from "../shared/agents.js";
 import type { ChatMessage, ChatSendResponse, ChatSnapshot } from "../shared/chat.js";
 import { readRaw } from "./chat-uploads.js";
 import type { installChat } from "./chat.js";
@@ -21,7 +21,7 @@ import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const LIMITS = { name: 40, duty: 500, text: 4000, instructions: 8000, tools: 100, tool: 80, model: 512, messages: 200 };
+const LIMITS = { name: 40, duty: 500, text: 4000, instructions: AGENTS_FILE_MAX, tools: 100, tool: 80, model: 512, messages: 200 };
 
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
 const ALWAYS = ["read", "read_tool_output"];
@@ -126,7 +126,6 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       ...(model ? { model } : {}),
       ...(card.pictures.reference ? { avatar: card.pictures.reference } : {}),
       instructions: await runtime().instructions.read(bot.id),
-      lessons: await tasks().memory.read({ name: bot.name, character: bot.id }),
       updatedAt: 0,
     };
   };
@@ -135,7 +134,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!agent) return undefined;
     const { sessions: _sessions, createdAt: _createdAt, tools, ...shown } = agent;
     const picture = await readFile(avatarPath(name)).catch(() => undefined);
-    return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(agent) };
+    return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(agent.name) };
   };
   const groups = new BotGroups(
     resolve(ctx.baseDir, "data/console-admin/bot-groups.json"),
@@ -194,7 +193,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         return;
       }
       if (Object.keys(input.change).length || !(await tasks().agents.get(input.name))) await tasks().saveAgent(input.name, input.change);
-      if (input.lessons !== undefined) await tasks().memory.write({ name: input.name }, input.lessons);
+      if (input.lessons !== undefined) await tasks().memory.write(input.name, input.lessons);
       signal.emit();
       http.body = await view(input.name);
     } catch (error) {
@@ -203,7 +202,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** `BotFilesRequest`: a 普通 bot's AGENTS.md or MEMORY.md, whole, and its default model. */
+  /** `BotFilesRequest`: a 普通 bot's AGENTS.md, whole, and its default model. */
   ctx.server.post("/yesimbot/api/v1/agents/files", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
     let body: Record<string, unknown>;
@@ -213,14 +212,13 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       body = {};
     }
     if (!authorizeOwner(http, auth, true)) return;
-    const { character, agents, lessons, model, ...rest } = body ?? {};
+    const { character, agents, model, ...rest } = body ?? {};
     const known = character === undefined || (await tasks().characters?.list())?.some((bot) => bot.id === character);
     if (
       Object.keys(rest).length ||
       !known ||
-      (agents === undefined && lessons === undefined && model === undefined) ||
+      (agents === undefined && model === undefined) ||
       (agents !== undefined && !text(agents, LIMITS.instructions)) ||
-      (lessons !== undefined && (character === undefined || !text(lessons, LIMITS.text))) ||
       (model !== undefined &&
         (character === undefined ||
           !text(model, LIMITS.model) ||
@@ -233,14 +231,8 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       return;
     }
     try {
-      // MEMORY.md first: writing the main bot's AGENTS.md is what makes its next message read both.
-      if (lessons !== undefined) await tasks().memory.write({ name: "", character: character as string }, lessons as string);
       if (model !== undefined) await tasks().setCharacterModel(character as string, model as string);
-      if (agents !== undefined || lessons !== undefined)
-        await runtime().instructions.write(
-          (agents as string | undefined) ?? (await runtime().instructions.read(character as string)),
-          character as string | undefined,
-        );
+      if (agents !== undefined) await runtime().instructions.write(agents as string, character as string | undefined);
       signal.emit();
       http.body = { ok: true };
     } catch {

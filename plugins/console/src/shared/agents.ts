@@ -1,3 +1,6 @@
+/** How long a 普通 bot's AGENTS.md may be, its conventions and 经验 section together: Core's `AGENTS_FILE_MAX`. */
+export const AGENTS_FILE_MAX = 12100;
+
 /**
  * A bot as the console shows it: what the main bot or the account holder configured, and what it learned. With
  * `character` it is a 普通 bot, edited through the role card routes; without, a 子 bot.
@@ -22,8 +25,8 @@ export interface BotView {
   model?: string;
   /** Its picture's version, when it has one: `subBotAvatarUrl` builds the address. */
   avatar?: string;
-  /** What its tasks learned, which it rewrites itself. */
-  lessons: string;
+  /** What a 子 bot's tasks learned, which it rewrites itself. A 普通 bot keeps it in its AGENTS.md. */
+  lessons?: string;
   updatedAt: number;
 }
 
@@ -69,10 +72,8 @@ export type SubBotRequest =
 /** `POST /yesimbot/api/v1/agents/files`: a 普通 bot's files; without `character`, the main bot's. */
 export interface BotFilesRequest {
   character?: string;
-  /** Its AGENTS.md. */
+  /** Its AGENTS.md, whole: the conventions and the 经验 section. */
   agents?: string;
-  /** Its MEMORY.md. */
-  lessons?: string;
   /** Its default model; only with `character`. */
   model?: string;
 }

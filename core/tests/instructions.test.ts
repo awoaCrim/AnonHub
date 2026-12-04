@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Instructions } from "../src/agents/instructions.js";
+import { Instructions, joinInstructions, splitInstructions } from "../src/agents/instructions.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -18,9 +18,9 @@ async function fixture() {
   dirs.push(dir);
   const release = vi.fn();
   const use = vi.fn(() => release);
-  const state = { main: undefined as string | undefined, lessons: "" };
+  const state = { main: undefined as string | undefined };
   const path = (character = state.main) => join(dir, "data", character ?? "", "AGENTS.md");
-  return { instructions: new Instructions({ path, lessons: async () => state.lessons }, use), state, use, release };
+  return { instructions: new Instructions({ path }, use), state, use, release };
 }
 
 it("puts the main bot's AGENTS.md into its prompt, and gives a background task neither it nor the tool", async () => {
@@ -31,7 +31,7 @@ it("puts the main bot's AGENTS.md into its prompt, and gives a background task n
   expect(release).toHaveBeenCalledOnce();
   expect(use).toHaveBeenCalledTimes(2);
   const plugin = (await instructions.setup(scope, {}))!;
-  expect(await plugin.appendSystemPrompt!({} as never)).toBe("# 做事约定（AGENTS.md）\n\n运维的事交给运维 Bot");
+  expect(await plugin.appendSystemPrompt!({} as never)).toBe("# 做事约定和经验（AGENTS.md）\n\n运维的事交给运维 Bot");
   expect(await instructions.setup(scope, {}, { executionRole: "content" } as never)).toBeNull();
 });
 
@@ -59,11 +59,39 @@ it("keeps one AGENTS.md per 普通 bot, and gives conversations the main one's w
   // Another bot's file is in no conversation's prompt.
   await instructions.write("话少", "aoi");
   expect(use).toHaveBeenCalledTimes(2);
-  state.lessons = "面板在 8080。";
+  // Lessons a task writes rebuild no conversation: one running would have its turn cut short.
+  await instructions.writeLessons("面板在 8080。", "rin");
+  expect(use).toHaveBeenCalledTimes(2);
   const prompt = async () => (await instructions.setup(scope, {}))!.appendSystemPrompt!({} as never);
-  expect(await prompt()).toBe("# 做事约定（AGENTS.md）\n\n先查再改\n\n# 你在后台做事时积累的经验（MEMORY.md）\n\n面板在 8080。");
+  expect(await prompt()).toBe("# 做事约定和经验（AGENTS.md）\n\n先查再改\n\n## 经验\n\n面板在 8080。");
   state.main = "aoi";
-  state.lessons = "";
-  expect(await prompt()).toBe("# 做事约定（AGENTS.md）\n\n话少");
-  expect(await instructions.read("rin")).toBe("先查再改");
+  expect(await prompt()).toBe("# 做事约定和经验（AGENTS.md）\n\n话少");
+  expect(await instructions.read("rin")).toBe("先查再改\n\n## 经验\n\n面板在 8080。");
+});
+
+// User, 2026-12-04: what a bot's tasks learned is the 经验 section of its AGENTS.md, no MEMORY.md beside it.
+it("keeps the conventions and the 经验 section apart: each writer changes only its own", async () => {
+  const { instructions } = await fixture();
+  expect(splitInstructions("先查再改\n\n## 经验 \n\n面板在 8080。\n## 端口\n9090")).toEqual({
+    conventions: "先查再改",
+    lessons: "面板在 8080。\n## 端口\n9090",
+  });
+  expect(splitInstructions("先查再改\n### 经验\n不是这一节")).toEqual({ conventions: "先查再改\n### 经验\n不是这一节", lessons: "" });
+  expect(joinInstructions("", "面板在 8080。")).toBe("## 经验\n\n面板在 8080。");
+  expect(joinInstructions("先查再改", "")).toBe("先查再改");
+
+  await instructions.writeLessons("面板在 8080。");
+  expect(await instructions.read()).toBe("## 经验\n\n面板在 8080。");
+  // The bot's own rewrite of its conventions leaves the lessons alone.
+  const plugin = (await instructions.setup(scope, {}))!;
+  const [tool] = (plugin.tools as () => { execute(input: unknown): Promise<unknown> }[])();
+  await tool!.execute({ text: "先查再改" });
+  expect(await instructions.read()).toBe("先查再改\n\n## 经验\n\n面板在 8080。");
+  await instructions.writeConventions("话少");
+  expect(await instructions.lessons()).toBe("面板在 8080。");
+  // A task that read older lessons keeps the newer ones beside its own; one that read the current ones replaces them.
+  await instructions.writeLessons("面板在 9090。", undefined, "面板在 7070。");
+  expect(await instructions.lessons()).toBe("面板在 8080。\n\n面板在 9090。");
+  await instructions.writeLessons("面板在 9090。", undefined, "面板在 8080。\n\n面板在 9090。");
+  expect(await instructions.read()).toBe("话少\n\n## 经验\n\n面板在 9090。");
 });

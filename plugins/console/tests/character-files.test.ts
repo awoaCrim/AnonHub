@@ -105,7 +105,6 @@ interface EditorBindings {
   soul: vue.Ref<string>;
   name: vue.Ref<string>;
   agents: vue.Ref<string>;
-  lessons: vue.Ref<string>;
   preset: vue.Ref<string>;
   error: vue.Ref<string>;
   tabs: vue.ComputedRef<{ id: string; dirty: boolean }[]>;
@@ -114,8 +113,8 @@ interface EditorBindings {
   remove(): Promise<void>;
 }
 
-const AINO = { name: "爱音", character: "aino", main: true, duty: "高中生", persona: "", tools: [], instructions: "先查再改", lessons: "", updatedAt: 0 };
-const AOI = { name: "葵", character: "aoi", duty: "吉他手", persona: "", tools: [], instructions: "话少", lessons: "面板在 8080。", updatedAt: 0 };
+const AINO = { name: "爱音", character: "aino", main: true, duty: "高中生", persona: "", tools: [], instructions: "先查再改", updatedAt: 0 };
+const AOI = { name: "葵", character: "aoi", duty: "吉他手", persona: "", tools: [], instructions: "话少\n\n## 经验\n\n面板在 8080。", updatedAt: 0 };
 
 /** The editor over a library of 爱音 (the main bot) and 葵, or over an empty one. */
 function editor(props: { bot?: object; create?: boolean }, empty = false) {
@@ -209,11 +208,13 @@ it("makes the first card from SOUL.md when the bot has none, and takes its AGENT
 it("edits another 普通 bot's files, makes it the main bot and removes it", async () => {
   const h = editor({ bot: AOI });
   await vi.waitFor(() => expect(h.state.soul.value).toContain("吉他手"));
-  expect([h.state.agents.value, h.state.lessons.value]).toEqual(["话少", "面板在 8080。"]);
-  h.state.lessons.value = "面板在 9090。";
-  expect(dirty(h)).toEqual(["memory"]);
+  // No MEMORY.md of its own: what its tasks learned is the 经验 section of its AGENTS.md.
+  expect(h.state.tabs.value.map((item) => item.id)).toEqual(["persona", "agents", "config"]);
+  expect(h.state.agents.value).toBe("话少\n\n## 经验\n\n面板在 8080。");
+  h.state.agents.value = "话少\n\n## 经验\n\n面板在 9090。";
+  expect(dirty(h)).toEqual(["agents"]);
   await h.state.save();
-  expect(h.api.mock.calls).toEqual([[FILES, { character: "aoi", lessons: "面板在 9090。" }]]);
+  expect(h.api.mock.calls).toEqual([[FILES, { character: "aoi", agents: "话少\n\n## 经验\n\n面板在 9090。" }]]);
   h.state.name.value = "爱音";
   await h.state.save();
   expect(h.state.error.value).toBe("已经有这个名字的 Bot。");

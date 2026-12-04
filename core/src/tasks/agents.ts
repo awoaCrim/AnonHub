@@ -40,7 +40,7 @@ export interface TaskAgent {
 
 /**
  * A 普通 bot (user, 2026-12-02): a character of its own, with everything the main bot has, so any of them can be made
- * the main bot. Its folder holds its card (SOUL.md), AGENTS.md and MEMORY.md. Unlike a 子 bot it has no tool list: in
+ * the main bot. Its folder holds its card (SOUL.md) and AGENTS.md, whose 经验 section its tasks keep. Unlike a 子 bot it has no tool list: in
  * the background it has every tool its kind of task offers, and the conversation's computer.
  */
 export interface CharacterBot {
@@ -141,21 +141,15 @@ export class AgentRegistry {
   }
 }
 
-/** Whose lessons: a 子 bot by name, a 普通 bot by its character. */
-export type LessonsOwner = Pick<TaskAgent, "name" | "character">;
-
 /**
- * What each bot learned (its MEMORY.md): a 子 bot's is one Markdown file per name under the tasks directory, a 普通 bot's
- * is in its character's folder.
+ * What each 子 bot learned: one Markdown file per name under the tasks directory. A 普通 bot and the main bot keep theirs
+ * in the 经验 section of their AGENTS.md (`Instructions`).
  */
 export class AgentMemory {
-  constructor(
-    private readonly directory: string,
-    private readonly folder: (character: string) => string = () => directory,
-  ) {}
-  async read(agent: LessonsOwner): Promise<string> {
+  constructor(private readonly directory: string) {}
+  async read(name: string): Promise<string> {
     try {
-      return (await readFile(this.path(agent), "utf8")).trim();
+      return (await readFile(this.path(name), "utf8")).trim();
     } catch {
       return "";
     }
@@ -164,20 +158,20 @@ export class AgentMemory {
    * Replaces the lessons with `text`. When another task of the same 子 bot rewrote them after this one read `seen`,
    * both are kept: the next task reads the two and rewrites them as one. Without `seen` the text simply replaces them.
    */
-  async write(agent: LessonsOwner, text: string, seen?: string): Promise<void> {
-    const path = this.path(agent);
+  async write(name: string, text: string, seen?: string): Promise<void> {
+    const path = this.path(name);
     // Its own key: writeFileAtomic locks the file's path itself.
     await withPathLock(`${path}#lessons`, async () => {
       await mkdir(dirname(path), { recursive: true });
-      const current = await this.read(agent);
+      const current = await this.read(name);
       await writeFileAtomic(path, seen === undefined || current === seen ? `${text.trim()}\n` : `${current}\n\n${text.trim()}\n`);
     });
   }
-  async remove(agent: LessonsOwner): Promise<void> {
-    await rm(this.path(agent), { force: true });
+  async remove(name: string): Promise<void> {
+    await rm(this.path(name), { force: true });
   }
-  private path({ name, character }: LessonsOwner) {
-    return character ? join(this.folder(character), "MEMORY.md") : join(this.directory, `${encodeURIComponent(name)}.md`);
+  private path(name: string) {
+    return join(this.directory, `${encodeURIComponent(name)}.md`);
   }
 }
 

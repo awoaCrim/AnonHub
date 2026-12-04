@@ -18,7 +18,7 @@
                 <span v-if="bot.duty" class="truncate text-xs text-muted-foreground">{{ bot.duty }}</span>
               </div>
             </div>
-            <p class="truncate font-mono text-[11px] text-muted-foreground">SOUL.md · MEMORY.md · AGENTS.md</p>
+            <p class="truncate font-mono text-[11px] text-muted-foreground">{{ bot.main ? "SOUL.md · MEMORY.md · AGENTS.md" : "SOUL.md · AGENTS.md" }}</p>
             <div class="flex gap-2">
               <Button size="sm" class="flex-1 rounded-lg" @click="edit(bot)">编辑文件</Button>
               <Button v-if="bot.main" variant="outline" size="sm" class="rounded-lg" as-child><RouterLink :to="pages.home.path">单聊</RouterLink></Button>

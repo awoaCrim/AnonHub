@@ -7,8 +7,9 @@ import { createRoleCard } from "@yesimbot/character-cards";
 import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Instructions } from "../../../core/src/agents/instructions.js";
+import { AGENTS_FILE_MAX as CORE_AGENTS_FILE_MAX, Instructions } from "../../../core/src/agents/instructions.js";
 import { Tasks } from "../../../core/src/tasks/manager.js";
+import { AGENTS_FILE_MAX } from "../src/shared/agents.js";
 import { installAgents } from "../src/webui/agents.js";
 import { TopicRegistry } from "../src/webui/topics.js";
 
@@ -30,7 +31,7 @@ async function fixture() {
     changed: vi.fn(),
     computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
   });
-  const instructions = new Instructions({ path: (character = "") => join(path, character, "AGENTS.md"), lessons: async () => "" }, () => () => {});
+  const instructions = new Instructions({ path: (character = "") => join(path, character, "AGENTS.md") }, () => () => {});
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
   const topics = new TopicRegistry();
@@ -63,6 +64,7 @@ async function fixture() {
   return {
     path,
     tasks,
+    instructions,
     saved,
     authenticate,
     current,
@@ -103,10 +105,10 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
   // Only the named fields change; the lessons are the bot's own file, which the holder may correct.
   expect((await h.post({ name: "运维", lessons: "改配置前先备份。" })).body).toMatchObject({ persona: "谨慎", lessons: "改配置前先备份。" });
   expect((await h.post({ name: "运维", computer: null })).body).not.toHaveProperty("computer");
-  expect(await h.tasks.memory.read({ name: "运维" })).toBe("改配置前先备份。");
+  expect(await h.tasks.memory.read("运维")).toBe("改配置前先备份。");
   expect((await h.post({ name: "运维", remove: true })).body).toEqual({ removed: true });
   expect(await h.tasks.agents.list()).toEqual([]);
-  expect(await h.tasks.memory.read({ name: "运维" })).toBe("");
+  expect(await h.tasks.memory.read("运维")).toBe("");
 });
 
 it("refuses malformed requests and anyone but the account holder", async () => {
@@ -228,14 +230,17 @@ it("keeps the main bot's AGENTS.md and shows the bot's own rewrite", async () =>
   expect(await shown()).toBe("");
   expect((await f.post({ agents: "# 分工\n- 运维的事交给运维 Bot" }, route)).status).toBe(200);
   expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
-  expect((await f.post({ agents: "x".repeat(8001) }, route)).status).toBe(400);
+  // The conventions and the 经验 section together, as long as Core takes them.
+  expect(AGENTS_FILE_MAX).toBe(CORE_AGENTS_FILE_MAX);
+  expect((await f.post({ agents: "x".repeat(AGENTS_FILE_MAX + 1) }, route)).status).toBe(400);
   expect((await f.post({ agents: "a", extra: 1 }, route)).status).toBe(400);
   f.current.session = { role: "member" };
   expect((await f.post({ agents: "member" }, route)).status).not.toBe(200);
   expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
 });
 
-// User, 2026-12-02: 普通 bots have the main bot's files; the console shows both kinds and writes a 普通 bot's AGENTS.md and MEMORY.md.
+// User, 2026-12-02: 普通 bots have the main bot's files; the console shows both kinds and writes a 普通 bot's AGENTS.md.
+// User, 2026-12-04: what its tasks learned is the 经验 section there, no MEMORY.md of its own.
 it("shows the 普通 bots before the 子 bots and writes their files", async () => {
   const f = await fixture();
   const route = "/yesimbot/api/v1/agents/files";
@@ -251,16 +256,19 @@ it("shows the 普通 bots before the 子 bots and writes their files", async () 
     saved,
     folder: (id) => join(f.path, id),
   });
-  expect((await f.post({ character: "aoi", agents: "话少", lessons: "面板在 8080。" }, route)).status).toBe(200);
+  expect((await f.post({ character: "aoi", agents: "话少\n\n## 经验\n\n面板在 8080。" }, route)).status).toBe(200);
+  expect((await f.post({ character: "aoi", lessons: "面板在 8080。" }, route)).status).toBe(400);
+  expect(await f.instructions.lessons("aoi")).toBe("面板在 8080。");
   expect((await f.post({ character: "nobody", agents: "x" }, route)).status).toBe(400);
   expect((await f.post({ character: "aoi" }, route)).status).toBe(400);
   const { items } = (await f.topics.get("agents")!.get({ role: "owner" } as never)) as { items: object[] };
   expect(items).toMatchObject([
-    { name: "凛", character: "rin", main: true, duty: "凛的身份", instructions: "", lessons: "" },
-    { name: "葵", character: "aoi", instructions: "话少", lessons: "面板在 8080。" },
+    { name: "凛", character: "rin", main: true, duty: "凛的身份", instructions: "" },
+    { name: "葵", character: "aoi", instructions: "话少\n\n## 经验\n\n面板在 8080。" },
     { name: "运维", tools: ["computer_exec"] },
   ]);
   expect(items[1]).not.toHaveProperty("main");
+  expect(items[1]).not.toHaveProperty("lessons");
   expect((await f.post({ name: "葵", duty: "x", tools: ["bash"] })).body).toEqual({ message: "task_agent_name_taken" });
   await f.saved("rin");
   expect(saved).toHaveBeenCalledWith("rin");

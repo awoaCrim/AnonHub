@@ -7,6 +7,7 @@ import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { Instructions } from "../src/agents/instructions.js";
 import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
 import { askedLine, mentioned, type GroupWord } from "../src/tasks/groups.js";
 import { Tasks } from "../src/tasks/manager.js";
@@ -57,14 +58,15 @@ async function harness(reports: Record<string, unknown>[]) {
     },
   });
   const notify = vi.fn(async () => "delivered" as const);
-  const conventions = new Map<string, string>();
+  // A 普通 bot's AGENTS.md in its character's folder, as `characters` below has it.
+  const instructions = new Instructions({ path: (character = "rin") => join(path, "characters", character, "AGENTS.md") }, () => () => {});
   const manager = new Tasks(path, {
     prepare: async () => ({ config: { model, tools: workerTools } }),
     computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
     notify,
     diagnostic: vi.fn(),
     changed: vi.fn(),
-    instructions: { read: async (character) => conventions.get(character) ?? "", write: async (text, character) => void conventions.set(character, text) },
+    instructions,
   });
   await manager.start();
   const tools = manager.plugin(origin).tools as AgentTool[];
@@ -72,7 +74,7 @@ async function harness(reports: Record<string, unknown>[]) {
   const status = tools.find((tool) => tool.name === "task_status")!;
   const configure = tools.find((tool) => tool.name === "task_agent")!;
   const settled = async (id: string) => vi.waitFor(async () => expect((await manager.store.get(id))?.status).toBe("succeeded"));
-  return { path, manager, requests, conventions, notify, create, status, configure, settled };
+  return { path, manager, requests, instructions, notify, create, status, configure, settled };
 }
 
 it("lets the main bot configure a 子 bot, and delegates only to one that exists", async () => {
@@ -131,7 +133,7 @@ it("refuses computer work for a 子 bot without a computer, and removes one with
       computer: COMPUTER,
     });
     expect(await configure.execute({ name: "资料", computer: null }, execution("d"))).not.toHaveProperty("computer");
-    await manager.memory.write({ name: "资料" }, "先看官方文档。");
+    await manager.memory.write("资料", "先看官方文档。");
     expect(await configure.execute({ name: "资料", remove: true }, execution("e"))).toEqual({ name: "资料", removed: true });
     expect(await manager.agents.list()).toEqual([]);
     await expect(readFile(join(path, "agents", `${encodeURIComponent("资料")}.md`), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
@@ -170,7 +172,7 @@ it("resumes an idle 子 bot's session with only the new work, and keeps its less
     const record = (await manager.store.get(first.id))!;
     expect(record).toMatchObject({ result: "重置后又激活了", timeLimitMinutes: 15, artifacts: ["workspace:///before.png", "workspace:///after.png"] });
     expect(record.followUp).toBeUndefined();
-    expect(await manager.memory.read({ name: "agy 管家" })).toBe("激活入口在设置页；重置后额度栏显示 0。");
+    expect(await manager.memory.read("agy 管家")).toBe("激活入口在设置页；重置后额度栏显示 0。");
   } finally {
     await manager.stop();
   }
@@ -238,10 +240,10 @@ it("keeps both rewrites when two tasks of one 子 bot change the lessons at once
   const path = await mkdtemp(join(tmpdir(), "yib-agent-memory-"));
   dirs.push(path);
   const memory = new AgentMemory(path);
-  await memory.write({ name: "资料" }, "旧经验", "");
-  await memory.write({ name: "资料" }, "任务一的经验", "旧经验");
-  await memory.write({ name: "资料" }, "任务二的经验", "旧经验");
-  expect(await memory.read({ name: "资料" })).toBe("任务一的经验\n\n任务二的经验");
+  await memory.write("资料", "旧经验", "");
+  await memory.write("资料", "任务一的经验", "旧经验");
+  await memory.write("资料", "任务二的经验", "旧经验");
+  expect(await memory.read("资料")).toBe("任务一的经验\n\n任务二的经验");
 });
 
 /** The console's groups as it hands them over. */
@@ -613,8 +615,8 @@ function characters(path: string, main: string, bots: CharacterBot[]): Character
 }
 
 // User, 2026-12-02: a 普通 bot has the main bot's files and can become it; the main bot makes them and hands them work too.
-it("lets the main bot make a 普通 bot and hand it work, with its SOUL, AGENTS and MEMORY and every tool of the task", async () => {
-  const { path, manager, requests, conventions, create, configure, status, settled } = await harness([
+it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGENTS, lessons there, and every tool of the task", async () => {
+  const { path, manager, requests, instructions, create, configure, status, settled } = await harness([
     { status: "succeeded", result: "写好了", memory: "周报模板在共享盘。" },
     { status: "succeeded", result: "又写好了" },
   ]);
@@ -628,7 +630,7 @@ it("lets the main bot make a 普通 bot and hand it work, with its SOUL, AGENTS 
       error: { code: "task_character_config" },
     });
     expect(await configure.execute({ name: "小编", type: "bot", persona, duty: "先列提纲" }, execution("d"))).toEqual({ name: "小编", type: "bot" });
-    expect(conventions.get("id-小编")).toBe("先列提纲");
+    expect(await instructions.read("id-小编")).toBe("先列提纲");
     // A 子 bot cannot take its name, and the main bot hands itself nothing.
     expect(await manager.saveAgent("小编", { duty: "x", tools: ["bash"] }).catch((error: { code: string }) => error.code)).toBe("task_agent_name_taken");
     expect(await create.execute({ agent: "凛", kind: "content", instruction: "写周报", timeLimitMinutes: 10 }, execution("e"))).toMatchObject({
@@ -640,12 +642,17 @@ it("lets the main bot make a 普通 bot and hand it work, with its SOUL, AGENTS 
     expect(requests[0]!.system).toContain("你是「小编」，这次在后台做事");
     expect(requests[0]!.system).toContain("负责写周报的编辑\n你做事的约定（AGENTS.md）：\n先列提纲");
     expect(requests[0]!.tools).toContain("computer_exec");
-    await vi.waitFor(async () => expect(await readFile(join(path, "characters", "id-小编", "MEMORY.md"), "utf8")).toBe("周报模板在共享盘。\n"));
+    // What it learned is the 经验 section of its AGENTS.md, after the conventions it was given.
+    await vi.waitFor(async () =>
+      expect(await readFile(join(path, "characters", "id-小编", "AGENTS.md"), "utf8")).toBe("先列提纲\n\n## 经验\n\n周报模板在共享盘。\n"),
+    );
     // Its latest task here is its session.
     const again = (await create.execute({ agent: "小编", kind: "computer", instruction: "再写一份", timeLimitMinutes: 10 }, execution("g"))) as { id: string };
     expect(again.id).toBe(task.id);
     await settled(task.id);
-    expect(requests[1]!.system).toContain("周报模板在共享盘。");
+    expect(requests[1]!.system).toContain(
+      "你做事的约定（AGENTS.md）：\n先列提纲\n你之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n周报模板在共享盘。",
+    );
     expect(await configure.execute({ name: "小编", persona: "# 身份\n主编" }, execution("h"))).toEqual({ name: "小编", type: "bot" });
     expect(bots.find((bot) => bot.name === "小编")!.soul).toBe("# 身份\n主编");
     expect(await configure.execute({ name: "小编", remove: true }, execution("i"))).toMatchObject({ error: { code: "task_character_remove" } });

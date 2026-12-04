@@ -7,6 +7,7 @@ import { APICallError } from "ai";
 import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { Instructions } from "../src/agents/instructions.js";
 import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
@@ -291,6 +292,69 @@ it("has a worker whose session is nearly full write a checkpoint and carry on fr
     expect(requests[2]).toContain("当前的委派：\\n探一下再核对");
     expect(requests[2]).toContain("已经探过一次，还差核对。");
     expect(diagnostic).not.toHaveBeenCalled();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("keeps what a worker learned when it checkpoints, as the main bot's lessons for a task of no other bot", async () => {
+  const requests: string[] = [];
+  const systems: string[] = [];
+  const probe = {
+    name: "probe",
+    description: "probe",
+    executionKind: "content",
+    inputSchema: jsonSchema({ type: "object" }),
+    execute: async () => "探到的结果",
+  };
+  let step = 0;
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(requestText(options));
+      systems.push(JSON.stringify((options.prompt as { role: string; content: unknown }[]).filter((message) => message.role === "system")));
+      step++;
+      if (step === 1) {
+        const stream = toolStream("probe", {}, "probe-1");
+        return {
+          stream: stream.stream.pipeThrough(
+            new TransformStream({
+              transform: (part, controller) =>
+                controller.enqueue(part.type === "finish" ? { ...part, usage: { inputTokens: { total: 100000 }, outputTokens: { total: 1 } } } : part),
+            }),
+          ),
+        };
+      }
+      if (step === 2) {
+        expect(requests[1]).toContain("一并写进 memory");
+        return toolStream("task_checkpoint", { progress: "已经探过一次，还差核对。", memory: "探针要先登录才能用。" }, "checkpoint-1");
+      }
+      return toolStream("task_report", { status: "succeeded", result: "核对完了。" }, "report-" + step);
+    },
+  });
+  const root = await mkdtemp(join(tmpdir(), "yib-task-lessons-"));
+  directories.push(root);
+  // The main bot without a character: its AGENTS.md in the data root.
+  const instructions = new Instructions({ path: () => join(root, "AGENTS.md") }, () => () => {});
+  await instructions.write("先查再改");
+  const manager = new Tasks(join(root, "tasks"), {
+    prepare: async () => ({ config: { model, tools: [probe as never] } }),
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    toolFailed: vi.fn(),
+    changed() {},
+    instructions,
+  });
+  await manager.start();
+  try {
+    const first = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "checkpoint");
+    await vi.waitFor(async () => expect((await manager.store.get(first.id))?.status).toBe("succeeded"));
+    // Saved at the checkpoint, as the 经验 section of the main bot's AGENTS.md, and shown with the checkpoint over the stale prompt.
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe("先查再改\n\n## 经验\n\n探针要先登录才能用。\n");
+    expect(requests[2]).toContain("你记下的经验（刚更新，以这份为准）：\\n探针要先登录才能用。");
+    // The next task of no bot starts with them.
+    const second = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "再探一次", "again");
+    await vi.waitFor(async () => expect((await manager.store.get(second.id))?.status).toBe("succeeded"));
+    expect(systems.at(-1)).toContain("探针要先登录才能用。");
   } finally {
     await manager.stop();
   }

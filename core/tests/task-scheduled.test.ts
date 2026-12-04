@@ -81,7 +81,6 @@ it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule 
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       prompts.push(JSON.stringify(options.prompt));
-      // Only a 子 bot keeps lessons: a plain schedule task's report has no such field.
       const memory = prompts.at(-1)!.includes("你是子 bot") ? { memory: "先看面板。" } : {};
       return toolStream("task_report", { status: "succeeded", result: "节点都在线。", notify: false, ...memory }, `r${prompts.length}`);
     },
@@ -92,7 +91,7 @@ it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule 
     const result = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-9:a", agent: "运维" });
     expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", agent: "运维", status: "succeeded", notification: "skipped" } });
     expect(prompts[0]).toContain("你是子 bot「运维」，负责：照看节点");
-    expect(await manager.memory.read({ name: "运维" })).toBe("先看面板。");
+    expect(await manager.memory.read("运维")).toBe("先看面板。");
     await manager.removeAgent("运维");
     const plain = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-9:b", agent: "运维" });
     expect(plain.kind === "run" && plain.task.agent).toBeUndefined();

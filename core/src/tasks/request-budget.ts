@@ -127,7 +127,7 @@ export function workerRequestBudget(
             {
               role: "user",
               content:
-                "（执行提示，不是新的要求）这个会话快满了，先调用 task_checkpoint 写下进展。写完会接着做，所有工具照常可用，只是较早的经过不再出现在请求里。",
+                "（执行提示，不是新的要求）这个会话快满了，先调用 task_checkpoint 写下进展；这次摸清的、以后做事还用得上的经验一并写进 memory。写完会接着做，所有工具照常可用，只是较早的经过不再出现在请求里。",
             },
           ],
           activeTools: ["task_checkpoint"],

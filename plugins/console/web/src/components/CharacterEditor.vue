@@ -4,7 +4,7 @@
     :open="open"
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
-    :text="{ persona: soul, memory: main ? memory.text : lessons, agents, config: undefined }[tab]"
+    :text="{ persona: soul, memory: memory.text, agents, config: undefined }[tab]"
     :error="error || state.error"
     :busy="busy || state.busy || state.loading"
     :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
@@ -32,17 +32,15 @@
       /></Button>
     </template>
     <textarea v-show="tab === 'persona'" v-model="soul" class="bot-file-text" spellcheck="false" aria-label="SOUL.md" :disabled="locked"></textarea>
-    <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" v-model:lessons="lessons" @state="memory = $event" />
+    <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" @state="memory = $event" />
     <textarea
-      v-else-if="!create"
-      v-show="tab === 'memory'"
-      v-model="lessons"
+      v-show="tab === 'agents'"
+      v-model="agents"
       class="bot-file-text"
-      maxlength="4000"
+      :maxlength="AGENTS_FILE_MAX"
       spellcheck="false"
-      aria-label="MEMORY.md"
+      aria-label="AGENTS.md"
     ></textarea>
-    <textarea v-show="tab === 'agents'" v-model="agents" class="bot-file-text" maxlength="8000" spellcheck="false" aria-label="AGENTS.md"></textarea>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <div v-if="create && state.snapshot?.presets.length" class="field">
         <span class="field-name">模板</span>
@@ -85,7 +83,7 @@ import {
 import { GalleryAdd as ImagePlus, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import type { BotFilesRequest, BotsSnapshot, BotView } from "../../../src/shared/agents";
+import { AGENTS_FILE_MAX, type BotFilesRequest, type BotsSnapshot, type BotView } from "../../../src/shared/agents";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
@@ -108,7 +106,8 @@ export type CharacterFile = "persona" | "memory" | "agents" | "config";
 
 /**
  * A 普通 bot as its files, the main one and the others alike (user, 2026-12-02; the roles follow Muse): SOUL.md is its
- * role card's text, AGENTS.md how it works, MEMORY.md what it learned, for the main bot with the instance's memories.
+ * role card's text, AGENTS.md how it works and what its tasks learned (its 经验 section), and the main bot alone has
+ * MEMORY.md, the instance's memories.
  * 配置 holds the card's names and pictures. Pictures apply at once, the rest with 保存. Without `bot` it is the main bot
  * that has no card yet, which 保存 makes; with `create` a new bot, blank or a copy of a built-in card.
  */
@@ -125,7 +124,6 @@ const tab = ref<CharacterFile>("persona"),
   name = ref(""),
   nickname = ref(""),
   agents = ref(""),
-  lessons = ref(""),
   preset = ref(""),
   model = ref(""),
   memory = ref({ dirty: false, text: "" }),
@@ -143,7 +141,6 @@ const savedNickname = computed(() => (card.value ? state.saved.nickname : ""));
 const namesDirty = computed(() => name.value !== savedName.value || nickname.value !== savedNickname.value);
 const cardDirty = computed(() => soul.value !== savedSoul.value || namesDirty.value);
 const savedAgents = computed(() => (props.create ? "" : props.bot ? (props.bot.instructions ?? "") : (bots.data?.instructions ?? "")));
-const savedLessons = computed(() => props.bot?.lessons ?? "");
 /** The main bot speaks with the conversation's model; another one's work runs on its own choice or the first, and a new one has to choose. */
 const models = computed(() => bots.data?.models ?? []);
 const modelOptions = computed((): PickerOption[] => models.value.map((value) => ({ value, label: value })));
@@ -153,17 +150,8 @@ const tabs = computed(() => {
   if (preset.value) return [config];
   return [
     { id: "persona" as const, label: "SOUL.md", note: "人设", dirty: soul.value !== savedSoul.value },
-    ...(props.create
-      ? []
-      : [
-          {
-            id: "memory" as const,
-            label: "MEMORY.md",
-            note: main.value ? "记忆" : "经验",
-            dirty: lessons.value !== savedLessons.value || (main.value && memory.value.dirty),
-          },
-        ]),
-    { id: "agents" as const, label: "AGENTS.md", note: "约定", dirty: agents.value !== savedAgents.value },
+    ...(main.value ? [{ id: "memory" as const, label: "MEMORY.md", note: "记忆", dirty: memory.value.dirty }] : []),
+    { id: "agents" as const, label: "AGENTS.md", note: "约定和经验", dirty: agents.value !== savedAgents.value },
     config,
   ];
 });
@@ -189,7 +177,6 @@ function reset() {
   preset.value = "";
   resetCard();
   agents.value = savedAgents.value;
-  lessons.value = savedLessons.value;
   model.value = savedModel.value;
   memoryFile.value?.reset();
 }
@@ -210,12 +197,9 @@ watch(
 watch(savedName, (now, before) => {
   if (name.value === before) name.value = now;
 });
-// AGENTS.md and MEMORY.md follow the bot's own rewrites until they are being edited here.
+// AGENTS.md follows the bot's own rewrites until it is being edited here.
 watch(savedAgents, (now, before) => {
   if (agents.value === before) agents.value = now;
-});
-watch(savedLessons, (now, before) => {
-  if (lessons.value === before) lessons.value = now;
 });
 watch(savedModel, (now, before) => {
   if (model.value === before) model.value = now;
@@ -263,7 +247,6 @@ async function save() {
     const files: BotFilesRequest = {
       ...(character ? { character } : {}),
       ...(agents.value !== savedAgents.value || (made && agents.value) ? { agents: agents.value } : {}),
-      ...(character && lessons.value !== savedLessons.value ? { lessons: lessons.value } : {}),
       ...(character && model.value !== savedModel.value ? { model: model.value } : {}),
     };
     if (Object.keys(files).some((key) => key !== "character")) await api("/yesimbot/api/v1/agents/files", files);
