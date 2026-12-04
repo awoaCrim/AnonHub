@@ -1,13 +1,10 @@
 import type { AgentMessage, AgentPlugin } from "@yesimbot/agent-runtime";
 import type { ModelMessage } from "ai";
 
-import { shortenToolResults } from "../tasks/request-budget.js";
+import { shortenedCount, shortenToolResults } from "./shortened-results.js";
 
 /** From this many tool calls in one turn, the request reminds the main agent that long work belongs in a background task. */
 export const LONG_TURN_TOOL_CALLS = 10;
-
-/** The latest tool results of a turn, which its next steps build on, stay whole. */
-const KEPT_TOOL_RESULTS = 10;
 
 /** Calls that deliver or end a turn; they are not the work a turn piles up. */
 const REPLY_TOOLS = new Set(["send_message", "finish"]);
@@ -21,9 +18,8 @@ export interface LongTurnPlugin extends AgentPlugin {
  * Keeps one long turn from filling the context: history summaries never touch the current turn, so a turn that runs
  * dozens of commands grew to 500k tokens (preview owner, 2026-11-22). Request only; the conversation keeps every result.
  *
- * - Once the turn's actual input reaches `trigger` (the context-summary trigger), its tool results older than the
- *   latest 10 and larger than 2 KB become a one-line note. What was shortened only grows, so the start of each request
- *   stays the same for the provider's cache until the next shortening.
+ * - Once the turn's actual input reaches `trigger` (the context-summary trigger), its older tool results are shortened
+ *   the way a background task's are (`shortened-results.ts`).
  * - From 10 tool calls in the turn, a note at the end suggests handing what is left to a background task. Nothing is
  *   enforced: the main agent keeps every tool.
  */
@@ -41,8 +37,8 @@ export function createLongTurnPlugin(options: { readonly trigger: number; readon
       const calls = turnToolCalls(context.messages ?? []);
       if (calls.length === 0) return undefined;
       const ids = new Set(calls.map((call) => call.id));
-      if (current.inputTokens >= options.trigger) current.shortened = Math.max(current.shortened, calls.length - KEPT_TOOL_RESULTS);
-      let result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId), note: shortenedNote });
+      if (current.inputTokens >= options.trigger) current.shortened = shortenedCount(current.shortened, calls.length);
+      let result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId), record: "对话记录" });
       if (result !== messages && context.projection)
         result.forEach((message, index) => {
           if (message !== messages[index]) context.projection!.inherit(message, [messages[index]!]);
@@ -69,11 +65,4 @@ function turnToolCalls(messages: readonly AgentMessage[]): { id: string; name: s
     for (const part of message.content) if (part.type === "tool-result") calls.push({ id: part.toolCallId, name: part.toolName });
   }
   return calls;
-}
-
-function shortenedNote(part: { toolName: string; output: unknown }, bytes: number): string {
-  // A result cut to a preview keeps its archive, which read_tool_output still pages through.
-  const outputId = /"outputId":"([^"]+)"/.exec(JSON.stringify(part.output) ?? "")?.[1];
-  const archived = outputId ? `完整结果仍可用 read_tool_output（id ${outputId}）读取` : "需要其中的信息就重新查看";
-  return `[本轮较早的 ${part.toolName} 结果（约 ${Math.ceil(bytes / 1024)} KB）已从这次请求中省略，对话记录里还在；${archived}]`;
 }

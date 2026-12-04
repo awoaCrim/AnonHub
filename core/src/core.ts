@@ -312,6 +312,7 @@ export class YesImBotCore implements CoreService {
           currentDeviceId: device,
           modelRef: chat.fullId,
           modelLimit: chat.entry.limit,
+          ...(config.session.taskContext.triggerTokens === undefined ? {} : { contextTrigger: config.session.taskContext.triggerTokens }),
           config: {
             model: chat.model,
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),

@@ -31,7 +31,7 @@ it("shares only explicit context fields, and both validators agree", () => {
     secret: "hidden",
   };
   const policy = contextPolicy(input);
-  expect(policy.session).toEqual({ archive: { maxKB: 1024 }, magicContext: { triggerTokens: 120000 } });
+  expect(policy.session).toEqual({ archive: { maxKB: 1024 }, magicContext: { triggerTokens: 120000 }, taskContext: {} });
   expect(JSON.stringify(policy)).not.toMatch(/owner:|hidden/);
   expect(validateContextPolicy(policy)).toEqual(policy);
   expect(() => contextPolicy({ magicContext: { triggerTokens: NaN } })).toThrow();
@@ -64,12 +64,18 @@ it("rejects an invalid policy file", () => {
   expect(() => readContextPolicy(h.file)).toThrow();
 });
 
-it("shares the Magic Context trigger only when set", () => {
+it("shares the Magic Context and task compaction thresholds only when set", () => {
   const unset = contextPolicy({});
   expect(unset.session.magicContext).toEqual({});
+  expect(unset.session.taskContext).toEqual({});
   const definition = JSON.parse(readFileSync(join(__dirname, "../src/shared/context-policy.json"), "utf8"));
-  expect(Object.keys(definition)).toEqual(["archive", "magicContext"]);
+  expect(Object.keys(definition)).toEqual(["archive", "magicContext", "taskContext"]);
   expect(Object.keys(definition.magicContext)).toEqual(["triggerTokens"]);
+  expect(Object.keys(definition.taskContext)).toEqual(["triggerTokens"]);
+  const task = contextPolicy({ taskContext: { triggerTokens: 60000 } });
+  expect(task.session.taskContext).toEqual({ triggerTokens: 60000 });
+  expect(validateContextPolicy(task)).toEqual(task);
+  expect(() => contextPolicy({ taskContext: { triggerTokens: 7999 } })).toThrow("invalid_context_policy");
   const set = contextPolicy({ magicContext: { triggerTokens: 14000 } });
   expect(set.session.magicContext).toEqual({ triggerTokens: 14000 });
   expect(validateContextPolicy(set)).toEqual(set);

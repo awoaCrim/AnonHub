@@ -120,7 +120,14 @@ const sections: Section[] = [
     rows: [
       {
         path: ["session", "magicContext", "triggerTokens"],
-        label: "压缩阈值",
+        label: "对话压缩阈值",
+        unit: "Token",
+        min: 8000,
+        empty: "100000",
+      },
+      {
+        path: ["session", "taskContext", "triggerTokens"],
+        label: "后台任务压缩阈值",
         unit: "Token",
         min: 8000,
         empty: "100000",

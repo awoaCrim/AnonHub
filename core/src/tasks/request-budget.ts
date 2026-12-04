@@ -3,31 +3,19 @@ import type { ModelMessage } from "ai";
 
 import { estimateContextBase, estimateContextMessage } from "../runtimes/context-budget.js";
 import { contextCostTokens, measureContextMessages } from "../runtimes/context-estimator.js";
+import { shortenedCount, shortenToolResults, toolResultCount } from "../runtimes/shortened-results.js";
 import { TASK_ERRORS, taskError } from "./errors.js";
 
 /** Fallback model window, in tokens. It is not a serialized request byte limit. */
 export const DEFAULT_WORKER_CONTEXT_TOKENS = 128 * 1024;
 
+/** The task compaction threshold when `session.taskContext.triggerTokens` is unset, like the conversation's. */
+export const DEFAULT_TASK_CONTEXT_TRIGGER = 100000;
+
 /** Independent resource guard for accumulated text; native image bytes are excluded. */
 export const WORKER_REQUEST_TEXT_BYTES = 1024 * 1024;
-/**
- * Share of the budget from which older tool results are shortened in requests. Close to the whole budget the worker
- * writes a checkpoint and carries on from it: neither steps nor the context end a task.
- */
-const COMPACT_FROM = 0.5;
-/** The latest tool results, which the next steps build on, are never shortened. */
-const KEPT_TOOL_RESULTS = 10;
-/** A tool result this small stays whole. */
-const SMALL_TOOL_RESULT_BYTES = 2 * 1024;
-
-type ToolResultPart = Extract<Extract<ModelMessage, { role: "tool" }>["content"][number], { type: "tool-result" }>;
-
-export interface ShortenToolResultsOptions {
-  /** Which tool results count and may be shortened; all by default. */
-  readonly include?: (part: ToolResultPart) => boolean;
-  /** The note that replaces a shortened result. */
-  readonly note?: (part: ToolResultPart, bytes: number) => string;
-}
+/** Share of the text guard from which older tool results are shortened whatever the tokens. */
+const TEXT_COMPACT_FROM = 0.5;
 
 export interface WorkerModelLimit {
   readonly context: number;
@@ -48,20 +36,29 @@ export function workerInputTokenLimit(limit?: WorkerModelLimit): number {
   return Math.max(1, context - output - Math.ceil(context * 0.1));
 }
 
-export function workerRequestBudget(limit?: WorkerModelLimit): {
+/**
+ * A worker's requests against the task compaction threshold `trigger` (`session.taskContext.triggerTokens`): once the
+ * actual input reaches it, older tool results are shortened; when that still leaves the request at the threshold, the
+ * worker must write a checkpoint and carries on from it with a fresh request. Neither steps nor the context end a task.
+ * The threshold never comes closer than 90% of the model's input room.
+ */
+export function workerRequestBudget(
+  limit?: WorkerModelLimit,
+  trigger = DEFAULT_TASK_CONTEXT_TRIGGER,
+): {
   guard: AgentModelRequestGuard;
   observe: (inputTokens: number | undefined) => void;
   readonly finalizing: WorkerBudgetPressure | undefined;
 } {
   const inputTokenLimit = workerInputTokenLimit(limit);
+  const threshold = Math.max(1, Math.min(trigger, Math.floor(inputTokenLimit * 0.9)));
   let density = 0.25;
   let observedTokens = 0;
   let measuredBytes = 0;
   let measuredTools: ReadonlyMap<string, number> = new Map();
   let pending: { bytes: number; tools: ReadonlyMap<string, number>; signal: AbortSignal } | undefined;
   let finalizing: WorkerBudgetPressure | undefined;
-  // How many of the oldest tool results requests show shortened. It only grows, so the start of each request stays the
-  // same from one step to the next and the provider's prompt cache keeps working.
+  // How many of the oldest tool results requests show shortened (`shortenedCount`).
   let shortened = 0;
   return {
     get finalizing() {
@@ -88,14 +85,15 @@ export function workerRequestBudget(limit?: WorkerModelLimit): {
         // Native media is not tokenized as base64; actual usage remains authoritative.
         return { measured, textBytes, textTokens: contextCostTokens({ bytes: textBytes, unmeasuredToolBytes: measured.unmeasuredToolBytes }, density) };
       };
-      let messages = shortenToolResults(context.messages, shortened);
+      const shorten = (count: number) => shortenToolResults(context.messages, count, { record: "任务记录" });
+      let messages = shorten(shortened);
       let current = size(messages);
       // Carry the last actual usage (including native media) and estimate only
       // additional text. Image costs must not inflate all subsequent text density.
       let estimatedTokens = Math.ceil(observedTokens > 0 ? observedTokens + Math.max(0, current.textTokens - measuredBytes * density) : current.textTokens);
-      if (estimatedTokens >= inputTokenLimit * COMPACT_FROM || current.textBytes >= WORKER_REQUEST_TEXT_BYTES * COMPACT_FROM) {
-        const next = Math.max(shortened, toolResultCount(context.messages) - KEPT_TOOL_RESULTS);
-        const compacted = next > shortened ? shortenToolResults(context.messages, next) : messages;
+      if (estimatedTokens >= threshold || current.textBytes >= WORKER_REQUEST_TEXT_BYTES * TEXT_COMPACT_FROM) {
+        const next = shortenedCount(shortened, toolResultCount(context.messages));
+        const compacted = next > shortened ? shorten(next) : messages;
         if (compacted !== messages) {
           const smaller = size(compacted);
           // What was shortened leaves the request; the rest of the last measured usage stays.
@@ -119,9 +117,9 @@ export function workerRequestBudget(limit?: WorkerModelLimit): {
         });
       }
       pending = { bytes: textBytes, tools: measured.toolResults, signal: context.signal };
-      // Close to the end the worker must write its checkpoint, the way a chat compacts itself: offered a way out instead,
-      // workers took the narrowed tools for lost ones and reported they could not go on.
-      if (finalizing || textBytes >= WORKER_REQUEST_TEXT_BYTES * 0.85 || estimatedTokens >= inputTokenLimit * 0.9) {
+      // Still at the threshold after shortening, the worker must write its checkpoint, the way a chat compacts itself:
+      // offered a way out instead, workers took the narrowed tools for lost ones and reported they could not go on.
+      if (finalizing || textBytes >= WORKER_REQUEST_TEXT_BYTES * 0.85 || estimatedTokens >= threshold) {
         finalizing ??= pressure;
         return {
           messages: [
@@ -139,39 +137,6 @@ export function workerRequestBudget(limit?: WorkerModelLimit): {
       return messages;
     },
   };
-}
-
-/**
- * The messages with the first `count` tool results shortened to a note, when they are larger than a few KB; the same
- * array, or the same message objects, when nothing changes. Request only: the task's own history keeps every result.
- */
-export function shortenToolResults(messages: readonly ModelMessage[], count: number, options: ShortenToolResultsOptions = {}): readonly ModelMessage[] {
-  if (count <= 0) return messages;
-  const note =
-    options.note ??
-    ((part: ToolResultPart, bytes: number) =>
-      `[较早的 ${part.toolName} 结果（约 ${Math.ceil(bytes / 1024)} KB）已从这次请求中省略，任务的记录里还在；需要其中的信息就重新查看]`);
-  let seen = 0;
-  let changed = false;
-  const result = messages.map((message) => {
-    if (message.role !== "tool" || seen >= count) return message;
-    let partChanged = false;
-    const content = message.content.map((part) => {
-      if (part.type !== "tool-result" || (options.include && !options.include(part)) || seen++ >= count) return part;
-      const bytes = Buffer.byteLength(JSON.stringify(part.output) ?? "");
-      if (bytes <= SMALL_TOOL_RESULT_BYTES) return part;
-      partChanged = true;
-      return { ...part, output: { type: "text" as const, value: note(part, bytes) } };
-    });
-    if (!partChanged) return message;
-    changed = true;
-    return { ...message, content };
-  });
-  return changed ? result : messages;
-}
-
-function toolResultCount(messages: readonly ModelMessage[]): number {
-  return messages.reduce((count, message) => count + (message.role === "tool" ? message.content.filter((part) => part.type === "tool-result").length : 0), 0);
 }
 
 function positiveInteger(value: number | undefined): value is number {

@@ -191,6 +191,8 @@ export interface WorkerSetup {
   modelRef?: string;
   /** Resolved provider limits, owned by the host rather than tool arguments. */
   modelLimit?: WorkerModelLimit;
+  /** The task compaction threshold (`session.taskContext.triggerTokens`); the default when absent. */
+  contextTrigger?: number;
   config: Pick<AgentConfig, "model" | "plugins" | "tools" | "providerTools" | "toolBoundary" | "maxRetries">;
   release?: () => Promise<void>;
 }
@@ -1192,7 +1194,7 @@ export class Tasks {
           row.modelRef = modelRef;
         });
       }
-      let budget = workerRequestBudget(setup.modelLimit);
+      let budget = workerRequestBudget(setup.modelLimit, setup.contextTrigger);
       const checkpoints = workerCheckpoints();
       // The session's report before this run, for a run that finds the session already full.
       const reported = record.followUp !== undefined ? record.result : undefined;
@@ -1466,7 +1468,7 @@ export class Tasks {
           input = createUserMessage(full && typeof input.content === "string" ? input.content : CONTINUE_SEGMENT);
           refitted = full;
           requestBudgetFailure = undefined;
-          budget = workerRequestBudget(setup.modelLimit);
+          budget = workerRequestBudget(setup.modelLimit, setup.contextTrigger);
           continue;
         }
         if (!segmentFull && reminded) break;

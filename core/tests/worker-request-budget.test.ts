@@ -3,13 +3,8 @@ import type { ModelMessage } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it } from "vitest";
 
-import {
-  DEFAULT_WORKER_CONTEXT_TOKENS,
-  shortenToolResults,
-  WORKER_REQUEST_TEXT_BYTES,
-  workerInputTokenLimit,
-  workerRequestBudget,
-} from "../src/tasks/request-budget.js";
+import { shortenToolResults } from "../src/runtimes/shortened-results.js";
+import { DEFAULT_WORKER_CONTEXT_TOKENS, WORKER_REQUEST_TEXT_BYTES, workerInputTokenLimit, workerRequestBudget } from "../src/tasks/request-budget.js";
 
 function request(messages: readonly ModelMessage[], signal = new AbortController().signal): AgentModelRequestContext {
   return {
@@ -125,7 +120,7 @@ describe("worker context capacity", () => {
 });
 
 // Older results give way so a task carries on.
-describe("older tool results past half the budget", () => {
+describe("older tool results past the task compaction threshold", () => {
   const results = (count: number, size = 3000) => Array.from({ length: count }, (_, index) => textResult(size, `call-${index}`));
   const output = (message: ModelMessage) => (message.content as { output: { value: string } }[])[0]!.output.value;
 
@@ -151,10 +146,35 @@ describe("older tool results past half the budget", () => {
     expect(output(second[20]!)).toBe("x".repeat(3000));
   });
 
-  it("never shortens small results or anything below half the budget", async () => {
+  it("never shortens small results or anything below the threshold", async () => {
     expect(shortenToolResults(results(20, 1000), 15).every((message, index) => output(message) === "x".repeat(1000) || index > 99)).toBe(true);
     const roomy = workerRequestBudget();
     const history = results(20);
     expect(await roomy.guard(request(history))).toBe(history);
+  });
+
+  it("starts at the configured threshold, and has the worker checkpoint only when shortening leaves it there", async () => {
+    // A roomy model window: only the configured threshold decides.
+    const window = { context: 1000000, output: 8192 };
+    const history = results(20);
+    const below = workerRequestBudget(window, 100000);
+    expect(await below.guard(request(history))).toBe(history);
+    const configured = workerRequestBudget(window, 30000);
+    const shortened = (await configured.guard(request(history))) as readonly ModelMessage[];
+    expect(Array.isArray(shortened)).toBe(true);
+    expect(output(shortened[0]!)).toMatch(/任务记录里还在/);
+    expect(configured.finalizing).toBeUndefined();
+    // The latest ten alone are still over the threshold: shortening cannot help, the worker writes its checkpoint.
+    const tight = workerRequestBudget(window, 30000);
+    expect(await tight.guard(request(results(10, 6000)))).toMatchObject({ activeTools: ["task_checkpoint"], toolChoice: "required" });
+  });
+
+  it("never lets the threshold come closer than 90% of the model's input room", async () => {
+    const small = { context: 16000, output: 2000 };
+    const budget = workerRequestBudget(small, 100000);
+    const current = request([{ role: "user", content: "instruction" }]);
+    await budget.guard(current);
+    budget.observe(11200);
+    expect(await budget.guard(current)).toMatchObject({ activeTools: ["task_checkpoint"] });
   });
 });

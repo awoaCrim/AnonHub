@@ -67,7 +67,7 @@ describe("long turn: shortening older results of the current turn", () => {
     expect(body).toContain("R1:x");
     for (const n of [5, 14]) expect(body).toContain(payload(n));
     for (const n of [2, 3, 4]) expect(body).not.toContain(payload(n));
-    expect(body.match(/本轮较早的 computer_exec 结果（约 6 KB）已从这次请求中省略/g)).toHaveLength(4);
+    expect(body.match(/较早的 computer_exec 结果（约 6 KB）已从这次请求中省略/g)).toHaveLength(4);
     expect(result).toHaveLength(request.length);
     expect(projection.describe(result).map((origin) => origin?.kind)).toEqual(projection.describe(request).map((origin) => origin?.kind));
     expect(projection.describe(result)[3]).toMatchObject({ kind: "live", sourceEntryIds: ["e3"] });
@@ -82,7 +82,7 @@ describe("long turn: shortening older results of the current turn", () => {
     const later = turn(Array.from({ length: 13 }, () => "computer_exec"));
     const after = (await plugin.prepareStep!(later.request, step(later.raw))) as ModelMessage[];
     expect(text(after.slice(0, before.length - 2))).toBe(text(before.slice(0, before.length - 2)));
-    expect(text(after).match(/本轮较早的/g)).toHaveLength(2);
+    expect(text(after).match(/较早的/g)).toHaveLength(2);
     // A new turn starts over.
     const next = turn(Array.from({ length: 13 }, () => "computer_exec"));
     expect(await plugin.prepareStep!(next.request, step(next.raw, undefined, "turn-2"))).toBeUndefined();
@@ -188,7 +188,7 @@ describe("long turn in a channel runtime", () => {
     const last = JSON.stringify(requests[14]!.prompt);
     for (const n of [1, 2, 3, 4]) expect(last).not.toContain(payload(n));
     for (const n of [5, 14]) expect(last).toContain(payload(n));
-    expect(last.match(/本轮较早的 big_read 结果/g)).toHaveLength(4);
+    expect(last.match(/较早的 big_read 结果/g)).toHaveLength(4);
     // Every command still ran once; the conversation keeps every result.
     expect(calls).toBe(14);
     const stored = JSON.stringify(await channel.conversation.storage.read());

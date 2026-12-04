@@ -111,6 +111,15 @@ const moduleConfig = defineModuleConfig(
           })
           .prefault({})
           .meta({ title: "Magic Context" }),
+        taskContext: z
+          .looseObject({
+            // The minimum equals MIN_CONTEXT_TRIGGER_TOKENS, like the conversation's.
+            triggerTokens: z.number().int().min(8000).optional().meta({
+              title: "后台任务压缩阈值（Token）；留空为 100000。后台任务实际输入达到它时，先省略较早的工具结果，仍不低于它就写下进展、换新上下文接着做",
+            }),
+          })
+          .prefault({})
+          .meta({ title: "后台任务上下文" }),
       })
       .prefault({})
       .meta({ title: "会话管理" }),

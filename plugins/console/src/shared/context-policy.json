@@ -4,5 +4,8 @@
   },
   "magicContext": {
     "triggerTokens": ["integer", null, 8000]
+  },
+  "taskContext": {
+    "triggerTokens": ["integer", null, 8000]
   }
 }
