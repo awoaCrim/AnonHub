@@ -22,10 +22,13 @@ afterEach(async () => {
 const origin = { channel: "channel-a", session: "first.jsonl" };
 const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
 const execution = (toolCallId: string) => ({ turnId: `turn-${toolCallId}`, toolCallId, messages: [] }) as never;
-const report = (input: Record<string, unknown>, id: string) => ({
+// A step that calls `call` instead of reporting, when the scripted entry names one.
+const report = ({ call, ...input }: Record<string, unknown>, id: string) => ({
   stream: convertArrayToReadableStream([
     { type: "stream-start", warnings: [] },
-    { type: "tool-call", toolCallId: id, toolName: "task_report", input: JSON.stringify(input) },
+    call
+      ? { type: "tool-call", toolCallId: id, toolName: (call as { name: string }).name, input: JSON.stringify((call as { input: unknown }).input) }
+      : { type: "tool-call", toolCallId: id, toolName: "task_report", input: JSON.stringify(input) },
     { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage },
   ] as never),
 });
@@ -107,12 +110,53 @@ it("lets the main bot configure a 子 bot, and delegates only to one that exists
     expect(requests[0]!.system).toContain(
       "你是子 bot「agy 管家」，负责：照看 agy 账号的激活和额度\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n话少，只报结论。",
     );
-    // Of what a computer task offers it gets the tools it was given, its report and the reader of its own long outputs.
-    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_checkpoint", "task_report"]);
+    // Of what a computer task offers it gets the tools it was given, its report, and the readers of its own long outputs and earlier tasks.
+    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_checkpoint", "task_history", "task_report"]);
     // The same 子 bot serves every conversation, each with its own session.
     const elsewhere = manager.plugin({ channel: "channel-b", session: "first.jsonl" }).tools as AgentTool[];
     expect(await elsewhere.find((tool) => tool.name === "task_status")!.execute({}, execution("t"))).toMatchObject({ agents: [{ name: "agy 管家" }] });
     expect((await manager.agents.get("agy 管家"))?.sessions).toEqual({ [origin.channel]: task.id });
+  } finally {
+    await manager.stop();
+  }
+});
+
+// User, 2026-12-04: a 子 bot keeps a record of its earlier work, not only of the session it resumes.
+it("lists a bot's earlier tasks in a new session of it, and lets it read one of its own in full", async () => {
+  const script: Record<string, unknown>[] = [
+    { status: "succeeded", result: "面板改好了，到期时间要用 RFC3339。", artifacts: ["workspace:///panel.png"] },
+    { call: { name: "task_history", input: { id: "someone-else" } } },
+    // Filled in once the first task has its id.
+    {},
+    { status: "succeeded", result: "照上次的做法改完了" },
+  ];
+  const { manager, requests, create, configure, settled } = await harness(script);
+  try {
+    await configure.execute({ name: "运维", duty: "照看服务器", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
+    const first = (await create.execute(
+      { agent: "运维", kind: "computer", instruction: "改 Komari 面板的到期时间", timeLimitMinutes: 10 },
+      execution("a"),
+    )) as {
+      id: string;
+    };
+    await settled(first.id);
+    script[2] = { call: { name: "task_history", input: { id: first.id } } };
+    expect(requests[0]!.system).not.toContain("你之前做过的工作");
+    expect(requests[0]!.tools).toContain("task_history");
+    // Another conversation: a new session, which does not carry the first one.
+    const tools = manager.plugin({ channel: "channel-b", session: "b.jsonl" }).tools as AgentTool[];
+    const second = (await tools
+      .find((tool) => tool.name === "task_create")!
+      .execute({ agent: "运维", kind: "computer", instruction: "再改一台", timeLimitMinutes: 10 }, execution("b"))) as { id: string };
+    expect(second.id).not.toBe(first.id);
+    await settled(second.id);
+    expect(requests[1]!.system).toContain(
+      `你之前做过的工作（最近的在前，只取开头；和这次相关时用 task_history 带上 id 读完整的）：\n- ${new Date().toISOString().slice(0, 10)} succeeded：改 Komari 面板的到期时间 → 面板改好了，到期时间要用 RFC3339。（id ${first.id}）`,
+    );
+    // Only its own tasks; its own one in full.
+    expect(requests[2]!.messages).toContain("task_not_found");
+    expect(requests[3]!.messages).toContain("workspace:///panel.png");
+    expect(requests[3]!.messages).toContain("面板改好了，到期时间要用 RFC3339。");
   } finally {
     await manager.stop();
   }
