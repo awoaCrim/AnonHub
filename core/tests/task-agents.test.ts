@@ -543,7 +543,10 @@ it("has the main bot in a group speak from its own conversation there, which hea
     expect((await manager.groupLog.read("g1", 10)).slice(0, 3)).toMatchObject([{ from: "owner" }, { id: "s1", agent: "凛" }, { agent: "小编" }]);
     expect((await manager.bots(origin.channel)).map((bot) => bot.name)).toEqual(["小编"]);
     // It cannot be reached: the group says so.
-    groups.tell.mockRejectedValueOnce(new Error("offline"));
+    // Only this word fails: a report still on its way to the main bot must not take the failure.
+    groups.tell.mockImplementation(async (_group, word) => {
+      if (word.message.id === "m4") throw new Error("offline");
+    });
     await manager.say("g1", "@凛 还在吗", "m4");
     expect((await manager.groupLog.read("g1", 50)).at(-1)).toMatchObject({ agent: "凛", status: "failed" });
   } finally {
