@@ -120,6 +120,32 @@ describe("incoming messages", () => {
     ]);
   });
 
+  it("puts each picture, file and video of a forwarded chat history right under its own numbered line", async () => {
+    const body =
+      "[Chat History] 群聊的聊天记录\n#1 2026-12-07 13:00 A: 看这个\n第二行\n#2 2026-12-07 13:01 B: [media]\n#3 2026-12-07 13:02 A: 好\n#4 2026-12-07 13:03 B: 会议.txt";
+    const image = { bytes: new Uint8Array([0xff, 0xd8]), mediaType: "image/jpeg" };
+    const file = { bytes: new TextEncoder().encode("纪要"), mediaType: "text/plain", filename: "会议.txt" };
+    const parts = await messageParts(message({ type: 49, appMessageType: 19, body }), "wxid_self", {
+      ...none,
+      forwarded: async () => ({
+        items: [
+          { item: 2, kind: "image", image },
+          { item: 4, kind: "file", file },
+          // Its line was cut off at the daemon's length limit.
+          { item: 9, kind: "image" },
+        ],
+        omitted: 0,
+      }),
+    });
+    expect(parts).toEqual([
+      text("[Chat History] 群聊的聊天记录\n#1 2026-12-07 13:00 A: 看这个\n第二行\n#2 2026-12-07 13:01 B: [media]"),
+      { type: "image", src: `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8]).toString("base64")}` },
+      text("#3 2026-12-07 13:02 A: 好\n#4 2026-12-07 13:03 B: 会议.txt"),
+      { type: "file", src: `data:text/plain;base64,${Buffer.from("纪要").toString("base64")}`, title: "会议.txt" },
+      text("[聊天记录第 9 条：图片（未能读取）]"),
+    ]);
+  });
+
   it("reads each item of a forwarded chat history by its own asset, asking for that asset when nothing is on its way", async () => {
     const asset = (id: string, recordItem: number | undefined, kind: string, variant: string, state: string) => ({
       id,

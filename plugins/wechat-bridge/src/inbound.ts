@@ -26,7 +26,10 @@ const FILE_MAX_BYTES = 5 * 1024 * 1024;
 const QUOTED_KINDS: Readonly<Record<number, string>> = { 34: "[语音]", 43: "[视频]", 48: "[位置]" };
 
 /** At most this many pictures, videos and files of one forwarded chat history are read; the model looks at each. */
-const FORWARDED_MAX_ITEMS = 9;
+/** Media of a forwarded history read at most; Core keeps 20 pictures of one message by default. */
+const FORWARDED_MAX_ITEMS = 20;
+/** A forwarded item's line: `#N time sender: text`, N being the number its media carries as `recordItem`. */
+const FORWARDED_ITEM_LINE = /^\s*#(\d+)[ :]/;
 
 export type MediaReader = Pick<AgentWechatClient, "mediaAssets" | "mediaContent" | "transferMedia" | "job">;
 
@@ -115,11 +118,7 @@ export async function messageParts(message: AgentWechatMessage, selfId: string, 
         break;
       }
       if (message.appMessageType === 19) {
-        // The history as WeChat's lines, then each picture, video or file under the line number it has there.
-        parts.push(text(body || "[聊天记录]"));
-        const forwarded = await read.forwarded(message);
-        for (const entry of forwarded.items) parts.push(...forwardedParts(entry));
-        if (forwarded.omitted > 0) parts.push(text(`[聊天记录里另有 ${forwarded.omitted} 个图片、视频或文件未读取]`));
+        parts.push(...forwardedHistory(body || "[聊天记录]", await read.forwarded(message)));
         break;
       }
       // A quote reply's own words; the quoted message travels as the message's quote.
@@ -215,6 +214,49 @@ export async function readMessageFile(
   const named = filename ? { filename } : {};
   if (!result) return { failure: "timeout", ...named };
   return { ...result, ...named };
+}
+
+/**
+ * The history's lines with each picture, file or video right after its own item (`#N`). One whose line is not in the
+ * body (cut off at the daemon's length limit) follows the lines under its number.
+ */
+function forwardedHistory(body: string, forwarded: ForwardedMedia): Part[] {
+  const left = new Map(forwarded.items.map((entry) => [entry.item, entry]));
+  const parts: Part[] = [];
+  let lines: string[] = [];
+  let current: ForwardedItem | undefined;
+  const close = () => {
+    if (!current) return;
+    parts.push(text(lines.join("\n")), ...placedParts(current));
+    left.delete(current.item);
+    lines = [];
+    current = undefined;
+  };
+  for (const line of body.split("\n")) {
+    const item = FORWARDED_ITEM_LINE.exec(line);
+    if (item) {
+      close();
+      current = left.get(Number(item[1]));
+    }
+    lines.push(line);
+  }
+  close();
+  if (lines.length) parts.push(text(lines.join("\n")));
+  for (const entry of left.values()) parts.push(...forwardedParts(entry));
+  if (forwarded.omitted > 0) parts.push(text(`[聊天记录里另有 ${forwarded.omitted} 个图片、视频或文件未读取]`));
+  return parts;
+}
+
+/** An item's media under its own line, which already says who sent it and when. */
+function placedParts(entry: ForwardedItem): Part[] {
+  switch (entry.kind) {
+    case "image":
+      return [entry.image ? { type: "image", src: dataUrl(entry.image.mediaType, entry.image.bytes) } : text("[图片（未能读取）]")];
+    case "file":
+      return [filePart(entry.file, "")];
+    case "video":
+      return [text("[视频（内容尚未读取）]")];
+  }
 }
 
 function forwardedParts(entry: ForwardedItem): Part[] {
