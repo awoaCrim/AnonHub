@@ -21,6 +21,8 @@ const reads = [
   // A foreground command that only reads (pipeline audit, 2026-11-20: a shell task could not check anything after an unknown).
   ["computer_exec", { command: "ls -la /tmp/venv/bin/python; echo probe", timeoutMs: 10_000 }],
   ["computer_exec", { command: "true" }],
+  // As the model sends it: every command carries its description (2026-12-07: after a lost connection even `echo` was refused).
+  ["computer_exec", { description: "检查本地 shell", command: "echo ok; ls /tmp" }],
 ] as const;
 it.each(reads)("treats %s %j as an observation", (name, input) => {
   expect(computerObservationAllowed(name, input)).toBe(true);
@@ -39,6 +41,7 @@ const writes = [
   ["computer_job", { action: "read", jobId: "j", command: "rm -rf /" }],
   ["computer_switch", { deviceId: "33333333-3333-4333-8333-333333333333" }],
   ["computer_exec", { command: "touch /tmp/x" }],
+  ["computer_exec", { description: "只是看看", command: "touch /tmp/x" }],
   ["computer_exec", { command: "ls -la > listing.txt" }],
   ["computer_exec", { command: "ls -la", background: true }],
 ] as const;
