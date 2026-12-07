@@ -89,7 +89,10 @@ export function createDeepSeekProvider(config: Config): ModelProvider {
 
       return wrapLanguageModel({
         model: withReasoningOrigin(client.chat(resolution.actualId), config.id, "deepseek", reasoningRoute(config)),
-        middleware: [leakedToolCallsMiddleware(config.id, modelId), defaultSettingsMiddleware({ settings: { providerOptions: { deepseek: resolution.options } } })],
+        middleware: [
+          leakedToolCallsMiddleware(config.id, modelId),
+          defaultSettingsMiddleware({ settings: { providerOptions: { deepseek: resolution.options } } }),
+        ],
       });
     },
     embedding: () => {
