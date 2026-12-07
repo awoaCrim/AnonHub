@@ -528,18 +528,18 @@ onBeforeUnmount(() => {
 @reference "../styles/app.css";
 
 /* UI-EXCEPTION task-window: one task's window, its tool calls as tabs left and the open one right, like 设置. */
+/* The title's row runs across: the pane starts where the list does, its buttons sit beside the title. */
 .task-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
 }
 .task-side {
   grid-row: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  grid-template-rows: subgrid;
   min-height: 0;
   padding: 24px 12px 12px;
   background: var(--sidebar);
@@ -548,7 +548,7 @@ onBeforeUnmount(() => {
 .task-head {
   display: grid;
   gap: 4px;
-  padding: 0 12px;
+  padding: 0 12px 16px;
 }
 .task-title {
   display: -webkit-box;
@@ -566,6 +566,7 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 .task-tabs {
+  grid-row: 2 / -1;
   display: grid;
   align-content: start;
   gap: 4px;
@@ -641,15 +642,6 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 /* Clear of the archive button beside the close button, which the first lines would run under. */
-.delegation {
-  margin-right: 48px;
-}
-@media (max-width: 760px) {
-  /* The back row above the pane keeps the buttons clear of it. */
-  .delegation {
-    margin-right: 0;
-  }
-}
 .task-pane {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -657,8 +649,9 @@ onBeforeUnmount(() => {
   gap: 20px;
   min-width: 0;
   min-height: 0;
-  /* Clear of the window's close button in the corner. */
-  padding: 28px 56px 32px 32px;
+  grid-area: 2 / 2;
+  /* The first line level with the list's first. */
+  padding: 8px 32px 32px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -672,7 +665,7 @@ onBeforeUnmount(() => {
 .task-bar {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 2;
+  grid-area: 3 / 2;
   align-items: flex-end;
   gap: 8px;
   padding: 12px 32px;
@@ -686,9 +679,15 @@ onBeforeUnmount(() => {
   /* Phones: the list fills the window; a tab opens over it with 返回. */
   .task-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
   .task-side {
+    display: flex;
+    flex-direction: column;
     border-right: 0;
+  }
+  .task-pane {
+    grid-area: 1 / 1;
   }
   /* Clear of the window's close button. */
   .task-head {
@@ -698,7 +697,7 @@ onBeforeUnmount(() => {
     grid-row: 1;
   }
   .task-bar {
-    grid-column: 1;
+    grid-area: 2 / 1;
     padding: 12px 16px;
   }
   .task-layout.tab-open .task-side,
