@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 import { uuid, workspaceOwnerKey, type DeviceInvocation, type OperationResult } from "@yesimbot/contracts";
-import { type Clock, newId, systemClock } from "@yesimbot/foundation";
+import { type Clock, contentHash, newId, systemClock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { DEADLINE_REASON, type DeviceDriver } from "../driver.js";
@@ -48,9 +49,11 @@ const execSchema = z
     timeoutMs: z.number().int().min(1000).max(300_000).optional(),
     /** Sent only by servers that know `shell-jobs`: past the timeout the command keeps running as a job. */
     continueAfterTimeout: z.boolean().optional(),
+    /** Sent only by servers that know `shell-session`: the command carries on where the conversation's last one left off. */
+    session: z.boolean().optional(),
   })
   .strict();
-const startSchema = z.object({ command: commandField, cwd: cwdField }).strict();
+const startSchema = z.object({ command: commandField, cwd: cwdField, session: z.boolean().optional() }).strict();
 const jobSchema = z.discriminatedUnion("action", [
   z
     .object({
@@ -120,15 +123,19 @@ export class LocalShellDriver implements DeviceDriver {
     this.foreground = true;
     try {
       const input = parsed.data;
-      const cwd = await this.workingDirectory(input.cwd, invocation);
+      const home = await this.workingDirectory(undefined, invocation);
+      const session = input.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
+      const cwd = input.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
       if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
-      const running = this.spawn(input.command, cwd);
+      const running = this.spawn(session ? sessionCommand(input.command, session, true) : input.command, cwd, home);
       const outcome = await settle(running, Math.min(input.timeoutMs ?? 60_000, Math.max(1, invocation.expiresAt - this.clock.now())), signal);
       const background = outcome === "timeout" && input.continueAfterTimeout === true && !this.stopped;
       if (background && this.runningJobs() < SHELL_JOB_RUNNING_LIMIT) {
         const job = this.adopt(running, invocation, input.command, cwd, running.combined.total);
         return { status: "succeeded", output: { running: true, jobId: job.id, ...streams(running), cwd, durationMs: running.durationMs() } };
       }
+      // Where the command ended up (after a `cd`), which the next one starts from.
+      const ended = async () => (session && running.result && !running.result.failedToStart ? ((await savedDirectory(session.cwd)) ?? cwd) : cwd);
       if (outcome !== "exited") await running.kill(outcome);
       const exit = running.result;
       // Still alive after SIGKILL (uninterruptible I/O): whether it goes on to change anything is unknown.
@@ -142,7 +149,7 @@ export class LocalShellDriver implements DeviceDriver {
           ...(running.stopReason === "timeout" ? { timedOut: true } : running.stopReason ? { stopped: running.stopReason } : {}),
           ...(background ? { backgroundUnavailable: "shell_jobs_busy" } : {}),
           ...streams(running),
-          cwd,
+          cwd: await ended(),
           durationMs: running.durationMs(),
         },
       };
@@ -156,11 +163,14 @@ export class LocalShellDriver implements DeviceDriver {
     if (!parsed.success) return { status: "rejected", code: "invalid_shell_input" };
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
     if (this.runningJobs() >= SHELL_JOB_RUNNING_LIMIT) return { status: "rejected", code: "shell_jobs_busy" };
-    const cwd = await this.workingDirectory(parsed.data.cwd, invocation);
+    const home = await this.workingDirectory(undefined, invocation);
+    const session = parsed.data.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
+    const cwd = parsed.data.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
     // Checked again after the await: another start may have taken the last slot meanwhile.
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
     if (this.runningJobs() >= SHELL_JOB_RUNNING_LIMIT) return { status: "rejected", code: "shell_jobs_busy" };
-    const running = this.spawn(parsed.data.command, cwd);
+    // A background command starts from the session, but what it changes does not carry over.
+    const running = this.spawn(session ? sessionCommand(parsed.data.command, session, false) : parsed.data.command, cwd, home);
     const job = this.adopt(running, invocation, parsed.data.command, cwd, 0);
     await Promise.race([running.exit, delay(JOB_START_WAIT_MS), aborted(signal)]);
     if (running.result?.failedToStart) {
@@ -189,7 +199,7 @@ export class LocalShellDriver implements DeviceDriver {
     return { status: "succeeded", output: view(job, input.offset === undefined ? readNew(job, limit) : readRange(job, input.offset, limit)) };
   }
 
-  private spawn(command: string, cwd: string): ShellProcess {
+  private spawn(command: string, cwd: string, workspace: string): ShellProcess {
     const shell = process.platform === "win32" ? "powershell.exe" : "/bin/sh";
     const args =
       process.platform === "win32"
@@ -199,6 +209,7 @@ export class LocalShellDriver implements DeviceDriver {
       this.clock,
       spawn(shell, args, {
         cwd,
+        env: { ...process.env, WORKSPACE: workspace },
         windowsHide: true,
         detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],
@@ -230,6 +241,13 @@ export class LocalShellDriver implements DeviceDriver {
 
   private runningJobs(): number {
     return [...this.jobs.values()].filter((job) => job.process.running).length;
+  }
+
+  /** Where one conversation's shell keeps its working directory and exported variables between commands. */
+  private async session(invocation: DeviceInvocation): Promise<ShellSession> {
+    const directory = join(resolve(this.workspaceRoot), ".yesimbot-shell", contentHash(scopeOf(invocation)));
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    return { env: join(directory, "env"), cwd: join(directory, "cwd") };
   }
 
   private async workingDirectory(cwd: string | undefined, invocation: DeviceInvocation): Promise<string> {
@@ -355,6 +373,39 @@ class ShellProcess {
     }
     await this.kill(reason);
   }
+}
+
+type ShellSession = { env: string; cwd: string };
+
+/**
+ * The command inside the conversation's session: the variables it exported before are back, and (`keep`) on exit,
+ * however it exits, its exported variables and its directory are saved for the next command. The same `sh` writes and
+ * reads the variables, so `export -p` reads back as it was written.
+ */
+function sessionCommand(command: string, session: ShellSession, keep: boolean): string {
+  const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+  return [
+    `__yesimbot_env=${quoted(session.env)}; __yesimbot_cwd=${quoted(session.cwd)}`,
+    // The saved variables include the last PWD; the shell's own directory is the one it started in.
+    `[ -f "$__yesimbot_env" ] && . "$__yesimbot_env" 2>/dev/null; cd -P . 2>/dev/null`,
+    ...(keep ? [`trap 'export -p > "$__yesimbot_env" 2>/dev/null; pwd > "$__yesimbot_cwd" 2>/dev/null' EXIT`] : []),
+    command,
+  ].join("\n");
+}
+
+/** The directory a session's last command ended in, while it still exists. */
+async function savedDirectory(file: string): Promise<string | undefined> {
+  const saved = await readFile(file, "utf8").then(
+    (text) => text.trim(),
+    () => "",
+  );
+  if (!saved || !isAbsolute(saved)) return undefined;
+  return (await stat(saved).then(
+    (entry) => entry.isDirectory(),
+    () => false,
+  ))
+    ? saved
+    : undefined;
 }
 
 function scopeOf(invocation: DeviceInvocation): string {

@@ -109,6 +109,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
       name: "computer_exec",
       description:
         "在当前工作区明确绑定的用户电脑上执行命令。文件工作区也在这台电脑上；执行后检查返回的 cwd、退出码和输出。" +
+        "电脑客户端支持时，命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE 是会话的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
         "timeoutMs 是前台最多等待的时间（默认 60000，最多 300000）。电脑客户端支持后台命令时，到时还没结束的命令转到后台继续运行并返回 jobId，之后用 computer_job 查看输出、等它结束或停止它；" +
         "预计要跑很久的命令（安装依赖、构建、完整测试、部署、下载大文件）直接设 background: true 在后台启动。" +
         "较旧的客户端不支持后台命令（background 和 computer_job 返回 client_update_required），到时命令会被终止：这时下载、安装这类长命令要自己限时（curl --max-time、pip --timeout）或拆成几段。" +
@@ -117,7 +118,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
       inputSchema: z.strictObject({
         description: COMMAND_DESCRIPTION,
         command: z.string().min(1).max(65536),
-        cwd: z.string().optional().describe("用户电脑上的绝对路径；留空使用客户端配置的工作目录"),
+        cwd: z.string().optional().describe("用户电脑上的绝对路径；留空接着上一条命令结束时的目录（客户端不支持时用工作目录）"),
         timeoutMs: z.number().int().min(1000).max(300_000).optional(),
         background: z.boolean().optional().describe("true：在后台启动，立即返回 jobId 和最初的输出"),
       }),
@@ -136,7 +137,9 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
         const background = input.background === true;
         if (background && !jobs) return SHELL_JOBS_UNSUPPORTED;
         const timeoutMs = Math.min(300_000, input.timeoutMs ?? 60_000);
-        const command = { command: input.command, ...(input.cwd !== undefined ? { cwd: input.cwd } : {}) };
+        // Older clients refuse unknown fields: `session` goes only to clients announcing `shell-session`.
+        const session = await deviceFeature(devices, deviceId, "shell-session");
+        const command = { command: input.command, ...(input.cwd !== undefined ? { cwd: input.cwd } : {}), ...(session ? { session: true } : {}) };
         const result = await devices.invoke(
           deviceId,
           {

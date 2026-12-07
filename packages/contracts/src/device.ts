@@ -69,6 +69,8 @@ export const DEVICE_FEATURES = [
   "browser-drag",
   // Browser `open`, `close`, `wait`, dialog answers, pixel clicks and waits in `sequence`, inspect `find` and `images`.
   "browser-flow",
+  // Shell commands carry on from the conversation's last one: its directory and exported variables; `$WORKSPACE`.
+  "shell-session",
 ] as const;
 
 export type DeviceFeature = (typeof DEVICE_FEATURES)[number];
