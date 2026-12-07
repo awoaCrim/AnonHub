@@ -127,6 +127,7 @@ it("keeps the account holder's groups and what was said in each", async () => {
     { action: "create", title: "", members: [] },
     { action: "create", title: "运维群" },
     { action: "update", id: "x", title: "y" },
+    { action: "create", title: "运维群", members: [], foldLong: "no" },
     { action: "say", text: "hi" },
   ])
     expect(await h.post(body, GROUPS)).toMatchObject({ status: 400, body: { message: "invalid_group_request" } });
@@ -134,6 +135,11 @@ it("keeps the account holder's groups and what was said in each", async () => {
   expect(made.ok).toBe(true);
   const [group] = ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { groups: { id: string; title: string; members: string[] }[] }).groups;
   expect(group).toMatchObject({ id: made.id, title: "运维群", members: ["主 Bot", "运维", "巡检"], createdAt: 1000 });
+  // Long messages fold unless the group turns it off.
+  expect(group).not.toHaveProperty("foldLong");
+  expect((await h.post({ action: "update", id: made.id, foldLong: false }, GROUPS)).body).toEqual({ ok: true });
+  const groupsNow = async () => ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { groups: { foldLong?: boolean; title: string }[] }).groups;
+  expect((await groupsNow())[0]).toMatchObject({ foldLong: false, title: "运维群" });
   const changes = "执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- writeFile path=nodes.json → 完成";
   const say = (id: string, from: "owner" | "agent", text: string) => h.tasks.groupLog.append(id, { agent: "运维", from, text, taskId: "t1" });
   await say(group!.id, "owner", "切到新节点");

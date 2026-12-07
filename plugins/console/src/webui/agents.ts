@@ -26,6 +26,12 @@ const LIMITS = { name: 40, duty: 500, text: 4000, instructions: AGENTS_FILE_MAX,
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
 const ALWAYS = ["read", "read_tool_output"];
 
+/** A member's run in a group answers until it speaks there or gets to work in this run. */
+export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt" | "workedAt">): boolean {
+  const since = (at: number | undefined) => at !== undefined && row.startedAt !== undefined && at >= row.startedAt;
+  return row.status === "queued" || (row.status === "running" && !since(row.saidAt) && !since(row.workedAt));
+}
+
 /** Tools a 子 bot can be given: everything declared except talking in a conversation and managing tasks. */
 function toolChoices(): string[] {
   const names = builtinToolDeclarations().flatMap((item) =>
@@ -39,12 +45,6 @@ const text = (value: unknown, max: number) => typeof value === "string" && value
 const CLIENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** One line of a group's log as the chat shows it. */
-/** A member's run in a group answers until it speaks there or gets to work in this run. */
-export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt" | "workedAt">): boolean {
-  const since = (at: number | undefined) => at !== undefined && row.startedAt !== undefined && at >= row.startedAt;
-  return row.status === "queued" || (row.status === "running" && !since(row.saidAt) && !since(row.workedAt));
-}
-
 function chatMessage(message: GroupMessage, index: number): ChatMessage {
   const bot = message.from === "agent";
   return {
@@ -255,12 +255,12 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       body = {};
     }
     if (!authorizeOwner(http, auth, true)) return;
-    const { action, id, title, members, ...rest } = body ?? {};
-    const fields = groupFields(title, members);
+    const { action, id, title, members, foldLong, ...rest } = body ?? {};
+    const fields = groupFields(title, members, foldLong);
     let result: BotGroup | boolean | undefined;
     if (!Object.keys(rest).length && fields) {
       if (action === "create" && id === undefined && fields.title && fields.members)
-        result = await groups.create({ title: fields.title, members: fields.members });
+        result = await groups.create({ title: fields.title, members: fields.members, ...(fields.foldLong === undefined ? {} : { foldLong: fields.foldLong }) });
       else if (action === "update" && typeof id === "string") result = await groups.update(id, fields);
       else if (action === "remove" && typeof id === "string") result = await groups.remove(id);
     }

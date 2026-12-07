@@ -7,7 +7,7 @@ import type { BotGroup } from "./shared/agents.js";
 
 export const GROUP_LIMITS = { title: 40, groups: 50, members: 20 };
 
-export type BotGroupFields = Partial<Pick<BotGroup, "title" | "members">>;
+export type BotGroupFields = Partial<Pick<BotGroup, "title" | "members" | "foldLong">>;
 
 /**
  * The instance's groups of bots, in the console's own data: small, read and rewritten whole. The account holder changes
@@ -32,9 +32,15 @@ export class BotGroups {
     return rows.filter((row) => !!row && typeof row.id === "string" && typeof row.title === "string" && Array.isArray(row.members));
   }
   /** Makes a group; nothing when there are too many. */
-  async create(fields: Required<BotGroupFields>): Promise<BotGroup | undefined> {
+  async create(fields: Required<Pick<BotGroupFields, "title" | "members">> & Pick<BotGroupFields, "foldLong">): Promise<BotGroup | undefined> {
     const main = await this.main();
-    const group: BotGroup = { id: newId(), title: fields.title, members: fields.members.filter((name) => name !== main), createdAt: this.clock.now() };
+    const group: BotGroup = {
+      id: newId(),
+      title: fields.title,
+      members: fields.members.filter((name) => name !== main),
+      createdAt: this.clock.now(),
+      ...(fields.foldLong === undefined ? {} : { foldLong: fields.foldLong }),
+    };
     return this.write((rows) => (rows.length < GROUP_LIMITS.groups ? { rows: [...rows, group], result: withMain(group, main) } : undefined));
   }
   /** Changes the named fields; nothing when the group is gone. */
@@ -68,12 +74,14 @@ export class BotGroups {
 
 const withMain = (group: BotGroup, main: string): BotGroup => ({ ...group, members: [main, ...group.members.filter((name) => name !== main)] });
 
-/** A group's title and members when they are of their kind; `undefined` when one is not. */
-export function groupFields(title: unknown, members: unknown): BotGroupFields | undefined {
+/** A group's title, members and folding when they are of their kind; `undefined` when one is not. */
+export function groupFields(title: unknown, members: unknown, foldLong?: unknown): BotGroupFields | undefined {
   const name = (value: unknown) => typeof value === "string" && !!value.trim() && value.length <= GROUP_LIMITS.title;
   if (title !== undefined && !name(title)) return undefined;
   if (members !== undefined && (!Array.isArray(members) || members.length > GROUP_LIMITS.members || !members.every(name))) return undefined;
+  if (foldLong !== undefined && typeof foldLong !== "boolean") return undefined;
   return {
+    ...(foldLong === undefined ? {} : { foldLong }),
     ...(title === undefined ? {} : { title: (title as string).trim() }),
     ...(members === undefined ? {} : { members: [...new Set(members as string[])] }),
   };

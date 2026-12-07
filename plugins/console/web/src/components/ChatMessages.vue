@@ -34,8 +34,14 @@
             <strong class="sender">{{ row.message.sender }}</strong>
           </template>
           <div v-if="row.message.text" class="bubble">
-            <ChatMarkdown v-if="row.message.role === 'bot'" :text="row.message.text" />
-            <p v-else class="text">{{ row.message.text }}</p>
+            <FoldText v-if="fold">
+              <ChatMarkdown v-if="row.message.role === 'bot'" :text="row.message.text" />
+              <p v-else class="text">{{ row.message.text }}</p>
+            </FoldText>
+            <template v-else>
+              <ChatMarkdown v-if="row.message.role === 'bot'" :text="row.message.text" />
+              <p v-else class="text">{{ row.message.text }}</p>
+            </template>
           </div>
           <ChatAttachments
             v-if="row.attachments.length"
@@ -105,13 +111,23 @@ import { formatTime } from "../lib/format";
 import type { createWebChat } from "../state/web-chat";
 import ChatAttachments from "./ChatAttachments.vue";
 import ChatMarkdown from "./ChatMarkdown.vue";
+import FoldText from "./FoldText.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 
-/** What was said in a conversation, the private chat or a group of bots (`bots`: its members by name). It stands in a `.web-chat`. */
-const props = defineProps<{ chat: ReturnType<typeof createWebChat>; empty: string; botName?: string; bots?: Record<string, BotView | undefined> }>();
+/**
+ * What was said in a conversation, the private chat or a group of bots (`bots`: its members by name). It stands in a
+ * `.web-chat`. `fold`: long messages show their start until opened.
+ */
+const props = defineProps<{
+  chat: ReturnType<typeof createWebChat>;
+  empty: string;
+  botName?: string;
+  bots?: Record<string, BotView | undefined>;
+  fold?: boolean;
+}>();
 const emit = defineEmits<{ open: [attachment: ChatAttachment]; "edit-bot": [name: string] }>();
 const { state, messages, typing, activity, turnFailure } = props.chat;
 

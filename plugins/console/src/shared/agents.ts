@@ -53,12 +53,14 @@ export interface BotGroup {
   /** Names of its bots, the main one first; one that was removed since is still named here. */
   members: string[];
   createdAt: number;
+  /** Long messages show their start until opened; on unless turned off. */
+  foldLong?: boolean;
 }
 
 /** `POST /yesimbot/api/v1/agents/groups`. */
 export type BotGroupRequest =
-  | { action: "create"; title: string; members: string[] }
-  | { action: "update"; id: string; title?: string; members?: string[] }
+  | { action: "create"; title: string; members: string[]; foldLong?: boolean }
+  | { action: "update"; id: string; title?: string; members?: string[]; foldLong?: boolean }
   | { action: "remove"; id: string };
 
 /** The `groups` topic, by group ID: `said` changes with each message there, `replying` are the members answering now. */

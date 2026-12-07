@@ -26,6 +26,7 @@
             <ToggleGroupItem v-for="name in choices" :key="name" :value="name" class="px-3">{{ name }}</ToggleGroupItem>
           </ToggleGroup>
         </div>
+        <label class="flex items-center justify-between gap-4 text-sm font-medium">折叠长消息<Switch v-model="foldLong" /></label>
         <DialogFooter>
           <Button type="submit" :disabled="busy || !title.trim()">{{ group ? "保存" : "创建" }}</Button>
         </DialogFooter>
@@ -45,6 +46,7 @@ import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
+import { Switch } from "./ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /** A group's name and which bots are in it; without `group` it makes a new one. */
@@ -52,6 +54,7 @@ const props = defineProps<{ open: boolean; group?: BotGroup; bots: BotView[]; ma
 const emit = defineEmits<{ close: []; created: [id: string]; removed: [] }>();
 const title = ref(""),
   members = ref<string[]>([]),
+  foldLong = ref(true),
   busy = ref(false),
   error = ref("");
 /** The main bot is in every group. A member whose bot was removed stays listed, so it can be taken out. */
@@ -62,6 +65,7 @@ watch(
     if (!open) return;
     title.value = props.group?.title ?? "";
     members.value = (props.group?.members ?? []).filter((name) => name !== props.main);
+    foldLong.value = props.group?.foldLong !== false;
     error.value = "";
   },
   { immediate: true },
@@ -82,7 +86,7 @@ async function send(request: BotGroupRequest): Promise<{ id?: string } | undefin
 }
 
 async function save() {
-  const fields = { title: title.value.trim(), members: members.value };
+  const fields = { title: title.value.trim(), members: members.value, foldLong: foldLong.value };
   const result = await send(props.group ? { action: "update", id: props.group.id, ...fields } : { action: "create", ...fields });
   if (!result) return;
   toast(props.group ? "已保存" : "已创建");

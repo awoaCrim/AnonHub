@@ -1,6 +1,14 @@
 <template>
   <ChatPane :aria-label="group.title">
-    <ChatMessages ref="list" :chat="chat" empty="暂无消息" :bots="bots" @open="viewing = $event" @edit-bot="emit('edit-bot', $event)" />
+    <ChatMessages
+      ref="list"
+      :chat="chat"
+      empty="暂无消息"
+      :bots="bots"
+      :fold="group.foldLong !== false"
+      @open="viewing = $event"
+      @edit-bot="emit('edit-bot', $event)"
+    />
     <ChatComposer
       ref="composer"
       v-model="draft"
