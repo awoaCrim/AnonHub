@@ -182,6 +182,8 @@ export interface GroupMessage {
   /** The member that spoke; with the account holder's word, the one it was said to in its task's window, else empty. */
   readonly agent: string;
   readonly from: "owner" | "agent";
+  /** Said privately to this member: only it, the main bot and the account holder see it. */
+  readonly to?: string;
   readonly text: string;
   /** What the runtime listed beside the bot's own words (what the task changed, its last calls); read from the logged text. */
   readonly lists?: readonly ResultList[];
@@ -222,7 +224,7 @@ export class GroupLog {
    */
   async append(
     group: string,
-    entry: Pick<GroupMessage, "agent" | "from" | "text" | "attachments" | "choices" | "taskId" | "status"> & { id?: string; at?: number },
+    entry: Pick<GroupMessage, "agent" | "from" | "to" | "text" | "attachments" | "choices" | "taskId" | "status"> & { id?: string; at?: number },
   ): Promise<GroupMessage> {
     await mkdir(this.directory, { recursive: true });
     const { text, lists = [] } = entry.from === "agent" ? splitLists(entry.text) : { text: entry.text };

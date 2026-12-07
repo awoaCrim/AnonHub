@@ -36,6 +36,8 @@ export interface ChatMessage {
   reaction?: string;
   /** In a group: the member that spoke. */
   sender?: string;
+  /** In a group: the member it was said to privately. */
+  to?: string;
   /** In a group: how the member's work ended, when not well. */
   outcome?: string;
   /** In a group: what the runtime listed beside a report (its changes, its last calls), each shown as a file. */

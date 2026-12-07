@@ -52,7 +52,7 @@ import {
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
-import { askedLine, groupBrief, groupLine, LAST_RELAY, MAIN_BOT_NAME, mentioned, unheard, type TaskGroups } from "./groups.js";
+import { askedLine, groupBrief, groupLine, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { MAX_RUNNING_TASKS, MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, SCHEDULE_TASK_MINUTES, TASK_MINUTES } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { workerInputTokenLimit, workerRequestBudget, type WorkerModelLimit } from "./request-budget.js";
@@ -405,6 +405,7 @@ export class Tasks {
       after?: readonly string[];
       group?: string;
       heard?: number;
+      privateTo?: string;
       title?: string;
       /** What the worker reads before its instruction, beside `context`. */
       background?: AgentMessage;
@@ -437,6 +438,7 @@ export class Tasks {
       ...(options.agent ? { agent: options.agent } : {}),
       ...(options.group ? { group: options.group } : {}),
       ...(options.heard === undefined ? {} : { heard: options.heard }),
+      ...(options.privateTo ? { privateTo: options.privateTo } : {}),
       ...(options.title ? { title: options.title } : {}),
       ...(source ? { source } : {}),
       ...(modelRef ? { modelRef } : {}),
@@ -836,6 +838,16 @@ export class Tasks {
     const word = await this.groupLog.append(group, { ...said, agent: await this.mainName(), from: "agent" });
     await this.relay(group, word, handed);
   }
+  /** The main bot says something in a group to one member alone, which wakes it; nothing when the group is gone. */
+  async whisper(group: string, to: string, said: Pick<GroupMessage, "id" | "text">): Promise<boolean> {
+    if (!(await this.groups?.get(group))) return false;
+    const main = await this.mainName();
+    if (to === main || !(await this.members(group)).includes(to)) throw taskError(TASK_ERRORS.task_agent_unknown);
+    const word = await this.groupLog.append(group, { ...said, agent: main, from: "agent", to });
+    await this.spread(group, word, [to]);
+    this.changed();
+    return true;
+  }
   /** The main bot's name, which it also has in the groups. */
   async mainName(): Promise<string> {
     const main = this.characters?.main;
@@ -893,6 +905,9 @@ export class Tasks {
           (row.kind !== "schedule" || (asked && pendingSchedule(row))),
       );
       const missed = unheard(await this.groupLog.read(group, GROUP_READ_MESSAGES), name, word, session?.heard);
+      // A private word is answered privately, until a word for everyone comes.
+      const privateTo = word.to === name ? word.agent : undefined;
+      if (privateTo) note = `${privateNote(privateTo)}${note}`;
       if (!session || session.continuedBy || session.pauseReason === "context_budget") {
         const background = missed.length ? createUserMessage(`（背景，不是新的要求）群里之前的消息：\n${missed.join("\n")}`) : undefined;
         const instruction = `${word.from === "owner" ? word.text : groupLine(word)}${note}`;
@@ -900,6 +915,7 @@ export class Tasks {
           agent: name,
           group,
           heard: word.at,
+          ...(privateTo ? { privateTo } : {}),
           title: askedLine(word.text, name),
           background,
         });
@@ -907,6 +923,8 @@ export class Tasks {
       }
       await this.store.update(session.id, (row) => {
         row.heard = word.at;
+        if (privateTo) row.privateTo = privateTo;
+        else delete row.privateTo;
       });
       const heard = `\n${[...missed, groupLine(word)].join("\n")}${note}`;
       if (asked && session.status === "waiting" && session.handoff?.state === "pending")
@@ -918,6 +936,7 @@ export class Tasks {
   }
   /** Wakes the members a bot named in what it said, until the group's round is used up. */
   private async relay(group: string, word: GroupMessage, handed = false): Promise<void> {
+    if (word.to) return this.spread(group, word, [word.to]);
     const members = (await this.members(group)).filter((name) => name !== word.agent);
     const limit = this.host.groupRelays ?? GROUP_RELAYS;
     const used = this.relays.get(group) ?? 0;
@@ -932,6 +951,7 @@ export class Tasks {
       return await this.groupLog.append(record.group, {
         agent: record.agent,
         from: "agent",
+        ...(record.privateTo ? { to: record.privateTo } : {}),
         text,
         taskId: record.id,
         status: record.status,
@@ -1393,7 +1413,8 @@ export class Tasks {
         }),
         execute: async (input) => {
           if (!group || !record.agent) throw taskError(TASK_ERRORS.task_not_found);
-          await this.groupLog.append(group, { agent: record.agent, from: "agent", text: input.text.trim(), taskId: id });
+          const to = (await this.store.get(id))?.privateTo;
+          await this.groupLog.append(group, { agent: record.agent, from: "agent", ...(to ? { to } : {}), text: input.text.trim(), taskId: id });
           await this.store.update(id, (row) => {
             row.saidAt = this.clock.now();
           });

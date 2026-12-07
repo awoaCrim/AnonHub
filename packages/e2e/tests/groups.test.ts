@@ -145,6 +145,25 @@ it("has the main bot in a group as it is in the private chat, live, handing work
     await waitUntil(async () => (await messages()).at(-1)?.[1] === "都在呢", 20_000, debug);
     expect(model.requests.every(main)).toBe(true);
 
+    // It says something to one member privately; the answer comes back to it alone, and the page shows both as private.
+    const whispers = async () =>
+      (await owner.call<{ messages: (WebChatMessage & { sender?: string; to?: string })[] }>(`agents/groups/messages?id=${id}`)).messages
+        .filter((message) => message.to)
+        .map((message) => [message.sender, message.to, message.text]);
+    const answered = (next: ModelRequest) => JSON.stringify(next.messages).includes("（私聊你）密码在保险柜");
+    model.script = (next) => {
+      if (!main(next)) return report("密码在保险柜");
+      if (answered(next) || called(next, "group_whisper")) return finish;
+      return { toolCalls: [{ name: "group_whisper", input: { to: "@运维", text: "备份密码放哪了？" } }] };
+    };
+    await speak("@凛 私下问问运维备份密码");
+    await waitUntil(async () => (await whispers()).length === 2, 30_000, debug);
+    expect(await whispers()).toEqual([
+      ["凛", "运维", "备份密码放哪了？"],
+      ["运维", "凛", "密码在保险柜"],
+    ]);
+    await waitUntil(async () => model.requests.some((next) => main(next) && answered(next)), 20_000, debug);
+
     // From the private chat it hands work to the group, and what came of it is told there.
     const inGroup = (next: ModelRequest) => names(next).includes("group_report");
     model.script = (next) => {

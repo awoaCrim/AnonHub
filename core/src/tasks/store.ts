@@ -43,6 +43,8 @@ export interface TaskRecord {
   title?: string;
   /** In a group, the newest word it was given, in one line: the title once it does something for it. */
   asked?: string;
+  /** Who its latest word in a group came privately from: what it says there goes to that one alone. */
+  privateTo?: string;
   /** The first delegation, unchanged by what follows. */
   instruction: string;
   /** What it was told after the delegation, oldest first: supplements, later work, a handoff's resolution. */

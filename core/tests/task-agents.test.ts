@@ -446,10 +446,12 @@ async function chat(answer: (name: string, messages: string, turn: number) => Re
   });
   await manager.start();
   for (const name of ["运维", "巡检", "写作"]) await manager.saveAgent(name, { duty: `${name}的事`, tools: ["computer_exec"] });
-  manager.useGroups(groupsOf({ g1: ["运维", "巡检", "写作"] }));
-  const said = async () => (await manager.groupLog.read("g1", 50)).map((message) => `${message.agent || "主人"}：${message.text}`);
+  const groups = groupsOf({ g1: ["主 Bot", "运维", "巡检", "写作"] });
+  manager.useGroups(groups);
+  const said = async () =>
+    (await manager.groupLog.read("g1", 50)).map((message) => `${message.agent || "主人"}${message.to ? `→${message.to}` : ""}：${message.text}`);
   const quiet = () => vi.waitFor(async () => expect((await manager.store.list()).every((row) => row.status === "succeeded")).toBe(true));
-  return { manager, runs, said, quiet, diagnostic };
+  return { manager, runs, said, quiet, diagnostic, groups };
 }
 
 it("wakes those a word names, and lets one with nothing to say keep silent", async () => {
@@ -470,6 +472,32 @@ it("wakes those a word names, and lets one with nothing to say keep silent", asy
     // It reads what the others said meanwhile.
     expect(runs[3]!.messages).toContain("运维：运维在");
     await quiet();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("lets the main bot say something to one member privately, which only that member hears and answers privately", async () => {
+  const { manager, runs, said, quiet, groups } = await chat((name) => ({ result: name === "运维" ? "@巡检 密码在保险柜" : `${name}在`, notify: true }));
+  try {
+    await manager.whisper("g1", "运维", { id: "w1", text: "备份密码放哪了？" });
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+    await quiet();
+    expect(runs[0]!.messages).toContain("私下发给你的");
+    // Its answer goes to the main bot alone and wakes it; the member it names is not woken.
+    await vi.waitFor(async () => expect(await said()).toEqual(["主 Bot→运维：备份密码放哪了？", "运维→主 Bot：@巡检 密码在保险柜"]));
+    expect(groups.tell.mock.calls.map(([, word]) => [word.message.text, word.message.to, word.wake])).toEqual([["@巡检 密码在保险柜", "主 Bot", true]]);
+    // The others never read it.
+    await manager.say("g1", "@巡检 在吗", "group:1");
+    await vi.waitFor(() => expect(runs).toHaveLength(2));
+    expect(runs[1]!.name).toBe("巡检");
+    expect(runs[1]!.messages).not.toContain("密码");
+    await quiet();
+    // A word for everyone is answered for everyone again.
+    await manager.say("g1", "@运维 现在呢", "group:2");
+    await vi.waitFor(async () => expect(await said()).toContain("运维：@巡检 密码在保险柜"));
+    await quiet();
+    await expect(manager.whisper("g1", "没有的", { id: "w2", text: "x" })).rejects.toMatchObject({ code: "task_agent_unknown" });
   } finally {
     await manager.stop();
   }

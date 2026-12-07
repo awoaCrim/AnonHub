@@ -55,6 +55,7 @@ function chatMessage(message: GroupMessage, index: number): ChatMessage {
     text: !bot && message.agent ? `@${message.agent} ${message.text}` : message.text,
     at: message.at,
     ...(bot ? { sender: message.agent } : {}),
+    ...(bot && message.to ? { to: message.to } : {}),
     ...(bot && message.status && message.status !== "succeeded" ? { outcome: message.status } : {}),
     ...(message.lists ? { lists: message.lists } : {}),
     ...(message.attachments ? { attachments: [...message.attachments] } : {}),

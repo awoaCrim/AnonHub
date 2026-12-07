@@ -31,7 +31,9 @@
             >
               <SubBotAvatar :name="row.message.sender" :avatar="bots?.[row.message.sender]?.avatar" style="--avatar-size: 32px" />
             </button>
-            <strong class="sender">{{ row.message.sender }}</strong>
+            <strong class="sender"
+              >{{ row.message.sender }}<template v-if="row.message.to"> 私聊 {{ row.message.to }}</template></strong
+            >
           </template>
           <div v-if="row.message.text" class="bubble">
             <FoldText v-if="fold">
@@ -161,7 +163,7 @@ const rows = computed(() => {
     const previous = list[index - 1],
       next = list[index + 1];
     const joined = (a?: ChatMessage, b?: ChatMessage) =>
-      !!a && !!b && a.role === b.role && a.sender === b.sender && b.at - a.at < GROUP_GAP && dayKey(a.at) === dayKey(b.at);
+      !!a && !!b && a.role === b.role && a.sender === b.sender && a.to === b.to && b.at - a.at < GROUP_GAP && dayKey(a.at) === dayKey(b.at);
     return {
       message,
       attachments: [...(message.attachments ?? []), ...(message.lists ?? []).map(listFile)],

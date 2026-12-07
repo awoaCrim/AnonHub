@@ -76,6 +76,21 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
       return { ok: true, group: title };
     },
   });
+  /** In a group: a word for one member alone. */
+  const whisper = (id: string): AgentTool<{ to: string; text: string }> => ({
+    name: "group_whisper",
+    capability,
+    description:
+      "在群里私下对一个成员说话：只有它会收到并被叫醒，别的 bot 看不到；它的回复也只发给你。用于不该让其他成员看到、或会干扰它们的话。to 写成员的名字。",
+    inputSchema: z.strictObject({ to: z.string().min(1).max(40), text: z.string().min(1).max(4000) }),
+    execute: async ({ to, text }) => {
+      const name = to.trim().replace(/^@/, "");
+      const members = (await groups().list()).find((row) => row.id === id)?.members ?? [];
+      if (!members.includes(name)) return { error: "group_member_unknown", members };
+      await runtime().tasks.whisper(id, name, { id: newId(), text });
+      return { ok: true };
+    },
+  });
   /** In a group: what came of it goes back to the private chat. */
   const report = (id: string): AgentTool<{ result: string }> => ({
     name: "group_report",
@@ -115,7 +130,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
         const group = await groupOf(conversation);
         if (!group) return { name: "web-groups", tools: [assign(context)] };
         const prompt = await brief(group);
-        return { name: "web-group", tools: [report(group.id)], appendSystemPrompt: () => prompt };
+        return { name: "web-group", tools: [report(group.id), whisper(group.id)], appendSystemPrompt: () => prompt };
       },
     });
     scope.on("dispose", () => {
@@ -165,7 +180,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
     else if (message.from === "agent" && message.agent === (await runtime().tasks.mainName())) {
       const said = `（你在单聊里替主人交到这个群的事，由你带着做完，有结论时用 group_report 告诉单聊）\n${message.text}${note}`;
       await hear(conversation, message, wake, said, "单聊里的你");
-    } else await hear(conversation, message, wake, message.text + note);
+    } else await hear(conversation, message, wake, `${message.to ? "（私聊你）" : ""}${message.text}${note}`);
   };
   return {
     /** The account holder is about to speak in a group. */
