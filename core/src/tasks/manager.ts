@@ -229,8 +229,8 @@ export interface TaskHost {
   modelChoices?(origin?: TaskOrigin): readonly string[];
   /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
   origin?(channel: string): Promise<TaskOrigin | undefined>;
-  /** How often bots may wake each other in a group after one word of the account holder. */
-  groupRelays?: number;
+  /** How often bots may wake each other in a group after one word of the account holder; `null`: as often as they like. */
+  groupRelays?: number | null;
   /** Read-only validation before an update/continuation can mutate its record. */
   validateModel?(record: Pick<TaskRecord, "channel" | "modelRef">, origin?: TaskOrigin): Promise<void> | void;
   prepare(record: TaskRecord, signal: AbortSignal): Promise<WorkerSetup>;
@@ -996,7 +996,7 @@ export class Tasks {
   private async relay(group: string, word: GroupMessage, handed = false): Promise<void> {
     if (word.to) return this.spread(group, word, [word.to]);
     const members = (await this.members(group)).filter((name) => name !== word.agent);
-    const limit = this.host.groupRelays ?? GROUP_RELAYS;
+    const limit = this.host.groupRelays === undefined ? GROUP_RELAYS : (this.host.groupRelays ?? Number.POSITIVE_INFINITY);
     const used = this.relays.get(group) ?? 0;
     const to = mentioned(word.text, members).slice(0, Math.max(0, limit - used));
     this.relays.set(group, used + to.length);

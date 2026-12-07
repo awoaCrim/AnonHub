@@ -432,7 +432,7 @@ it("answers the account holder's word in the group it was said in, and wakes no 
 });
 
 /** A group whose members answer by name, whatever order they run in. */
-async function chat(answer: (name: string, messages: string, turn: number) => Record<string, unknown>, groupRelays?: number) {
+async function chat(answer: (name: string, messages: string, turn: number) => Record<string, unknown>, groupRelays?: number | null) {
   const path = await mkdtemp(join(tmpdir(), "yib-task-group-"));
   dirs.push(path);
   const runs: { name: string; system: string; messages: string }[] = [];
@@ -722,6 +722,21 @@ it("ends a round of members waking each other at the limit, until the account ho
     await manager.say("g1", "@运维 再来", "group:2");
     await vi.waitFor(() => expect(runs).toHaveLength(8));
     await quiet();
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("lets members wake each other as often as they like when the setting says 不限", async () => {
+  const { manager, runs, quiet } = await chat(
+    (name, _messages, turn) => (turn > 12 ? { result: "完了", notify: true } : { result: name === "运维" ? "@巡检 到你" : "@运维 到你", notify: true }),
+    null,
+  );
+  try {
+    await manager.say("g1", "@运维 开始", "group:1");
+    await vi.waitFor(() => expect(runs.length).toBeGreaterThanOrEqual(25), { timeout: 20_000 });
+    await quiet();
+    expect(runs.some((run) => run.messages.includes("接力已经用完"))).toBe(false);
   } finally {
     await manager.stop();
   }

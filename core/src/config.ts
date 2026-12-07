@@ -76,10 +76,7 @@ const moduleConfig = defineModuleConfig(
       .default(100)
       .meta({ title: "单轮最多调用工具的步数；用完后让模型简短告诉对方做到哪里、还差什么，再结束本轮", group: "模型输入与资源读取" }),
     groupRelays: z
-      .number()
-      .int()
-      .min(0)
-      .max(200)
+      .union([z.number().int().min(0).max(200), z.literal(null).meta({ title: "不限" })])
       .default(20)
       .meta({ title: "网页群聊里主人每次发话后，Bot 之间最多互相叫醒多少次；0 表示 Bot 之间不能互相叫醒", group: "模型输入与资源读取" }),
     resourceReadTimeout: z.number().min(1).default(30).meta({ title: "上传图片/文件下载及资源读取的超时时间（秒）", group: "模型输入与资源读取" }),
