@@ -15,7 +15,7 @@ const RECENT_CHANGES = 12;
 /** Workspace tools that write files. */
 const FILE_WRITES = new Set(["writeFile", "editFile"]);
 /** Input fields that say what a call did without carrying what was typed or sent. */
-const DETAIL_FIELDS = ["action", "tool", "ref", "url", "command", "path", "jobId", "id"] as const;
+const DETAIL_FIELDS = ["action", "tool", "host", "ref", "url", "command", "path", "jobId", "id"] as const;
 /** A secret given as a command option (`--password x`, `--token=x`), beyond what the report redaction catches. */
 const SECRET_OPTION = /(--?(?:password|passwd|pass|token|secret|api[-_]?key|auth)(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi;
 
@@ -190,6 +190,7 @@ function stable(value: unknown): string {
 
 function changes(tool: string, args: unknown): boolean {
   if (FILE_WRITES.has(tool)) return true;
+  if (tool === "remote_file") return (args as { action?: unknown } | undefined)?.action !== "read";
   if (tool !== "computer_exec" || !args || typeof args !== "object") return false;
   const command = (args as { command?: unknown }).command;
   return typeof command === "string" && !readOnlyCommand(command);

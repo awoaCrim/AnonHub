@@ -112,7 +112,12 @@ register("yesimbot-workspace", ["readFile", "listFiles"], "read", true);
 register("yesimbot-workspace", ["bash", "writeFile", "editFile", "git"], "content", true);
 // Static HTML rendering uses an isolated service, without device/filesystem access.
 register("yesimbot-workspace", ["render_html"], "content");
-register("yesimbot-workspace", ["computer_exec", "computer_job", "computer_use", "computer_browser", "computer_ui", "computer_switch"], "computer", true);
+register(
+  "yesimbot-workspace",
+  ["computer_exec", "computer_job", "remote_file", "computer_use", "computer_browser", "computer_ui", "computer_switch"],
+  "computer",
+  true,
+);
 register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read", true);
 register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service", true);
 register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");

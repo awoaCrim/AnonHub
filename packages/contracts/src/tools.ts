@@ -13,6 +13,14 @@ export function grantsTool(tools: readonly string[], name: string): boolean {
  * Device tools use their own platform application switch, separate from workspace files. `computer_switch`
  * changes which bound computer the whole bot uses; it is part of the same computer capability.
  */
-export const COMPUTER_TOOL_NAMES = ["computer_exec", "computer_job", "computer_browser", "computer_use", "computer_ui", "computer_switch"] as const;
+export const COMPUTER_TOOL_NAMES = [
+  "computer_exec",
+  "computer_job",
+  "remote_file",
+  "computer_browser",
+  "computer_use",
+  "computer_ui",
+  "computer_switch",
+] as const;
 
 export const isComputerTool = (name: string): boolean => (COMPUTER_TOOL_NAMES as readonly string[]).includes(name);

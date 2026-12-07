@@ -9,6 +9,7 @@ import { activityOrigin } from "./computer-call.js";
 import { createUiTool, remoteDesktop } from "./computer-desktop.js";
 import { createShellTools } from "./computer-shell.js";
 import { ScreenFrames, usesNormalizedCoordinates } from "./coordinates.js";
+import { createRemoteFileTool } from "./remote-files.js";
 import type { WorkspaceComputerConfig } from "./types.js";
 
 /** Visual desktop task deadline and the screen size the vision model plans against. */
@@ -61,6 +62,7 @@ export function createWorkspaceComputerTools(
   const desktopTool =
     [...(ui ? ["computer_ui"] : []), ...(config.desktopModel && models && granted("computer_use") ? ["computer_use"] : [])].join(" 或 ") || undefined;
   if (granted("computer_exec")) tools.push(...createShellTools(devices, scope, device, desktopTool, clock));
+  if (granted("remote_file")) tools.push(createRemoteFileTool(devices, scope, device, clock));
   if (ui) tools.push(createUiTool(devices, scope, device, imageProjection, frames, normalized, nativeImageInput, clock));
   if (granted("computer_browser")) tools.push(createBrowserTool(devices, scope, device, imageProjection, frames, normalized, nativeImageInput, clock));
   if (config.desktopModel && models && granted("computer_use")) {
@@ -84,7 +86,7 @@ export function createWorkspaceComputerTools(
     ...tool,
     execute: (input, execution) =>
       devices.activity.record(
-        tool.name as "computer_exec" | "computer_job" | "computer_use" | "computer_ui" | "computer_browser",
+        tool.name as "computer_exec" | "computer_job" | "remote_file" | "computer_use" | "computer_ui" | "computer_browser",
         input,
         device(),
         () => tool.execute(input, execution),

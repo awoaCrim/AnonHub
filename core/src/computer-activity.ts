@@ -3,6 +3,7 @@ import { newId, systemClock, type Clock } from "@yesimbot/foundation";
 const labels = {
   computer_exec: "命令行",
   computer_job: "后台命令",
+  remote_file: "远端文件",
   computer_use: "操作电脑",
   computer_ui: "桌面操作",
   computer_browser: "浏览器",
@@ -206,6 +207,8 @@ function summarize(tool: ComputerTool, input: unknown): string {
       typeof value.description === "string" && value.description.trim() ? value.description : typeof value.command === "string" ? value.command : "command",
       value,
     ).slice(0, 200);
+  if (tool === "remote_file")
+    return `${typeof value.action === "string" ? value.action : "file"} ${String(value.host ?? "")}:${String(value.path ?? "")}`.slice(0, 200);
   if (tool === "computer_job")
     return `${["read", "stop", "list"].includes(value.action as string) ? (value.action as string) : "job"}${typeof value.jobId === "string" ? ` ${value.jobId.slice(0, 8)}` : ""}`;
   if (Array.isArray(value.actions))
