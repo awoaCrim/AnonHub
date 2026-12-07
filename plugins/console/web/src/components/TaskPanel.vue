@@ -80,13 +80,13 @@
           /></Button>
         </template>
         <div v-if="selected" class="task-layout" :class="{ 'tab-open': tabOpen }">
+          <header class="task-head">
+            <DialogTitle class="task-title">{{ title(selected) }}</DialogTitle>
+            <p class="task-meta">
+              {{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
+            </p>
+          </header>
           <aside class="task-side">
-            <header class="task-head">
-              <DialogTitle class="task-title">{{ title(selected) }}</DialogTitle>
-              <p class="task-meta">
-                {{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
-              </p>
-            </header>
             <div ref="tabList" class="task-tabs" role="tablist" aria-orientation="vertical" aria-label="委派和每次工具调用" @keydown="moveTab">
               <button
                 type="button"
@@ -528,7 +528,7 @@ onBeforeUnmount(() => {
 @reference "../styles/app.css";
 
 /* UI-EXCEPTION task-window: one task's window, its tool calls as tabs left and the open one right, like 设置. */
-/* The title's row runs across: the pane starts where the list does, its buttons sit beside the title. */
+/* The title runs across the window, the buttons at its end; under it the list and the pane start on one line. */
 .task-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
@@ -537,18 +537,21 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 .task-side {
-  grid-row: 1 / -1;
-  display: grid;
-  grid-template-rows: subgrid;
+  grid-row: 2 / -1;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  padding: 24px 12px 12px;
+  padding: 0 12px 12px;
   background: var(--sidebar);
   border-right: 1px solid var(--group-line);
 }
 .task-head {
+  grid-column: 1 / -1;
   display: grid;
   gap: 4px;
-  padding: 0 12px 16px;
+  /* Clear of the window's buttons in the corner. */
+  padding: 24px 112px 16px 24px;
+  background: var(--sidebar);
 }
 .task-title {
   display: -webkit-box;
@@ -559,14 +562,13 @@ onBeforeUnmount(() => {
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
 }
 .task-meta {
   color: var(--text-3);
   font-size: 14px;
 }
 .task-tabs {
-  grid-row: 2 / -1;
   display: grid;
   align-content: start;
   gap: 4px;
@@ -679,27 +681,21 @@ onBeforeUnmount(() => {
   /* Phones: the list fills the window; a tab opens over it with 返回. */
   .task-layout {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
   }
   .task-side {
-    display: flex;
-    flex-direction: column;
     border-right: 0;
   }
   .task-pane {
-    grid-area: 1 / 1;
+    grid-area: 2 / 1;
   }
-  /* Clear of the window's close button. */
   .task-head {
-    padding-right: 44px;
-  }
-  .task-side {
-    grid-row: 1;
+    padding: 20px 96px 12px 24px;
   }
   .task-bar {
-    grid-area: 2 / 1;
+    grid-area: 3 / 1;
     padding: 12px 16px;
   }
+  .task-layout.tab-open .task-head,
   .task-layout.tab-open .task-side,
   .task-layout:not(.tab-open) .task-pane {
     display: none;
