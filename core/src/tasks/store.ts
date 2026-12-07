@@ -45,6 +45,8 @@ export interface TaskRecord {
   instruction: string;
   /** What it was told after the delegation, oldest first: supplements, later work, a handoff's resolution. */
   updates?: string[];
+  /** Where in `updates` the latest run's work starts; unset while the first delegation is the work. */
+  roundFrom?: number;
   /** How full its session was at the end of its latest run: the last request against the compaction threshold. */
   contextFill?: number;
   /**
@@ -267,4 +269,10 @@ export const finishedTask = (row: Pick<TaskRecord, "status" | "continuedBy">) =>
 /** An optional whole number within the bounds. */
 export function withinBudget(value: unknown, bounds: { readonly min: number; readonly max: number }): boolean {
   return value === undefined || (Number.isSafeInteger(value) && (value as number) >= bounds.min && (value as number) <= bounds.max);
+}
+
+/** What the latest run was asked to do, in full: the first delegation with what was added to it, or the later work since; each its own paragraph. */
+export function taskDelegation(row: Pick<TaskRecord, "instruction" | "updates" | "roundFrom">): string {
+  const updates = row.updates ?? [];
+  return (row.roundFrom === undefined ? [row.instruction, ...updates] : updates.slice(row.roundFrom)).join("\n\n");
 }

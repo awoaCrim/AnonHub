@@ -1,3 +1,5 @@
+import { taskDelegation } from "koishi-plugin-yesimbot/kernel";
+
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
 import type { BotGroup } from "../shared/agents.js";
@@ -40,7 +42,7 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
       .filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))))
       .map((task) => {
         const group = task.group ?? channels.get(task.channel);
-        return group ? { ...task, group } : task;
+        return { ...task, delegation: taskDelegation(task), ...(group ? { group } : {}) };
       });
   };
   /** How the keys of heartbeat runs start (`schedule:<id>:<occurrence>`, from the schedule plugin). */

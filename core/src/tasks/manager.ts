@@ -539,6 +539,7 @@ export class Tasks {
     const queued = await this.store.update(current.id, (row) => {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       if (delegation.modelRef) row.modelRef = delegation.modelRef;
+      row.roundFrom = row.updates?.length ?? 0;
       row.updates = [...(row.updates ?? []), `后续：${instruction}`];
       if (delegation.title) row.title = delegation.title;
       if (delegation.asked) row.asked = delegation.asked;
@@ -1827,7 +1828,7 @@ function agentTools(agent: TaskAgent): AgentPlugin {
  * latest in full). A long record is shown by its start and end only; this order keeps the result in view.
  */
 function taskDetail(row: TaskRecord) {
-  const { source: _source, id, status, result, progress, handoff, instruction, updates: _updates, followUp, ...rest } = row;
+  const { source: _source, id, status, result, progress, handoff, instruction, updates: _updates, roundFrom: _roundFrom, followUp, ...rest } = row;
   return { id, status, result, progress, handoff, ...rest, followUp, instruction, ...shownUpdates(row) };
 }
 

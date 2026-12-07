@@ -121,6 +121,7 @@ function deferred<T>() {
 interface BackgroundTask {
   id: string;
   instruction: string;
+  delegation: string;
   channel: string;
   session: string;
   status: "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
@@ -151,6 +152,7 @@ function backgroundTask(overrides: Partial<BackgroundTask> = {}): BackgroundTask
   return {
     id: "unknown-task",
     instruction: "创建心跳任务\n检查相关计划后再决定下一步。",
+    delegation: "创建心跳任务\n检查相关计划后再决定下一步。",
     channel: "web:owner",
     session: "today",
     status: "unknown",
@@ -353,6 +355,7 @@ it("shows task content, handoff, and results only in its detail dialog and prese
   const task = {
     id: "task-1",
     instruction: "整理资料\n完整任务正文",
+    delegation: "整理资料\n完整任务正文",
     status: "waiting",
     channel: "web:owner",
     session: "today",
@@ -383,7 +386,9 @@ it("shows task content, handoff, and results only in its detail dialog and prese
     c.state.openTask(task);
     const opened = await c.render();
     expect(opened.list).not.toContain("完整任务正文");
-    expect(opened.dialog).not.toMatch(/完整任务正文|完整执行结果/);
+    // With no step yet the window opens on what it was asked to do, in full; the result stays out of it.
+    expect(opened.dialog).toContain("完整任务正文");
+    expect(opened.dialog).not.toContain("完整执行结果");
     expect(opened.dialog).toContain("验证码");
     expect(opened.dialog).toContain("已处理，继续任务");
     expect(opened.dialog).toContain("取消任务");

@@ -11,6 +11,7 @@ import { Instructions } from "../src/agents/instructions.js";
 import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
+import { taskDelegation } from "../src/tasks/store.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -381,6 +382,9 @@ it("resumes a session that is already full from its last report instead of faili
     expect((await manager.store.get(task.id))?.status).toBe("succeeded");
     // The delegation stays as it was; later work is kept beside it.
     expect(await manager.store.get(task.id)).toMatchObject({ instruction: `第一件事${"甲".repeat(30000)}`, updates: [`后续：第二件事${"乙".repeat(12000)}`] });
+    // What the console shows as this run's delegation is the later work alone.
+    expect(taskDelegation((await manager.store.get(task.id))!)).toBe(`后续：第二件事${"乙".repeat(12000)}`);
+    expect(taskDelegation({ instruction: "第一件事", updates: ["用户补充：带上图"] })).toBe("第一件事\n\n用户补充：带上图");
     expect(requests).toHaveLength(2);
     expect(requests[1]).toContain("这个会话上一次提交的报告：\\n第一件事办完了。");
     expect(requests[1]).toContain("主对话的新要求：第二件事");

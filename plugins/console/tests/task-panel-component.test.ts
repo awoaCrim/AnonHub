@@ -80,3 +80,32 @@ it("ends a paused task that another task carries on, and keeps a user's waiting 
   expect(label(topic.data.items[2])).toBe("需要补充");
   scope.stop();
 });
+
+it("opens a task without steps on what it was asked to do, and keeps that tab one click away", async () => {
+  const topic = vue.reactive({
+    data: { items: [{ id: "t", instruction: "第一件事", delegation: "后续：第二件事", channel: "c", session: "s", status: "running", updatedAt: 1 }] },
+    failed: false,
+    unavailable: false,
+  });
+  const api = vi.fn(async () => ({ steps: [], total: 0 }));
+  const scope = vue.effectScope();
+  const state = scope.run(() =>
+    load(
+      "TaskPanel.vue",
+      {
+        vue: { ...vue, onBeforeUnmount() {} },
+        "../lib/use-topic": { useTopic: () => topic },
+        "../lib/api": { api, ApiError: class {} },
+        "../lib/editor-guard": { trackEditor() {} },
+      },
+      vue.reactive({ conversation: { channel: "c", session: "s" } }),
+    ),
+  )!;
+  (state.openTask as unknown as (task: unknown) => void)(topic.data.items[0]);
+  expect(state.delegationShown!.value).toBe(true);
+  state.tab!.value = "call-1";
+  expect(state.delegationShown!.value).toBe(false);
+  (state.pick as unknown as (id: string) => void)(state.DELEGATION as unknown as string);
+  expect(state.delegationShown!.value).toBe(true);
+  scope.stop();
+});

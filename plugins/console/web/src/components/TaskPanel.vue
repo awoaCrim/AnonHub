@@ -87,7 +87,21 @@
                 {{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
               </p>
             </header>
-            <div ref="tabList" class="task-tabs" role="tablist" aria-orientation="vertical" aria-label="每次工具调用" @keydown="moveTab">
+            <div ref="tabList" class="task-tabs" role="tablist" aria-orientation="vertical" aria-label="委派和每次工具调用" @keydown="moveTab">
+              <button
+                type="button"
+                role="tab"
+                class="task-tab"
+                :aria-selected="delegationShown"
+                :tabindex="delegationShown ? 0 : -1"
+                aria-controls="task-pane"
+                @click="pick(DELEGATION)"
+              >
+                <span class="tab-icon" aria-hidden="true"><FileText class="size-4" /></span>
+                <span class="tab-text"
+                  ><strong>委派</strong><span class="tab-line">{{ selected.delegation.split("\n")[0] }}</span></span
+                >
+              </button>
               <button
                 v-for="item in tabs"
                 :key="item.step.id"
@@ -119,6 +133,7 @@
             <Button variant="ghost" size="sm" class="task-back" type="button" @click="tabOpen = false"><ArrowLeft class="size-4" />返回</Button>
             <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
             <WorkStepView v-if="shownStep" :step="shownStep.step" :index="shownStep.index" />
+            <ChatMarkdown v-else-if="delegationShown" class="delegation" :text="selected.delegation" />
           </section>
           <!-- What a task waits for stays at the window's bottom edge. -->
           <div v-if="pendingHandoff(selected)" class="task-bar">
@@ -137,6 +152,7 @@ import {
   Check,
   HelpCircle as CircleHelp,
   Clock as Clock3,
+  DocumentText as FileText,
   Loader as LoaderCircle,
   Minus,
   StopCircle,
@@ -153,6 +169,7 @@ import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
+import ChatMarkdown from "./ChatMarkdown.vue";
 import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
@@ -167,6 +184,8 @@ type Status = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cance
 interface Task {
   id: string;
   instruction: string;
+  /** What its latest run was asked to do, in full. */
+  delegation: string;
   /** What its latest work was asked for, once that is not the first line of `instruction`. */
   title?: string;
   channel: string;
@@ -279,6 +298,9 @@ function openTask(task: Task, event?: MouseEvent) {
 // ---------- Tabs: each tool call in order ----------
 const tabs = computed(() => steps.value.map((step, index) => ({ step, index, view: describeStep(step), icon: stepIcon(step.tool) })));
 const shownStep = computed(() => (tab.value ? tabs.value.find((item) => item.step.id === tab.value) : undefined));
+/** The first tab: what this run was asked to do. A task with no step yet opens on it. */
+const DELEGATION = "delegation";
+const delegationShown = computed(() => tab.value === DELEGATION || (!tab.value && !steps.value.length));
 function pick(id: string) {
   tab.value = id;
   follow.value = id === steps.value.at(-1)?.id && !!selected.value && live(selected.value.status);
@@ -617,6 +639,16 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   color: var(--text-3);
   font-size: 14px;
+}
+/* Clear of the archive button beside the close button, which the first lines would run under. */
+.delegation {
+  margin-right: 48px;
+}
+@media (max-width: 760px) {
+  /* The back row above the pane keeps the buttons clear of it. */
+  .delegation {
+    margin-right: 0;
+  }
 }
 .task-pane {
   display: grid;
