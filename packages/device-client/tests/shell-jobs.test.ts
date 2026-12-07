@@ -138,6 +138,24 @@ describe.skipIf(process.platform === "win32")("local shell driver", () => {
     expect(output(await cancelled)).toMatchObject({ exitCode: null, stopped: "cancelled" });
   });
 
+  it("runs commands side by side, those of one conversation too, and keeps its saved state whole", async () => {
+    const { shell } = await driver();
+    const other = { ...conversation, conversationId: "other" };
+    const [slow, quick, elsewhere] = await Promise.all([
+      shell.methods.exec!.execute(call("exec", { command: "export SLOW=1; sleep 1; echo slow", session: true }), live()),
+      shell.methods.exec!.execute(call("exec", { command: "export QUICK=1; echo quick", session: true }), live()),
+      shell.methods.exec!.execute(call("exec", { command: "echo other" }, { conversation: other }), live()),
+    ]);
+    expect(output(slow)).toMatchObject({ exitCode: 0, stdout: "slow\n" });
+    // Neither waited for the sleep.
+    expect(output(quick)).toMatchObject({ exitCode: 0, stdout: "quick\n" });
+    expect(output(quick).durationMs as number).toBeLessThan(900);
+    expect(output(elsewhere).durationMs as number).toBeLessThan(900);
+    // Each started from the state before both; the last to finish saved its own, whole.
+    const next = output(await shell.methods.exec!.execute(call("exec", { command: 'echo "slow=${SLOW:-} quick=${QUICK:-}"', session: true }), live()));
+    expect(next).toMatchObject({ exitCode: 0, stdout: "slow=1 quick=\n" });
+  });
+
   it("reports a command that cannot start, and stops every job when the client closes", async () => {
     const { shell, root } = await driver();
     await expect(shell.methods.exec!.execute(call("exec", { command: "true", cwd: join(root, "missing") }), live())).resolves.toEqual({

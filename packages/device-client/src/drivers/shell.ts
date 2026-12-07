@@ -86,14 +86,13 @@ interface ShellJob {
 /**
  * Runs commands on the explicitly paired computer. No SSH credentials or owner-machine defaults.
  *
- * `exec` runs one foreground command at a time and reports how it ended: exit code, signal, or `timedOut` when it
+ * `exec` runs commands side by side, those of one conversation too, and reports how each ended: exit code, signal, or `timedOut` when it
  * was stopped at its timeout (it may have partly taken effect). With `continueAfterTimeout` a command still running
  * at the timeout is not stopped: it becomes a background job. `start` runs a command as a job at once; `job` reads,
  * waits for and stops the jobs of the calling conversation. Jobs live with this client and end when it stops.
  */
 export class LocalShellDriver implements DeviceDriver {
   readonly capability = "computer.shell" as const;
-  private foreground = false;
   private readonly jobs = new Map<string, ShellJob>();
   private readonly processes = new Set<ShellProcess>();
   private stopped = false;
@@ -119,43 +118,38 @@ export class LocalShellDriver implements DeviceDriver {
   private async exec(invocation: DeviceInvocation, signal: AbortSignal): Promise<OperationResult> {
     const parsed = execSchema.safeParse(invocation.input);
     if (!parsed.success) return { status: "rejected", code: "invalid_shell_input" };
-    if (this.stopped || this.foreground || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
-    this.foreground = true;
-    try {
-      const input = parsed.data;
-      const home = await this.workingDirectory(undefined, invocation);
-      const session = input.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
-      const cwd = input.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
-      if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
-      const running = this.spawn(session ? sessionCommand(input.command, session, true) : input.command, cwd, home);
-      const outcome = await settle(running, Math.min(input.timeoutMs ?? 60_000, Math.max(1, invocation.expiresAt - this.clock.now())), signal);
-      const background = outcome === "timeout" && input.continueAfterTimeout === true && !this.stopped;
-      if (background && this.runningJobs() < SHELL_JOB_RUNNING_LIMIT) {
-        const job = this.adopt(running, invocation, input.command, cwd, running.combined.total);
-        return { status: "succeeded", output: { running: true, jobId: job.id, ...streams(running), cwd, durationMs: running.durationMs() } };
-      }
-      // Where the command ended up (after a `cd`), which the next one starts from.
-      const ended = async () => (session && running.result && !running.result.failedToStart ? ((await savedDirectory(session.cwd)) ?? cwd) : cwd);
-      if (outcome !== "exited") await running.kill(outcome);
-      const exit = running.result;
-      // Still alive after SIGKILL (uninterruptible I/O): whether it goes on to change anything is unknown.
-      if (!exit) return { status: "unknown", code: "shell_kill_unconfirmed" };
-      if (exit.failedToStart) return { status: "failed", code: "shell_start_failed" };
-      return {
-        status: "succeeded",
-        output: {
-          exitCode: exit.code,
-          ...(exit.signal ? { signal: exit.signal } : {}),
-          ...(running.stopReason === "timeout" ? { timedOut: true } : running.stopReason ? { stopped: running.stopReason } : {}),
-          ...(background ? { backgroundUnavailable: "shell_jobs_busy" } : {}),
-          ...streams(running),
-          cwd: await ended(),
-          durationMs: running.durationMs(),
-        },
-      };
-    } finally {
-      this.foreground = false;
+    if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
+    const input = parsed.data;
+    const home = await this.workingDirectory(undefined, invocation);
+    const session = input.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
+    const cwd = input.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
+    if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
+    const running = this.spawn(session ? sessionCommand(input.command, session, true) : input.command, cwd, home);
+    const outcome = await settle(running, Math.min(input.timeoutMs ?? 60_000, Math.max(1, invocation.expiresAt - this.clock.now())), signal);
+    const background = outcome === "timeout" && input.continueAfterTimeout === true && !this.stopped;
+    if (background && this.runningJobs() < SHELL_JOB_RUNNING_LIMIT) {
+      const job = this.adopt(running, invocation, input.command, cwd, running.combined.total);
+      return { status: "succeeded", output: { running: true, jobId: job.id, ...streams(running), cwd, durationMs: running.durationMs() } };
     }
+    // Where the command ended up (after a `cd`), which the next one starts from.
+    const ended = async () => (session && running.result && !running.result.failedToStart ? ((await savedDirectory(session.cwd)) ?? cwd) : cwd);
+    if (outcome !== "exited") await running.kill(outcome);
+    const exit = running.result;
+    // Still alive after SIGKILL (uninterruptible I/O): whether it goes on to change anything is unknown.
+    if (!exit) return { status: "unknown", code: "shell_kill_unconfirmed" };
+    if (exit.failedToStart) return { status: "failed", code: "shell_start_failed" };
+    return {
+      status: "succeeded",
+      output: {
+        exitCode: exit.code,
+        ...(exit.signal ? { signal: exit.signal } : {}),
+        ...(running.stopReason === "timeout" ? { timedOut: true } : running.stopReason ? { stopped: running.stopReason } : {}),
+        ...(background ? { backgroundUnavailable: "shell_jobs_busy" } : {}),
+        ...streams(running),
+        cwd: await ended(),
+        durationMs: running.durationMs(),
+      },
+    };
   }
 
   private async start(invocation: DeviceInvocation, signal: AbortSignal): Promise<OperationResult> {
@@ -388,7 +382,12 @@ function sessionCommand(command: string, session: ShellSession, keep: boolean): 
     `__yesimbot_env=${quoted(session.env)}; __yesimbot_cwd=${quoted(session.cwd)}`,
     // The saved variables include the last PWD; the shell's own directory is the one it started in.
     `[ -f "$__yesimbot_env" ] && . "$__yesimbot_env" 2>/dev/null; cd -P . 2>/dev/null`,
-    ...(keep ? [`trap 'export -p > "$__yesimbot_env" 2>/dev/null; pwd > "$__yesimbot_cwd" 2>/dev/null' EXIT`] : []),
+    // Saved whole or not at all: a command of the same conversation starting meanwhile reads the last complete state.
+    ...(keep
+      ? [
+          `trap 'export -p > "$__yesimbot_env.$$" 2>/dev/null && mv -f "$__yesimbot_env.$$" "$__yesimbot_env"; pwd > "$__yesimbot_cwd.$$" 2>/dev/null && mv -f "$__yesimbot_cwd.$$" "$__yesimbot_cwd"' EXIT`,
+        ]
+      : []),
     command,
   ].join("\n");
 }
