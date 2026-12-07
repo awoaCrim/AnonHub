@@ -12,6 +12,7 @@ import {
 
 import { withUserMessageImageToolResults } from "./image-tool-result.js";
 import { createOpenAIImageEditor } from "./images.js";
+import { leakedToolCallsMiddleware } from "./leaked-tool-calls.js";
 import type { ModelProvider } from "./provider.js";
 import { reasoningRoute, withReasoningOrigin } from "./reasoning-origin.js";
 import { modelTransport, diagnosticObserver } from "./transport.js";
@@ -109,12 +110,13 @@ export function createOpenAIProvider(config: Config): ModelProvider {
       );
       const entry = modelConfig ?? config.chatModels.find((item) => item.id === modelId);
       const resolution = entry ? resolveOpenAIThinkingOptions(entry) : undefined;
-      const model = resolution?.providerOptions
-        ? wrapLanguageModel({
-            model: base,
-            middleware: [defaultSettingsMiddleware({ settings: { providerOptions: { openai: resolution.providerOptions } } })],
-          })
-        : base;
+      const model = wrapLanguageModel({
+        model: base,
+        middleware: [
+          leakedToolCallsMiddleware(config.id, modelId),
+          ...(resolution?.providerOptions ? [defaultSettingsMiddleware({ settings: { providerOptions: { openai: resolution.providerOptions } } })] : []),
+        ],
+      });
 
       if (resolution?.clamped && !warned.has(modelId)) {
         warned.add(modelId);

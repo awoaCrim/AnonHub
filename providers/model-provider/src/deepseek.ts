@@ -4,6 +4,7 @@ import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 import { type BaseProviderConfig, type ChatModelConfig, resolveThinkingLevel, type ThinkingLevel, type ThinkingLevelMap } from "koishi-plugin-yesimbot/kernel";
 
 import { MODEL_PROVIDER_ERRORS } from "./errors.js";
+import { leakedToolCallsMiddleware } from "./leaked-tool-calls.js";
 import type { ModelProvider } from "./provider.js";
 import { reasoningRoute, withReasoningOrigin } from "./reasoning-origin.js";
 import { modelTransport, diagnosticObserver } from "./transport.js";
@@ -88,7 +89,7 @@ export function createDeepSeekProvider(config: Config): ModelProvider {
 
       return wrapLanguageModel({
         model: withReasoningOrigin(client.chat(resolution.actualId), config.id, "deepseek", reasoningRoute(config)),
-        middleware: [defaultSettingsMiddleware({ settings: { providerOptions: { deepseek: resolution.options } } })],
+        middleware: [leakedToolCallsMiddleware(config.id, modelId), defaultSettingsMiddleware({ settings: { providerOptions: { deepseek: resolution.options } } })],
       });
     },
     embedding: () => {
