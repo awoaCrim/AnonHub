@@ -3,6 +3,7 @@
     <TopicFeedback :state="plugins" label="对话" />
     <ReplyTriggers v-if="plugins.data" :entry="core" :writable="plugins.data?.writable ?? false" />
     <BotBehavior part="speaking" />
+    <BotBehavior part="groups" />
     <BotBehavior part="memory" />
   </div>
 </template>

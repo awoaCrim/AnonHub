@@ -26,6 +26,7 @@ interface Bindings {
   editor: ReturnType<typeof fields.createConfigFieldsEditor>;
   value(path: readonly string[]): unknown;
   setFlag(row: Row, enabled: boolean): void;
+  setUnlimited(row: Row, unlimited: boolean): void;
   setNumber(row: Row, event: Event): void;
   retryPolicy(): Promise<boolean | void> | undefined;
 }
@@ -55,7 +56,7 @@ afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
 async function harness(
   role: "owner" | "member" = "owner",
-  part: "speaking" | "memory" | "input" = "speaking",
+  part: "speaking" | "groups" | "memory" | "input" = "speaking",
   options: { writable?: boolean; locked?: boolean } = {},
 ) {
   const unmount: (() => void)[] = [];
@@ -75,6 +76,7 @@ async function harness(
             customInnerThought: { type: "boolean" },
             modelRetries: { type: "number" },
             resourceReadTimeout: { type: "number" },
+            groupRelays: { type: "union", list: [{ type: "number" }, { type: "const", value: null }] },
           },
         },
       };
@@ -189,6 +191,22 @@ it("saves a change at once and offers 撤销, which restores what it replaced", 
   expect(h.writes()[1][1]!.config).toEqual(h.config);
   // Undoing offers no second undo.
   expect(h.toast.mock.calls.at(-1)).toEqual(["已撤销：记录内部判断", "ok", undefined, undefined]);
+});
+
+it("sets how often bots wake each other in a group, or no limit, and back to the default", async () => {
+  const h = await harness("owner", "groups");
+  expect(h.state.visibleSections.value.map((section) => section.title)).toEqual(["群聊"]);
+  h.state.setUnlimited(h.row("groupRelays"), true);
+  await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
+  await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
+  expect(h.writes()[0][1]!.config).toEqual({ ...h.config, groupRelays: null });
+  expect(h.state.value(["groupRelays"])).toBeNull();
+  // The number field shows 不限 and takes no input meanwhile.
+  expect((await h.render()).list).toMatch(/disabled[^>]*placeholder="不限"|placeholder="不限"[^>]*disabled/);
+  h.state.setUnlimited(h.row("groupRelays"), false);
+  await vi.waitFor(() => expect(h.writes()).toHaveLength(2));
+  await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
+  expect(h.writes()[1][1]!.config).toEqual(h.config);
 });
 
 it("saves the owner's long-conversation settings to the shared policy, never to the bot", async () => {

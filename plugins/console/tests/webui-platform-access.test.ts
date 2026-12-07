@@ -41,6 +41,7 @@ it("keeps each settings page to its own kind of setting", () => {
     system = read("SystemSettings.vue");
   // 对话: when and how it replies and how long chats are kept; 模型: models with their inputs; 系统 only looks.
   expect(reply).toContain('<BotBehavior part="speaking" />');
+  expect(reply).toContain('<BotBehavior part="groups" />');
   expect(reply).toContain('<BotBehavior part="memory" />');
   expect(reply).not.toContain("FeatureSettings");
   expect(models).toContain('<BotBehavior part="input" />');

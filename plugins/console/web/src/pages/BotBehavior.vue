@@ -21,8 +21,11 @@
             <Skeleton v-for="n in 2" :key="n" class="h-10" />
           </div>
           <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
-            <template v-for="row in section.rows.filter(shownRow)" :key="row.path.join('.')">
+            <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
               <GroupRow v-if="row.kind === 'follow'" :title="row.label" value="辅助模型" :to="{ name: 'settings-models' }" />
+              <GroupRow v-else-if="row.kind === 'unlimited'" :title="row.label"
+                ><Switch :aria-label="row.label" :model-value="value(row.path) === null" @update:model-value="setUnlimited(row, $event)"
+              /></GroupRow>
               <GroupRow v-else-if="row.unit === undefined" :title="row.label"
                 ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
               /></GroupRow>
@@ -35,8 +38,9 @@
                     :min="row.min"
                     :max="row.max"
                     step="any"
+                    :disabled="value(row.path) === null"
                     :value="shown(row.path, row.scale)"
-                    :placeholder="row.empty ?? placeholder(row.path, row.scale)"
+                    :placeholder="value(row.path) === null ? '不限' : (row.empty ?? placeholder(row.path, row.scale))"
                     @change="setNumber(row, $event)"
                   /><span class="w-12 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{{ row.unit }}</span></span
                 ></GroupRow
@@ -69,26 +73,30 @@ import { createConfigFieldsEditor, readPath, schemaAt, schemaDefault } from "../
 import { createContextPolicyEditor } from "../state/context-policy";
 
 /**
- * Core reply settings, one card per part where it belongs (user, 2026-11-21): `speaking` and `memory` on 对话,
+ * Core reply settings, one card per part where it belongs (user, 2026-11-21): `speaking`, `groups` and `memory` on 对话,
  * `input` on 模型. Every change saves at once and offers 撤销; nothing waits for a save bar.
  */
-type Part = "speaking" | "memory" | "input";
+type Part = "speaking" | "groups" | "memory" | "input";
 const props = defineProps<{ part: Part; title?: string }>();
 /** Formal names (replacing 说话的样子 / 聊久了). */
-const PART_TITLES: Record<Part, string> = { speaking: "发送节奏", memory: "上下文管理", input: "输入和网络" };
+const PART_TITLES: Record<Part, string> = { speaking: "发送节奏", groups: "Bot 群聊", memory: "上下文管理", input: "输入和网络" };
 /** Core fields each part owns; everything else in the core config is left exactly as read. */
 const PART_FIELDS: Record<Part, readonly string[]> = {
   speaking: ["pacing", "customInnerThought"],
+  groups: ["groupRelays"],
   memory: ["session"],
   input: ["imageInput", "videoInput", "modelRetries", "resourceReadTimeout"],
 };
 const FIELDS = PART_FIELDS[props.part];
 
-/** A row without `unit` is a switch; numbers are shown in `unit` and stored divided by `scale`. `follow` only points elsewhere. */
+/**
+ * A row without `unit` is a switch; numbers are shown in `unit` and stored divided by `scale`. `follow` only points
+ * elsewhere; `unlimited` switches the number at the same path to `null` (no limit) and back to its default.
+ */
 interface Row {
   path: string[];
   label: string;
-  kind?: "follow";
+  kind?: "follow" | "unlimited";
   unit?: string;
   scale?: number;
   min?: number;
@@ -111,6 +119,14 @@ const sections: Section[] = [
       { path: ["pacing", "charactersPerSecond"], label: "打字速度", unit: "字 / 秒", min: 1 },
       { path: ["pacing", "maxTotalDelayMs"], label: "最长发送延迟", unit: "秒", scale: 1000, min: 0.001 },
       { path: ["customInnerThought"], label: "记录内部判断" },
+    ],
+  },
+  {
+    part: "groups",
+    title: "群聊",
+    rows: [
+      { path: ["groupRelays"], label: "互相叫醒上限", unit: "次", min: 0, max: 200 },
+      { path: ["groupRelays"], kind: "unlimited", label: "不限" },
     ],
   },
   {
@@ -253,6 +269,10 @@ const flag = (path: readonly string[]) => {
   const current = value(path);
   return typeof current === "boolean" ? current : schemaDefault(schema.value, path) === true;
 };
+function setUnlimited(row: Row, unlimited: boolean) {
+  if (disposed || busy.value || !writable.value || !has(row.path)) return;
+  commit(row.label, [[row.path, unlimited ? null : undefined]]);
+}
 function setFlag(row: Row, enabled: boolean) {
   if (disposed || busy.value || !writable.value || !has(row.path)) return;
   commit(row.label, [[row.path, enabled]]);
