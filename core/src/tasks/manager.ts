@@ -73,6 +73,11 @@ export const TASK_OVERVIEW_FINISHED = 10;
 export const HANDOFF_EXPIRY_MS = 24 * 60 * 60 * 1000;
 
 const OVERVIEW_TEXT_POINTS = 100;
+/** Of a task's updates, how many are shown, and how much of each but the latest. */
+const UPDATES_SHOWN = 10;
+/** A bot's session this full (of the compaction threshold) is not resumed for new work; a new one opens. */
+const SESSION_REUSE_FILL = 0.6;
+const EARLIER_UPDATE_POINTS = 200;
 
 /**
  * Model steps of one segment of a worker run. Steps never end a task: a segment that used them all
@@ -90,6 +95,9 @@ const TRANSCRIPT_READ_BYTES = 32 * 1024 * 1024;
 const WORKER_OWN_TOOLS: readonly string[] = ["task_report", "task_checkpoint"];
 /** A bot's worker reads its earlier tasks with it; any kind of work may. */
 const WORKER_HISTORY_TOOL = "task_history";
+
+/** A computer's file edits and overwrites need the file read with `readFile` first, so either brings it along. */
+const READ_BEFORE_WRITE = new Set(["editFile", "writeFile"]);
 /** How many of a bot's earlier tasks its brief lists. */
 const PAST_WORK_SHOWN = 5;
 const LESSONS_HEADING = "你之前的任务记下的经验（照着用，和实际不符时以实际为准）：";
@@ -109,6 +117,14 @@ const OVERTIME_SWEEP_MS = 60 * 1000;
 
 /** The next segment's input after one used all its steps mid-work; stored in the task's history. */
 const CONTINUE_SEGMENT = "（执行提示，不是新的要求）接着上面的进展继续完成委派的工作；做完或确实卡住时调用 task_report。";
+
+/** The input after the model service dropped a turn and came back. */
+const OUTAGE_RESUMED =
+  "（执行提示，不是新的要求）模型服务刚才中断了一次，现在恢复了。接着上面的进展继续，已经完成的操作不要重做；做完或确实卡住时调用 task_report。";
+
+/** Model failures that pass by themselves: a run they cut off waits this long and carries on, once. */
+const PASSING_MODEL_FAILURES: ReadonlySet<string> = new Set(["rate_limit", "unavailable", "network", "timeout"]);
+const OUTAGE_WAIT_MS = 60_000;
 
 /** The input after a segment ended without a report and without running out of steps. */
 const REPORT_MISSING =
@@ -139,7 +155,7 @@ const SCOPE_RULES: Record<Exclude<TaskKind, "schedule">, string> = {
 const PROFILES: Record<TaskKind, string> = {
   ...SCOPE_RULES,
   schedule:
-    "按计划在后台执行一项静默定时任务：主对话这时不会醒来，这次的事由你做完。你不能给任何人发消息，task_report 的 notify 决定主对话会不会知道：只有发现值得对方此时知道的事（真正新的、对方关心的进展，推进原事项需要对方处理或补充的，或者任务出了对方需要知道的问题）才填 true，并在 result 里写清要告诉对方什么、依据是什么，主对话会以它的身份转告；没有就填 false，结果只留在记录里，不打扰任何人。下次执行会先看到这份报告，写清做到哪一步。",
+    "按计划在后台执行一项静默定时任务：主对话这时不会醒来，这次的事由你做完。你不能给任何人发消息，task_report 的 notify 决定主对话会不会知道：只有发现值得对方此时知道的事（真正新的、对方关心的进展，推进原事项需要对方处理或补充的，或者任务出了对方需要知道的问题）才填 true，并在 result 里写清要告诉对方什么、依据是什么，主对话会以它的身份转告；没有就填 false，结果只留在记录里，不打扰任何人。要发到别的会话或群的内容（比如早报）也由主对话转发，后台没有转发工具：把成稿和要发到哪个会话写进 result，notify 填 true。下次执行会先看到这份报告，写清做到哪一步。",
 };
 
 /** How far back a group is read for what a member has not heard. */
@@ -489,7 +505,7 @@ export class Tasks {
     if (!stopped || handoffPending) {
       // A run not started yet reads it first: with the delegation, or as part of its follow-up when it resumes.
       const record = await this.store.update(id, (row) => {
-        row.instruction += `\n${said}：${instruction}`;
+        row.updates = [...(row.updates ?? []), `${said}：${instruction}`];
         if (asked) row.asked = asked;
         if (row.followUp !== undefined || handoffPending)
           row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}${voice === "group" ? said : "补充"}：${instruction}`;
@@ -523,7 +539,7 @@ export class Tasks {
     const queued = await this.store.update(current.id, (row) => {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       if (delegation.modelRef) row.modelRef = delegation.modelRef;
-      row.instruction += `\n后续：${instruction}`;
+      row.updates = [...(row.updates ?? []), `后续：${instruction}`];
       if (delegation.title) row.title = delegation.title;
       if (delegation.asked) row.asked = delegation.asked;
       row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${said}：${instruction}`;
@@ -556,7 +572,7 @@ export class Tasks {
       row.notification = undefined;
       row.pauseReason = undefined;
       const told = `用户已完成交接（${handoffId}）：${note.trim() || "已处理，请先核实当前状态，再继续未完成部分。"} 不要重复已完成的外部操作。`;
-      row.instruction += `\n${told}`;
+      row.updates = [...(row.updates ?? []), told];
       row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}${told}`;
     });
     const controller = new AbortController();
@@ -955,13 +971,21 @@ export class Tasks {
               "这次是哪类工作：computer 电脑和浏览器，content 文件和资料，service 服务和传话。子 bot 在这一类里只用它配置的工具，普通 bot 能用这一类的全部工具",
             ),
           instruction: z.string().min(1).max(16000),
-          timeLimitMinutes: z.int().min(TASK_MINUTES.min).max(TASK_MINUTES.max).describe("预计要多少分钟。超过时任务不会被停下，只是提醒你看一下它的进展。"),
+          timeLimitMinutes: z
+            .int()
+            .min(TASK_MINUTES.min)
+            .max(TASK_MINUTES.max)
+            .describe(`预计要多少分钟，${TASK_MINUTES.min} 到 ${TASK_MINUTES.max}。超过时任务不会被停下，只是提醒你看一下它的进展。`),
           after: z
             .array(idSchema)
             .min(1)
             .max(MAX_TASK_AFTER)
             .optional()
             .describe("要用到其他任务的结果时填它们的编号：等它们结束再开始，并会收到它们的报告。不填就立即开始，和其他任务同时进行。"),
+          fresh: z
+            .boolean()
+            .optional()
+            .describe("true 开一个新会话，不接着这个 bot 在本会话里之前的会话；换了一件不相关的事时用。之前的会话已经很长时会自动开新的。"),
           ...(models?.length
             ? {
                 model: z
@@ -980,12 +1004,13 @@ export class Tasks {
           if (input.kind === "computer" && !agent.character && !agent.computer) throw taskError(TASK_ERRORS.task_agent_no_computer);
           const context = execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event"));
           const inherited = latest?.turnId === execution.turnId ? latest.messages : undefined;
-          // An idle 子 bot carries on in its session of this conversation; a busy one, other work now, or a conversation
-          // archived since opens another.
+          // An idle 子 bot carries on in its session of this conversation; a busy one, other work now, a conversation
+          // archived since, a session already well filled, or a fresh start asked for opens another.
           const taskId = agent.sessions[origin.channel];
-          const session = taskId ? await this.store.get(taskId) : undefined;
+          const session = taskId && !input.fresh ? await this.store.get(taskId) : undefined;
           if (
             session &&
+            (session.contextFill ?? 0) < SESSION_REUSE_FILL &&
             session.channel === origin.channel &&
             session.session === origin.session &&
             session.kind === input.kind &&
@@ -1066,7 +1091,7 @@ export class Tasks {
         // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
         execute: async ({ id }) =>
           id
-            ? own(id)
+            ? taskDetail(await own(id))
             : taskOverview(
                 (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
                 await this.bots(origin.channel),
@@ -1085,7 +1110,12 @@ export class Tasks {
         inputSchema: z.strictObject({
           id: idSchema,
           action: z.enum(["cancel", "extend", "update", "resolve_handoff"]),
-          minutes: z.int().min(TASK_MINUTES.min).max(TASK_MINUTES.max).optional().describe("extend 必填：再给的分钟数"),
+          minutes: z
+            .int()
+            .min(TASK_MINUTES.min)
+            .max(TASK_MINUTES.max)
+            .optional()
+            .describe(`extend 必填：再给的分钟数，${TASK_MINUTES.min} 到 ${TASK_MINUTES.max}`),
           instruction: z.string().min(1).max(8000).optional().describe("update 必填：补充、纠正或后续要求"),
           handoffId: idSchema.optional().describe("resolve_handoff 必填：当前 pending 的 handoff.id"),
           note: z.string().max(8000).optional().describe("resolve_handoff：用户处理情况的说明"),
@@ -1192,6 +1222,7 @@ export class Tasks {
   private async run(initial: TaskRecord, context: readonly AgentMessage[], controller: AbortController, inherited?: readonly ModelMessage[]) {
     let agent: Agent | undefined, setup: WorkerSetup | undefined, workerActivity: WorkerActivity | undefined;
     let unknownEffect = false;
+    let contextFill: number | undefined;
     let rejectedReport: { code: string; result: string } | undefined;
     const id = initial.id;
     try {
@@ -1365,6 +1396,7 @@ export class Tasks {
             status: row.status,
             updatedAt: new Date(row.updatedAt).toISOString(),
             instruction: row.instruction,
+            ...shownUpdates(row),
             ...(row.progress ? { progress: row.progress } : {}),
             ...(row.result ? { result: row.result } : {}),
             ...(row.artifacts?.length ? { artifacts: row.artifacts } : {}),
@@ -1447,6 +1479,7 @@ export class Tasks {
         },
         onModelUsage: ({ inputTokens }) => {
           budget.observe(inputTokens);
+          contextFill = Math.round(budget.fill * 100) / 100;
           refitted = false;
         },
         maxSteps: WORKER_SEGMENT_STEPS,
@@ -1472,7 +1505,7 @@ export class Tasks {
         ? undefined
         : afterTaskContext((await Promise.all((record.after ?? []).map((other) => this.store.get(other)))).filter((task) => !!task));
       if (conversation) checkpoints.background(conversation);
-      const delegation = record.followUp ?? record.instruction;
+      const delegation = record.followUp ?? [record.instruction, ...(record.updates ?? [])].join("\n");
       let input = createUserMessage(delegation);
       let contextMessages: readonly AgentMessage[] = [
         ...(conversation ? [conversation] : []),
@@ -1484,10 +1517,12 @@ export class Tasks {
       let reminded = false;
       // The tool calls made when the worker last wrote a checkpoint.
       let checkpointedAt = -1;
+      let outageResumed = false;
       for (;;) {
         segmentFull = false;
         progress = undefined;
         let full = false;
+        let outage = false;
         let text = "";
         for await (const event of agent.run(input, { contextMessages })) {
           if (controller.signal.aborted) {
@@ -1508,13 +1543,23 @@ export class Tasks {
           if (event.type === "turn.step") activity.live.written();
           if (event.type === "turn.failed") {
             // A session already full when a request was due (a resumed one, mostly) carries on from what is known of
-            // it; a request that does not fit even then ends the task.
-            if (!requestBudgetFailure || refitted) throw requestBudgetFailure ?? workerTurnFailed(event.error, event.id);
-            full = true;
+            // it; a request that does not fit even then ends the task. A passing outage of the model service with
+            // nothing of unknown effect carries on once, after a wait.
+            if (requestBudgetFailure && !refitted) full = true;
+            else if (!requestBudgetFailure && !unknownEffect && !outageResumed && PASSING_MODEL_FAILURES.has(event.error.modelFailure ?? "")) outage = true;
+            else throw requestBudgetFailure ?? workerTurnFailed(event.error, event.id);
           }
         }
         if (text.trim()) activity.lastWords = text.trim();
         if (controller.signal.aborted || outcome) break;
+        if (outage) {
+          outageResumed = true;
+          await pause(OUTAGE_WAIT_MS, controller.signal);
+          if (controller.signal.aborted) break;
+          input = createUserMessage(OUTAGE_RESUMED);
+          contextMessages = [];
+          continue;
+        }
         if (full || progress) {
           // A checkpoint that leaves the session as full as before would be written again and again.
           if (progress && checkpointedAt === activity.calls) throw taskError(TASK_ERRORS.task_worker_budget_exceeded, { detail: "checkpoint" });
@@ -1544,6 +1589,7 @@ export class Tasks {
       // Saved before the result shows, so a task seen finished has its lessons in place.
       if (result.memory) await learner.write(result.memory, lessons).catch((error) => this.host.diagnostic(error));
       await this.store.update(id, (row) => {
+        if (contextFill !== undefined) row.contextFill = contextFill;
         if (row.status !== "cancelled") {
           const { handoff, notify, memory: _memory, ...report } = result;
           const earlier = row.artifacts ?? [];
@@ -1573,6 +1619,7 @@ export class Tasks {
       });
     } catch (error) {
       await this.store.update(id, (row) => {
+        if (contextFill !== undefined) row.contextFill = contextFill;
         if (row.status === "cancelled") return;
         row.status = this.stopped
           ? "unknown"
@@ -1763,7 +1810,7 @@ const AGENT_BASE_TOOLS: readonly string[] = [...WORKER_OWN_TOOLS, WORKER_HISTORY
 
 /** Narrows a worker to the tools its 子 bot was given, in the catalog and again at the call. */
 function agentTools(agent: TaskAgent): AgentPlugin {
-  const allowed = new Set([...AGENT_BASE_TOOLS, ...agent.tools]);
+  const allowed = new Set([...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((name) => READ_BEFORE_WRITE.has(name)) ? ["readFile"] : [])]);
   return {
     name: "core.task-agent-tools",
     enforce: "post",
@@ -1775,6 +1822,15 @@ function agentTools(agent: TaskAgent): AgentPlugin {
   };
 }
 
+/**
+ * One task for `task_status`: its state and latest result first, then the delegation and what it was told since (the
+ * latest in full). A long record is shown by its start and end only; this order keeps the result in view.
+ */
+function taskDetail(row: TaskRecord) {
+  const { source: _source, id, status, result, progress, handoff, instruction, updates: _updates, followUp, ...rest } = row;
+  return { id, status, result, progress, handoff, ...rest, followUp, instruction, ...shownUpdates(row) };
+}
+
 /** The task whose result this turn received, when it did: a task created now carries on its work. */
 function receivedTaskResult(messages: readonly AgentMessage[]): string | undefined {
   for (const message of messages) {
@@ -1784,9 +1840,33 @@ function receivedTaskResult(messages: readonly AgentMessage[]): string | undefin
   }
 }
 
-function clipText(text: string): string {
+function clipText(text: string, kept = OVERVIEW_TEXT_POINTS): string {
   const points = Array.from(text);
-  return points.length > OVERVIEW_TEXT_POINTS ? `${points.slice(0, OVERVIEW_TEXT_POINTS).join("")}…` : text;
+  return points.length > kept ? `${points.slice(0, kept).join("")}…` : text;
+}
+
+/** Waits, or less when the signal aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
+
+/** A task's updates as read back: the newest ones, the latest in full and the earlier ones clipped. */
+function shownUpdates(row: TaskRecord): { updates?: string[]; earlierUpdates?: number } {
+  const all = row.updates ?? [];
+  if (!all.length) return {};
+  const shown = all.slice(-UPDATES_SHOWN);
+  return {
+    updates: shown.map((text, index) => (index === shown.length - 1 ? text : clipText(text, EARLIER_UPDATE_POINTS))),
+    ...(all.length > shown.length ? { earlierUpdates: all.length - shown.length } : {}),
+  };
 }
 
 /** The worker's latest words for a result it never reported itself, or nothing. */

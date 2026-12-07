@@ -49,6 +49,8 @@ export function workerRequestBudget(
   guard: AgentModelRequestGuard;
   observe: (inputTokens: number | undefined) => void;
   readonly finalizing: WorkerBudgetPressure | undefined;
+  /** The latest request's input against the compaction threshold: 1 is where the worker must checkpoint. */
+  readonly fill: number;
 } {
   const inputTokenLimit = workerInputTokenLimit(limit);
   const threshold = Math.max(1, Math.min(trigger, Math.floor(inputTokenLimit * 0.9)));
@@ -63,6 +65,9 @@ export function workerRequestBudget(
   return {
     get finalizing() {
       return finalizing;
+    },
+    get fill() {
+      return observedTokens / threshold;
     },
     observe(inputTokens) {
       const sample = pending;

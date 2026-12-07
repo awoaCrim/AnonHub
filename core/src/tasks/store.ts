@@ -41,7 +41,12 @@ export interface TaskRecord {
   title?: string;
   /** In a group, the newest word it was given, in one line: the title once it does something for it. */
   asked?: string;
+  /** The first delegation, unchanged by what follows. */
   instruction: string;
+  /** What it was told after the delegation, oldest first: supplements, later work, a handoff's resolution. */
+  updates?: string[];
+  /** How full its session was at the end of its latest run: the last request against the compaction threshold. */
+  contextFill?: number;
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
    * done since; cleared once that run ends.

@@ -34,12 +34,12 @@ const report = ({ call, ...input }: Record<string, unknown>, id: string) => ({
 });
 
 const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
-const workerTools = ["computer_exec", "bash", "gmail_send"].map(
+const workerTools = ["computer_exec", "bash", "gmail_send", "readFile", "editFile"].map(
   (name) =>
     ({
       name,
       description: name,
-      executionKind: name === "gmail_send" ? "service" : name === "bash" ? "content" : "computer",
+      executionKind: name === "gmail_send" ? "service" : name === "computer_exec" ? "computer" : "content",
       inputSchema: z.object({}),
       execute: async () => ({}),
     }) as never as AgentTool,
@@ -157,6 +157,53 @@ it("lists a bot's earlier tasks in a new session of it, and lets it read one of 
     expect(requests[2]!.messages).toContain("task_not_found");
     expect(requests[3]!.messages).toContain("workspace:///panel.png");
     expect(requests[3]!.messages).toContain("面板改好了，到期时间要用 RFC3339。");
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("gives a 子 bot that edits or writes files readFile too, which a computer's edit needs first", async () => {
+  const { manager, requests, create, configure, settled } = await harness([{ status: "succeeded", result: "改好了" }]);
+  try {
+    await configure.execute({ name: "改配置", duty: "改服务器配置", tools: ["editFile"] }, execution("a"));
+    const task = (await create.execute({ agent: "改配置", kind: "content", instruction: "改 nginx 配置", timeLimitMinutes: 10 }, execution("b"))) as {
+      id: string;
+    };
+    await settled(task.id);
+    expect(requests[0]!.tools).toEqual(expect.arrayContaining(["editFile", "readFile"]));
+    expect(requests[0]!.tools).not.toContain("bash");
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("opens a new session for a bot when asked, or when its session there is already well filled", async () => {
+  const { manager, create, configure, settled } = await harness([
+    { status: "succeeded", result: "一" },
+    { status: "succeeded", result: "二" },
+    { status: "succeeded", result: "三" },
+    { status: "succeeded", result: "四" },
+  ]);
+  try {
+    await configure.execute({ name: "资料", duty: "查资料", tools: ["bash"] }, execution("a"));
+    const work = async (instruction: string, key: string, fresh?: boolean) => {
+      const task = (await create.execute(
+        { agent: "资料", kind: "content", instruction, timeLimitMinutes: 10, ...(fresh ? { fresh } : {}) },
+        execution(key),
+      )) as {
+        id: string;
+      };
+      await settled(task.id);
+      return task.id;
+    };
+    const first = await work("查 A", "b");
+    expect(await work("接着查 B", "c")).toBe(first);
+    expect(await work("另一件事", "d", true)).not.toBe(first);
+    const third = (await manager.agents.get("资料"))!.sessions[origin.channel]!;
+    await manager.store.update(third, (row) => {
+      row.contextFill = 0.8;
+    });
+    expect(await work("再查 C", "e")).not.toBe(third);
   } finally {
     await manager.stop();
   }

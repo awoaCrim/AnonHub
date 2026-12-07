@@ -379,11 +379,39 @@ it("resumes a session that is already full from its last report instead of faili
     await manager.update(task.id, `第二件事${"乙".repeat(12000)}`, "channel");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.result).toBe("第二件事也办完了。"));
     expect((await manager.store.get(task.id))?.status).toBe("succeeded");
+    // The delegation stays as it was; later work is kept beside it.
+    expect(await manager.store.get(task.id)).toMatchObject({ instruction: `第一件事${"甲".repeat(30000)}`, updates: [`后续：第二件事${"乙".repeat(12000)}`] });
     expect(requests).toHaveLength(2);
     expect(requests[1]).toContain("这个会话上一次提交的报告：\\n第一件事办完了。");
     expect(requests[1]).toContain("主对话的新要求：第二件事");
     expect(requests[1]).not.toContain("甲甲");
   } finally {
+    await manager.stop();
+  }
+});
+
+it("waits out a passing outage of the model service once and carries on in the same session", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const requests: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(requestText(options));
+      if (requests.length === 1)
+        throw new APICallError({ message: "down", url: "https://model.invalid/v1", statusCode: 503, requestBodyValues: {}, isRetryable: false });
+      return toolStream("task_report", { status: "succeeded", result: "恢复后做完了。" }, `report-${requests.length}`);
+    },
+  });
+  const { manager } = await fixture(async () => ({ config: { model, maxRetries: 0 } }));
+  try {
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    expect((await manager.store.get(task.id))?.status).toBe("running");
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    expect(requests[1]).toContain("模型服务刚才中断了一次");
+    expect(requests[1]).toContain("整理资料");
+  } finally {
+    vi.useRealTimers();
     await manager.stop();
   }
 });
@@ -402,4 +430,8 @@ it("uses typed model failure metadata and diagnostic IDs instead of arbitrary di
   expect(rejectedTaskReportDraft("已读取输入，未渲染。 https://user:password@example.test/path?token=secret#private Authorization: Bearer abcdefgh")).toBe(
     "已读取输入，未渲染。 https://example.test/path Authorization: [redacted]",
   );
+  const long = rejectedTaskReportDraft(`开头。${"过程。".repeat(1000)}结论：已完成。`);
+  expect(long.startsWith("开头。")).toBe(true);
+  expect(long.endsWith("结论：已完成。")).toBe(true);
+  expect(long.length).toBe(2003);
 });
