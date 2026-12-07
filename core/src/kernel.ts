@@ -102,6 +102,7 @@ export { hasCompletedImageRead } from "./agents/image-read-evidence.js";
 export { RESOURCE_ERRORS, RESOURCE_MAX_BYTES, resourceError, resourceErrorCode, type ResourceReadErrorCode } from "./resources/index.js";
 
 export { fetchPlatformMedia } from "./resources/platform-media.js";
+export { isPdf, pdfText } from "./resources/pdf.js";
 
 export { MEDIA_ERRORS, type MediaFetcher } from "./resources/input.js";
 

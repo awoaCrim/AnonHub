@@ -18,6 +18,7 @@ import {
   VIDEO_SOURCE_MAX_BYTES,
   type ChannelResources,
 } from "../resources/index.js";
+import { isPdf, pdfText } from "../resources/pdf.js";
 import { fetchRemoteImage } from "../resources/remote-image.js";
 import { prepareVideoForModel } from "../resources/video-compression.js";
 import {
@@ -325,6 +326,7 @@ export function createReadTool(
       }
 
       const mediaType = detectedImageType ?? opened.mediaType;
+      if (!detectedImageType && isPdf(opened.bytes)) return readPdf(uri, opened.filename, opened.bytes);
       if (!detectedImageType) return { uri, filename: opened.filename, mediaType, text: describeBytes(opened.bytes, mediaType) };
 
       let metadata = describeBytes(opened.bytes, detectedImageType);
@@ -556,6 +558,21 @@ export function createFinishTool(options: { innerThought?: boolean } = {}): Agen
 
 function isAssetUri(uri: string): boolean {
   return /^asset:\/\/[a-f0-9]{32}$/.test(uri);
+}
+
+/** A PDF's text layer, clipped like any text; a scan without one says so. */
+async function readPdf(uri: string, filename: string | undefined, bytes: Uint8Array): Promise<ResourceReadResult> {
+  const base = { uri, ...(filename ? { filename } : {}), mediaType: "application/pdf" };
+  let document: { pages: number; text: string };
+  try {
+    document = await pdfText(bytes);
+  } catch {
+    return { ...base, error: "invalid_pdf", text: `[PDF，${formatBytes(bytes.byteLength)}，无法解析]` };
+  }
+  if (!document.text) return { ...base, text: `[PDF，${document.pages} 页，没有文字层（可能是扫描件），读不出文字]` };
+  const marker = "\n[内容已截断]";
+  const text = document.text.length <= READ_MAX_TEXT_CHARS ? document.text : `${document.text.slice(0, READ_MAX_TEXT_CHARS - marker.length)}${marker}`;
+  return { ...base, text: `[PDF，${document.pages} 页]\n${text}` };
 }
 
 function describeBytes(bytes: Uint8Array, mediaType?: string): string {
