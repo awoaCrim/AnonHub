@@ -904,7 +904,7 @@ export class Tasks {
           row.createdAt >= agent.createdAt &&
           (row.kind !== "schedule" || (asked && pendingSchedule(row))),
       );
-      const missed = unheard(await this.groupLog.read(group, GROUP_READ_MESSAGES), name, word, session?.heard);
+      const missed = unheard(await this.groupLog.read(group), name, word, session?.heard);
       // A private word is answered privately, until a word for everyone comes.
       const privateTo = word.to === name ? word.agent : undefined;
       if (privateTo) note = `${privateNote(privateTo)}${note}`;

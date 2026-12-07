@@ -1,8 +1,7 @@
 import type { GroupMessage } from "./agents.js";
 import type { TaskOrigin } from "./manager.js";
 
-/** How much of a group a member reads when it is woken: the newest messages it has not heard, each clipped. */
-const HEARD_MESSAGES = 20;
+/** How long a message of the group a member is given may be. */
 const HEARD_CHARACTERS = 1000;
 
 /** A group of the console as tasks need it: the account holder and these bots. */
@@ -62,8 +61,8 @@ export function groupLine(message: Pick<GroupMessage, "agent" | "from" | "to" | 
 }
 
 /**
- * What was said in the group before `word` that `name` has not heard, oldest first; its own words are in its session,
- * and what was said privately to another member is not for it.
+ * Everything said in the group before `word` that `name` has not heard, oldest first; its own words are in its
+ * session, and what was said privately to another member is not for it.
  */
 export function unheard(log: readonly GroupMessage[], name: string, word: GroupMessage, since = -Infinity): string[] {
   return log
@@ -75,7 +74,6 @@ export function unheard(log: readonly GroupMessage[], name: string, word: GroupM
         !(message.from === "agent" && message.agent === name) &&
         (!message.to || message.to === name),
     )
-    .slice(-HEARD_MESSAGES)
     .map(groupLine);
 }
 

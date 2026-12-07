@@ -235,8 +235,8 @@ export class GroupLog {
     this.changed();
     return lists.length ? { ...message, lists } : message;
   }
-  /** The newest `limit` messages of a group, oldest first. */
-  async read(group: string, limit: number): Promise<GroupMessage[]> {
+  /** The newest `limit` messages of a group (all within the read window by default), oldest first. */
+  async read(group: string, limit = Number.POSITIVE_INFINITY): Promise<GroupMessage[]> {
     const handle = await open(this.path(group), "r").catch(() => undefined);
     if (!handle) return [];
     try {

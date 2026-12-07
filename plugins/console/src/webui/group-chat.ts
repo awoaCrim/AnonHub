@@ -14,9 +14,6 @@ import type { BotGroup } from "../shared/agents.js";
 import { webConversationContext } from "./chat-bot.js";
 import type { installChat } from "./chat.js";
 
-/** What the main bot reads of a group it is new in. */
-const EARLIER_MESSAGES = 20;
-
 /** The web conversation the main bot takes part in a group from. */
 export const groupConversation = (id: string) => contentHash(id).slice(0, 8);
 
@@ -170,8 +167,11 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
     if (before?.prompt !== choices.prompt || before.chatModel !== choices.chatModel) await chat.idle(conversation);
     await runtime().overrides.set(context, choices);
     if (!(await runtime().conversation.read(context, { limit: 1 })).length) {
-      const earlier = (await runtime().tasks.groupLog.read(id, EARLIER_MESSAGES + 1)).filter((row) => row.id !== message.id && row.at <= message.at);
-      const said = earlier.slice(-EARLIER_MESSAGES).map(groupLine).join("\n");
+      // New in the group, it is given everything said there before.
+      const said = (await runtime().tasks.groupLog.read(id))
+        .filter((row) => row.id !== message.id && row.at <= message.at)
+        .map(groupLine)
+        .join("\n");
       if (said) await hear(conversation, { ...message, id: `${message.id}-before`, from: "owner" }, false, `（背景，不是新的要求）群里之前的消息：\n${said}`);
     }
     const login = logins.get(id);

@@ -477,6 +477,19 @@ it("wakes those a word names, and lets one with nothing to say keep silent", asy
   }
 });
 
+it("gives a woken member everything said in the group it has not heard, however much", async () => {
+  const { manager, runs, quiet } = await chat((name) => ({ result: `${name}在`, notify: false }));
+  try {
+    for (let index = 0; index < 25; index++) await manager.say("g1", `第 ${index} 条`, `group:${index}`);
+    await manager.say("g1", "@运维 看看上面", "group:last");
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+    for (let index = 0; index < 25; index++) expect(runs[0]!.messages).toContain(`主人：第 ${index} 条`);
+    await quiet();
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("lets the main bot say something to one member privately, which only that member hears and answers privately", async () => {
   const { manager, runs, said, quiet, groups } = await chat((name) => ({ result: name === "运维" ? "@巡检 密码在保险柜" : `${name}在`, notify: true }));
   try {
