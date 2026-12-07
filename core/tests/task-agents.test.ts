@@ -10,7 +10,8 @@ import { z } from "zod";
 import { Instructions } from "../src/agents/instructions.js";
 import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
 import { askedLine, mentioned, type GroupWord } from "../src/tasks/groups.js";
-import { Tasks } from "../src/tasks/manager.js";
+import { Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
+import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
 
 // User, 2026-12-01: work resumes on the session of who did it before, with the lessons kept. User, 2026-12-02: these are
 // 子 bot of the whole instance, configured by the main bot (duty, persona, tools, computer); they never speak to the user.
@@ -737,6 +738,84 @@ it("lets members wake each other as often as they like when the setting says 不
     await vi.waitFor(() => expect(runs.length).toBeGreaterThanOrEqual(25), { timeout: 20_000 });
     await quiet();
     expect(runs.some((run) => run.messages.includes("接力已经用完"))).toBe(false);
+  } finally {
+    await manager.stop();
+  }
+});
+
+/** A group with one member, 运维, whose work runs behind the host's tool boundary as it does in Core. */
+async function boundGroup(step: (request: number, tools: string[]) => unknown[]) {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-bound-"));
+  dirs.push(path);
+  const offered: string[][] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      offered.push((options.tools ?? []).map((tool) => tool.name));
+      const parts = step(offered.length, offered.at(-1)!);
+      return { stream: convertArrayToReadableStream([{ type: "stream-start", warnings: [] }, ...parts] as never) } as never;
+    },
+  });
+  const manager = new Tasks(path, {
+    prepare: async (record) => ({
+      modelLimit: 100_000,
+      config: { model, tools: workerTools, toolBoundary: runtimeToolBoundary({ platform: "web", kind: "group" }, record.kind, WORKER_TOOLS) },
+    }),
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+  });
+  await manager.start();
+  await manager.saveAgent("运维", { duty: "服务器", tools: ["bash"] });
+  manager.useGroups(groupsOf({ g1: ["主 Bot", "运维"] }));
+  const ended = () =>
+    vi.waitFor(async () => expect((await manager.store.list()).every((row) => row.status !== "queued" && row.status !== "running")).toBe(true));
+  return { manager, offered, ended };
+}
+
+const call = (toolName: string, input: unknown, inputTokens = 1) => [
+  { type: "tool-call", toolCallId: `${toolName}-${Math.random()}`, toolName, input: JSON.stringify(input) },
+  {
+    type: "finish",
+    finishReason: { unified: "tool-calls", raw: "tool-calls" },
+    usage: { ...usage, inputTokens: { ...usage.inputTokens, total: inputTokens } },
+  },
+];
+
+it("keeps a member's own tools behind the host's boundary, so a session nearly full writes its checkpoint", async () => {
+  const { manager, offered, ended } = await boundGroup((request, tools) =>
+    request === 1
+      ? call("group_history", {}, 100_000)
+      : tools.length === 1
+        ? call("task_checkpoint", { progress: "看过磁盘" })
+        : call("task_report", { status: "succeeded", result: "磁盘够用", notify: true }),
+  );
+  try {
+    await manager.say("g1", "@运维 看下磁盘", "group:1");
+    await ended();
+    expect(offered[0]).toEqual(expect.arrayContaining(["task_report", "task_checkpoint", "task_history", "group_say", "group_history"]));
+    expect(offered[1]).toEqual(["task_checkpoint"]);
+    expect((await manager.store.list())[0]).toMatchObject({ status: "succeeded", result: "磁盘够用" });
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("says in the group only that a member's work failed, never what it wrote without reporting", async () => {
+  const { manager, ended } = await boundGroup(() => [
+    { type: "text-start", id: "t" },
+    { type: "text-delta", id: "t", delta: "我的底牌是狼人" },
+    { type: "text-end", id: "t" },
+    { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
+  ]);
+  try {
+    await manager.say("g1", "@运维 你是什么身份", "group:1");
+    await ended();
+    const [task] = await manager.store.list();
+    expect(task).toMatchObject({ status: "failed" });
+    expect(task!.result).toContain("task_worker_report_missing");
+    const log = JSON.stringify(await manager.groupLog.read("g1"));
+    expect(log).toContain("task_worker_report_missing");
+    expect(log).not.toContain("底牌");
   } finally {
     await manager.stop();
   }

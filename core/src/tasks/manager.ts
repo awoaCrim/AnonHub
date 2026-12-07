@@ -98,6 +98,12 @@ const TRANSCRIPT_READ_BYTES = 32 * 1024 * 1024;
 const WORKER_OWN_TOOLS: readonly string[] = ["task_report", "task_checkpoint", "group_say", "group_history"];
 /** A bot's worker reads its earlier tasks with it; any kind of work may. */
 const WORKER_HISTORY_TOOL = "task_history";
+/**
+ * Every tool the task runtime gives a worker itself, whatever its kind of work: a host's tool boundary lets them all
+ * through. Let through only task_report (preview, 2026-12-07), a computer task lost the rest, and a session nearly
+ * full, narrowed to task_checkpoint, was left with no tool at all.
+ */
+export const WORKER_TOOLS: readonly string[] = [...WORKER_OWN_TOOLS, WORKER_HISTORY_TOOL];
 
 /** A computer's file edits and overwrites need the file read with `readFile` first, so either brings it along. */
 const READ_BEFORE_WRITE = new Set(["editFile", "writeFile"]);
@@ -479,7 +485,7 @@ export class Tasks {
       const report = row.status === "waiting" && row.result?.trim() ? row.result : undefined;
       row.result = report
         ? `${report}\n（主对话已结束这项任务；已完成的外部操作不会自动撤销。）`
-        : `${reason}；已完成的外部操作不会自动撤销。${activity ? `\n${activity.summary()}${lastWordsNote(activity)}` : ""}`;
+        : `${reason}；已完成的外部操作不会自动撤销。${activity ? `\n${activity.summary()}${row.group ? "" : lastWordsNote(activity)}` : ""}`;
       row.status = "cancelled";
       row.pauseReason = undefined;
       if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
@@ -1600,7 +1606,7 @@ export class Tasks {
           workerTaskHistory(),
           checkpoints.plugin,
           ...(setup.config.plugins ?? []),
-          executionBoundary(taskRole(record, role), [...WORKER_OWN_TOOLS, WORKER_HISTORY_TOOL]),
+          executionBoundary(taskRole(record, role), WORKER_TOOLS),
           ...(role && !role.character ? [agentTools(role)] : []),
           recoveryGuard,
           activity.plugin,
@@ -1777,8 +1783,13 @@ export class Tasks {
               ? "任务达到上下文预算，已停止继续请求。已执行的操作不会自动重跑；请查看任务记录和已保存的工具结果，按剩余事项继续。"
               : taskFailureReason(error, workerActivity?.summary(unknownEffect));
         if (unknownEffect && !this.stopped && !controller.signal.aborted) row.result = `存在结果未确认的工具操作，未自动重做。\n${row.result}`;
-        if (rejectedReport?.result.trim()) row.result += `\n未被接受的报告草稿（${rejectedReport.code}，内容未验证，尚未完成纠正）：\n${rejectedReport.result}`;
-        else if (workerActivity && !this.stopped && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
+        // What it wrote without reporting is for a conversation that delegated the work; a group hears the result said
+        // aloud, and its drafts there gave away a game's hidden roles (preview, 2026-12-07).
+        if (!row.group) {
+          if (rejectedReport?.result.trim())
+            row.result += `\n未被接受的报告草稿（${rejectedReport.code}，内容未验证，尚未完成纠正）：\n${rejectedReport.result}`;
+          else if (workerActivity && !this.stopped && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
+        }
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
         // A schedule task that failed before choosing tells nobody; its schedule records the failure.
         row.notification = row.kind === "schedule" ? "skipped" : row.group ? "delivered" : "pending";
@@ -1944,7 +1955,7 @@ function assignedKind(agent: TaskAgent): Exclude<TaskKind, "schedule"> {
 const pendingSchedule = (row: TaskRecord) => row.kind === "schedule" && row.status === "waiting" && row.handoff?.state === "pending";
 
 /** Tools every worker keeps whatever its 子 bot is configured with: its report, and reading what it was handed. */
-const AGENT_BASE_TOOLS: readonly string[] = [...WORKER_OWN_TOOLS, WORKER_HISTORY_TOOL, "read", "read_tool_output"];
+const AGENT_BASE_TOOLS: readonly string[] = [...WORKER_TOOLS, "read", "read_tool_output"];
 
 /** Narrows a worker to the tools its 子 bot was given, in the catalog and again at the call. */
 function agentTools(agent: TaskAgent): AgentPlugin {
@@ -2018,8 +2029,7 @@ function lastWordsNote(activity: WorkerActivity): string {
  * the journal the error reaches the worker, which can report again. `task_history` only reads, the same way.
  */
 function reportOutsideJournal(journal: ToolJournal): ToolJournal {
-  const own = (name: string) => WORKER_OWN_TOOLS.includes(name) || name === WORKER_HISTORY_TOOL;
-  return { ...journal, execute: (call, execute, options) => (own(call.toolName) ? execute() : journal.execute(call, execute, options)) };
+  return { ...journal, execute: (call, execute, options) => (WORKER_TOOLS.includes(call.toolName) ? execute() : journal.execute(call, execute, options)) };
 }
 
 function budgetExceeded(error: unknown): error is AppError {

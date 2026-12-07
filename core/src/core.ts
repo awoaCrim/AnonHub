@@ -30,7 +30,7 @@ import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
-import { taskRole, Tasks, type TaskOrigin } from "./tasks/manager.js";
+import { taskRole, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
@@ -325,7 +325,7 @@ export class YesImBotCore implements CoreService {
             model: chat.model,
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
             // A task acts for the request that created it: its sensitive tools need that request to come from admins.
-            toolBoundary: runtimeToolBoundary({ platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" }, role, ["task_report"], () =>
+            toolBoundary: runtimeToolBoundary({ platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" }, role, WORKER_TOOLS, () =>
               adminSource(scope, config.admins, taskSource),
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.

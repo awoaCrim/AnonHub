@@ -99,7 +99,11 @@ function onlyFor(plugin: string, names: readonly string[], workers: readonly Tas
 
 // Platform-independent Core mechanics adapt to the current transport; extensions cannot claim a
 // built-in merely by using its name because every lookup also requires its owning plugin ID.
-register("core", ["send_message", "finish", "reply_owner", "task_create", "task_status", "task_control", "task_report"], "communication");
+register("core", ["send_message", "finish", "reply_owner", "task_create", "task_status", "task_control"], "communication");
+// What a worker keeps whatever its kind of work (Core's WORKER_TOOLS): undeclared, the host's boundary took all but
+// task_report away, and a session nearly full had no tool left to write its checkpoint with (preview, 2026-12-07).
+register("core", ["task_report", "task_checkpoint", "group_say"], "communication");
+register("core", ["task_history", "group_history"], "read");
 // A 子 bot's persona, tools and computer shape what later tasks do for anyone: only admins configure them.
 register("core", ["task_agent"], "communication", true);
 // The main bot's AGENTS.md is in every conversation's prompt: only admins have it rewritten.
