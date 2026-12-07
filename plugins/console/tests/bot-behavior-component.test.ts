@@ -76,6 +76,8 @@ async function harness(
             customInnerThought: { type: "boolean" },
             modelRetries: { type: "number" },
             resourceReadTimeout: { type: "number" },
+            inboundImages: { type: "number" },
+            inboundMediaMiB: { type: "number" },
             groupRelays: { type: "union", list: [{ type: "number" }, { type: "const", value: null }] },
           },
         },
@@ -247,7 +249,7 @@ it("shows each part where it belongs: 对话 says and remembers, 模型 takes in
 it("shows its controls in place: no dialog, no save bar, no guidance text", async () => {
   const h = await harness("owner", "input");
   const view = await h.render();
-  for (const label of ["直接看图片", "读取视频", "出错重试", "下载超时"]) expect(view.list).toContain(label);
+  for (const label of ["直接看图片", "读取视频", "每条消息最多保存", "每条消息图片和文件合计", "出错重试", "下载超时"]) expect(view.list).toContain(label);
   expect(view.list).not.toMatch(/<(dialog|small|footer|details)[\s>]/);
   expect(view.dialog).toBe("");
 });

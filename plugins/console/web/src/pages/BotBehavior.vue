@@ -85,7 +85,7 @@ const PART_FIELDS: Record<Part, readonly string[]> = {
   speaking: ["pacing", "customInnerThought"],
   groups: ["groupRelays"],
   memory: ["session"],
-  input: ["imageInput", "videoInput", "modelRetries", "resourceReadTimeout"],
+  input: ["imageInput", "videoInput", "inboundImages", "inboundMediaMiB", "modelRetries", "resourceReadTimeout"],
 };
 const FIELDS = PART_FIELDS[props.part];
 
@@ -157,6 +157,8 @@ const sections: Section[] = [
     rows: [
       { path: ["imageInput"], label: "直接看图片" },
       { path: ["videoInput"], label: "读取视频" },
+      { path: ["inboundImages"], label: "每条消息最多保存", unit: "张", min: 1, max: 100 },
+      { path: ["inboundMediaMiB"], label: "每条消息图片和文件合计", unit: "MiB", min: 1, max: 500 },
     ],
   },
   {
