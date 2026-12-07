@@ -68,7 +68,7 @@ it("takes the list's keys before the text field, and leaves the others to it", (
     return event.stopPropagation.mock.calls.length;
   };
   type("@");
-  expect([press("ArrowDown"), press("a"), press("Enter")]).toEqual([1, 0, 1]);
+  expect([press("ArrowDown"), press("ArrowDown"), press("a"), press("Enter")]).toEqual([1, 1, 0, 1]);
   expect(state.draft.value).toBe("@巡检 ");
   expect(press("Enter")).toBe(0);
   state.submit();
@@ -76,10 +76,12 @@ it("takes the list's keys before the text field, and leaves the others to it", (
   expect(state.draft.value).toBe("");
 });
 
-it("lists the members while a word that starts with @ is typed, and not once it is deleted", () => {
+it("lists everyone and the members while a word that starts with @ is typed, and not once it is deleted", () => {
   const { state, type } = harness();
   type("@");
-  expect(state.choices.value).toEqual(["运维", "巡检"]);
+  expect(state.choices.value).toEqual(["全体成员", "运维", "巡检"]);
+  type("@全");
+  expect(state.choices.value).toEqual(["全体成员"]);
   type("");
   expect(state.choices.value).toEqual([]);
   type("早 @巡");

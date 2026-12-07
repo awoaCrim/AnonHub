@@ -497,6 +497,19 @@ it("gives a woken member the newest 20 it has not heard, and the rest a page at 
   }
 });
 
+it("wakes every member with @全体成员", async () => {
+  const { manager, runs, quiet, groups } = await chat((name) => ({ result: `${name}在`, notify: false }));
+  try {
+    await manager.say("g1", "@全体成员 都在吗", "group:1");
+    await vi.waitFor(() => expect(runs).toHaveLength(3));
+    expect(runs.map((run) => run.name).sort()).toEqual(["巡检", "写作", "运维"].sort());
+    expect(groups.tell.mock.calls.map(([, word]) => word.wake)).toEqual([true]);
+    await quiet();
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("lets the main bot say something to one member privately, which only that member hears and answers privately", async () => {
   const { manager, runs, said, quiet, groups } = await chat((name) => ({ result: name === "运维" ? "@巡检 密码在保险柜" : `${name}在`, notify: true }));
   try {

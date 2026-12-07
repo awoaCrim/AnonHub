@@ -88,7 +88,7 @@ const at = computed(() => {
 const choices = computed(() => {
   if (at.value < 0) return [];
   const typed = draft.value.slice(at.value + 1, caret.value).toLowerCase();
-  return members.value.filter((name) => name.toLowerCase().includes(typed));
+  return [...(members.value.length > 1 ? ["全体成员"] : []), ...members.value].filter((name) => name.toLowerCase().includes(typed));
 });
 function track() {
   caret.value = composer.value?.field()?.selectionStart ?? draft.value.length;
