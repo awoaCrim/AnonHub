@@ -1,5 +1,5 @@
 import type { LanguageModelV3, LanguageModelV3CallOptions, LanguageModelV3FinishReason, LanguageModelV3StreamPart } from "@ai-sdk/provider";
-import type { ToolSet } from "ai";
+import { asSchema, type ToolSet } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
@@ -8,7 +8,7 @@ import { ToolConflictError } from "../src/errors.js";
 import type { AgentInternalEvent } from "../src/event.js";
 import type { AgentMessage } from "../src/message.js";
 import { createUserMessage } from "../src/message.js";
-import { mergeTools, runAfterToolHooks, runBeforeToolHooks } from "../src/tools.js";
+import { mergeTools, runAfterToolHooks, runBeforeToolHooks, toAiToolSet } from "../src/tools.js";
 
 function createToolModel() {
   const finishReason = "stop" as unknown as LanguageModelV3FinishReason;
@@ -203,6 +203,23 @@ function createInfiniteToolLoopModel() {
 }
 
 describe("tools", () => {
+  it("shows a union of objects to the model as one object and still validates each branch", async () => {
+    const inputSchema = z.discriminatedUnion("action", [
+      z.strictObject({ action: z.literal("create"), content: z.string(), tags: z.array(z.string()).optional() }),
+      z.strictObject({ action: z.literal("update"), id: z.string(), content: z.string().optional() }),
+    ]);
+    const tool = toAiToolSet([{ name: "remember", inputSchema, execute: async () => "ok" } as never]).remember!;
+    const schema = asSchema(tool.inputSchema);
+    const shown = await schema.jsonSchema;
+    expect(shown).toMatchObject({ type: "object", required: ["action"], additionalProperties: false });
+    expect(Object.keys(shown.properties!)).toEqual(["action", "content", "tags", "id"]);
+    expect(shown.properties!.action).toMatchObject({ type: "string", enum: ["create", "update"] });
+    expect(shown.anyOf).toBeUndefined();
+    expect((await schema.validate!({ action: "update", id: "m1" })).success).toBe(true);
+    expect((await schema.validate!({ action: "update", content: "x" })).success).toBe(false);
+    expect((await schema.validate!({ action: "create", id: "m1", content: "x" })).success).toBe(false);
+  });
+
   it("throws on duplicate tool names", () => {
     expect(() =>
       mergeTools([

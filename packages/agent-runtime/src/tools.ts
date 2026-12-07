@@ -1,4 +1,4 @@
-import { asSchema, jsonSchema, type FlexibleSchema, type Tool, type ToolExecutionOptions, type ToolSet } from "ai";
+import { asSchema, jsonSchema, type FlexibleSchema, type JSONSchema7, type Tool, type ToolExecutionOptions, type ToolSet } from "ai";
 import Ajv, { type ValidateFunction } from "ajv";
 
 import type { AgentChannel } from "./channel.js";
@@ -108,9 +108,52 @@ export function toAiToolSet(tools: AgentToolSet): ToolSet {
     }
 
     const { name: _name, ...aiTool } = tool;
-    result[tool.name] = { ...aiTool, inputSchema: validatedInputSchema(tool.inputSchema) } as unknown as Tool;
+    result[tool.name] = { ...aiTool, inputSchema: modelInputSchema(validatedInputSchema(tool.inputSchema)) } as unknown as Tool;
   }
   return result;
+}
+
+export function mergedObjectSchema(definition: JSONSchema7): JSONSchema7 {
+  if (definition.type === "object" || definition.properties) return definition;
+  const branches = definition.anyOf ?? definition.oneOf;
+  if (!branches?.length || !branches.every((branch) => typeof branch === "object" && branch.type === "object" && branch.properties)) return definition;
+  const objects = branches as JSONSchema7[];
+  const properties: NonNullable<JSONSchema7["properties"]> = {};
+  for (const object of objects) {
+    for (const [key, property] of Object.entries(object.properties!)) {
+      const known = properties[key];
+      if (known === undefined) {
+        properties[key] = property;
+        continue;
+      }
+      // The discriminator: one literal per branch becomes one enum.
+      const literal = typeof property === "object" ? property.const : undefined;
+      if (typeof known !== "object" || literal === undefined) continue;
+      const { const: first, enum: values, ...shared } = known;
+      const listed = values ?? (first === undefined ? undefined : [first]);
+      if (listed && !listed.includes(literal)) properties[key] = { ...shared, enum: [...listed, literal] };
+    }
+  }
+  const required = (objects[0]!.required ?? []).filter((key) => objects.every((object) => object.required?.includes(key)));
+  const { anyOf: _anyOf, oneOf: _oneOf, ...rest } = definition;
+  return {
+    ...rest,
+    type: "object",
+    properties,
+    ...(required.length ? { required } : {}),
+    ...(objects.every((object) => object.additionalProperties === false) ? { additionalProperties: false } : {}),
+  };
+}
+
+/**
+ * Providers take a tool's input only as one top-level object (`type: "object"` with `properties`). A union of objects
+ * (zod's `discriminatedUnion`, which becomes a top-level `anyOf`) reached the model as an empty `{}` through gateways
+ * that keep just those fields. The model is shown the branches merged into one object: every field, the
+ * discriminator as an enum, required only what every branch requires. The tool's own validation is unchanged.
+ */
+function modelInputSchema(inputSchema: FlexibleSchema<unknown>): FlexibleSchema<unknown> {
+  const schema = asSchema(inputSchema);
+  return jsonSchema(async () => mergedObjectSchema(await schema.jsonSchema), schema.validate ? { validate: schema.validate } : {});
 }
 
 /**
