@@ -81,7 +81,7 @@ export function createHtmlRenderTool(
   return {
     name: "render_html",
     description:
-      "将完整 HTML 文档与内联 CSS 在独立浏览器中渲染为 PNG，不操作用户桌面，不执行脚本或加载外部资源。html 和 path 二选一：HTML 已经在当前会话工作区的文件里就传 path（如 report.html）；否则把完整 HTML 直接传给 html，不必先写文件。渲染一两次就能完成，自己直接做，不要委派后台任务，也不要把 HTML 抄进委派说明。返回当前频道的图片 URI 和 sendMessageMarkup；这不是发送回执。要发出图片，用 send_message 的 parts 发送一个 kind:text 单元，text 为该 sendMessageMarkup 原文，使用默认 element 模式解析为图片；不能把 HTML、URI 或文字正文当作图片交付。",
+      "将完整 HTML 文档与内联 CSS 在独立浏览器中渲染为 PNG，不操作用户桌面，不执行脚本或加载外部资源。html 和 path 二选一：HTML 已经在当前会话工作区的文件里就传 path（如 report.html）；否则把完整 HTML 直接传给 html，不必先写文件。渲染一两次就能完成，自己直接做，不要委派后台任务，也不要把 HTML 抄进委派说明。返回当前频道的图片 URI、成品的 width 和 height（像素，高度超出预期说明内容溢出或换行了）和 sendMessageMarkup；这不是发送回执。要发出图片，用 send_message 的 parts 发送一个 kind:text 单元，text 为该 sendMessageMarkup 原文，使用默认 element 模式解析为图片；不能把 HTML、URI 或文字正文当作图片交付。",
     inputSchema: (readWorkspaceFile ? RENDER_FROM_FILE_SCHEMA : RENDER_HTML_SCHEMA) as z.ZodType<HtmlRenderInput>,
     execute: async (input, execution) => {
       const hasHtml = input?.html !== undefined,
@@ -153,7 +153,15 @@ export function createHtmlRenderTool(
         if (resources.detectImageMediaType(bytes) !== "image/png") return { ok: false, error: "invalid_renderer_image" };
         signal.throwIfAborted();
         const uri = await resources.artifacts.forTool("render_html").put(bytes, { mediaType: "image/png", filename: "report.png" });
-        return { ok: true, uri, mediaType: "image/png", byteLength, sendMessageMarkup: `<img src="${uri}"/>` };
+        return {
+          ok: true,
+          uri,
+          mediaType: "image/png",
+          byteLength,
+          width: bytes.readUInt32BE(16),
+          height: bytes.readUInt32BE(20),
+          sendMessageMarkup: `<img src="${uri}"/>`,
+        };
       } catch (cause) {
         // The shared client's own limits: a declared or streamed body past the size limit, and its timeout.
         if (cause instanceof AppError && cause.code === "network_response_too_large") return { ok: false, error: "renderer_image_too_large" };

@@ -51,7 +51,15 @@ describe("render_html", () => {
     );
     expect(f.forTool).toHaveBeenCalledWith("render_html");
     expect(f.put).toHaveBeenCalledWith(Buffer.from(PNG), { mediaType: "image/png", filename: "report.png" });
-    expect(result).toEqual({ ok: true, uri, mediaType: "image/png", byteLength: PNG.byteLength, sendMessageMarkup: `<img src="${uri}"/>` });
+    expect(result).toEqual({
+      ok: true,
+      uri,
+      mediaType: "image/png",
+      byteLength: PNG.byteLength,
+      width: 1,
+      height: 1,
+      sendMessageMarkup: `<img src="${uri}"/>`,
+    });
   });
 
   it.each(["", " ", "中".repeat(70_000)])("rejects empty or oversized HTML before requesting the renderer", async (html) => {
