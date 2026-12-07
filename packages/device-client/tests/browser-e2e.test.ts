@@ -123,6 +123,13 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
 );
 
 /** A disposable headless Chromium with a new profile; `close` ends it and removes the profile. */
+/** The new browser's first tab: it can show up a moment after DevTools starts listening. */
+async function firstTabs(run: (input: unknown) => Promise<unknown>) {
+  let tabs: Array<{ id: string }> = [];
+  await expect.poll(async () => (tabs = ((await run({ action: "tabs" })) as { tabs: Array<{ id: string }> }).tabs).length).toBeGreaterThan(0);
+  return tabs;
+}
+
 async function launchBrowser() {
   const profile = await mkdtemp(join(tmpdir(), "yesimbot-browser-e2e-"));
   const chrome = spawn(
@@ -206,7 +213,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     const control = (input: unknown) => run({ action: "control", input }, "yesimbot-viewer");
     const shown = async () => JSON.parse(((await run({ action: "view" }, "yesimbot-viewer")) as { text: string }).text) as { title: string; url: string };
     try {
-      const { tabs } = (await run({ action: "tabs" })) as { tabs: Array<{ id: string }> };
+      const tabs = await firstTabs(run);
       const port = (server.address() as { port: number }).port;
       await run({ action: "navigate", targetId: tabs[0]!.id, url: `http://127.0.0.1:${port}/` });
       expect((await shown()).title).toBe("Form");
@@ -228,6 +235,54 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       // The link opens a new tab; the owner's view follows it.
       await control({ type: "click", x: 20, y: 75, button: "left" });
       await expect.poll(async () => (await shown()).title).toBe("Next tab");
+    } finally {
+      await driver.close();
+      await chrome.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+  30_000,
+);
+
+it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
+  "finds and clicks a control after hundreds of others, as on a dashboard with a long side menu",
+  async () => {
+    const clicked: string[] = [];
+    const server = createServer((request, response) => {
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      if (request.url === "/add") {
+        clicked.push("add");
+        response.end("<title>Add</title><h1>New record</h1>");
+      } else
+        response.end(
+          `<title>Records</title><nav>${Array.from({ length: 400 }, (_, i) => `<a href='/menu/${i}'>Menu ${i}</a>`).join("")}</nav><a href='/add'>Add record</a>`,
+        );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const chrome = await launchBrowser();
+    const driver = new LocalBrowserDriver(chrome.endpoint);
+    const run = async (input: unknown) => {
+      const invocation = {
+        operationId: "33333333-3333-4333-8333-333333333333",
+        capability: "computer.browser",
+        method: "execute",
+        input,
+        conversation: { tenantId: "11111111-1111-4111-8111-111111111111", platform: "onebot", botId: "bot", kind: "direct", conversationId: "private:x" },
+        actors: [],
+        expiresAt: Date.now() + 10_000,
+      } as DeviceInvocation;
+      const result = await driver.methods.execute!.execute(invocation, AbortSignal.timeout(10_000));
+      expect(result.status).toBe("succeeded");
+      return (result as { output: Record<string, unknown> }).output;
+    };
+    try {
+      const tabs = await firstTabs(run);
+      const port = (server.address() as { port: number }).port;
+      await run({ action: "navigate", targetId: tabs[0]!.id, url: `http://127.0.0.1:${port}/` });
+      const page = (await run({ action: "inspect", targetId: tabs[0]!.id, find: "Add record" })) as unknown as BrowserPage;
+      expect(page.elements).toEqual([expect.objectContaining({ ref: "e400", name: "Add record" })]);
+      await run({ action: "click", targetId: tabs[0]!.id, ref: "e400" });
+      await expect.poll(() => clicked).toEqual(["add"]);
     } finally {
       await driver.close();
       await chrome.close();

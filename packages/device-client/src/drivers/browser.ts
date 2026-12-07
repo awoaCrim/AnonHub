@@ -33,6 +33,8 @@ const uploadPath = z.string().min(1).max(4096);
 
 /** One wheel notch, in CSS pixels. */
 const WHEEL_NOTCH = 100;
+/** Controls one inspect lists at most; the host pages through them (`elementOffset`). */
+const INSPECT_ELEMENTS = 1000;
 
 /** How long after a mouse move a drag may still be reported as an HTML5 drag; the browser announces it right after the move. */
 const DRAG_INTERCEPT_WAIT_MS = 25;
@@ -684,6 +686,7 @@ export class LocalBrowserDriver implements DeviceDriver {
       cdp.close();
     }
   }
+  /** Every visible control gets a ref and `find` searches them all (a dashboard's nav alone can pass 300); the list itself stops at INSPECT_ELEMENTS. */
   private async inspect(call: CdpCall, target: string, only: { find?: string; images?: boolean } = {}) {
     const tree = await call("Page.getFrameTree");
     const frame = tree.frameTree.frame;
@@ -693,11 +696,11 @@ export class LocalBrowserDriver implements DeviceDriver {
       contextId,
       returnByValue: true,
       expression: `(() => {
-        const elements = [...document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable="true"]${only.images ? ",img" : ""}')].filter(e => e.getClientRects().length).slice(0,300);
+        const elements = [...document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable="true"]${only.images ? ",img" : ""}')].filter(e => e.getClientRects().length);
         globalThis.__yesimbot = { id: ${JSON.stringify(id)}, elements, url: location.href };
         const named = e => e.tagName === 'IMG' ? (e.alt || e.title || (e.currentSrc || e.src || '').split(/[?#]/)[0].split('/').pop() || '') : (e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || '');
         const find = ${JSON.stringify(only.find?.toLowerCase() ?? "")};
-        const listed = elements.map((e,i) => ({ref:'e'+i,tag:e.tagName,role:e.getAttribute('role'),name:named(e).slice(0,300),type:e.getAttribute('type'),disabled:!!e.disabled,value:e.type!=='password' && 'value' in e ? String(e.value).slice(0,2000) : undefined})).filter(e => !find || e.name.toLowerCase().includes(find));
+        const listed = elements.map((e,i) => ({ref:'e'+i,tag:e.tagName,role:e.getAttribute('role'),name:named(e).slice(0,300),type:e.getAttribute('type'),disabled:!!e.disabled,value:e.type!=='password' && 'value' in e ? String(e.value).slice(0,2000) : undefined})).filter(e => !find || e.name.toLowerCase().includes(find)).slice(0,${INSPECT_ELEMENTS});
         return { snapshot: ${JSON.stringify(id)}, url: location.href, title: document.title, readyState: document.readyState, text: (document.body?.innerText || '').slice(0,24000), elements: listed, frames:[...document.querySelectorAll('iframe')].map(e=>({title:e.title,src:e.src})).slice(0,20) };
       })()`,
     });
