@@ -469,6 +469,7 @@ describe("ChannelRuntime scheduling", () => {
       .mockImplementationOnce(() =>
         (async function* () {
           yield { type: "turn.start", turnId: "turn-sent" };
+          yield { type: "tool.start", turnId: "turn-sent", toolName: "send_message", toolCallId: "call" };
           state.active = "turn-sent";
           const send = vi
             .mocked(createAgent)
@@ -494,9 +495,9 @@ describe("ChannelRuntime scheduling", () => {
     const { value, root } = await runtime(undefined, {}, { selfId: "bot", sendMessage });
     try {
       for (const expected of [
-        { status: "done", delivered: true },
-        { status: "done", delivered: false },
-        { status: "failed", delivered: false },
+        { status: "done", delivered: true, sendAttempted: true },
+        { status: "done", delivered: false, sendAttempted: false },
+        { status: "failed", delivered: false, sendAttempted: false },
       ]) {
         const result = await value.post(event);
         expect(result.kind).toBe("run");
@@ -536,7 +537,7 @@ describe("ChannelRuntime scheduling", () => {
       release();
       if (result.kind === "run") {
         await result.done;
-        expect(await result.outcome).toEqual({ status: "done", delivered: false });
+        expect(await result.outcome).toEqual({ status: "done", delivered: false, sendAttempted: false });
       }
       expect(observer).toHaveBeenCalledOnce();
       const turn = observer.mock.calls[0][0];
@@ -568,7 +569,7 @@ describe("ChannelRuntime scheduling", () => {
       const result = await value.post(event, { onTurnStart: observer });
       if (result.kind === "run") {
         await result.done;
-        expect(await result.outcome).toEqual({ status: "done", delivered: false });
+        expect(await result.outcome).toEqual({ status: "done", delivered: false, sendAttempted: false });
       }
       expect(warn).toHaveBeenCalledWith("runtime.turn_start_observer_failed", { turnId: "observer-failure", cause: failure });
     } finally {
@@ -596,7 +597,7 @@ describe("ChannelRuntime scheduling", () => {
       const result = await value.post(event, { onTurnStart: observer });
       if (result.kind === "run") {
         await result.done;
-        expect(await result.outcome).toEqual({ status: "aborted", delivered: false });
+        expect(await result.outcome).toEqual({ status: "aborted", delivered: false, sendAttempted: false });
       }
       expect(observer).not.toHaveBeenCalled();
     } finally {

@@ -812,9 +812,13 @@ describe("ScheduleScheduler", () => {
       expect(await runOnce()).toMatchObject({ status: "completed" });
       expect(trigger).not.toHaveBeenCalled();
     });
-    it("records a turn that sent nothing as undelivered", async () => {
-      report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false } });
-      expect(await runOnce()).toMatchObject({ status: "undelivered" });
+    it("records a turn that tried to send and got nothing through as undelivered", async () => {
+      report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false, sendAttempted: true } });
+      expect(await runOnce()).toMatchObject({ status: "undelivered", notified: false });
+    });
+    it("records a turn that chose to send nothing (delegated, or nothing new) as completed without a notification", async () => {
+      report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false, sendAttempted: false } });
+      expect(await runOnce()).toMatchObject({ status: "completed", notified: false });
     });
 
     it("records a failed turn as failed", async () => {

@@ -185,7 +185,7 @@ function listTool(scope: ScheduleScope, store: ScheduleStore): AgentTool<Record<
   return {
     name: "schedule_list",
     description:
-      "列出当前会话的全部计划，包括普通定时任务和心跳。查询是否开启心跳时先调用本工具，以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。空列表只表示当前会话没有计划。返回 id、标题、用途、输出方式、类型（once/cron）、状态、下次执行时间和最近结果。lastResult 只说明那一轮是否结束、有没有发出消息，不代表外部操作成功；外部结果以网站或对应工具的返回为准。",
+      "列出当前会话的全部计划，包括普通定时任务和心跳。查询是否开启心跳时先调用本工具，以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。空列表只表示当前会话没有计划。返回 id、标题、用途、输出方式、类型（once/cron）、状态、下次执行时间和最近结果。lastResult 只说明那一轮是否结束、有没有发出消息，不代表外部操作成功；外部结果以网站或对应工具的返回为准。completed 且 notified=false 是那一轮自己选择不发（交给后台或没有新情况），不是故障；undelivered 才是发了没送达。",
     inputSchema: LIST_SCHEMA,
     execute: async () => (await store.list(scope)).map(toProjection),
   };

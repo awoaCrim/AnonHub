@@ -47,7 +47,7 @@ export type ScheduleTimer = (callback: () => void, milliseconds: number) => () =
 type Outcome = Exclude<ScheduleLastResult["status"], "submitting">;
 
 /** What Core's `Messenger.postAndReport` resolves with; older cores only offer `post`. */
-type PostReport = { kind: string; outcome?: { status: "done" | "failed" | "aborted"; delivered: boolean } } | undefined;
+type PostReport = { kind: string; outcome?: { status: "done" | "failed" | "aborted"; delivered: boolean; sendAttempted?: boolean } } | undefined;
 
 type DueOptions = {
   trigger: true;
@@ -223,7 +223,7 @@ export class ScheduleScheduler {
           })
         : void (await messenger.post(event, options));
       status = outcomeOf(report, heartbeat);
-      if (row.purpose === "heartbeat" && report?.outcome) notified = report.outcome.delivered;
+      if (report?.outcome) notified = report.outcome.delivered;
       if (status === "failed") {
         error = { name: "TurnFailed", message: "turn_failed" };
         reason = "turn_failed";
@@ -295,15 +295,16 @@ function triggerKey(id: string, occurrenceAt: string): string {
 }
 
 /**
- * The durable result of one submitted occurrence. A turn that ended without sending anything to a
- * channel schedule is not a success: the owner saw nothing. Unknown outcomes stay `accepted`.
+ * The durable result of one submitted occurrence. `undelivered` only when the turn tried to send and nothing got
+ * through; a turn that chose to say nothing (handed the work to a background task, or had nothing new) completed, and
+ * `notified: false` says nothing was sent. Unknown outcomes stay `accepted`.
  */
 function outcomeOf(report: PostReport, heartbeat: boolean): Outcome {
   if (report?.kind === "closed") return "interrupted";
   if (report?.kind !== "run" || !report.outcome) return "accepted";
   if (report.outcome.status === "failed") return "failed";
   if (report.outcome.status === "aborted") return "interrupted";
-  return report.outcome.delivered || heartbeat ? "completed" : "undelivered";
+  return report.outcome.delivered || heartbeat || !report.outcome.sendAttempted ? "completed" : "undelivered";
 }
 
 /** What a silent schedule's background run is told; its first line names the schedule (the console's task title). */

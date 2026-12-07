@@ -619,6 +619,7 @@ export class ChannelRuntime {
           continue;
         }
         if (event.type === "tool.start") {
+          if (event.toolName === "send_message" || this.options.channelOutputTools?.has(event.toolName)) tracker.sendAttempted = true;
           this.logger.debug("runtime.tool.start", { turnId: event.turnId, toolName: event.toolName, toolCallId: event.toolCallId });
           continue;
         }
@@ -684,7 +685,7 @@ export class ChannelRuntime {
       this.ledger.release(tracker);
       this.scheduleArchiveCheck();
     }
-    return { status: consumeFailed ? "failed" : (terminal ?? "done"), delivered: tracker.delivered };
+    return { status: consumeFailed ? "failed" : (terminal ?? "done"), delivered: tracker.delivered, sendAttempted: tracker.sendAttempted ?? false };
   }
 
   private reviewBeforeRegion(input: Pick<Parameters<typeof reviewBeforeRegion>[0], "request" | "sourceEntryIds" | "signal">): Promise<void> {

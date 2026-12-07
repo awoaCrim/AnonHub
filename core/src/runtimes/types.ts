@@ -40,6 +40,8 @@ export type PostOptions = {
 export interface TurnOutcome {
   readonly status: "done" | "failed" | "aborted";
   readonly delivered: boolean;
+  /** It called `send_message` (or another tool that posts to the channel): false when it chose to say nothing. */
+  readonly sendAttempted: boolean;
 }
 
 export interface ChannelRuntimeOptions {

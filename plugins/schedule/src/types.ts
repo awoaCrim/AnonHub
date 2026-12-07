@@ -38,8 +38,8 @@ export type ScheduleRunsSnapshot = {
 };
 
 /**
- * `submitting` lasts for the whole turn. `completed`: the turn finished and replied (or was silent by
- * choice). `undelivered`: it finished without sending anything. `accepted`: submitted, outcome unknown
+ * `submitting` lasts for the whole turn. `completed`: the turn finished and replied, or chose to send nothing
+ * (`notified: false`). `undelivered`: it tried to send and nothing got through. `accepted`: submitted, outcome unknown
  * (rows written before outcomes were reported). `failed`: rejected, or the turn failed. `interrupted`:
  * stopped or aborted before finishing. `missed`: never ran.
  */

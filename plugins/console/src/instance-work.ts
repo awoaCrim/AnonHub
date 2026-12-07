@@ -108,7 +108,7 @@ export function createWorkTools(
     ),
     tool(
       "instance_schedules",
-      "查看本实例所有会话的定时任务和心跳（定时任务页上的全部），不只是当前会话。不带 id 返回列表（提示词只取开头），带 id 返回该计划的完整内容和最近的执行记录（before 翻到更早一页）。修改和删除要用这里拿到的 revision。lastResult 只说明那一轮是否结束、是否发了消息，不代表外部操作已成功。",
+      "查看本实例所有会话的定时任务和心跳（定时任务页上的全部），不只是当前会话。不带 id 返回列表（提示词只取开头），带 id 返回该计划的完整内容和最近的执行记录（before 翻到更早一页）。修改和删除要用这里拿到的 revision。lastResult 只说明那一轮是否结束、是否发了消息，不代表外部操作已成功；completed 且 notified=false 是那一轮自己选择不发，undelivered 才是发了没送达。",
       false,
       { id: z.string().max(128).optional(), before: z.string().max(256).optional() },
       async (value) => {

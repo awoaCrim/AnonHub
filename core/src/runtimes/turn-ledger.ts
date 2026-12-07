@@ -17,6 +17,8 @@ export interface TurnDeliveryTracker {
   interruptRequested?: boolean;
   turnId?: string;
   delivered: boolean;
+  /** A tool that posts to the channel was called, whether or not it got through. */
+  sendAttempted?: boolean;
   active: boolean;
   deliveredMessageId?: string;
   settled: boolean;
