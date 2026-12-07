@@ -3,7 +3,7 @@ import { channelStorageDirectory } from "@yesimbot/contracts";
 import { textPart } from "@yesimbot/contracts/parts";
 import { webChatUser } from "@yesimbot/contracts/platforms";
 import { contentHash, errorFields, newId } from "@yesimbot/foundation";
-import { CHANNEL_TYPE, groupChatBrief, groupLine, type ChannelContext, type GroupMessage, type GroupWord } from "koishi-plugin-yesimbot/kernel";
+import { CHANNEL_TYPE, groupChatBrief, groupLine, pagedLines, type ChannelContext, type GroupMessage, type GroupWord } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { BotGroups } from "../bot-groups.js";
@@ -88,6 +88,14 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
       return { ok: true };
     },
   });
+  /** In a group: earlier messages, a page at a time. */
+  const history = (id: string): AgentTool<{ before?: string }> => ({
+    name: "group_history",
+    capability,
+    description: "往上翻这个群的聊天记录，一次 20 条。before 填提示里给的编号，或者上一页第一行提示里的编号；不填从最新的开始。",
+    inputSchema: z.strictObject({ before: z.string().min(1).max(100).optional() }),
+    execute: async ({ before }) => runtime().tasks.groupHistory(id, await runtime().tasks.mainName(), before),
+  });
   /** In a group: what came of it goes back to the private chat. */
   const report = (id: string): AgentTool<{ result: string }> => ({
     name: "group_report",
@@ -127,7 +135,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
         const group = await groupOf(conversation);
         if (!group) return { name: "web-groups", tools: [assign(context)] };
         const prompt = await brief(group);
-        return { name: "web-group", tools: [report(group.id), whisper(group.id)], appendSystemPrompt: () => prompt };
+        return { name: "web-group", tools: [report(group.id), whisper(group.id), history(group.id)], appendSystemPrompt: () => prompt };
       },
     });
     scope.on("dispose", () => {
@@ -167,11 +175,8 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
     if (before?.prompt !== choices.prompt || before.chatModel !== choices.chatModel) await chat.idle(conversation);
     await runtime().overrides.set(context, choices);
     if (!(await runtime().conversation.read(context, { limit: 1 })).length) {
-      // New in the group, it is given everything said there before.
-      const said = (await runtime().tasks.groupLog.read(id))
-        .filter((row) => row.id !== message.id && row.at <= message.at)
-        .map(groupLine)
-        .join("\n");
+      // New in the group, it is given the newest of what was said there before; `group_history` reads further back.
+      const said = pagedLines((await runtime().tasks.groupLog.read(id)).filter((row) => row.id !== message.id && row.at <= message.at)).join("\n");
       if (said) await hear(conversation, { ...message, id: `${message.id}-before`, from: "owner" }, false, `（背景，不是新的要求）群里之前的消息：\n${said}`);
     }
     const login = logins.get(id);

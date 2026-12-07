@@ -84,7 +84,7 @@ it("has the main bot in a group as it is in the private chat, live, handing work
       ["凛", "在"],
     ]);
     const request = model.requests.find(main)!;
-    expect(names(request)).toEqual(expect.arrayContaining(["send_message", "task_create", "task_agent", "task_status"]));
+    expect(names(request)).toEqual(expect.arrayContaining(["send_message", "task_create", "task_agent", "task_status", "group_whisper", "group_history"]));
     expect(names(request)).not.toContain("task_report");
     expect(JSON.stringify(request.messages)).toContain("群聊「机房」");
     // The page heard who was answering, and of each message, without asking again.

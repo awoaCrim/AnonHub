@@ -1,7 +1,9 @@
 import type { GroupMessage } from "./agents.js";
 import type { TaskOrigin } from "./manager.js";
 
-/** How long a message of the group a member is given may be. */
+/** How many messages of a group a bot is given at once, those it has not heard or a page further back (`group_history`). */
+const HEARD_MESSAGES = 20;
+/** How long a message of the group a bot is given may be. */
 const HEARD_CHARACTERS = 1000;
 
 /** A group of the console as tasks need it: the account holder and these bots. */
@@ -60,21 +62,40 @@ export function groupLine(message: Pick<GroupMessage, "agent" | "from" | "to" | 
   return `${speaker}：${text}`;
 }
 
+/** Whether `name` may read a message: what was said privately to another member is not for it. */
+const readableBy = (message: GroupMessage, name: string) => !message.to || message.to === name || message.agent === name;
+
 /**
- * Everything said in the group before `word` that `name` has not heard, oldest first; its own words are in its
- * session, and what was said privately to another member is not for it.
+ * What was said in the group before `word` that `name` has not heard, oldest first: the newest 20, the rest one line
+ * pointing at `group_history`. Its own words are in its session.
  */
 export function unheard(log: readonly GroupMessage[], name: string, word: GroupMessage, since = -Infinity): string[] {
-  return log
-    .filter(
-      (message) =>
-        message.at > since &&
-        message.at <= word.at &&
-        message.id !== word.id &&
-        !(message.from === "agent" && message.agent === name) &&
-        (!message.to || message.to === name),
-    )
-    .map(groupLine);
+  const missed = log.filter(
+    (message) =>
+      message.at > since &&
+      message.at <= word.at &&
+      message.id !== word.id &&
+      !(message.from === "agent" && message.agent === name) &&
+      readableBy(message, name),
+  );
+  return pagedLines(missed);
+}
+
+/** The newest 20 of these messages as lines, after a line saying how many earlier ones `group_history` reads from where. */
+export function pagedLines(messages: readonly GroupMessage[]): string[] {
+  const shown = messages.slice(-HEARD_MESSAGES);
+  const earlier = messages.length - shown.length;
+  const more = earlier && shown[0]?.id ? [`（更早还有 ${earlier} 条，要看就用 group_history，before 填 "${shown[0].id}"）`] : [];
+  return [...more, ...shown.map(groupLine)];
+}
+
+/** A page of what `name` may read in a group: the 20 messages before `before` (the newest when absent), oldest first. */
+export function historyPage(log: readonly GroupMessage[], name: string, before?: string): { messages: string[] } | undefined {
+  const readable = log.filter((message) => readableBy(message, name));
+  const end = before === undefined ? readable.length : readable.findIndex((message) => message.id === before);
+  if (end < 0) return undefined;
+  const lines = pagedLines(readable.slice(0, end));
+  return { messages: lines.length ? lines : ["（没有更早的消息了）"] };
 }
 
 /** The line of a message that asks `name` for something: the one that names it, else the first. */

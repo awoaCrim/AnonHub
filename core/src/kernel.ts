@@ -157,7 +157,7 @@ export { modelFetch } from "@yesimbot/foundation";
 export { taskDelegation, type TaskRecord, type TaskKind, type TaskStatus } from "./tasks/store.js";
 
 export type { CharacterBot, CharacterBots, GroupMessage } from "./tasks/agents.js";
-export { groupChatBrief, groupLine, MAIN_BOT_NAME, type GroupWord } from "./tasks/groups.js";
+export { groupChatBrief, groupLine, MAIN_BOT_NAME, pagedLines, type GroupWord } from "./tasks/groups.js";
 
 export type { TaskGroup, TaskGroups } from "./tasks/groups.js";
 

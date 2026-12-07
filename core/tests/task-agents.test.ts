@@ -477,14 +477,21 @@ it("wakes those a word names, and lets one with nothing to say keep silent", asy
   }
 });
 
-it("gives a woken member everything said in the group it has not heard, however much", async () => {
+it("gives a woken member the newest 20 it has not heard, and the rest a page at a time when it asks", async () => {
   const { manager, runs, quiet } = await chat((name) => ({ result: `${name}在`, notify: false }));
   try {
     for (let index = 0; index < 25; index++) await manager.say("g1", `第 ${index} 条`, `group:${index}`);
     await manager.say("g1", "@运维 看看上面", "group:last");
     await vi.waitFor(() => expect(runs).toHaveLength(1));
-    for (let index = 0; index < 25; index++) expect(runs[0]!.messages).toContain(`主人：第 ${index} 条`);
+    for (let index = 5; index < 25; index++) expect(runs[0]!.messages).toContain(`主人：第 ${index} 条`);
+    expect(runs[0]!.messages).not.toContain("主人：第 4 条");
+    const oldest = (await manager.groupLog.read("g1")).find((message) => message.text === "第 5 条")!;
+    expect(runs[0]!.messages).toContain(`更早还有 5 条，要看就用 group_history，before 填 \\"${oldest.id}\\"`);
     await quiet();
+    expect(await manager.groupHistory("g1", "运维", oldest.id)).toEqual({ messages: [0, 1, 2, 3, 4].map((index) => `主人：第 ${index} 条`) });
+    const first = (await manager.groupLog.read("g1"))[0]!;
+    expect(await manager.groupHistory("g1", "运维", first.id)).toEqual({ messages: ["（没有更早的消息了）"] });
+    await expect(manager.groupHistory("g1", "运维", "nope")).rejects.toMatchObject({ code: "task_not_found" });
   } finally {
     await manager.stop();
   }
