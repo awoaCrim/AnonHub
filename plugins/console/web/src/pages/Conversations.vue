@@ -70,8 +70,8 @@ function select(c: string) {
   grid-template-columns: minmax(0, 1fr);
   gap: 48px;
   align-items: stretch;
-  height: calc(100dvh - 180px);
-  min-height: 24rem;
+  height: 100%;
+  min-height: 0;
 }
 .directory {
   overflow-y: auto;

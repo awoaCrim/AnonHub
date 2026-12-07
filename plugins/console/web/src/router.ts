@@ -35,6 +35,8 @@ declare module "vue-router" {
     width?: "form";
     /** Rendered inside 设置, which draws the category list and the page heading itself. */
     settings?: boolean;
+    /** The page fills the window under its heading (会话管理's list and thread); only its own lists scroll. */
+    fill?: boolean;
   }
 }
 
@@ -88,7 +90,7 @@ function toRole(to: RouteLocation) {
 // multi-second latency, so a first visit must not wait for a route chunk.
 export function createRoutes(): RouteRecordRaw[] {
   return [
-    { path: "/conversations", name: "conversations", component: Conversations, meta: meta(pages.conversations) },
+    { path: "/conversations", name: "conversations", component: Conversations, meta: { ...meta(pages.conversations), fill: true } },
     { path: pages.bots.path, name: pages.bots.name, component: Bots, meta: { ...meta(pages.bots), header: false } },
     { path: "/login", name: "login", component: Login, meta: { title: "登录", public: true, shell: false } },
     { path: "/setup", name: "setup", component: Setup, meta: { title: "设置你的机器人", shell: false } },

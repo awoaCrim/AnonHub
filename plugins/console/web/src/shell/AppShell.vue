@@ -1,5 +1,5 @@
 <template>
-  <div class="shell" :class="{ open: drawer, 'chat-shell': fullPage }">
+  <div class="shell" :class="{ open: drawer, 'chat-shell': fullPage, 'fill-shell': route.meta.fill && !fullPage }">
     <a class="skip-link" href="#main-content">跳到主要内容</a>
     <Sheet :open="mobile && drawer" @update:open="drawer = $event">
       <component
@@ -479,6 +479,27 @@ footer .btn :deep(.icon) {
   min-height: 0;
   display: flex;
   overflow: clip;
+}
+/* A page that fills the window under its heading: the window does not scroll, the page's own lists do. */
+.fill-shell {
+  grid-template-rows: minmax(0, 1fr);
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+}
+.fill-shell .main {
+  min-height: 0;
+  overflow: clip;
+}
+.fill-shell .content {
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
+  padding-bottom: 24px;
+}
+.fill-shell .page-enter {
+  min-height: 0;
 }
 .content.full > .page-enter {
   flex: 1;
