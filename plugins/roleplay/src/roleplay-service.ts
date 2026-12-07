@@ -171,6 +171,10 @@ export class Roleplay {
         if (id === main) throw new Error("main_character");
         await deleteRoleCard(this.baseDir, id);
       },
+      picture: async (id, picture) => {
+        const stored = await readRoleCard(this.baseDir, id);
+        await writeRoleCardEdit(stored, editRoleCard(stored.card, {}, { reference: picture }));
+      },
       saved: async (id) => {
         if (id === this.active?.stored.id) await this.start();
       },

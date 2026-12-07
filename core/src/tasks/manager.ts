@@ -15,6 +15,7 @@ import {
   type ToolJournal,
 } from "@yesimbot/agent-runtime";
 import { builtinToolDeclarations } from "@yesimbot/contracts";
+import { ROLE_CARD_PICTURE_MAX_BYTES, ROLE_CARD_PICTURE_TYPES, type RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { AppError, newId, readJson, systemClock, toChatText, toToolResult, withPathLock, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
 import { z } from "zod/v4";
@@ -33,6 +34,8 @@ import {
   AgentRegistry,
   MAX_AGENTS,
   type GroupMessage,
+  type AgentAvatars,
+  type BotPicture,
   type CharacterBot,
   type CharacterBots,
   type TaskAgent,
@@ -233,6 +236,8 @@ export interface TaskHost {
   prepare(record: TaskRecord, signal: AbortSignal): Promise<WorkerSetup>;
   /** The computers a 子 bot can be given. Without it none can. */
   computers?(): Promise<readonly { id: string; name: string }[]>;
+  /** Reads a resource of the conversation a call comes from (`asset://`, `artifact://`). Without it no avatar can be set. */
+  open?(origin: TaskOrigin, uri: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mediaType?: string }>;
   notify(record: TaskRecord): Promise<"delivered" | "obsolete" | "unknown">;
   canResumeHandoff?(record: TaskRecord): Promise<boolean>;
   changed(): void;
@@ -286,6 +291,7 @@ export class Tasks {
   private readonly listeners = new Set<() => void>();
   /** The console's groups, while it runs. */
   private groups?: TaskGroups;
+  private avatars?: AgentAvatars;
   /** Per group, how often bots woke each other since the account holder spoke or a schedule ran there. */
   private readonly relays = new Map<string, number>();
   subscribe(listener: () => void): () => void {
@@ -693,6 +699,27 @@ export class Tasks {
     return true;
   }
   /** The module that keeps the groups hands them over; the returned function takes them back. */
+  /** The module that keeps the 子 bots' avatars hands them over; the returned function takes them back. */
+  useAvatars(avatars: AgentAvatars): () => void {
+    this.avatars = avatars;
+    return () => {
+      if (this.avatars === avatars) this.avatars = undefined;
+    };
+  }
+  /** A picture of the conversation the call comes from, checked to be one a bot can wear. */
+  private async avatarOf(origin: TaskOrigin, uri: string, signal?: AbortSignal): Promise<BotPicture> {
+    if (!this.host.open) throw taskError(TASK_ERRORS.task_avatar_unreadable);
+    let opened: { bytes: Uint8Array; mediaType?: string };
+    try {
+      opened = await this.host.open(origin, uri.trim(), signal);
+    } catch (cause) {
+      throw taskError(TASK_ERRORS.task_avatar_unreadable, { cause });
+    }
+    const mediaType = opened.mediaType?.split(";")[0]?.trim().toLowerCase();
+    if (!(ROLE_CARD_PICTURE_TYPES as readonly string[]).includes(mediaType ?? "") || opened.bytes.byteLength > ROLE_CARD_PICTURE_MAX_BYTES)
+      throw taskError(TASK_ERRORS.task_avatar_invalid);
+    return { bytes: opened.bytes, mediaType: mediaType as RoleCardPictureType };
+  }
   useGroups(groups: TaskGroups): () => void {
     this.groups = groups;
     return () => {
@@ -794,7 +821,7 @@ export class Tasks {
     return [...characters.map((item) => characterAgent(item, models[item.id], channel, rows)), ...(await this.agents.list())];
   }
   /** Makes a 普通 bot or changes it for the main bot's `task_agent`: `persona` is its SOUL.md, `duty` its AGENTS.md. */
-  private async saveCharacter(name: string, change: TaskAgentChange) {
+  private async saveCharacter(name: string, change: TaskAgentChange, picture?: BotPicture) {
     const characters = this.characters;
     if (!characters) throw taskError(TASK_ERRORS.task_character_unavailable);
     const known = await characters.list();
@@ -810,6 +837,10 @@ export class Tasks {
     } else if (change.persona !== undefined) await characters.write(character.id, change.persona.trim());
     if (change.duty !== undefined) await this.host.instructions?.writeConventions(change.duty.trim(), character.id);
     if (change.model) await this.setCharacterModel(character.id, change.model);
+    if (picture) {
+      await characters.picture(character.id, picture);
+      await characters.saved(character.id);
+    }
     this.changed();
     return { name, type: "bot" };
   }
@@ -1114,15 +1145,33 @@ export class Tasks {
                   .optional(),
               }
             : {}),
+          avatar: z
+            .string()
+            .min(1)
+            .max(500)
+            .optional()
+            .describe("头像：聊天里图片的 asset:// 地址（如 [图片：asset://…] 里的那个），PNG、JPEG 或 WebP；普通 bot 的头像也是它的参考图"),
           remove: z.literal(true).optional().describe("删除这个 bot（子 bot 连同经验，普通 bot 连同它的文件夹）并移出所在的群；正在运行的任务不受影响"),
         }),
-        execute: async ({ name, remove, type, ...change }) => {
+        execute: async ({ name, remove, type, avatar, ...change }, execution) => {
           const known = await this.bot(name.trim());
           if (remove && known?.character) return this.removeCharacter(name.trim());
-          if (!remove && (known ? known.character : type === "bot")) return this.saveCharacter(name.trim(), change);
           if (remove) return { name: name.trim(), removed: await this.removeAgent(name.trim()) };
+          const character = known ? !!known.character : type === "bot";
+          // Read before anything is saved, so a picture that cannot be worn changes nothing.
+          if (avatar && !character && !this.avatars) throw taskError(TASK_ERRORS.task_avatar_unavailable);
+          const picture = avatar ? await this.avatarOf(origin, avatar, execution.abortSignal) : undefined;
+          if (character) {
+            const saved = await this.saveCharacter(name.trim(), change, picture);
+            return picture ? { ...saved, avatar: true } : saved;
+          }
           try {
-            return await this.saveAgent(name.trim(), change);
+            const saved = await this.saveAgent(name.trim(), change);
+            if (picture) {
+              await this.avatars!.write(saved.name, picture);
+              this.changed();
+            }
+            return picture ? { ...saved, avatar: true } : saved;
           } catch (error) {
             if (!(error instanceof AppError) || error.code !== TASK_ERRORS.task_agent_computer_unknown) throw error;
             // The refusal names the computers there are, so the next call can pick one.

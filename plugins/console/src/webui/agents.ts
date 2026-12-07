@@ -102,6 +102,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     return core;
   };
   const tasks = () => runtime().tasks;
+  const avatarPath = (name: string) => join(resolve(ctx.baseDir, "data/console-admin/bot-avatars"), encodeURIComponent(name));
   ctx.inject(["yesimbot"], (scope) => {
     const current = scope.yesimbot;
     core = current;
@@ -114,6 +115,15 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         tell: main.tell,
         leave: (name) => groups.leave(name),
       }),
+      current.tasks.useAvatars({
+        write: async (name, picture) => {
+          if (!roleCardPictureType(picture.bytes)) throw new Error("invalid_avatar");
+          const path = avatarPath(name);
+          await mkdir(dirname(path), { recursive: true });
+          await writeFileAtomic(path, picture.bytes);
+          signal.emit();
+        },
+      }),
     ];
     scope.on("dispose", () => {
       for (const stop of off) stop();
@@ -123,7 +133,6 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     signal.emit();
   });
   /** A 子 bot's picture, kept by the console beside its own data: the bot never sees it. */
-  const avatarPath = (name: string) => join(resolve(ctx.baseDir, "data/console-admin/bot-avatars"), encodeURIComponent(name));
   /** A 普通 bot's picture is its card's 参考图. */
   const characterView = async (bot: CharacterBot): Promise<BotView> => {
     const { card } = await readRoleCard(ctx.baseDir, bot.id);

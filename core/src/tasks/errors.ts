@@ -71,6 +71,21 @@ export const TASK_ERRORS = defineErrors({
     user: "这是主 Bot。",
     status: 409,
   },
+  task_avatar_unreadable: {
+    model: "avatar 读不到，没有保存。avatar 填聊天里图片的 asset:// 地址（如 [图片：asset://…] 里的那个）。",
+    user: "读不到这张头像图片。",
+    status: 400,
+  },
+  task_avatar_invalid: {
+    model: "avatar 不是 5 MiB 以内的 PNG、JPEG 或 WebP 图片，没有保存。",
+    user: "头像要是 5 MiB 以内的 PNG、JPEG 或 WebP 图片。",
+    status: 400,
+  },
+  task_avatar_unavailable: {
+    model: "现在不能给子 bot 设头像（网页控制台没有开启），没有保存。",
+    user: "网页控制台没有开启，不能设头像。",
+    status: 409,
+  },
   task_agent_computer_unknown: {
     model: "没有这台电脑，没有保存。computer 填已接入电脑的编号；不让它用电脑就不填。",
     user: "没有这台电脑。",
@@ -126,6 +141,9 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_character_unavailable,
   TASK_ERRORS.task_character_config,
   TASK_ERRORS.task_character_main,
+  TASK_ERRORS.task_avatar_unreadable,
+  TASK_ERRORS.task_avatar_invalid,
+  TASK_ERRORS.task_avatar_unavailable,
   TASK_ERRORS.task_agent_computer_unknown,
   TASK_ERRORS.task_agent_no_computer,
   TASK_ERRORS.task_model_not_allowed,

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAgent, createMemoryStorage, createUserMessage } from "@yesimbot/agent-runtime";
-import { readRoleCard } from "@yesimbot/character-cards";
+import { readRoleCard, readRoleCardPicture } from "@yesimbot/character-cards";
 import { blankRoleCardText, ROLE_SETTINGS, type RoleCardPictureKey, type RoleCardText } from "@yesimbot/contracts/role-cards";
 import { contentHash, parseConfig } from "@yesimbot/foundation";
 import { asSchema } from "ai";
@@ -241,6 +241,12 @@ describe("RoleplayPlugin", () => {
     expect((await readRoleCard(root, made.id)).card).toMatchObject({ name: "小编", identity: "编辑", personality: "细致" });
     await characters.write("rin", "# 身份\n大学生");
     expect((await readRoleCard(root, "rin")).card).toMatchObject({ name: "凛", identity: "大学生" });
+    // Its reference picture, which is its avatar too; then it goes, but the main one stays.
+    await characters.picture(made.id, { bytes: new Uint8Array(PNG), mediaType: "image/png" });
+    expect(await readRoleCardPicture(await readRoleCard(root, made.id), "reference")).toMatchObject({ mediaType: "image/png" });
+    await expect(characters.remove("rin")).rejects.toThrow();
+    await characters.remove(made.id);
+    expect((await characters.list()).map((bot) => bot.id)).toEqual(["aoi", "rin"]);
     const before = core.use.mock.calls.length;
     await characters.saved(made.id);
     expect(core.use).toHaveBeenCalledTimes(before);

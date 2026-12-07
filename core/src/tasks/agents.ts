@@ -1,6 +1,7 @@
 import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import type { RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
 import { splitLists, type ResultList } from "./changes.js";
@@ -52,6 +53,17 @@ export interface CharacterBot {
   readonly soul: string;
 }
 
+/** A bot's avatar: PNG, JPEG or WebP within `ROLE_CARD_PICTURE_MAX_BYTES`. */
+export interface BotPicture {
+  readonly bytes: Uint8Array;
+  readonly mediaType: RoleCardPictureType;
+}
+
+/** The module that keeps the 子 bots' avatars (the console) hands them to Core's tasks. */
+export interface AgentAvatars {
+  write(name: string, picture: BotPicture): Promise<void>;
+}
+
 /** The module that keeps the characters (roleplay) hands them to Core's tasks. */
 export interface CharacterBots {
   /** The character the conversations speak as: the main bot. Undefined: the built-in persona. */
@@ -63,6 +75,8 @@ export interface CharacterBots {
   write(id: string, soul: string): Promise<void>;
   /** Deletes a character with its folder; never the main bot. */
   remove(id: string): Promise<void>;
+  /** Sets a character's reference picture, which is also its avatar. */
+  picture(id: string, picture: BotPicture): Promise<void>;
   /** A character's files changed elsewhere: the main bot's take effect with its next message. */
   saved(id: string): Promise<void>;
   folder(id: string): string;

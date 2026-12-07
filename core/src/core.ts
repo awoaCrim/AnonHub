@@ -281,6 +281,11 @@ export class YesImBotCore implements CoreService {
         (this.devices.available ? await this.devices.list() : [])
           .filter((device) => !device.revokedAt)
           .map((device) => ({ id: device.deviceId, name: device.name })),
+      open: async (origin, uri, signal) => {
+        const scope = origin.scope ?? (await this.channels.storedContext(origin.channel));
+        if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
+        return (await this.channels.resolve(scope)).resources.openStrict(uri, signal);
+      },
       prepare: async (record, signal) => {
         const scope = await this.channels.storedContext(record.channel);
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);

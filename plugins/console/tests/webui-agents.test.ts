@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 
+import type { AgentTool } from "@yesimbot/agent-runtime";
 import { createRoleCard } from "@yesimbot/character-cards";
 import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
 import { afterEach, expect, it, vi } from "vitest";
@@ -21,6 +22,9 @@ afterEach(async () => {
 
 const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
 
+/** A 1×1 PNG. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
 async function fixture() {
   const path = await mkdtemp(join(tmpdir(), "yib-webui-agents-"));
   dirs.push(path);
@@ -30,6 +34,10 @@ async function fixture() {
     diagnostic: vi.fn(),
     changed: vi.fn(),
     computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
+    open: async (_origin, uri) => {
+      if (uri !== "asset://png") throw new Error("resource_not_found");
+      return { bytes: new Uint8Array(PNG), mediaType: "image/png" };
+    },
   });
   const instructions = new Instructions({ path: (character = "") => join(path, character, "AGENTS.md") }, () => () => {});
   const routes = new Map<string, (http: unknown) => unknown>();
@@ -212,8 +220,7 @@ it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
   const h = await fixture();
   const AVATAR = "/yesimbot/api/v1/agents/avatar";
   await h.post({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"] });
-  // A 1×1 PNG.
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const png = PNG;
   expect(await h.post(new Uint8Array(Buffer.from("not a picture")), AVATAR, { name: "运维" })).toMatchObject({
     status: 400,
     body: { message: "invalid_avatar" },
@@ -226,6 +233,14 @@ it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
   expect(Buffer.compare(read.body as Buffer, png)).toBe(0);
   await h.post({ name: "运维", remove: true });
   expect(await h.get(AVATAR, { name: "运维" })).toMatchObject({ status: 404 });
+  // The main bot gives one a picture of the conversation as it makes it.
+  const configure = (h.tasks.plugin({ channel: "web", session: "s.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_agent")!;
+  expect(
+    await configure.execute({ name: "巡检", duty: "巡检", tools: ["bash"], avatar: "asset://png" }, { toolCallId: "c", messages: [] } as never),
+  ).toMatchObject({ name: "巡检", avatar: true });
+  const worn = await h.get(AVATAR, { name: "巡检" });
+  expect(worn).toMatchObject({ status: 200, type: "image/png" });
+  expect(Buffer.compare(worn.body as Buffer, png)).toBe(0);
 });
 
 // User, 2026-12-02: the main bot has the same three files; AGENTS.md is how it works.
@@ -260,6 +275,7 @@ it("shows the 普通 bots before the 子 bots and writes their files", async () 
     create: vi.fn(),
     write: vi.fn(),
     remove: vi.fn(),
+    picture: vi.fn(),
     saved,
     folder: (id) => join(f.path, id),
   });

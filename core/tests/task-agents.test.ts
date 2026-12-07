@@ -45,6 +45,12 @@ const workerTools = ["computer_exec", "bash", "gmail_send", "readFile", "editFil
     }) as never as AgentTool,
 );
 
+/** The pictures of the conversation a call comes from, by address. */
+const PICTURES: Record<string, { bytes: Uint8Array; mediaType: string }> = {
+  "asset://png": { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), mediaType: "image/png" },
+  "asset://text": { bytes: new TextEncoder().encode("不是图"), mediaType: "text/plain" },
+};
+
 async function harness(reports: Record<string, unknown>[]) {
   const path = await mkdtemp(join(tmpdir(), "yib-task-agents-"));
   dirs.push(path);
@@ -66,6 +72,10 @@ async function harness(reports: Record<string, unknown>[]) {
   const manager = new Tasks(path, {
     prepare: async () => ({ config: { model, tools: workerTools } }),
     computers: async () => [{ id: COMPUTER, name: "办公室的电脑" }],
+    open: async (_origin, uri) => {
+      if (!PICTURES[uri]) throw new Error("resource_not_found");
+      return PICTURES[uri];
+    },
     notify,
     diagnostic: vi.fn(),
     changed: vi.fn(),
@@ -805,10 +815,43 @@ function characters(path: string, main: string, bots: CharacterBot[]): Character
     },
     write: async (id, soul) => void bots.splice(0, bots.length, ...bots.map((bot) => (bot.id === id ? { ...bot, soul } : bot))),
     remove: async (id) => void bots.splice(0, bots.length, ...bots.filter((bot) => bot.id !== id)),
+    picture: async () => {},
     saved: async () => {},
     folder: (id) => join(path, "characters", id),
   };
 }
+
+it("sets a bot's avatar from a picture of the conversation, and saves nothing when the picture cannot be worn", async () => {
+  const { path, manager, configure } = await harness([]);
+  try {
+    const sub = (avatar: string) => ({ name: "运维", duty: "服务器", tools: ["bash"], avatar });
+    // Without the console there is nowhere to keep a 子 bot's avatar.
+    expect(await configure.execute(sub("asset://png"), execution("a"))).toMatchObject({ error: { code: "task_avatar_unavailable" } });
+    const written: string[][] = [];
+    manager.useAvatars({ write: async (name, picture) => void written.push([name, picture.mediaType]) });
+    expect(await configure.execute(sub("asset://gone"), execution("b"))).toMatchObject({ error: { code: "task_avatar_unreadable" } });
+    expect(await configure.execute(sub("asset://text"), execution("c"))).toMatchObject({ error: { code: "task_avatar_invalid" } });
+    expect(await manager.agents.get("运维")).toBeUndefined();
+    expect(await configure.execute(sub("asset://png"), execution("d"))).toMatchObject({ name: "运维", avatar: true });
+    expect(written).toEqual([["运维", "image/png"]]);
+
+    // A 普通 bot's avatar is its reference picture; the main bot's is not set here.
+    const pictures: string[][] = [];
+    manager.useCharacters({
+      ...characters(path, "rin", [{ id: "rin", name: "凛", about: "", soul: "# 身份\n凛" }]),
+      picture: async (id, picture) => void pictures.push([id, picture.mediaType]),
+    });
+    expect(await configure.execute({ name: "小编", type: "bot", persona: "# 身份\n编辑", avatar: "asset://png" }, execution("e"))).toEqual({
+      name: "小编",
+      type: "bot",
+      avatar: true,
+    });
+    expect(await configure.execute({ name: "凛", avatar: "asset://png" }, execution("f"))).toMatchObject({ error: { code: "task_character_main" } });
+    expect(pictures).toEqual([["id-小编", "image/png"]]);
+  } finally {
+    await manager.stop();
+  }
+});
 
 // User, 2026-12-02: a 普通 bot has the main bot's files and can become it; the main bot makes them and hands them work too.
 it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGENTS, lessons there, and every tool of the task", async () => {
