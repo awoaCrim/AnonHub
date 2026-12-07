@@ -29,6 +29,8 @@ export interface TaskGroups {
   get(id: string): Promise<TaskGroup | undefined>;
   origin(id: string): Promise<TaskOrigin>;
   tell(group: string, word: GroupWord): Promise<void>;
+  /** Takes a removed bot out of every group it is in. */
+  leave(name: string): Promise<void>;
 }
 
 /** The main bot's name in a group while it has no character. */

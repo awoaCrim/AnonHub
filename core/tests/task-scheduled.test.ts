@@ -116,7 +116,12 @@ it("tells a group the result of its schedule when there is something to tell, an
   try {
     await manager.agents.save("运维", { duty: "照看节点", tools: ["computer_exec"] });
     const tell = vi.fn(async () => {});
-    manager.useGroups({ get: async () => ({ title: "机房", members }), origin: async () => ({ channel: "group-channel", session: "g.jsonl" }), tell });
+    manager.useGroups({
+      get: async () => ({ title: "机房", members }),
+      origin: async () => ({ channel: "group-channel", session: "g.jsonl" }),
+      tell,
+      leave: async () => {},
+    });
     const request = (key: string) => ({ instruction: "定时任务「巡检」\n看节点", key, agent: "运维", group: "g1" });
     expect(await manager.runScheduled(due, request("a"))).toMatchObject({
       // It works in the group's own conversation, whose directory the members share.

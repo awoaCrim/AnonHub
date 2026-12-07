@@ -943,7 +943,7 @@ export class Tasks {
   }
   async removeAgent(name: string): Promise<boolean> {
     const removed = await this.agents.remove(name);
-    if (removed) await this.memory.remove(name);
+    if (removed) await Promise.all([this.memory.remove(name), this.groups?.leave(name)]);
     this.changed();
     return removed;
   }

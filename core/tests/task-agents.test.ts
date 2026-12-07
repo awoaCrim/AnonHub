@@ -225,7 +225,11 @@ it("refuses computer work for a 子 bot without a computer, and removes one with
     });
     expect(await configure.execute({ name: "资料", computer: null }, execution("d"))).not.toHaveProperty("computer");
     await manager.memory.write("资料", "先看官方文档。");
+    const groups = groupsOf({ g1: ["资料"] });
+    manager.useGroups(groups);
     expect(await configure.execute({ name: "资料", remove: true }, execution("e"))).toEqual({ name: "资料", removed: true });
+    // It leaves the bot groups it was in.
+    expect(groups.leave.mock.calls).toEqual([["资料"]]);
     expect(await manager.agents.list()).toEqual([]);
     await expect(readFile(join(path, "agents", `${encodeURIComponent("资料")}.md`), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
@@ -342,6 +346,7 @@ const groupsOf = (groups: Record<string, string[]>) => ({
   get: async (id: string) => (groups[id] ? { title: `群 ${id}`, members: groups[id] } : undefined),
   tell: vi.fn(async (_group: string, _word: GroupWord) => {}),
   origin: vi.fn(async (_group: string) => origin as { channel: string; session: string }),
+  leave: vi.fn(async (_name: string) => {}),
 });
 
 it("answers the account holder's word in the group it was said in, and wakes no conversation with it", async () => {

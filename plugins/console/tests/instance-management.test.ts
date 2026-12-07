@@ -625,6 +625,11 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
     title: "巡检群",
     members: ["主角", "运维"],
   });
+  // A removed bot leaves every group it was in.
+  const other = (await write({ action: "create", title: "值班群", members: ["运维", "巡检"] })) as { id: string };
+  await f.groups.leave("运维");
+  expect((await f.groups.list()).map((group) => group.members)).toEqual([["主角"], ["主角", "巡检"]]);
+  expect(await write({ action: "remove", id: other.id })).toEqual({ removed: true });
   for (const value of [
     { action: "create", title: "少成员" },
     { action: "create", title: " ", members: [] },
@@ -635,8 +640,8 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
   expect(await write({ action: "remove", id: "nope" })).toEqual({ error: "group_not_found" });
   expect(await write({ action: "remove", id: made.id })).toEqual({ removed: true });
   expect(await f.groups.list()).toEqual([]);
-  expect(f.forget.mock.calls).toEqual([[made.id]]);
-  expect(f.groupsChanged).toHaveBeenCalledTimes(3);
+  expect(f.forget.mock.calls).toEqual([[other.id], [made.id]]);
+  expect(f.groupsChanged).toHaveBeenCalledTimes(6);
   // An expired login stops a change, even through a tool the turn already holds.
   const held = f.tools("main").find((tool) => tool.name === "instance_group_write")!;
   f.expire();

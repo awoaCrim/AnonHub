@@ -107,7 +107,12 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     const off = [
       current.tasks.subscribe(() => signal.emit()),
       current.instructions.subscribe(() => signal.emit()),
-      current.tasks.useGroups({ get: async (id) => (await groups.list()).find((group) => group.id === id), origin: main.origin, tell: main.tell }),
+      current.tasks.useGroups({
+        get: async (id) => (await groups.list()).find((group) => group.id === id),
+        origin: main.origin,
+        tell: main.tell,
+        leave: (name) => groups.leave(name),
+      }),
     ];
     scope.on("dispose", () => {
       for (const stop of off) stop();

@@ -52,6 +52,14 @@ export class BotGroups {
       return group && { rows: rows.map((row) => (row === current ? group : row)), result: withMain(group, main) };
     });
   }
+  /** Takes a bot out of every group it is in. */
+  async leave(name: string): Promise<void> {
+    await this.write((rows) =>
+      rows.some((row) => row.members.includes(name))
+        ? { rows: rows.map((row) => (row.members.includes(name) ? { ...row, members: row.members.filter((member) => member !== name) } : row)), result: true }
+        : undefined,
+    );
+  }
   /** Removes a group with what was said in it and its schedules. */
   async remove(id: string): Promise<boolean> {
     const removed = await this.write((rows) => (rows.some((row) => row.id === id) ? { rows: rows.filter((row) => row.id !== id), result: true } : undefined));
