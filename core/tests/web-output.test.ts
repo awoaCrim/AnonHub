@@ -137,11 +137,15 @@ it("offers clickable choices under the last message only, and refuses invalid ch
   const send = f.requests[0].tools?.find((t) => t.name === "send_message");
   expect(JSON.stringify(send)).toContain('"choices"');
 
-  for (const choices of [["只有一个"], ["同一个", "同一个"], ["a", "b", "c", "d", "e"], ["好", "x".repeat(41)]]) {
+  for (const choices of [[], ["同一个", "同一个"], ["a", "b", "c", "d", "e"], ["好", "x".repeat(41)]]) {
     const bad = await fixture([{ tool: "send_message", input: { messages: ["问"], choices } }, finish]);
     expect(await bad.run()).toMatchObject({ delivered: false });
     expect(bad.createMessage).not.toHaveBeenCalled();
   }
+  // One is enough when all there is to do is go on.
+  const one = await fixture([{ tool: "send_message", input: { messages: ["第 3 号说完了"], choices: ["继续"] } }, finish]);
+  expect(await one.run()).toMatchObject({ delivered: true });
+  expect(sentTexts(one)[0]![1]).toEqual({ type: "choices", options: ["继续"] });
 });
 it("stops the running turn on request and reports when nothing was running", async () => {
   let release!: () => void;
