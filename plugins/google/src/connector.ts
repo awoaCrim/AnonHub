@@ -278,6 +278,9 @@ export class GoogleManager implements GoogleConnector {
       body?: unknown;
       signal?: AbortSignal;
       text?: boolean;
+      /** The raw bytes of a download (`alt=media`), at most `maxBytes`. */
+      bytes?: boolean;
+      maxBytes?: number;
       operationId?: string;
       multipart?: { metadata: { name: string; mimeType: string; parents?: string[] }; content: string };
     } = {},
@@ -332,7 +335,7 @@ export class GoogleManager implements GoogleConnector {
           ...(body !== undefined ? { body } : {}),
         },
         signal,
-        options.text,
+        { as: options.bytes ? "bytes" : options.text ? "text" : "json", ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}) },
       );
     try {
       let result: unknown;

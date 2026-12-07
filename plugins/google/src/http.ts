@@ -9,12 +9,19 @@ const MAX_TEXT_BYTES = 128 * 1024;
 
 export type GoogleRequest = Pick<HttpFetchOptions, "method" | "headers" | "body">;
 
+/** How the body is read: parsed JSON (the default), text, or the raw bytes of a download; `maxBytes` overrides its limit. */
+export interface GoogleRead {
+  readonly as?: "json" | "text" | "bytes";
+  readonly maxBytes?: number;
+}
+
 /**
  * One call to a Google API through `httpFetch` (`public`: a known service, routed by the network policy). A redirect is
  * never followed, so a bearer token cannot leave for another address. Provider messages can contain addresses, request
  * content or credentials, so only registered codes leave this function; the transport's own error stays as the cause.
  */
-export async function request(url: string | URL, init: GoogleRequest, signal?: AbortSignal, text = false): Promise<unknown> {
+export async function request(url: string | URL, init: GoogleRequest, signal?: AbortSignal, read: GoogleRead = {}): Promise<unknown> {
+  const as = read.as ?? "json";
   let response: BoundedResponse;
   let body: string;
   try {
@@ -22,7 +29,7 @@ export async function request(url: string | URL, init: GoogleRequest, signal?: A
       ...init,
       purpose: "public",
       timeoutMs: TIMEOUT_MS,
-      maxBytes: text ? MAX_TEXT_BYTES : MAX_JSON_BYTES,
+      maxBytes: read.maxBytes ?? (as === "text" ? MAX_TEXT_BYTES : MAX_JSON_BYTES),
       maxRedirects: 0,
       ...(signal ? { signal } : {}),
     });
@@ -30,6 +37,7 @@ export async function request(url: string | URL, init: GoogleRequest, signal?: A
       await response.cancel();
       throw googleError("google_unavailable", { detail: `unexpected redirect ${response.status}` });
     }
+    if (as === "bytes" && response.ok) return await response.bytes();
     body = await response.text();
   } catch (cause) {
     throw transportError(cause, signal);
@@ -53,7 +61,7 @@ export async function request(url: string | URL, init: GoogleRequest, signal?: A
     if (response.status >= 500) throw googleError("google_unavailable", { detail });
     throw googleError("google_request_rejected", { detail });
   }
-  if (text) return body;
+  if (as === "text") return body;
   if (parseError || (body && (!data || typeof data !== "object")))
     throw googleError("google_invalid_response", { ...(parseError === undefined ? {} : { cause: parseError }) });
   return data;

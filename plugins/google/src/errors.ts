@@ -22,6 +22,12 @@ export const GOOGLE_ERRORS = defineErrors({
   },
   google_permission_denied: { model: "Google 拒绝了这次访问，当前授权没有这项权限。", user: "Google 拒绝了这次访问。", status: 403 },
   google_not_found: { model: "Google 里没有找到这个对象。", user: "Google 里没有找到这个对象。", status: 404 },
+  google_attachment_not_found: {
+    model: "这封邮件里没有这个附件：attachment 写 read 返回的 attachments 里的文件名或 id。",
+    user: "这封邮件里没有这个附件。",
+    status: 404,
+  },
+  google_file_too_large: { model: "文件太大，超过能读取的上限，没有下载。可以把链接交给用户查看。", user: "文件太大，没有下载。", status: 413 },
   google_rate_limited: { model: "Google 限制了请求频率，请稍后再试。", user: "Google 限制了请求频率，请稍后再试。", status: 429, retryable: true },
   google_request_rejected: { model: "Google 拒绝了这次请求，内容不符合要求。", user: "Google 拒绝了这次请求。", status: 502 },
   google_invalid_response: { model: "Google 返回的内容格式不对。", user: "Google 返回的内容格式不对。", status: 502 },

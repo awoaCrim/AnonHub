@@ -317,7 +317,7 @@ describe("encrypted persistence and API execution", () => {
       return new Response("a".repeat(128 * 1024 + 1));
     });
     serve(fetcher);
-    await expect(request("https://www.googleapis.com/drive/v3/files/a", {}, undefined, true)).rejects.toThrow("google_response_too_large");
+    await expect(request("https://www.googleapis.com/drive/v3/files/a", {}, undefined, { as: "text" })).rejects.toThrow("google_response_too_large");
     serve(vi.fn(async () => new Response("not-json")));
     await expect(request("https://oauth2.googleapis.com/token", {})).rejects.toThrow("google_invalid_response");
   });

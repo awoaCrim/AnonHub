@@ -75,7 +75,7 @@ export function rawMail(input: z.infer<typeof mailSchema>, messageId: string): s
   return Buffer.from(`${headers.join("\r\n")}\r\n\r\n${body}\r\n`).toString("base64url");
 }
 
-export function mailView(message: GmailMessage, includeBody = false) {
+export function mailView(message: GmailMessage, includeBody = false, bodyLimit = 48_000) {
   const headers = Array.isArray(message.payload?.headers) ? message.payload.headers : [];
   const get = (name: string) => headers.find((item) => typeof item.name === "string" && item.name.toLowerCase() === name)?.value?.slice(0, 1000);
   const view = {
@@ -116,5 +116,22 @@ export function mailView(message: GmailMessage, includeBody = false) {
         .join("\n")
         .replace(/<[^<>]*>/g, " ")
         .replace(/&(?:nbsp|amp|lt|gt|quot);/g, (entity) => ({ "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"' })[entity]!);
-  return { ...view, body: text.slice(0, 48_000), truncated: budget === 0 || text.length > 48_000 || visited > 100, attachments };
+  return { ...view, body: text.slice(0, bodyLimit), truncated: budget === 0 || text.length > bodyLimit || visited > 100, attachments };
+}
+
+/** The attachment of a message named by its file name or its attachment ID, with the ID this copy of the message gives it. */
+export function findAttachment(message: GmailMessage, wanted: string): { attachmentId: string; name: string; mimeType?: string; size?: number } | undefined {
+  let visited = 0;
+  const walk = (part: GmailPart | undefined, depth: number): ReturnType<typeof findAttachment> => {
+    if (!part || depth > 12 || ++visited > 100) return undefined;
+    const attachmentId = part.body?.attachmentId;
+    if (part.filename && attachmentId && (part.filename === wanted || attachmentId === wanted))
+      return { attachmentId, name: String(part.filename).slice(0, 200), mimeType: part.mimeType, size: part.body?.size };
+    for (const child of Array.isArray(part.parts) ? part.parts : []) {
+      const found = walk(child, depth + 1);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return walk(message.payload, 0);
 }

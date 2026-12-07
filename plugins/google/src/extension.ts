@@ -24,7 +24,10 @@ export const extension = defineExtension({
       id: GOOGLE_PLUGIN_ID,
       async setup(scope, bot) {
         if (stopped) return null;
-        return googlePlugin(manager, await ctx.core.identity.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId }));
+        const resources = await ctx.core.resource.get(scope);
+        return googlePlugin(manager, await ctx.core.identity.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId }), (bytes, metadata) =>
+          resources.artifacts.forTool("google").put(bytes, metadata),
+        );
       },
     };
     // The tools come with the first connected account and go with the last: without one they only take room in every

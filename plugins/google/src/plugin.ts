@@ -1,7 +1,7 @@
 import { protectPluginTools, type SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 
 import type { GoogleManager } from "./connector.js";
-import { createGoogleTools } from "./tools.js";
+import { createGoogleTools, type SaveFile } from "./tools.js";
 
 export const GOOGLE_PLUGIN_ID = "yesimbot-google";
 
@@ -17,8 +17,8 @@ Google 工具使用当前账号在设置中授权的连接。只有一个可用�
 };
 
 /** The Google tools for one conversation, filtered by what the conversation may use; they come with the google skill. */
-export function googlePlugin(manager: GoogleManager, conversation: Parameters<typeof protectPluginTools>[1]): SkillfulPlugin {
-  const tools = createGoogleTools(manager);
+export function googlePlugin(manager: GoogleManager, conversation: Parameters<typeof protectPluginTools>[1], save?: SaveFile): SkillfulPlugin {
+  const tools = createGoogleTools(manager, save);
   const skills = [{ ...GOOGLE_SKILL, tools: tools.map((tool) => tool.name) }];
   return protectPluginTools({ name: "google", tools, skills }, conversation, GOOGLE_PLUGIN_ID);
 }
