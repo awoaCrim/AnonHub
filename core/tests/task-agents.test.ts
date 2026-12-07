@@ -598,6 +598,41 @@ it("takes a repeated word of the account holder once, and marks a run in a group
   }
 });
 
+it("has a member answer in the group before it gets to work, and report the result after", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-group-say-"));
+  dirs.push(path);
+  const requests: string[][] = [];
+  const steps = [
+    { call: { name: "group_say", input: { text: "收到，我先看看磁盘" } } },
+    { call: { name: "bash", input: {} } },
+    { status: "succeeded", result: "磁盘还剩 40%", notify: true },
+  ];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push((options.tools ?? []).map((tool) => tool.name));
+      return report(steps[requests.length - 1]!, `call-${requests.length}`) as never;
+    },
+  });
+  const manager = new Tasks(path, { prepare: async () => ({ config: { model, tools: workerTools } }), notify: vi.fn(), diagnostic: vi.fn(), changed: vi.fn() });
+  await manager.start();
+  try {
+    await manager.saveAgent("运维", { duty: "服务器", tools: ["bash"] });
+    manager.useGroups(groupsOf({ g1: ["运维"] }));
+    await manager.say("g1", "@运维 查一下磁盘", "m1");
+    await vi.waitFor(async () => expect(await manager.groupLog.read("g1", 10)).toHaveLength(3));
+    expect(await manager.groupLog.read("g1", 10)).toMatchObject([
+      { from: "owner" },
+      { agent: "运维", from: "agent", text: "收到，我先看看磁盘" },
+      { agent: "运维", from: "agent", text: expect.stringContaining("磁盘还剩 40%"), status: "succeeded" },
+    ]);
+    const [task] = await manager.store.list();
+    expect(task!.saidAt).toBeGreaterThanOrEqual(task!.startedAt!);
+    expect(requests[0]).toContain("group_say");
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("ends a round of members waking each other at the limit, until the account holder speaks again", async () => {
   const { manager, runs, said, quiet } = await chat((name) => ({ result: name === "运维" ? "@巡检 到你" : "@运维 到你", notify: true }), 3);
   try {

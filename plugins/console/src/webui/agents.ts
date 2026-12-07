@@ -6,7 +6,7 @@ import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import type { CharacterBot, GroupMessage } from "koishi-plugin-yesimbot/kernel";
+import type { CharacterBot, GroupMessage, TaskRecord } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
@@ -39,6 +39,12 @@ const text = (value: unknown, max: number) => typeof value === "string" && value
 const CLIENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** One line of a group's log as the chat shows it. */
+/** A member's run in a group answers until it speaks there or gets to work in this run. */
+export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt" | "workedAt">): boolean {
+  const since = (at: number | undefined) => at !== undefined && row.startedAt !== undefined && at >= row.startedAt;
+  return row.status === "queued" || (row.status === "running" && !since(row.saidAt) && !since(row.workedAt));
+}
+
 function chatMessage(message: GroupMessage, index: number): ChatMessage {
   const bot = message.from === "agent";
   return {
@@ -297,10 +303,13 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** Who is answering in each group; a schedule's run speaks only when it has something. */
+  /**
+   * Who is answering in each group: a member from when it is woken until it speaks there or gets to work, which the
+   * group's tasks show from then on. A schedule's run speaks only when it has something.
+   */
   const replying = async () => {
     const speaker = await tasks().mainName();
-    const rows = (await tasks().store.list()).filter((row) => row.group && row.kind !== "schedule" && (row.status === "queued" || row.status === "running"));
+    const rows = (await tasks().store.list()).filter((row) => row.group && row.kind !== "schedule" && answering(row));
     return (group: string) => [
       ...new Set([...(main.replying(group) ? [speaker] : []), ...rows.flatMap((row) => (row.group === group && row.agent ? [row.agent] : []))]),
     ];

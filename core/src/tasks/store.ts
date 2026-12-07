@@ -37,6 +37,8 @@ export interface TaskRecord {
   heard?: number;
   /** When a run in a group first used a tool: until then it only talks there, which is no work to follow. */
   workedAt?: number;
+  /** When a run in a group last said something there before its report (`group_say`). */
+  saidAt?: number;
   /** What its latest work was asked for, in one line; absent while that is the first line of `instruction`. */
   title?: string;
   /** In a group, the newest word it was given, in one line: the title once it does something for it. */

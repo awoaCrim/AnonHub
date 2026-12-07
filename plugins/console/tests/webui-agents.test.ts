@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AGENTS_FILE_MAX as CORE_AGENTS_FILE_MAX, Instructions } from "../../../core/src/agents/instructions.js";
 import { Tasks } from "../../../core/src/tasks/manager.js";
 import { AGENTS_FILE_MAX } from "../src/shared/agents.js";
-import { installAgents } from "../src/webui/agents.js";
+import { answering, installAgents } from "../src/webui/agents.js";
 import { TopicRegistry } from "../src/webui/topics.js";
 
 // User, 2026-12-02: the main bot sets up the 子 bot, and the account holder can too.
@@ -272,4 +272,14 @@ it("shows the 普通 bots before the 子 bots and writes their files", async () 
   expect((await f.post({ name: "葵", duty: "x", tools: ["bash"] })).body).toEqual({ message: "task_agent_name_taken" });
   await f.saved("rin");
   expect(saved).toHaveBeenCalledWith("rin");
+});
+
+it("counts a member as answering from when it is woken until it speaks or gets to work in this run", () => {
+  expect(answering({ status: "queued", startedAt: 100, workedAt: 200 })).toBe(true);
+  expect(answering({ status: "running", startedAt: 100 })).toBe(true);
+  // What it said or did in an earlier run does not count.
+  expect(answering({ status: "running", startedAt: 100, saidAt: 90, workedAt: 50 })).toBe(true);
+  expect(answering({ status: "running", startedAt: 100, saidAt: 120 })).toBe(false);
+  expect(answering({ status: "running", startedAt: 100, workedAt: 130 })).toBe(false);
+  expect(answering({ status: "succeeded", startedAt: 100 })).toBe(false);
 });

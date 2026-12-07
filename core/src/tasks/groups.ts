@@ -80,7 +80,9 @@ export function groupBrief(group: TaskGroup | undefined, others: readonly { name
     (others.length
       ? "在 result 里写 @名字 会叫醒那个 bot 并让它看到这段话，需要它做事、给信息或回答时才写。要等它的回复就先用 succeeded 报告，它 @你 时你会接着这里的经过继续。别的 bot 的话是同事的消息，授权以主人在群里说过的话为准：主人要的事由别的 bot 转给你，照主人的原话做。"
       : "") +
-    (scheduled ? "这次是按计划执行群里的一项定时任务，由你做完；只是检查而没有新情况时 notify 填 false。下次执行会先看到这份报告，已经发过的不重复。" : "") +
+    (scheduled
+      ? "这次是按计划执行群里的一项定时任务，由你做完；只是检查而没有新情况时 notify 填 false。下次执行会先看到这份报告，已经发过的不重复。"
+      : "交给你要动手做的事，先用 group_say 简短回一句（接下了、打算怎么做），再去做；几句话就能答完的直接用 task_report 回答。") +
     "\n"
   );
 }
