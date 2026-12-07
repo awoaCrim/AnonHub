@@ -34,10 +34,12 @@ describe("computer_exec with background jobs", () => {
     expect(setup(["shell-jobs"]).names).toEqual(["computer_exec", "computer_job"]);
   });
 
-  it("asks what each command is for and sends only the command to the computer", async () => {
+  it("asks what each command is for, runs one left without it, and sends only the command to the computer", async () => {
     const { invoke, tool } = setup(["shell-jobs"]);
     const schema = tool("computer_exec").inputSchema as { safeParse(value: unknown): { success: boolean } };
-    expect(schema.safeParse({ command: "pwd" }).success).toBe(false);
+    // A forgotten description cost the model a step (2026-12-07: 82 of 1018 commands in two days).
+    expect(schema.safeParse({ command: "pwd" }).success).toBe(true);
+    expect(schema.safeParse({ description: "", command: "pwd" }).success).toBe(false);
     expect(schema.safeParse({ description: "查看当前目录", command: "pwd" }).success).toBe(true);
     await tool("computer_exec").execute!({ description: "查看当前目录", command: "pwd" }, execution());
     expect(invoke.mock.calls[0]![1].input).not.toHaveProperty("description");
