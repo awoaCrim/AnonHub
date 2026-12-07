@@ -135,6 +135,15 @@ describe("shell screen commands", () => {
     expect(guiShellProgram("ls | maim -s x.png")).toBe("maim");
   });
 
+  it("does not read a here-document's body as commands, and reads on after it", () => {
+    expect(guiShellProgram("python3 - <<'PY'\nimport json\nprint(1)\nPY")).toBeUndefined();
+    expect(guiShellProgram("cat > a.py <<EOF\nimport os\nEOF\npython3 a.py")).toBeUndefined();
+    expect(guiShellProgram('for d in a; do python3 - <<"PY"\nimport subprocess\nPY\ndone; echo ok')).toBeUndefined();
+    expect(guiShellProgram("cat <<-END\n\timport x\n\tEND\nmaim a.png")).toBe("maim");
+    expect(guiShellProgram("python3 - <<'PY'\nimport json\nPY\nxdotool getmouselocation")).toBe("xdotool");
+    expect(guiShellProgram("grep x <<< 'import a'")).toBeUndefined();
+  });
+
   it("does not flag the same words as arguments or inside quotes", () => {
     expect(guiShellProgram('python3 -c "x=1; import os"')).toBeUndefined();
     expect(guiShellProgram("echo xdotool")).toBeUndefined();

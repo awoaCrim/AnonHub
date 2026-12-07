@@ -239,9 +239,13 @@ function shellPrograms(command: string): string[] {
   return programs;
 }
 
-/** Simple commands of a shell line: split on ; & | newlines, subshells and substitutions outside quotes. */
+/**
+ * Simple commands of a shell line: split on ; & | newlines, subshells and substitutions outside quotes. A here-document's
+ * body (`python3 - <<'PY'` … `PY`) is the program's input, not commands, and is left out.
+ */
 function shellSegments(command: string): string[] {
   const segments: string[] = [];
+  const heredocs: Array<{ end: string; tabs: boolean }> = [];
   let current = "",
     quote: string | undefined;
   for (let index = 0; index < command.length; index++) {
@@ -255,12 +259,28 @@ function shellSegments(command: string): string[] {
       current += char;
       continue;
     }
-    if (char === "'" || char === '"') {
+    const heredoc =
+      char === "<" && command[index + 1] === "<" && command[index + 2] !== "<" ? /^<<(-?)[ \t]*(['"]?)([^\s'"<>;&|()]+)\2/.exec(command.slice(index)) : null;
+    if (heredoc) {
+      heredocs.push({ end: heredoc[3]!, tabs: heredoc[1] === "-" });
+      current += heredoc[0];
+      index += heredoc[0].length - 1;
+    } else if (char === "'" || char === '"') {
       quote = char;
       current += char;
     } else if (";&|\n(){}`".includes(char)) {
       segments.push(current);
       current = "";
+      // The bodies start on the next line; each runs to a line holding only its word.
+      if (char === "\n")
+        for (const { end, tabs } of heredocs.splice(0)) {
+          while (index < command.length) {
+            const next = command.indexOf("\n", index + 1);
+            const line = command.slice(index + 1, next === -1 ? command.length : next);
+            index = next === -1 ? command.length : next;
+            if ((tabs ? line.replace(/^\t+/, "") : line) === end) break;
+          }
+        }
     } else current += char;
   }
   segments.push(current);
