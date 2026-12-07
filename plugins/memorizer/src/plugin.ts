@@ -61,7 +61,7 @@ const UPDATE_SCHEMA = z.strictObject({
   action: z.literal("update"),
   id: z.string().min(SHORT_ID_LENGTH).describe("记忆 ID，可只写前 8 位"),
   content: z.string().min(1).describe("新的完整内容（替换原内容）").optional(),
-  sources: z.array(z.string()).min(1).max(MAX_WRITE_SOURCES).describe("改内容时必填：支持新内容的消息 messageId").optional(),
+  sources: z.array(z.string()).min(1).max(MAX_WRITE_SOURCES).describe("支持新内容的消息 messageId").optional(),
   type: z.enum(MEMORY_TYPES).optional(),
   importance: z.number().min(0.6).max(1).optional(),
   confidence: z.number().min(0.7).max(1).optional(),

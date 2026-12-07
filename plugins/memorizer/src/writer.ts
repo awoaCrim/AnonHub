@@ -114,7 +114,7 @@ export async function rememberMemory(writer: MemoryWriter, input: RememberInput)
   };
 }
 
-/** Changes or forgets one memory visible here; a changed fact must cite the messages that support it. */
+/** Changes or forgets one memory visible here; new evidence for a changed fact is optional (a correction may rest on the chat). */
 export async function updateMemory(writer: MemoryWriter, userIds: readonly string[], input: UpdateMemoryInput) {
   const sources = input.sources?.length ? await readSources(writer, input.sources) : [];
   const visibleTo = [...new Set([...userIds, ...sources.map((message) => message.user.id)])];
@@ -136,8 +136,8 @@ export async function updateMemory(writer: MemoryWriter, userIds: readonly strin
     const content = input.content.trim();
     if (!content) throw refuse("memory_content_empty");
     if (containsCredential(content)) throw refuse("memory_credential");
-    if (!sources.length) throw refuse("memory_content_sources_required");
-    if (shared) await assertShareable(writer, content, sources);
+    // Public knowledge names none of the people behind it: those of its evidence so far and of any new one.
+    if (shared) await assertShareable(writer, content, [...(await writer.evidence.read(memory.id)), ...sources]);
     patch.content = content;
   }
   if (!Object.keys(patch).length && input.attachments === undefined) throw refuse("memory_update_empty");

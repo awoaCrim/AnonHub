@@ -151,7 +151,13 @@ describe("remember writes directly", () => {
       ok: false,
       error: { code: "memory_shared_names_person" },
     });
-    await expect(remember({ content: "周五群里不发广告", scope: "shared" })).resolves.toMatchObject({ saved: true, scope: "shared" });
+    const rule = (await remember({ content: "周五群里不发广告", scope: "shared" })) as { id: string };
+    expect(rule).toMatchObject({ saved: true, scope: "shared" });
+    // Changed without new evidence, it still names none of its evidence's people.
+    await expect(tool("remember").execute({ action: "update", id: rule.id, content: "ALICE 说周五不发广告" }, turn("alice"))).resolves.toMatchObject({
+      ok: false,
+      error: { code: "memory_shared_names_person" },
+    });
     const direct = await setup(dm, [message(dm, "d1", "alice", "我对花生过敏")]);
     await expect(
       direct
@@ -266,7 +272,7 @@ describe("attachments", () => {
 });
 
 describe("remember update", () => {
-  it("changes a visible memory by its short ID only with evidence, and forgets it", async () => {
+  it("changes a visible memory by its short ID, with or without new evidence, and forgets it", async () => {
     const records = [message(room, "m1", "alice", "婚礼定在 11 月 30 日"), message(room, "m2", "alice", "婚礼改到 12 月 20 日了", 2)];
     const { store, evidence, tool, turn } = await setup(room, records);
     const saved = (await tool("remember").execute(
@@ -275,9 +281,10 @@ describe("remember update", () => {
     )) as { id: string };
     const short = saved.id.slice(0, 8);
     await expect(tool("remember").execute({ action: "update", id: short, content: "alice 的婚礼改到 12 月 20 日" }, turn("alice"))).resolves.toMatchObject({
-      ok: false,
-      error: { code: "memory_content_sources_required" },
+      updated: true,
+      content: "alice 的婚礼改到 12 月 20 日",
     });
+    expect((await evidence.read(saved.id)).map((record) => record.messageId)).toEqual(["m1"]);
     await expect(tool("remember").execute({ action: "update", id: saved.id.slice(0, 4), forget: true }, turn("alice"))).resolves.toMatchObject({
       ok: false,
       error: { code: "memory_id_too_short" },

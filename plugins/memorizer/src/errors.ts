@@ -27,11 +27,6 @@ export const MEMORY_ERRORS = defineErrors({
   memory_edit_shared_owner_only: { model: "私聊里只有主人能修改公开的通用知识", user: "私聊里只有主人能修改公开的通用知识。", status: 403 },
   memory_shared_names_person: { model: "公开的通用知识不能写出证据里任何人的名字或 ID", user: "公开的通用知识不能写出任何人的名字或 ID。", status: 400 },
   memory_update_empty: { model: "没有要修改的内容", user: "没有要修改的内容。", status: 400 },
-  memory_content_sources_required: {
-    model: "修改记忆内容要给出支持新内容的消息（sources）",
-    user: "修改记忆内容要给出支持新内容的消息。",
-    status: 400,
-  },
   memory_id_too_short: { model: "记忆 ID 至少写前 8 位", user: "记忆 ID 至少写前 8 位。", status: 400 },
   memory_id_ambiguous: { model: "这个 ID 前缀对应多条记忆，请写完整 ID", user: "这个 ID 前缀对应多条记忆。", status: 409 },
   memory_not_visible: {
