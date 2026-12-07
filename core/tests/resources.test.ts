@@ -16,6 +16,7 @@ import { partView } from "../src/messages/parts.js";
 import { ChannelArtifactStore } from "../src/resources/artifact.js";
 import { ChannelAssetStore } from "../src/resources/asset.js";
 import { ChannelResources, prepareOutputSegments as prepareParts, RESOURCE_MAX_BYTES, type ResourceReader } from "../src/resources/index.js";
+import type { MediaLimits } from "../src/resources/input.js";
 import { persistInbound } from "./helpers/downloads.js";
 import { h, PNG_BYTES } from "./helpers/index.js";
 
@@ -31,8 +32,8 @@ function reader(scheme: string, prompt: string, setup: ResourceReader["setup"]):
   return { scheme, prompt, setup };
 }
 
-async function createResources(overrides: { readTimeoutMs?: number } = {}): Promise<ChannelResources> {
-  return new ChannelResources(await tempRoot(), false, overrides.readTimeoutMs ?? 10_000);
+async function createResources(overrides: { readTimeoutMs?: number; mediaLimits?: MediaLimits } = {}): Promise<ChannelResources> {
+  return new ChannelResources(await tempRoot(), false, overrides.readTimeoutMs ?? 10_000, false, overrides.mediaLimits);
 }
 
 type ReadTool = AgentTool<{ uri: string }, ResourceReadResult>;
@@ -202,8 +203,32 @@ describe("session-live input resources", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
-  it("preserves count and total-byte limits across concurrent GETs", async () => {
+  it("keeps every picture of a forwarded chat up to the configured count, 20 by default", async () => {
     const resources = await createResources();
+    const put = vi.spyOn(resources.assets, "put").mockResolvedValue("0123456789abcdef0123456789abcdef");
+    const http = vi.fn(async () => ({
+      status: 200,
+      headers: new Headers(),
+      data: new ReadableStream({
+        start(c) {
+          c.enqueue(PNG_BYTES);
+          c.close();
+        },
+      }),
+    }));
+    const ctx = { http, logger: () => ({ debug: vi.fn(), warn: vi.fn() }) };
+    const results = await persistInbound(
+      ctx as never,
+      Array.from({ length: 21 }, () => h("img", { src: "https://example.test/image" })),
+      resources,
+    );
+    expect(results.filter((part) => part.type === "image" && !part.failure)).toHaveLength(20);
+    expect(results.at(-1)).toEqual({ type: "image", failure: "image_limit" });
+    expect(put).toHaveBeenCalledTimes(20);
+  });
+
+  it("preserves count and total-byte limits across concurrent GETs", async () => {
+    const resources = await createResources({ mediaLimits: { images: 4, totalBytes: 2 * RESOURCE_MAX_BYTES } });
     const put = vi.spyOn(resources.assets, "put").mockResolvedValue("0123456789abcdef0123456789abcdef");
     const http = vi.fn(async () => ({
       status: 200,

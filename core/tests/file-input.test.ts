@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createReadTool } from "../src/agents/tools.js";
 import { createMessage, formatInput, formatInputWithImages } from "../src/messages/index.js";
 import { ChannelResources } from "../src/resources/index.js";
+import type { MediaLimits } from "../src/resources/input.js";
 import { persistInbound, serveDownloads } from "./helpers/downloads.js";
 import { h, parts as partsOf } from "./helpers/index.js";
 
@@ -21,10 +22,10 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-async function setup(bytes = new TextEncoder().encode(PEM), status = 200, timeoutMs = 10_000) {
+async function setup(bytes = new TextEncoder().encode(PEM), status = 200, timeoutMs = 10_000, mediaLimits?: MediaLimits) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-file-input-"));
   roots.push(root);
-  const resources = new ChannelResources(root, false, timeoutMs);
+  const resources = new ChannelResources(root, false, timeoutMs, false, mediaLimits);
   const http = vi.fn(async () => ({
     status,
     headers: new Headers({ "content-type": "application/octet-stream" }),
@@ -181,7 +182,7 @@ describe("pictures sent as files", () => {
   });
 
   it("counts pictures sent as files against the image limits", async () => {
-    const { ctx, resources } = await setup(PNG);
+    const { ctx, resources } = await setup(PNG, 200, 10_000, { images: 4, totalBytes: 50 * 1024 * 1024 });
     const elements = await persistInbound(
       ctx,
       [...["a.png", "b.jpeg", "c.gif"].map((file) => h("file", { src: SOURCE, file })), h("img", { src: SOURCE }), h("file", { src: SOURCE, file: "e.webp" })],

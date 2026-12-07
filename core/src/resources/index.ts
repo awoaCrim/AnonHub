@@ -8,7 +8,7 @@ import type { ChannelContext } from "../channels/index.js";
 import { ChannelArtifactStore, type ArtifactStore } from "./artifact.js";
 import { ChannelAssetStore, type AssetStore } from "./asset.js";
 import { RESOURCE_ERRORS, resourceError, resourceErrorCode } from "./errors.js";
-import { persistParts, type MediaFetcher } from "./input.js";
+import { DEFAULT_MEDIA_LIMITS, persistParts, type MediaFetcher, type MediaLimits } from "./input.js";
 import { detectVideoMediaType, VIDEO_SOURCE_MAX_BYTES } from "./video-media.js";
 
 export const RESOURCE_MAX_BYTES = 5 * 1024 * 1024;
@@ -91,6 +91,7 @@ export class ChannelResources {
     public readonly imageInput = false,
     private readonly readTimeoutMs = 10_000,
     public readonly videoInput = false,
+    public readonly mediaLimits: MediaLimits = DEFAULT_MEDIA_LIMITS,
   ) {
     this.assets = new ChannelAssetStore(path);
     this.artifacts = new ChannelArtifactStore(path);

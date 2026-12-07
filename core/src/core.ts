@@ -170,6 +170,7 @@ export class YesImBotCore implements CoreService {
       imageInput: config.imageInput,
       videoInput: config.videoInput,
       readTimeoutMs: config.resourceReadTimeout * 1000,
+      mediaLimits: { images: config.inboundImages, totalBytes: config.inboundMediaMiB * 1024 * 1024 },
     });
     this.resource = this.channels;
     this.skills = new Skills(config.skillPaths, host.baseDir);

@@ -7,6 +7,7 @@ import { AppError, createDirectory, logger, resolveInside, systemClock, writeFil
 import { Conversation, type ConversationReadOptions } from "../conversations/index.js";
 import type { MessageRecord } from "../messages/index.js";
 import { ChannelResources, type Disposer, type ResourceReader, type Resources } from "../resources/index.js";
+import type { MediaLimits } from "../resources/input.js";
 import { type ChannelContext, type ChannelKey, deriveChannelKey } from "./context.js";
 import { CHANNEL_ERRORS } from "./errors.js";
 
@@ -22,6 +23,7 @@ export interface ChannelsOptions {
   readonly imageInput?: boolean;
   readonly videoInput?: boolean;
   readonly readTimeoutMs?: number;
+  readonly mediaLimits?: MediaLimits;
 }
 
 // ─── Channel ───────────────────────────────────────────────────────────────
@@ -36,8 +38,9 @@ export class Channel {
     imageInput = false,
     readTimeoutMs = 10_000,
     videoInput = false,
+    mediaLimits?: MediaLimits,
   ) {
-    this.resources = new ChannelResources(root, imageInput, readTimeoutMs, videoInput);
+    this.resources = new ChannelResources(root, imageInput, readTimeoutMs, videoInput, mediaLimits);
     this.conversation = new Conversation(root);
   }
 }
@@ -54,6 +57,7 @@ export class Channels implements Resources {
   private readonly imageInput: boolean;
   private readonly videoInput: boolean;
   private readonly readTimeoutMs: number;
+  private readonly mediaLimits: MediaLimits | undefined;
   private readonly clock: Clock;
   private readonly started: Promise<void>;
 
@@ -62,6 +66,7 @@ export class Channels implements Resources {
     this.imageInput = options.imageInput ?? false;
     this.videoInput = options.videoInput ?? false;
     this.readTimeoutMs = options.readTimeoutMs ?? 10_000;
+    this.mediaLimits = options.mediaLimits;
     this.clock = options.clock ?? systemClock();
     this.started = this.scan();
   }
@@ -130,7 +135,7 @@ export class Channels implements Resources {
 
   private async create(ctx: ChannelContext, key: ChannelKey): Promise<Channel> {
     const root = await this.ensureRoot(ctx);
-    const channel = new Channel(ctx, root, this.imageInput, this.readTimeoutMs, this.videoInput);
+    const channel = new Channel(ctx, root, this.imageInput, this.readTimeoutMs, this.videoInput, this.mediaLimits);
     for (const reader of this.readers.values()) {
       this.readerDisposers.get(reader)!.set(channel, channel.resources.use(reader));
     }

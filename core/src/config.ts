@@ -51,6 +51,14 @@ const moduleConfig = defineModuleConfig(
       .prefault({})
       .meta({ title: "固定回复触发规则", group: "模型输入与资源读取" }),
     imageInput: z.boolean().default(true).meta({ title: "允许支持图片输入的模型直接接收当前消息图片，并通过 read 工具读取图片", group: "模型输入与资源读取" }),
+    inboundImages: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(20)
+      .meta({ title: "一条消息最多保存几张图片（合并转发的聊天记录算一条），超出的图片标为数量超限", group: "模型输入与资源读取" }),
+    inboundMediaMiB: z.number().int().min(1).max(500).default(50).meta({ title: "一条消息里图片和文本文件合计最多保存多少 MiB", group: "模型输入与资源读取" }),
     videoInput: z.boolean().default(false).meta({
       title: "为当前默认对话模型启用 MP4 视频输入；请确认模型支持视频；原件最多 200 MiB，超过 50 MiB 时自动压缩并保留原件；默认关闭",
       group: "模型输入与资源读取",

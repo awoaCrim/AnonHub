@@ -15,7 +15,13 @@ export const MEDIA_ERRORS = defineErrors({
   media_not_video: { model: "下载到的不是视频。", user: "下载到的不是视频。", status: 415 },
   media_download_failed: { model: "媒体下载失败。", user: "媒体下载失败。", status: 502, retryable: true },
 });
-const MAX_IMAGES = 4;
+/** How much of one message's media is kept: pictures (also those sent as files) and the bytes of pictures and text files together. */
+export interface MediaLimits {
+  readonly images: number;
+  readonly totalBytes: number;
+}
+/** A forwarded chat shows its last 20 messages; each picture of them is kept. */
+export const DEFAULT_MEDIA_LIMITS: MediaLimits = { images: 20, totalBytes: 50 * 1024 * 1024 };
 const MAX_BYTES_PER_IMAGE = 5 * 1024 * 1024;
 const MAX_FILES = 2;
 /** One bounded native video per persistence call; its budget is separate from the image/text pool. */
@@ -23,7 +29,6 @@ const MAX_VIDEOS = 1;
 
 /** 1 MiB of UTF-8 text already exceeds the read tool's character truncation; larger is useless to the model. */
 const MAX_BYTES_PER_FILE = 1024 * 1024;
-const MAX_TOTAL_BYTES = 10 * 1024 * 1024;
 const RESOURCE_TIMEOUT_MS = 10_000;
 
 /** Cheap pre-filter so a large binary is never downloaded; the UTF-8 check after download is authoritative. */
@@ -74,6 +79,7 @@ interface ResourceBudget {
 interface PersistJob {
   readonly store: AssetStore;
   readonly budget: ResourceBudget;
+  readonly limits: MediaLimits;
   readonly videoInput: boolean;
   readonly fetchMedia: MediaFetcher;
   readonly timeoutMs: number;
@@ -85,13 +91,14 @@ interface PersistJob {
  */
 export async function persistParts(
   parts: readonly Part[],
-  resources: { readonly assets: AssetStore; readonly videoInput?: boolean },
+  resources: { readonly assets: AssetStore; readonly videoInput?: boolean; readonly mediaLimits?: MediaLimits },
   fetchMedia: MediaFetcher,
   timeoutMs = RESOURCE_TIMEOUT_MS,
 ): Promise<Part[]> {
   const job: PersistJob = {
     store: resources.assets,
     budget: { images: 0, files: 0, videos: 0, bytes: 0, videoBytes: 0 },
+    limits: resources.mediaLimits ?? DEFAULT_MEDIA_LIMITS,
     videoInput: resources.videoInput === true,
     fetchMedia,
     timeoutMs,
@@ -121,14 +128,14 @@ async function storeImage(part: ImagePart, job: PersistJob): Promise<Part> {
   const source = part.src;
   if (typeof source !== "string" || source.trim().length === 0) return failedImage("missing_source");
   const { budget } = job;
-  if (budget.images >= MAX_IMAGES) return failedImage("image_limit");
+  if (budget.images >= job.limits.images) return failedImage("image_limit");
   budget.images += 1;
-  const remaining = MAX_TOTAL_BYTES - budget.bytes;
+  const remaining = job.limits.totalBytes - budget.bytes;
   if (remaining <= 0) return failedImage("total_size_limit");
 
   const loaded = await download(job, source, "image", Math.min(MAX_BYTES_PER_IMAGE, remaining));
   if (typeof loaded === "string") return failedImage(isImageFailureCode(loaded) ? loaded : "download_failed");
-  if (budget.bytes + loaded.byteLength > MAX_TOTAL_BYTES) return failedImage("total_size_limit");
+  if (budget.bytes + loaded.byteLength > job.limits.totalBytes) return failedImage("total_size_limit");
 
   // Reserve the bytes before awaiting the store so concurrent parts cannot exceed the total.
   budget.bytes += loaded.byteLength;
@@ -200,12 +207,12 @@ async function storeTextFile(part: FilePart, job: PersistJob): Promise<FilePart>
   const { budget } = job;
   if (budget.files >= MAX_FILES) return failed("file_limit");
   budget.files += 1;
-  const remaining = MAX_TOTAL_BYTES - budget.bytes;
+  const remaining = job.limits.totalBytes - budget.bytes;
   if (remaining <= 0) return failed("total_size_limit");
 
   const loaded = await download(job, source, "text", Math.min(MAX_BYTES_PER_FILE, remaining));
   if (typeof loaded === "string") return failed(isFileFailureCode(loaded) ? loaded : "download_failed");
-  if (budget.bytes + loaded.byteLength > MAX_TOTAL_BYTES) return failed("total_size_limit");
+  if (budget.bytes + loaded.byteLength > job.limits.totalBytes) return failed("total_size_limit");
   if (!isUtf8Text(loaded)) return failed("not_text");
   budget.bytes += loaded.byteLength;
   try {
@@ -227,14 +234,14 @@ async function storeImageFile(part: FilePart, filename: string, job: PersistJob)
   const source = part.src;
   if (typeof source !== "string" || !source.trim()) return failed("missing_source");
   const { budget } = job;
-  if (budget.images >= MAX_IMAGES) return failed("file_limit");
+  if (budget.images >= job.limits.images) return failed("file_limit");
   budget.images += 1;
-  const remaining = MAX_TOTAL_BYTES - budget.bytes;
+  const remaining = job.limits.totalBytes - budget.bytes;
   if (remaining <= 0) return failed("total_size_limit");
 
   const loaded = await download(job, source, "image", Math.min(MAX_BYTES_PER_IMAGE, remaining));
   if (typeof loaded === "string") return failed(isFileFailureCode(loaded) ? loaded : "download_failed");
-  if (budget.bytes + loaded.byteLength > MAX_TOTAL_BYTES) return failed("total_size_limit");
+  if (budget.bytes + loaded.byteLength > job.limits.totalBytes) return failed("total_size_limit");
   if (!detectImageType(loaded)) return failed("not_image");
   budget.bytes += loaded.byteLength;
   try {
