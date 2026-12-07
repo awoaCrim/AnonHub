@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import {
   createRoleCard,
+  deleteRoleCard,
   editRoleCard,
   listRoleCardIds,
   readRoleCard,
@@ -165,6 +166,10 @@ export class Roleplay {
       write: async (id, soul) => {
         const stored = await readRoleCard(this.baseDir, id);
         await writeRoleCardEdit(stored, editRoleCard(stored.card, parseSoul(soul)));
+      },
+      remove: async (id) => {
+        if (id === main) throw new Error("main_character");
+        await deleteRoleCard(this.baseDir, id);
       },
       saved: async (id) => {
         if (id === this.active?.stored.id) await this.start();

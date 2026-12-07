@@ -61,6 +61,8 @@ export interface CharacterBots {
   create(name: string, soul: string): Promise<CharacterBot>;
   /** Rewrites a character's SOUL.md. */
   write(id: string, soul: string): Promise<void>;
+  /** Deletes a character with its folder; never the main bot. */
+  remove(id: string): Promise<void>;
   /** A character's files changed elsewhere: the main bot's take effect with its next message. */
   saved(id: string): Promise<void>;
   folder(id: string): string;

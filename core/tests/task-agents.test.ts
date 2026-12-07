@@ -804,6 +804,7 @@ function characters(path: string, main: string, bots: CharacterBot[]): Character
       return bot;
     },
     write: async (id, soul) => void bots.splice(0, bots.length, ...bots.map((bot) => (bot.id === id ? { ...bot, soul } : bot))),
+    remove: async (id) => void bots.splice(0, bots.length, ...bots.filter((bot) => bot.id !== id)),
     saved: async () => {},
     folder: (id) => join(path, "characters", id),
   };
@@ -850,7 +851,13 @@ it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGEN
     );
     expect(await configure.execute({ name: "小编", persona: "# 身份\n主编" }, execution("h"))).toEqual({ name: "小编", type: "bot" });
     expect(bots.find((bot) => bot.name === "小编")!.soul).toBe("# 身份\n主编");
-    expect(await configure.execute({ name: "小编", remove: true }, execution("i"))).toMatchObject({ error: { code: "task_character_remove" } });
+    // It can be removed too, which takes it out of its groups; the main bot cannot.
+    const groups = groupsOf({ g1: ["小编"] });
+    manager.useGroups(groups);
+    expect(await configure.execute({ name: "凛", remove: true }, execution("i"))).toMatchObject({ error: { code: "task_character_main" } });
+    expect(await configure.execute({ name: "小编", remove: true }, execution("j"))).toEqual({ name: "小编", removed: true });
+    expect(bots.map((bot) => bot.name)).toEqual(["凛"]);
+    expect(groups.leave.mock.calls).toEqual([["小编"]]);
     release();
     expect(await manager.bots(origin.channel)).toEqual([]);
   } finally {

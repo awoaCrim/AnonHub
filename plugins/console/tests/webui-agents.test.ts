@@ -259,6 +259,7 @@ it("shows the 普通 bots before the 子 bots and writes their files", async () 
     list: async () => Object.entries(cards).map(([id, name]) => ({ id, name, about: `${name}的身份`, soul: `# 身份\n${name}的身份` })),
     create: vi.fn(),
     write: vi.fn(),
+    remove: vi.fn(),
     saved,
     folder: (id) => join(f.path, id),
   });

@@ -722,6 +722,27 @@ export class Tasks {
     );
     this.changed();
   }
+  /** A 普通 bot is gone, removed here or in the console: its model setting goes, and it leaves the bot groups. */
+  async characterRemoved(id: string, name: string): Promise<void> {
+    await withPathLock(`${this.characterModels}#models`, async () => {
+      const { [id]: _gone, ...rest } = await this.readCharacterModels();
+      await writeJsonAtomic(this.characterModels, rest);
+    });
+    await this.groups?.leave(name);
+    await this.characters?.saved(id);
+    this.changed();
+  }
+  /** Deletes a 普通 bot (`task_agent`), never the main bot. */
+  private async removeCharacter(name: string) {
+    const characters = this.characters;
+    if (!characters) throw taskError(TASK_ERRORS.task_character_unavailable);
+    const character = (await characters.list()).find((item) => item.name === name);
+    if (!character) return { name, removed: false };
+    if (character.id === characters.main) throw taskError(TASK_ERRORS.task_character_main);
+    await characters.remove(character.id);
+    await this.characterRemoved(character.id, name);
+    return { name, removed: true };
+  }
   private checkModel(model: string) {
     if (!this.models().includes(model)) throw taskError(TASK_ERRORS.task_model_not_allowed);
   }
@@ -1093,11 +1114,11 @@ export class Tasks {
                   .optional(),
               }
             : {}),
-          remove: z.literal(true).optional().describe("删除这个子 bot 和它的经验；正在运行的任务不受影响。普通 bot 由主人在网页里删除"),
+          remove: z.literal(true).optional().describe("删除这个 bot（子 bot 连同经验，普通 bot 连同它的文件夹）并移出所在的群；正在运行的任务不受影响"),
         }),
         execute: async ({ name, remove, type, ...change }) => {
           const known = await this.bot(name.trim());
-          if (remove && known?.character) throw taskError(TASK_ERRORS.task_character_remove);
+          if (remove && known?.character) return this.removeCharacter(name.trim());
           if (!remove && (known ? known.character : type === "bot")) return this.saveCharacter(name.trim(), change);
           if (remove) return { name: name.trim(), removed: await this.removeAgent(name.trim()) };
           try {

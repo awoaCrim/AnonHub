@@ -426,5 +426,9 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       await core?.tasks.characterSaved(id);
       signal.emit();
     },
+    characterRemoved: async (id: string, name: string) => {
+      await core?.tasks.characterRemoved(id, name);
+      signal.emit();
+    },
   };
 }

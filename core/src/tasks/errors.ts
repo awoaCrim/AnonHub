@@ -71,11 +71,6 @@ export const TASK_ERRORS = defineErrors({
     user: "这是主 Bot。",
     status: 409,
   },
-  task_character_remove: {
-    model: "普通 bot 只能由主人在网页的「Bot 与计划」里删除，没有删除。",
-    user: "普通 Bot 在网页里删除。",
-    status: 409,
-  },
   task_agent_computer_unknown: {
     model: "没有这台电脑，没有保存。computer 填已接入电脑的编号；不让它用电脑就不填。",
     user: "没有这台电脑。",
@@ -131,7 +126,6 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_character_unavailable,
   TASK_ERRORS.task_character_config,
   TASK_ERRORS.task_character_main,
-  TASK_ERRORS.task_character_remove,
   TASK_ERRORS.task_agent_computer_unknown,
   TASK_ERRORS.task_agent_no_computer,
   TASK_ERRORS.task_model_not_allowed,

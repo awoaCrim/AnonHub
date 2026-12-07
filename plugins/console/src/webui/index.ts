@@ -68,7 +68,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   installInstanceManagement(ctx, logSecrets, agents.groups);
   installSystem(ctx, auth, topics, catalog, logSecrets, options.features.tenant);
   installFiles(ctx, auth);
-  installCharacters(ctx, auth, store, agents.characterSaved);
+  installCharacters(ctx, auth, store, agents.characterSaved, agents.characterRemoved);
   installToolCatalog(ctx, auth);
   installMemory(ctx, auth);
   installContacts(ctx, auth);
