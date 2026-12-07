@@ -535,7 +535,7 @@ export function createAgent(config: AgentConfig): Agent {
                 return result;
               };
               // A delegate executes inside its parent's serial slot; queueing it would deadlock.
-              if (delegated.has(options)) return performCall();
+              if (delegated.has(options) || tool.concurrent === true) return performCall();
               const run = serial.then(performCall);
               serial = run.then(
                 () => undefined,

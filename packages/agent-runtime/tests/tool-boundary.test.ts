@@ -144,6 +144,44 @@ describe("controlled tool delegation", () => {
     expect(hidden.execute).not.toHaveBeenCalled();
   });
 
+  it("runs the calls of one step one after another unless a tool runs alongside", async () => {
+    const step = (concurrent: boolean) => {
+      const model = new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
+            { type: "stream-start", warnings: [] },
+            { type: "tool-call", toolCallId: "a", toolName: "slow", input: "{}" },
+            { type: "tool-call", toolCallId: "b", toolName: "slow", input: "{}" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: "stop" },
+              usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+            },
+          ]),
+        }),
+      });
+      let running = 0,
+        most = 0;
+      const slow: AgentTool = {
+        ...tool("slow"),
+        concurrent,
+        execute: async () => {
+          most = Math.max(most, ++running);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          running--;
+          return "ok";
+        },
+      };
+      return { model, slow, most: () => most };
+    };
+    const serial = step(false);
+    await run({ model: serial.model, tools: [serial.slow] });
+    expect(serial.most()).toBe(1);
+    const together = step(true);
+    await run({ model: together.model, tools: [together.slow] });
+    expect(together.most()).toBe(2);
+  });
+
   it("executes an allowed target without blocking the parent's serial execution slot", async () => {
     const f = fixture([{ name: "alias", args: {} }]);
     const target = tool("target");

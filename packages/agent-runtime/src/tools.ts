@@ -31,6 +31,8 @@ export type AgentTool<IN = any, OUT = any> = Omit<Tool<IN, OUT>, "execute"> & {
    * A turn stops only when every tool call in the final step is terminal.
    */
   terminal?: boolean | ((input: IN, output: OUT) => boolean);
+  /** Runs alongside the step's other calls instead of waiting its turn: for calls whose order does not matter. */
+  concurrent?: boolean;
   execute: (input: IN, options: AgentToolExecuteContext) => Promise<OUT> | OUT;
 };
 

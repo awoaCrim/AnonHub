@@ -107,9 +107,11 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
   return [
     {
       name: "computer_exec",
+      concurrent: true,
       description:
         "在当前工作区明确绑定的用户电脑上执行命令。文件工作区也在这台电脑上；执行后检查返回的 cwd、退出码和输出。" +
         "电脑客户端支持时，命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE 是会话的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
+        "互不依赖的命令（读几个文件、查几台主机、几项检查）在同一步里一起调用，它们同时执行；后一条要用前一条的结果时再分步。同时执行的命令都从此前的目录和变量出发，看不到彼此的 cd 和 export：用到的目录写进命令（cd /path && …）或用 cwd。" +
         "timeoutMs 是前台最多等待的时间（默认 60000，最多 300000）。电脑客户端支持后台命令时，到时还没结束的命令转到后台继续运行并返回 jobId，之后用 computer_job 查看输出、等它结束或停止它；" +
         "预计要跑很久的命令（安装依赖、构建、完整测试、部署、下载大文件）直接设 background: true 在后台启动。" +
         "较旧的客户端不支持后台命令（background 和 computer_job 返回 client_update_required），到时命令会被终止：这时下载、安装这类长命令要自己限时（curl --max-time、pip --timeout）或拆成几段。" +
@@ -162,6 +164,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
     },
     {
       name: "computer_job",
+      concurrent: true,
       description:
         "管理 computer_exec 放到后台的命令（background: true 启动的，或前台等待超时后转入后台的）。" +
         "read：查看状态和新输出，默认只返回上次读取之后的新输出，太长时保留最新的部分；waitMs 最多等 120000 毫秒，命令结束会提前返回，适合等构建、安装、测试跑完，不要用 sleep 轮询；offset 从指定字节位置重读较早的输出。" +
