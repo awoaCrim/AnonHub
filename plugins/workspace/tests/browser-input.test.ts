@@ -88,3 +88,44 @@ it("says what is wrong with a drag's ends before asking the computer", async () 
   expect(await problem({ ref: "e1", toRef: "e2", text: "x" })).toContain("不接受 text");
   expect(invoke).not.toHaveBeenCalled();
 });
+
+const flows = [
+  { action: "open", url: "https://example.test/report" },
+  { action: "close", targetId: "tab" },
+  { action: "wait", targetId: "tab", ms: 3000, text: "验证通过" },
+  { action: "inspect", targetId: "tab", find: "验证", images: true },
+  { action: "click", targetId: "tab", ref: "e2", dialog: { accept: true } },
+  { action: "click_at", targetId: "tab", x: 5, y: 5, screenshot: false },
+  {
+    action: "sequence",
+    targetId: "tab",
+    actions: [
+      { action: "click_at", x: 10, y: 10 },
+      { action: "wait", ms: 200 },
+      { action: "click_at", x: 50, y: 10 },
+    ],
+  },
+];
+
+it("sends tabs, waits, dialog answers and pixel steps to a client that announces browser-flow, and tells an older one to update", async () => {
+  const fresh = setup(["browser-flow"]);
+  for (const input of flows) await fresh.tool.execute!(input, execution());
+  expect(fresh.invoke.mock.calls.map(([, invocation]) => (invocation as { input: unknown }).input)).toEqual(flows);
+  const old = setup(["browser-input", "browser-drag"]);
+  for (const input of flows) expect(await old.tool.execute!(input, execution())).toMatchObject({ status: "rejected", code: "client_update_required" });
+  expect(old.invoke).not.toHaveBeenCalled();
+  // What an older client already takes still goes through.
+  await old.tool.execute!({ action: "inspect", targetId: "tab" }, execution());
+  expect(old.invoke).toHaveBeenCalledTimes(1);
+});
+
+it("says what is wrong with an open, a wait, a dialog answer or a sequence step before asking the computer", async () => {
+  const { invoke, tool } = setup(["browser-flow"]);
+  const problem = async (input: Record<string, unknown>) => ((await tool.execute!(input, execution())) as { message?: string }).message;
+  expect(await problem({ action: "open", url: "about:blank" })).toContain("open 的 url");
+  expect(await problem({ action: "wait", targetId: "tab", ms: 60000 })).toContain("100–15000");
+  expect(await problem({ action: "click", targetId: "tab", ref: "e1", dialog: { ok: true } })).toContain("accept");
+  expect(await problem({ action: "sequence", targetId: "tab", actions: [{ action: "wait", ms: 9000 }] })).toContain("50–5000");
+  expect(await problem({ action: "sequence", targetId: "tab", actions: [{ action: "scroll", x: 1, y: 1 }] })).toContain("click_at");
+  expect(invoke).not.toHaveBeenCalled();
+});

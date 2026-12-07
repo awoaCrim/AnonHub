@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ComputerActivity } from "../../../core/src/computer-activity.js";
 import { guiShellProgram } from "../src/computer-shell.js";
 import { computerGuidance, createWorkspaceComputerTools } from "../src/computer.js";
-import { usesNormalizedCoordinates } from "../src/coordinates.js";
+import { prepareBrowser, ScreenFrames, usesNormalizedCoordinates } from "../src/coordinates.js";
 
 function png(width: number, height: number): Buffer {
   const bytes = Buffer.alloc(33);
@@ -222,4 +222,26 @@ describe("guidance", () => {
     expect(computerGuidance(["computer_browser"])).toContain("动作后直接使用返回的 page 快照继续");
     expect(computerGuidance(["computer_exec"])).toBe("");
   });
+});
+
+it("turns grid points of a sequence's click_at steps into pixels of the tab's latest screenshot", () => {
+  const frames = new ScreenFrames();
+  frames.set("browser:tab", { width: 800, height: 600 });
+  const input = {
+    action: "sequence",
+    targetId: "tab",
+    actions: [
+      { action: "click_at", x: 500, y: 500 },
+      { action: "wait", ms: 100 },
+      { action: "click_at", x: 1000, y: 0 },
+    ],
+  };
+  const prepared = prepareBrowser(input, frames, true);
+  expect(prepared.input.actions).toEqual([
+    { action: "click_at", x: 400, y: 300 },
+    { action: "wait", ms: 100 },
+    { action: "click_at", x: 799, y: 0 },
+  ]);
+  expect(prepared.note).toContain("第 1 步");
+  expect(prepareBrowser(input, frames, false).input).toBe(input);
 });

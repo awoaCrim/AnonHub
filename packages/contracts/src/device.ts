@@ -67,6 +67,8 @@ export const DEVICE_FEATURES = [
   "browser-input",
   // Browser `drag`.
   "browser-drag",
+  // Browser `open`, `close`, `wait`, dialog answers, pixel clicks and waits in `sequence`, inspect `find` and `images`.
+  "browser-flow",
 ] as const;
 
 export type DeviceFeature = (typeof DEVICE_FEATURES)[number];

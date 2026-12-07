@@ -45,14 +45,29 @@ async function browser() {
     /** A dialog the next click raises; the page stays frozen until it is handled. */
     dialogOnClick: "" as "" | "alert" | "confirm",
     handledDialogs: [] as boolean[],
+    promptTexts: [] as unknown[],
     dropSocket: false,
     /** The page starts an HTML5 drag when the pressed mouse first moves; the browser reports it once. */
     html5Drag: false,
     dragReported: false,
+    /** Tab requests to the browser's HTTP endpoint, as `METHOD path`. */
+    endpoint: [] as string[],
   };
-  const server = createServer((_request, response) => {
+  const server = createServer((request, response) => {
     const port = (server.address() as { port: number }).port;
     response.setHeader("content-type", "application/json");
+    const path = request.url ?? "";
+    if (path.startsWith("/json/new?")) {
+      state.endpoint.push(`${request.method} ${path}`);
+      const id = `tab${state.tabs.length + 1}`;
+      state.tabs.push(id);
+      return response.end(JSON.stringify({ type: "page", id, title: "", url: path.slice("/json/new?".length) }));
+    }
+    if (path.startsWith("/json/close/")) {
+      state.endpoint.push(`${request.method} ${path}`);
+      state.tabs = state.tabs.filter((id) => id !== path.slice("/json/close/".length));
+      return response.end("Target is closing");
+    }
     response.end(
       JSON.stringify(
         state.tabs.map((id) => ({ type: "page", id, title: "Example", url: state.url, webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/${id}` })),
@@ -73,6 +88,7 @@ async function browser() {
       switch (command.method) {
         case "Page.handleJavaScriptDialog":
           state.handledDialogs.push(command.params.accept);
+          state.promptTexts.push(command.params.promptText);
           state.hung = false;
           break;
         case "Page.getFrameTree":
@@ -255,7 +271,7 @@ it("never repeats an action whose delivery is uncertain", async () => {
 it("runs click and key steps anywhere in a sequence, rejects empty or long ones and stops on cancellation", async () => {
   const { execute, inspect, state, calls } = await browser();
   const before = await inspect();
-  for (const actions of [[], Array.from({ length: 9 }, () => ({ action: "fill", ref: "e0", text: "too many" }))]) {
+  for (const actions of [[], Array.from({ length: 13 }, () => ({ action: "fill", ref: "e0", text: "too many" }))]) {
     expect(await execute({ action: "sequence", targetId: "tab1", snapshot: before.snapshot, actions })).toEqual({
       status: "rejected",
       code: "invalid_browser_input",
@@ -586,4 +602,105 @@ it("refuses a drag that mixes or lacks its ends, and one whose refs are stale, b
     code: "stale_browser_snapshot",
   });
   expect(calls.some((c) => c.method.startsWith("Input."))).toBe(false);
+});
+
+it("opens a page in a tab of its own and closes a tab, leaving the others as they are", async () => {
+  const { execute, state, calls } = await browser();
+  const opened = await execute({ action: "open", url: "https://example.test/report" });
+  expect(state.endpoint).toEqual(["PUT /json/new?https://example.test/report"]);
+  expect(opened).toMatchObject({ status: "succeeded", output: { action: "open", completed: true, targetId: "tab2", found: true, page: { targetId: "tab2" } } });
+  expect(calls.some((c) => c.method === "Page.navigate")).toBe(false);
+  expect(await execute({ action: "close", targetId: "tab2" })).toMatchObject({
+    status: "succeeded",
+    output: { action: "close", completed: true, tabs: [{ id: "tab1" }] },
+  });
+  expect(state.tabs).toEqual(["tab1"]);
+  expect(await execute({ action: "close", targetId: "tab2" })).toEqual({ status: "rejected", code: "browser_tab_not_found" });
+});
+
+it("waits until a text shows on the page, or says it did not within the time", async () => {
+  const { execute, state } = await browser();
+  setTimeout(() => (state.text = "Search\n验证通过"), 300);
+  expect(await execute({ action: "wait", targetId: "tab1", ms: 5000, text: "验证通过" })).toMatchObject({
+    status: "succeeded",
+    output: { action: "wait", found: true, page: { text: "Search\n验证通过" } },
+  });
+  const missed = await execute({ action: "wait", targetId: "tab1", ms: 300, text: "弹窗" });
+  expect(missed).toMatchObject({ status: "succeeded", output: { action: "wait", found: false, page: { targetId: "tab1" } } });
+  expect((missed as { output: { waitedMs: number } }).output.waitedMs).toBeGreaterThanOrEqual(300);
+});
+
+it("clicks several picture cells in one sequence and answers without a screenshot when told", async () => {
+  const { execute, state, calls } = await browser();
+  state.scale = 2;
+  const quiet = await execute({
+    action: "sequence",
+    targetId: "tab1",
+    screenshot: false,
+    actions: [
+      { action: "click_at", x: 100, y: 100 },
+      { action: "wait", ms: 50 },
+      { action: "click_at", x: 300, y: 100 },
+    ],
+  });
+  expect(quiet).toMatchObject({ status: "succeeded", output: { action: "sequence", completed: true, actionsCompleted: 3, totalActions: 3 } });
+  expect(quiet).not.toHaveProperty("output.data");
+  expect(state.screenshots).toBe(0);
+  const pressed = calls.filter((c) => c.method === "Input.dispatchMouseEvent" && c.params.type === "mousePressed").map((c) => [c.params.x, c.params.y]);
+  expect(pressed).toEqual([
+    [50, 50],
+    [150, 50],
+  ]);
+  const seen = await execute({ action: "sequence", targetId: "tab1", actions: [{ action: "click_at", x: 10, y: 10 }] });
+  expect(seen).toMatchObject({ status: "succeeded", output: { mediaType: "image/jpeg", text: expect.stringContaining('"actionsCompleted":1') } });
+  expect(await execute({ action: "click_at", targetId: "tab1", x: 5, y: 5, screenshot: false })).not.toHaveProperty("output.data");
+});
+
+it("answers a confirm or prompt the way the action asked", async () => {
+  const { execute, inspect, state } = await browser();
+  const before = await inspect();
+  state.dialogOnClick = "confirm";
+  const result = await execute({ action: "click", targetId: "tab1", snapshot: before.snapshot, ref: "e2", dialog: { accept: true, text: "是" } });
+  expect(state.handledDialogs).toEqual([true]);
+  expect(state.promptTexts).toEqual([undefined]);
+  expect(result).toMatchObject({ status: "succeeded", output: { dialogs: [{ type: "confirm", handled: "accepted" }] } });
+});
+
+it("lists only the elements whose name holds `find`, keeping each one's ref, and pictures when asked", async () => {
+  const { execute, calls } = await browser();
+  await execute({ action: "inspect", targetId: "tab1", find: "验证", images: true });
+  const script = calls.findLast((c) => c.method === "Runtime.evaluate" && String(c.params.expression).includes("querySelectorAll"))!.params
+    .expression as string;
+  expect(script).toContain(",img");
+  const element = (tagName: string, fields: Record<string, unknown>) => ({
+    tagName,
+    getAttribute: (name: string) => (fields[name] as string) ?? null,
+    getClientRects: () => [1],
+    ...fields,
+  });
+  const page: Record<string, unknown> = {
+    location: { href: "https://login.test/" },
+    document: {
+      title: "登录",
+      readyState: "complete",
+      body: { innerText: "" },
+      querySelectorAll: (selector: string) =>
+        selector === "iframe"
+          ? []
+          : [
+              element("BUTTON", { innerText: "登录" }),
+              element("IMG", { alt: "", src: "https://cdn.test/cells/3.png?x=1" }),
+              element("BUTTON", { innerText: "验证" }),
+            ],
+    },
+  };
+  page.globalThis = page;
+  const listed = runInNewContext(script, page) as { elements: Array<{ ref: string; name: string }> };
+  expect(listed.elements.map(({ ref, name }) => [ref, name])).toEqual([["e2", "验证"]]);
+  const all = runInNewContext(script.replace('"验证"', '""'), page) as { elements: Array<{ ref: string; name: string }> };
+  expect(all.elements.map(({ ref, name }) => [ref, name])).toEqual([
+    ["e0", "登录"],
+    ["e1", "3.png"],
+    ["e2", "验证"],
+  ]);
 });

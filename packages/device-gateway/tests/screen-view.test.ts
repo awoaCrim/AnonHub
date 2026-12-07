@@ -104,6 +104,7 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
         "project-files",
         "browser-input",
         "browser-drag",
+        "browser-flow",
       ],
     }),
   ]);

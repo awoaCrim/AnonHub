@@ -40,31 +40,44 @@ const DRAG_INTERCEPT_WAIT_MS = 25;
 /** How long a button that should open a file chooser may take to do it. */
 const FILE_CHOOSER_WAIT_MS = 5000;
 
+/** How confirm and prompt dialogs the action opens are answered (`text` fills a prompt); without it they are cancelled. */
+const dialog = z
+  .object({ accept: z.boolean(), text: z.string().max(2000).optional() })
+  .strict()
+  .optional();
+
+/** Pages the browser may open. */
+const pageUrl = z
+  .string()
+  .url()
+  .refine((value) => ["https:", "http:", "file:"].includes(new URL(value).protocol));
+
 const browserAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("click"), ref: selected.ref }).strict(),
   z.object({ action: z.literal("fill"), ref: selected.ref, text: z.string().max(16000) }).strict(),
   z.object({ action: z.literal("press"), key }).strict(),
+  // A screenshot pixel, as click_at: picture grids and other parts without elements, several in one call.
+  z.object({ action: z.literal("click_at"), x: pixel, y: pixel }).strict(),
+  z.object({ action: z.literal("wait"), ms: z.number().int().min(50).max(5000) }).strict(),
 ]);
 
 const browserInputSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("tabs") }).strict(),
-  z.object({ action: z.literal("inspect"), targetId }).strict(),
-  z
-    .object({
-      action: z.literal("navigate"),
-      targetId,
-      url: z
-        .string()
-        .url()
-        .refine((value) => ["https:", "http:", "file:"].includes(new URL(value).protocol)),
-    })
-    .strict(),
-  z.object({ action: z.literal("click"), ...selected }).strict(),
-  z.object({ action: z.literal("fill"), ...selected, text: z.string().max(16000) }).strict(),
-  z.object({ action: z.literal("press"), targetId, key }).strict(),
+  // `find` lists only elements whose name holds it (refs stay those of the whole page); `images` lists pictures too.
+  z.object({ action: z.literal("inspect"), targetId, find: z.string().min(1).max(100).optional(), images: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal("navigate"), targetId, url: pageUrl, dialog }).strict(),
+  // A tab of its own, leaving the others as they are; and closing one.
+  z.object({ action: z.literal("open"), url: pageUrl }).strict(),
+  z.object({ action: z.literal("close"), targetId }).strict(),
+  // Until `text` shows on the page (or, without it, until it has loaded), at most `ms`.
+  z.object({ action: z.literal("wait"), targetId, ms: z.number().int().min(100).max(15000), text: z.string().min(1).max(200).optional() }).strict(),
+  z.object({ action: z.literal("click"), ...selected, dialog }).strict(),
+  z.object({ action: z.literal("fill"), ...selected, text: z.string().max(16000), dialog }).strict(),
+  z.object({ action: z.literal("press"), targetId, key, dialog }).strict(),
   // Captchas, canvases and other parts the element list cannot reach: look at the tab, click a point of it.
   z.object({ action: z.literal("screenshot"), targetId }).strict(),
-  z.object({ action: z.literal("click_at"), targetId, x: pixel, y: pixel }).strict(),
+  // `screenshot: false` answers without the new picture.
+  z.object({ action: z.literal("click_at"), targetId, x: pixel, y: pixel, dialog, screenshot: z.boolean().optional() }).strict(),
   // Web terminals (xterm), canvases and editors that ignore fill: keys sent one by one to what has focus (click it first).
   z.object({ action: z.literal("type"), targetId, text: z.string().min(1).max(4000) }).strict(),
   z.object({ action: z.literal("hotkey"), targetId, keys: combo }).strict(),
@@ -110,7 +123,10 @@ const browserInputSchema = z.discriminatedUnion("action", [
       targetId,
       snapshot: selected.snapshot,
       // Each step rechecks its ref, so steps after a navigation stop instead of acting on the old page.
-      actions: z.array(browserAction).min(1).max(8),
+      actions: z.array(browserAction).min(1).max(12),
+      dialog,
+      // With click_at steps the answer is a screenshot; false leaves it out.
+      screenshot: z.boolean().optional(),
     })
     .strict(),
 ]);
@@ -268,9 +284,12 @@ export class LocalBrowserDriver implements DeviceDriver {
     const files = input.action === "upload" ? await this.uploadFiles(input.files, conversation) : undefined;
     const tabs = await this.tabs(signal).catch(refuse(signal, "browser_unavailable"));
     if (input.action === "tabs") return { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) };
+    if (input.action === "open") return this.open(input.url, signal, conversation);
     const target = tabs.find((tab) => tab.id === input.targetId);
     if (!target) throw new BrowserRefusal("browser_tab_not_found");
+    if (input.action === "close") return this.closeTab(target.id, signal);
     this.lastTarget = target.id;
+    const choice = "dialog" in input ? input.dialog : undefined;
     let mainFrameId: string | undefined;
     const loadingFrames = new Set<string>();
     const dialogs: Array<{ type: string; message: string; handled: string }> = [];
@@ -286,25 +305,31 @@ export class LocalBrowserDriver implements DeviceDriver {
       if (frame && method === "Page.frameStartedLoading") loadingFrames.add(frame);
       if (frame && (method === "Page.frameStoppedLoading" || method === "Page.frameDetached")) loadingFrames.delete(frame);
       if (method === "Page.javascriptDialogOpening") {
-        // An open dialog freezes every other call on the page. Alerts and leave-page prompts are accepted; confirm and prompt are cancelled.
+        // An open dialog freezes every other call on the page. Alerts and leave-page prompts are accepted; confirm and
+        // prompt are answered as the action chose, else cancelled.
         const type = String(params.type);
-        const accept = type === "alert" || type === "beforeunload";
+        const accept = type === "alert" || type === "beforeunload" || (choice?.accept ?? false);
+        const promptText = type === "prompt" && accept ? (choice?.text ?? "") : undefined;
         dialogs.push({ type, message: String(params.message ?? "").slice(0, 300), handled: accept ? "accepted" : "dismissed" });
-        void cdp.call("Page.handleJavaScriptDialog", { accept }).catch(() => {});
+        void cdp.call("Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) }).catch(() => {});
       }
     });
     const call = cdp.call;
     this.current = cdp.socket;
     try {
       await cdp.opened();
-      if (input.action === "inspect" || input.action === "screenshot") {
+      if (input.action === "inspect" || input.action === "screenshot" || input.action === "wait") {
         // Watching dialogs also frees a page that a dialog froze before this connection; a page that cannot even answer this is hung.
         await call("Page.enable").catch((cause) => {
           if (cause instanceof Error && cause.message === "browser_request_timeout") refuse(signal, "browser_page_unresponsive")(cause);
         });
         if (input.action === "inspect") {
-          const page = await this.inspect(call, input.targetId).catch(refuse(signal, "browser_inspection_failed"));
+          const page = await this.inspect(call, input.targetId, input).catch(refuse(signal, "browser_inspection_failed"));
           return dialogs.length ? { ...page, dialogs } : page;
+        }
+        if (input.action === "wait") {
+          const waited = await this.waitFor(call, input, signal);
+          return dialogs.length ? { ...waited, dialogs } : waited;
         }
         return await this.screenshot(call, input.targetId, dialogs.length ? { dialogs } : {}).catch(refuse(signal, "browser_screenshot_failed"));
       }
@@ -314,7 +339,8 @@ export class LocalBrowserDriver implements DeviceDriver {
         await call("Page.bringToFront");
         await call("Page.enable");
         mainFrameId = (await call("Page.getFrameTree")).frameTree.frame.id;
-        if (input.action === "click_at" || input.action === "scroll" || input.action === "drag") scale = (await this.view(call, mainFrameId)).scale;
+        if (input.action === "click_at" || input.action === "scroll" || input.action === "drag" || pointed(input))
+          scale = (await this.view(call, mainFrameId)).scale;
       } catch (cause) {
         refuse(signal, "browser_unavailable")(cause);
       }
@@ -348,7 +374,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         input.action === "click" ||
         input.action === "fill" ||
         input.action === "upload" ||
-        (input.action === "sequence" && input.actions.some((step) => step.action !== "press"));
+        (input.action === "sequence" && input.actions.some((step) => step.action === "click" || step.action === "fill"));
       const snapshot = usesRefs || input.action === "sequence" ? this.snapshots.get(input.targetId) : undefined;
       if (usesRefs && (!snapshot || ("snapshot" in input && input.snapshot && snapshot.id !== input.snapshot)))
         throw new BrowserRefusal("stale_browser_snapshot");
@@ -376,7 +402,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         } else {
           for (const step of actions) {
             signal.throwIfAborted();
-            await this.act(call, step, snapshot);
+            await this.act(call, step, snapshot, scale, signal);
             completed++;
           }
         }
@@ -384,17 +410,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         if (signal.aborted) throw cause;
         error = cause instanceof Error && /^\w+$/.test(cause.message) ? cause.message : "browser_action_failed";
       }
-      // Only observations are retried. A click, insert or key event is never replayed.
-      let page: unknown;
-      let observationError: string | undefined;
-      try {
-        page = await this.observe(call, input.targetId, signal, () => !!mainFrameId && loadingFrames.has(mainFrameId), loaderId);
-      } catch (cause) {
-        if (signal.aborted) throw cause;
-        observationError = cause instanceof Error && cause.message === "browser_page_unresponsive" ? cause.message : "browser_observation_unavailable";
-      }
-      const changes = await this.tabChanges(tabs, input.targetId, signal);
-      return {
+      const summary = {
         action: input.action,
         completed: error === undefined,
         actionsCompleted: completed,
@@ -407,6 +423,35 @@ export class LocalBrowserDriver implements DeviceDriver {
               recovery: "Inspect the current state; the failed action may have taken effect. Do not replay the sequence.",
             }
           : {}),
+      };
+      // Pixel clicks show in the picture, not in the element list: such a sequence answers with a screenshot.
+      if (pointed(input)) {
+        await delay(400, undefined, { signal });
+        const result = { ...summary, ...(dialogs.length ? { dialogs } : {}), ...(await this.tabChanges(tabs, input.targetId, signal)) };
+        if (input.screenshot === false) return result;
+        try {
+          return await this.screenshot(call, input.targetId, result);
+        } catch (cause) {
+          if (signal.aborted) throw cause;
+          return {
+            ...result,
+            observationError: "browser_screenshot_unavailable",
+            verification: "Take a screenshot before any further action; do not repeat it.",
+          };
+        }
+      }
+      // Only observations are retried. A click, insert or key event is never replayed.
+      let page: unknown;
+      let observationError: string | undefined;
+      try {
+        page = await this.observe(call, input.targetId, signal, () => !!mainFrameId && loadingFrames.has(mainFrameId), loaderId);
+      } catch (cause) {
+        if (signal.aborted) throw cause;
+        observationError = cause instanceof Error && cause.message === "browser_page_unresponsive" ? cause.message : "browser_observation_unavailable";
+      }
+      const changes = await this.tabChanges(tabs, input.targetId, signal);
+      return {
+        ...summary,
         ...(dialogs.length ? { dialogs } : {}),
         ...changes,
         ...(navigating
@@ -425,6 +470,60 @@ export class LocalBrowserDriver implements DeviceDriver {
     } finally {
       cdp.close();
       if (this.current === cdp.socket) this.current = undefined;
+    }
+  }
+  /** A new tab with the page, then that page once it has loaded (as `wait` gives it). The other tabs stay as they are. */
+  private async open(url: string, signal: AbortSignal, conversation: ConversationIdentity) {
+    const response = await fetch(new URL(`/json/new?${url}`, this.endpoint), { method: "PUT", signal, redirect: "error" }).catch(
+      refuse(signal, "browser_unavailable"),
+    );
+    if (!response.ok) throw new BrowserRefusal("browser_tab_not_opened");
+    const created = z.object({ id: targetId }).safeParse(await response.json().catch(() => undefined));
+    if (!created.success)
+      return {
+        action: "open",
+        completed: false,
+        isError: true,
+        error: "browser_tab_unknown",
+        recovery: "Use tabs to see whether the tab opened before opening it again.",
+      };
+    this.lastTarget = created.data.id;
+    const loaded = (await this.run({ action: "wait", targetId: created.data.id, ms: 5000 }, signal, conversation).catch((cause) => {
+      if (signal.aborted) throw cause;
+      return { observationError: "browser_observation_unavailable" };
+    })) as Record<string, unknown>;
+    const { action: _action, ...rest } = loaded;
+    return { action: "open", completed: true, targetId: created.data.id, ...rest };
+  }
+  private async closeTab(id: string, signal: AbortSignal) {
+    const response = await fetch(new URL(`/json/close/${id}`, this.endpoint), { signal, redirect: "error" }).catch(refuse(signal, "browser_unavailable"));
+    if (!response.ok) throw new BrowserRefusal("browser_tab_not_closed");
+    await response.body?.cancel();
+    this.snapshots.delete(id);
+    if (this.lastTarget === id) this.lastTarget = undefined;
+    const tabs = await this.tabs(signal).catch(() => undefined);
+    return { action: "close", completed: true, ...(tabs ? { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) } : {}) };
+  }
+  /** Looks at the page until `text` shows in its text or element names (without it, until it has loaded), at most `ms`. */
+  private async waitFor(call: CdpCall, input: { targetId: string; ms: number; text?: string }, signal: AbortSignal) {
+    const started = this.clock.now();
+    let page: Awaited<ReturnType<LocalBrowserDriver["inspect"]>> | undefined;
+    for (;;) {
+      page = await this.inspect(call, input.targetId).catch((cause) => {
+        signal.throwIfAborted();
+        if (cause instanceof Error && cause.message === "browser_request_timeout") throw new BrowserRefusal("browser_page_unresponsive");
+        return undefined;
+      });
+      const text = input.text;
+      const found =
+        !!page &&
+        (text
+          ? page.text.includes(text) || page.elements.some((element) => typeof element.name === "string" && element.name.includes(text))
+          : page.readyState === "complete");
+      const waitedMs = this.clock.now() - started;
+      if (found || waitedMs >= input.ms)
+        return { action: "wait", found, waitedMs, ...(page ? { page } : { observationError: "browser_observation_unavailable" }) };
+      await delay(Math.min(300, input.ms - waitedMs), undefined, { signal });
     }
   }
   /** Tabs that appeared (a popup, target=_blank) or vanished since the operation began, so the bot knows where the page went. */
@@ -585,7 +684,7 @@ export class LocalBrowserDriver implements DeviceDriver {
       cdp.close();
     }
   }
-  private async inspect(call: CdpCall, target: string) {
+  private async inspect(call: CdpCall, target: string, only: { find?: string; images?: boolean } = {}) {
     const tree = await call("Page.getFrameTree");
     const frame = tree.frameTree.frame;
     const { executionContextId: contextId } = await call("Page.createIsolatedWorld", { frameId: frame.id, worldName: "yesimbot-browser" });
@@ -594,9 +693,12 @@ export class LocalBrowserDriver implements DeviceDriver {
       contextId,
       returnByValue: true,
       expression: `(() => {
-        const elements = [...document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable="true"]')].filter(e => e.getClientRects().length).slice(0,300);
+        const elements = [...document.querySelectorAll('a,button,input,textarea,select,[role],[contenteditable="true"]${only.images ? ",img" : ""}')].filter(e => e.getClientRects().length).slice(0,300);
         globalThis.__yesimbot = { id: ${JSON.stringify(id)}, elements, url: location.href };
-        return { snapshot: ${JSON.stringify(id)}, url: location.href, title: document.title, readyState: document.readyState, text: (document.body?.innerText || '').slice(0,24000), elements: elements.map((e,i) => ({ref:'e'+i,tag:e.tagName,role:e.getAttribute('role'),name:(e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || '').slice(0,300),type:e.getAttribute('type'),disabled:!!e.disabled,value:e.type!=='password' && 'value' in e ? String(e.value).slice(0,2000) : undefined})), frames:[...document.querySelectorAll('iframe')].map(e=>({title:e.title,src:e.src})).slice(0,20) };
+        const named = e => e.tagName === 'IMG' ? (e.alt || e.title || (e.currentSrc || e.src || '').split(/[?#]/)[0].split('/').pop() || '') : (e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || '');
+        const find = ${JSON.stringify(only.find?.toLowerCase() ?? "")};
+        const listed = elements.map((e,i) => ({ref:'e'+i,tag:e.tagName,role:e.getAttribute('role'),name:named(e).slice(0,300),type:e.getAttribute('type'),disabled:!!e.disabled,value:e.type!=='password' && 'value' in e ? String(e.value).slice(0,2000) : undefined})).filter(e => !find || e.name.toLowerCase().includes(find));
+        return { snapshot: ${JSON.stringify(id)}, url: location.href, title: document.title, readyState: document.readyState, text: (document.body?.innerText || '').slice(0,24000), elements: listed, frames:[...document.querySelectorAll('iframe')].map(e=>({title:e.title,src:e.src})).slice(0,20) };
       })()`,
     });
     if (result.exceptionDetails || !result.result?.value) throw new Error("browser_inspection_failed");
@@ -756,7 +858,7 @@ export class LocalBrowserDriver implements DeviceDriver {
   /** One left click at a screenshot pixel, then a fresh screenshot. The click is never repeated. */
   private async clickAt(
     call: CdpCall,
-    input: { targetId: string; x: number; y: number },
+    input: { targetId: string; x: number; y: number; screenshot?: boolean },
     scale: number,
     signal: AbortSignal,
     /** Facts about what the click did to the browser, read after the page had time to react; they travel in the screenshot's text. */
@@ -786,6 +888,7 @@ export class LocalBrowserDriver implements DeviceDriver {
     // Let the page react (a selection mark, a dialog) before looking.
     await delay(400, undefined, { signal });
     Object.assign(result, await changes());
+    if (input.screenshot === false) return result;
     try {
       return await this.screenshot(call, input.targetId, result);
     } catch (cause) {
@@ -901,7 +1004,19 @@ export class LocalBrowserDriver implements DeviceDriver {
       };
     }
   }
-  private async act(call: CdpCall, input: BrowserAction, snapshot?: Snapshot) {
+  private async act(call: CdpCall, input: BrowserAction, snapshot?: Snapshot, scale = 1, signal?: AbortSignal) {
+    if (input.action === "wait") {
+      await delay(input.ms, undefined, { signal });
+      return;
+    }
+    if (input.action === "click_at") {
+      // Screenshot pixels are device pixels; input events take CSS pixels.
+      const point = { x: input.x / scale, y: input.y / scale };
+      await call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+      await call("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
+      await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
+      return;
+    }
     if (input.action === "press") {
       if (snapshot) {
         const result = await call("Runtime.evaluate", {
@@ -967,6 +1082,11 @@ class DragInterception {
       };
     });
   }
+}
+
+/** A sequence with pixel clicks, which answers with a screenshot. */
+function pointed(input: z.infer<typeof browserInputSchema>): input is Extract<z.infer<typeof browserInputSchema>, { action: "sequence" }> {
+  return input.action === "sequence" && input.actions.some((step) => step.action === "click_at");
 }
 
 /** Refused before any page action was sent: nothing changed, so the bot may correct and retry. */

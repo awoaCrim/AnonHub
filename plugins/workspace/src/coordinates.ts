@@ -113,11 +113,23 @@ export function observeUi(size: ImageSize | undefined, text: unknown, frames: Sc
   frames.set("scale", { width: scale > 0 ? scale : 1, height: scale > 0 ? scale : 1 });
 }
 
-/** `computer_browser` click_at, scroll and drag: Gemini grid points become pixels of that tab's latest screenshot. */
+/** `computer_browser` click_at, scroll, drag and a sequence's click_at steps: Gemini grid points become pixels of that tab's latest screenshot. */
 export function prepareBrowser(input: Args, frames: ScreenFrames, normalized: boolean): Prepared {
-  if (!normalized || (input.action !== "click_at" && input.action !== "scroll" && input.action !== "drag") || typeof input.targetId !== "string")
-    return { input };
-  return convert(input, input.action === "drag" ? [...POINT, ...DRAG_END] : POINT, frames.get(`browser:${input.targetId}`), "这个标签页");
+  if (!normalized || typeof input.targetId !== "string") return { input };
+  const frame = frames.get(`browser:${input.targetId}`);
+  if (input.action === "sequence" && Array.isArray(input.actions)) {
+    const notes: string[] = [];
+    const actions = input.actions.map((step: unknown, index) => {
+      const args = record(step);
+      if (args?.action !== "click_at") return step;
+      const converted = convert(args, POINT, frame, "这个标签页");
+      if (converted.note) notes.push(`第 ${index + 1} 步${converted.note}`);
+      return converted.input;
+    });
+    return { input: { ...input, actions }, ...(notes.length ? { note: notes.join("；") } : {}) };
+  }
+  if (input.action !== "click_at" && input.action !== "scroll" && input.action !== "drag") return { input };
+  return convert(input, input.action === "drag" ? [...POINT, ...DRAG_END] : POINT, frame, "这个标签页");
 }
 
 /** Remembers each tab's screenshot size from `computer_browser` screenshot and click_at results. */
