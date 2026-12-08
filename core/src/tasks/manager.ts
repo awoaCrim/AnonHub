@@ -507,9 +507,10 @@ export class Tasks {
   /**
    * Gives a task more to do. A running task sees it at its next step; a task that stopped resumes on its own transcript,
    * with everything it did so far (user, 2026-12-01). A schedule's run and a budget-paused task another
-   * task took over do not resume.
+   * task took over do not resume. `shown`: what the task's record keeps instead of `instruction` (a group's word without
+   * the earlier messages read with it, user 2026-12-08); the model still reads `instruction`.
    */
-  async update(id: string, instruction: string, channel?: string, voice: Voice = "main", asked?: string) {
+  async update(id: string, instruction: string, channel?: string, voice: Voice = "main", asked?: string, shown?: string) {
     const current = await this.owned(id, channel);
     const stopped = current.status !== "queued" && current.status !== "running";
     const handoffPending = current.status === "waiting" && current.handoff?.state === "pending";
@@ -522,7 +523,8 @@ export class Tasks {
     if (!stopped || handoffPending) {
       // A run not started yet reads it first: with the delegation, or as part of its follow-up when it resumes.
       const record = await this.store.update(id, (row) => {
-        row.updates = [...(row.updates ?? []), `${said}：${instruction}`];
+        // A run not started yet reads its updates as its delegation, so they keep everything.
+        row.updates = [...(row.updates ?? []), `${said}：${agent || row.followUp !== undefined || handoffPending ? (shown ?? instruction) : instruction}`];
         if (asked) row.asked = asked;
         if (row.followUp !== undefined || handoffPending)
           row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}${voice === "group" ? said : "补充"}：${instruction}`;
@@ -531,7 +533,7 @@ export class Tasks {
       this.changed();
       return record;
     }
-    return this.resume(current, instruction, { voice, modelRef, asked });
+    return this.resume(current, instruction, { voice, modelRef, asked, shown });
   }
   /**
    * Runs a stopped task again on its own transcript, whose next input is only the new work; a delegation that resumes a
@@ -548,6 +550,7 @@ export class Tasks {
       modelRef?: string;
       title?: string;
       asked?: string;
+      shown?: string;
     } = {},
   ) {
     const unknown = current.status === "unknown";
@@ -557,7 +560,7 @@ export class Tasks {
       if (delegation.timeLimitMinutes !== undefined) row.timeLimitMinutes = delegation.timeLimitMinutes;
       if (delegation.modelRef) row.modelRef = delegation.modelRef;
       row.roundFrom = row.updates?.length ?? 0;
-      row.updates = [...(row.updates ?? []), `后续：${instruction}`];
+      row.updates = [...(row.updates ?? []), `后续：${delegation.shown ?? instruction}`];
       if (delegation.title) row.title = delegation.title;
       if (delegation.asked) row.asked = delegation.asked;
       row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${said}：${instruction}`;
@@ -1011,7 +1014,7 @@ export class Tasks {
       const heard = `\n${[...missed, groupLine(word)].join("\n")}${note}`;
       if (asked && session.status === "waiting" && session.handoff?.state === "pending")
         await this.resolveHandoff(session.id, session.handoff.id, heard.trim(), origin.channel);
-      else await this.update(session.id, heard, origin.channel, "group", askedLine(word.text, name));
+      else await this.update(session.id, heard, origin.channel, "group", askedLine(word.text, name), groupLine(word));
     } catch (error) {
       await this.unheardBy(name, group, error);
     }

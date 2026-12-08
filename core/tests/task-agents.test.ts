@@ -572,6 +572,25 @@ it("lets the members of a group wake each other with @, each carrying on in its 
   }
 });
 
+// User, 2026-12-08: a task's record shows the word that woke it this time, not the group's earlier messages it read with it.
+it("keeps only the waking word in a resumed member's record, while it still reads what it missed", async () => {
+  const { manager, runs, quiet } = await chat((name) => ({ result: `${name}看过了`, notify: true }));
+  try {
+    await manager.say("g1", "@运维 看看服务器", "group:1");
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+    await quiet();
+    await manager.say("g1", "大家晚上好", "group:2");
+    await manager.say("g1", "@运维 再看一次磁盘", "group:3");
+    await vi.waitFor(() => expect(runs).toHaveLength(2));
+    await quiet();
+    expect(runs[1]!.messages).toContain("大家晚上好");
+    const [task] = await manager.store.list();
+    expect(task!.updates).toEqual(["后续：主人：@运维 再看一次磁盘"]);
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("has the main bot in a group speak from its own conversation there, which hears every word and wakes the members it names", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-group-main-"));
   dirs.push(path);
