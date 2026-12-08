@@ -23,6 +23,8 @@ export interface ModelSettingsModel {
   reasoning?: boolean;
   thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   thinkingLevelMap?: Partial<Record<"off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max", string | null>>;
+  /** The model's window, in tokens; the context budgets of conversations and background tasks follow it. */
+  contextWindow?: number;
   /** The most one answer may write, in tokens, thinking included. */
   maxOutputTokens?: number;
   /** Sampling settings sent with every request; absent ones are the provider's own. */
@@ -34,10 +36,21 @@ export interface ModelSettingsModel {
 }
 
 /**
- * The settings sent with a chat model's requests: the range each accepts, what applies when it is not set (shown in
- * its empty field) and what it does, for someone who never set one. `integer` ones take whole numbers.
+ * A chat model's numbers: its window, then the settings sent with its requests. The range each accepts, what applies
+ * when it is not set (shown in its empty field) and what it does, for someone who never set one. `integer` ones take
+ * whole numbers.
  */
 export const MODEL_PARAMETERS = [
+  {
+    key: "contextWindow",
+    title: "上下文窗口",
+    min: 65536,
+    max: 100000000,
+    integer: true,
+    unit: "token",
+    unset: "131072",
+    meaning: "模型一次最多能读多少，对话和后台任务按它安排上下文",
+  },
   {
     key: "maxOutputTokens",
     title: "最大输出",

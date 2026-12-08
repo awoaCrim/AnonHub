@@ -22,6 +22,8 @@ export interface ChatModelConfig {
   thinkingLevel?: ThinkingLevel;
   thinkingLevelMap?: ThinkingLevelMap;
   limit?: { context: number; output: number };
+  /** The model's window, in tokens, as the operator set it; it comes before `limit.context` from models.json. */
+  contextWindow?: number;
   /** The most one answer may write, thinking included; absent: `DEFAULT_OUTPUT_TOKENS` in a conversation, the provider's own elsewhere. */
   maxOutputTokens?: number;
   /** Sampling settings sent with every request to this model; absent ones are the provider's own. */
@@ -33,6 +35,13 @@ export interface ChatModelConfig {
   modalities?: { input?: ChatModelModality[]; output?: ChatModelModality[] };
   variants?: Record<string, unknown>;
 }
+
+/**
+ * What one answer may write when its model's entry sets nothing: a conversation's output reserve and a set window's
+ * output. Thinking counts as output, and the models in use think before they answer: 8192 cut answers off before they
+ * were written (preview, 2026-12-03).
+ */
+export const DEFAULT_OUTPUT_TOKENS = 32768;
 
 /** The call settings of a chat model entry, as the AI SDK names them. */
 export const CALL_SETTINGS = ["maxOutputTokens", "temperature", "topP", "topK", "frequencyPenalty", "presencePenalty"] as const;

@@ -170,6 +170,7 @@ function chatModels(
             .optional()
             .meta({ title: `思考等级；留空时${defaultBehavior}` }),
           thinkingLevelMap: thinkingLevelMapConfig(native).default({}).meta({ title: mapNote }),
+          contextWindow: z.int().positive().optional().meta({ title: "上下文窗口（token）" }),
           maxOutputTokens: z.int().positive().optional().meta({ title: "最大输出（token）" }),
           temperature: z.number().min(0).max(2).optional().meta({ title: "温度" }),
           topP: z.number().min(0).max(1).optional().meta({ title: "top_p" }),

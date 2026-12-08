@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ModelService } from "../src/models/index.js";
 import { resolvePrimaryImageInput, resolveReadImagePolicy, resolveReadVideoPolicy } from "../src/runtimes/index.js";
+import { DEFAULT_WORKER_CONTEXT_TOKENS, workerInputTokenLimit } from "../src/tasks/request-budget.js";
 import { TestEvents } from "./helpers/index.js";
 
 type ModelProvider = Parameters<ModelService["register"]>[0];
@@ -107,6 +108,28 @@ describe("models.json modalities", () => {
     expect(service.contextLimit({ provider: "unknown", modelId: "gpt-4o" } as never)).toBeUndefined();
     expect(service.contextLimit({ provider: "openai", modelId: "other" } as never)).toBeUndefined();
   });
+  it("takes the window set on a model entry over models.json and an unknown window, for conversations and background tasks", async () => {
+    const provider: ModelProvider = {
+      ...createProvider(),
+      chatModels: () => [
+        { id: "relay-1m", contextWindow: 1_000_000 },
+        { id: "relay-capped", contextWindow: 200_000, maxOutputTokens: 4096 },
+        { id: "gpt-4o", name: "GPT-4o" },
+      ],
+    };
+    const service = await createModelService({ chat: { "openai:relay-1m": { limit: { context: 128_000, output: 16_000 } } } }, undefined, provider);
+    // The set window replaces the catalog's; its output stays the catalog's, or the entry's own, or the default.
+    expect(service.contextLimit("openai:relay-1m")).toEqual({ context: 1_000_000, output: 16_000 });
+    expect(service.contextLimit("openai:relay-capped")).toEqual({ context: 200_000, output: 4096 });
+    expect(service.resolveChatModel("openai:relay-1m").entry.limit).toEqual({ context: 1_000_000, output: 16_000 });
+    expect(service.contextLimit("openai:gpt-4o")).toBeUndefined();
+    // A background task on the 1M model is no longer held under the 128K fallback.
+    expect(workerInputTokenLimit(service.contextLimit("openai:relay-1m"))).toBe(1_000_000 - 8192 - 100_000);
+    expect(workerInputTokenLimit(service.contextLimit("openai:gpt-4o"))).toBe(
+      DEFAULT_WORKER_CONTEXT_TOKENS - 8192 - Math.ceil(DEFAULT_WORKER_CONTEXT_TOKENS * 0.1),
+    );
+  });
+
   it("preserves configured embedding defaults through provider registration, resolution, listing, and query", async () => {
     const embedding = {};
     const provider: ModelProvider = {

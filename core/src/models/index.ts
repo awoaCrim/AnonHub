@@ -9,7 +9,7 @@ import type { EmbeddingModel, EmbeddingModelMiddleware, LanguageModel, LanguageM
 import { deriveChannelKey } from "../channels/context.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { ChatModelConfig, ChatModelModality, EmbeddingModelConfig, ModelServiceConfig } from "./config.js";
-import { createEmptyModelsConfig, loadModelsConfig, CALL_SETTINGS } from "./config.js";
+import { createEmptyModelsConfig, loadModelsConfig, CALL_SETTINGS, DEFAULT_OUTPUT_TOKENS } from "./config.js";
 import { MODEL_ERRORS } from "./errors.js";
 import type { ImageModelAdapter, ImageModelConfig, ImageModelRef } from "./images.js";
 
@@ -465,6 +465,16 @@ export class ModelService {
         limit: override.limit ?? record.config.limit,
       };
       if (override.modalities?.input !== undefined) record.inputModalitiesSource = "metadata";
+    }
+
+    // A window the operator set on the model is its window, whatever models.json knows.
+    for (const record of this.chatModels.values()) {
+      const context = record.config.contextWindow;
+      if (!Number.isSafeInteger(context) || context! <= 0) continue;
+      record.config = {
+        ...record.config,
+        limit: { context: context!, output: record.config.limit?.output ?? record.config.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS },
+      };
     }
 
     for (const [fullId, override] of Object.entries(modelsConfig.embedding)) {
