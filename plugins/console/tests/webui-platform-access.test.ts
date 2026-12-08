@@ -38,13 +38,15 @@ it("keeps each settings page to its own kind of setting", () => {
   const reply = read("ReplyPreferences.vue"),
     abilities = read("Features.vue"),
     models = read("BotModels.vue"),
-    system = read("SystemSettings.vue");
-  // 对话: when it replies and how replies go out; 模型: only models; 系统 › 运行: how it runs.
+    system = read("SystemSettings.vue"),
+    runtime = read("RuntimeSettings.vue");
+  // 对话: when it replies and how replies go out; 模型: only models; 运行: how it runs, a category of its own.
   expect(reply).toContain('<BotBehavior part="speaking" />');
   expect(reply.match(/<BotBehavior/g)).toHaveLength(1);
   expect(reply).not.toContain("FeatureSettings");
   expect(models).not.toContain("BotBehavior");
-  expect(system).toContain('part="runtime"');
+  expect(system).not.toContain("BotBehavior");
+  expect(runtime).toContain('<BotBehavior part="runtime" />');
   expect(system).toContain("<PromptOverview />");
   expect(abilities).not.toContain("FeatureSettings");
   expect(ABILITIES.map((ability) => ability.plugin)).toEqual([
