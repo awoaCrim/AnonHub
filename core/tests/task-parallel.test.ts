@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { MAX_RUNNING_TASKS } from "../src/tasks/limits.js";
+import { DEFAULT_TASK_LIMITS } from "../src/tasks/limits.js";
 import { Tasks } from "../src/tasks/manager.js";
+
+const MAX_RUNNING_TASKS = DEFAULT_TASK_LIMITS.maxRunning;
 
 const directories: string[] = [];
 afterEach(async () => {

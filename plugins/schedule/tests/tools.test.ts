@@ -15,7 +15,15 @@ const scope = { type: "guild", platform: "test", channelId: "room-1", guildId: "
 type StoreDouble = { create: Mock; list: Mock; update: Mock; pause: Mock; resume: Mock; cancel: Mock };
 
 function createStoreDouble() {
-  return { create: vi.fn(), list: vi.fn(), update: vi.fn(), pause: vi.fn(), resume: vi.fn(), cancel: vi.fn() };
+  return {
+    create: vi.fn(),
+    list: vi.fn(),
+    update: vi.fn(),
+    pause: vi.fn(),
+    resume: vi.fn(),
+    cancel: vi.fn(),
+    limits: { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 },
+  };
 }
 
 function createTools(store: StoreDouble): AgentTool[] {
@@ -256,7 +264,7 @@ describe("schedule agent tools", () => {
     const [, , updateTool] = createTools(store);
     await execute(updateTool, { id: "s-1", notes: "点签到按钮" });
     expect(store.update).toHaveBeenCalledWith(scope, "s-1", { notes: "点签到按钮" });
-    expect(await asSchema(updateTool.inputSchema).jsonSchema).toMatchObject({ properties: { notes: { type: "string", maxLength: 2000 } } });
+    expect(await asSchema(updateTool.inputSchema).jsonSchema).toMatchObject({ properties: { notes: { type: "string", maxLength: 16_000 } } });
   });
 
   it.each([

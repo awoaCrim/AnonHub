@@ -1,5 +1,6 @@
 import { createAssistantMessage } from "@yesimbot/agent-runtime";
 import { contentHash } from "@yesimbot/foundation";
+import { RESOURCE_MAX_BYTES } from "koishi-plugin-yesimbot/kernel";
 import { PNG } from "pngjs";
 import { describe, expect, it, vi } from "vitest";
 
@@ -99,7 +100,7 @@ describe("shared sticker delivery lease", () => {
   });
   it("bounds the prepared transport bytes as well as the original image", async () => {
     const f = fixture();
-    const prepare = vi.spyOn(frames, "prepareStaticGif").mockReturnValueOnce({ bytes: new Uint8Array(5 * 1024 * 1024 + 1), mediaType: "image/gif" });
+    const prepare = vi.spyOn(frames, "prepareStaticGif").mockReturnValueOnce({ bytes: new Uint8Array(RESOURCE_MAX_BYTES + 1), mediaType: "image/gif" });
     try {
       expect(await f.preflight()).toMatchObject({ error: "sticker_prepare_failed" });
       expect(f.service.status("turn-1")).toBe("eligible");

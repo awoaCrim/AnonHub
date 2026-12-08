@@ -191,12 +191,12 @@ it("lists what a task changed with its report, leaving out what it only read", a
   const changes = result.slice("清理完毕\n".length);
   const said = { agent: "运维", from: "agent", taskId: task.id, status: "succeeded" } as const;
   await manager.groupLog.append("g", { ...said, text: `${result}\n后面的说明` });
-  await manager.groupLog.append("g", { ...said, text: `${"长".repeat(5000)}\n${changes}` });
+  await manager.groupLog.append("g", { ...said, text: `${"长".repeat(17_000)}\n${changes}` });
   await manager.groupLog.append("g", { agent: "运维", from: "owner", text: result, taskId: task.id });
   const [short, long, quoted] = await manager.groupLog.read("g", 10);
   const lists = [{ name: "执行过的改动.txt", text: changes }];
   expect(short).toMatchObject({ text: "清理完毕\n后面的说明", lists });
-  expect(long).toMatchObject({ text: "长".repeat(4000), lists });
+  expect(long).toMatchObject({ text: "长".repeat(16_000), lists });
   expect(quoted).toMatchObject({ text: result });
   expect(quoted).not.toHaveProperty("lists");
   // A task that failed also lists its last calls, which are a file of their own.

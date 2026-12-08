@@ -8,7 +8,7 @@ import type { GoogleConfig } from "./config.js";
 import { googleError } from "./errors.js";
 import { request } from "./http.js";
 import { permissions, requestedScopes, selectionSchema } from "./scopes.js";
-import { GoogleStore, type GoogleAccount } from "./store.js";
+import { GoogleStore, KEPT_ATTEMPTS, type GoogleAccount } from "./store.js";
 
 export const GOOGLE_CALLBACK_PATH = "/yesimbot/api/v1/connectors/google/callback";
 
@@ -307,7 +307,8 @@ export class GoogleManager implements GoogleConnector {
       await this.store.change((state) => {
         if (!state.accounts.some((account) => account.id === id)) throw googleError("google_account_not_found");
         if (Object.hasOwn(state.attempts, key)) throw googleError("google_operation_already_attempted");
-        if (Object.keys(state.attempts).length >= 5000) throw googleError("google_operation_limit");
+        const kept = Object.entries(state.attempts).sort((a, b) => a[1] - b[1]);
+        for (const [old] of kept.slice(0, Math.max(0, kept.length - KEPT_ATTEMPTS + 1))) delete state.attempts[old];
         state.attempts[key] = this.clock.now(); // Persist before any effect; ambiguous calls are never replayed.
       });
     }

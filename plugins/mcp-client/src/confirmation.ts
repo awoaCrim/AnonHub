@@ -426,22 +426,6 @@ export function extractTextFromUserContent(content: unknown): string {
   return parts.join("\n");
 }
 
-/** Strict parser: the trimmed message must be exactly `确认 <短码>`, nothing else. */
-export function parseConfirmationCode(content: unknown): string | undefined {
-  const text = extractTextFromUserContent(content).trim();
-  if (text.length === 0) {
-    return undefined;
-  }
-
-  const match = CONFIRMATION_PATTERN.exec(text);
-  return match?.[1]?.toUpperCase();
-}
-
-/** Reads only the newest user message in the current turn; older confirmations cannot authorize a call. */
-export function parseConfirmationFromMessages(messages: readonly unknown[] | undefined): string | undefined {
-  return inspectLatestConfirmationInput(messages).code;
-}
-
 /**
  * Inspects all current-turn user carriers in arrival order, while selecting only the newest one for
  * authorization. The observation is intentionally metadata-only: it never exposes message text.

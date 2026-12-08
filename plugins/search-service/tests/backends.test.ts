@@ -1,7 +1,7 @@
 import { configureLogging, manualClock, type LogRecord } from "@yesimbot/foundation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 import { createSearXNGBackend } from "../src/backends/searxng.js";
 import { createTavilyBackend, resolveTavilyKeys, TAVILY_QUOTA_COOLDOWN_MS } from "../src/backends/tavily.js";
 import { SearchService } from "../src/index.js";
@@ -58,7 +58,7 @@ describe("search backend tool names", () => {
 
     await tool.execute({ query: "news", limit: 50 }, {} as never);
     expect(String(fetch.mock.lastCall?.[0])).toBe("https://api.tavily.com/search");
-    expect(sent()).toMatchObject({ query: "news", search_depth: "basic", max_results: 10 });
+    expect(sent()).toMatchObject({ query: "news", search_depth: "basic", max_results: 20 });
     expect(sent().topic).toBeUndefined();
     expect(sent().time_range).toBeUndefined();
 

@@ -6,7 +6,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import type { ComputerAction, ComputerDriver, ComputerScreenshot } from "./types.js";
 
 const MAX_SCREENSHOT_BYTES = 12 * 1024 * 1024;
-const MAX_TEXT_LENGTH = 4_000;
+const MAX_TEXT_LENGTH = 16_000;
 const MAX_KEYS = 12;
 const MAX_DRAG_POINTS = 128;
 const REQUIRED_TOOLS = ["desktop_get_screenshot", "desktop_move", "desktop_click", "desktop_drag", "desktop_type", "desktop_key", "desktop_scroll"] as const;

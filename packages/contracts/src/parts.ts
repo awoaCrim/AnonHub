@@ -8,8 +8,6 @@ const ASSET_ID = /^[a-f0-9]{32}$/;
  */
 export type Part = TextPart | MentionPart | ImagePart | FilePart | VideoPart | QuotePart | ChoicesPart | WorkspaceFilePart | PlatformPart;
 
-export type PartType = Part["type"];
-
 /** A value in a platform part's attributes, as stored. */
 export type PartAttrValue = string | number | boolean | null | readonly PartAttrValue[] | { readonly [key: string]: PartAttrValue };
 

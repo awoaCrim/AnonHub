@@ -1,7 +1,7 @@
 import { AppError, defineErrors, errorEntry, type ErrorEffect } from "@yesimbot/foundation";
 
 import { MAX_AGENTS } from "./agents.js";
-import { MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, TASK_MINUTES } from "./limits.js";
+import { MAX_TASK_AFTER, MIN_TASK_MINUTES } from "./limits.js";
 
 /** Background tasks: delegations refused before anything ran, task operations, and why a worker stopped. */
 export const TASK_ERRORS = defineErrors({
@@ -11,8 +11,8 @@ export const TASK_ERRORS = defineErrors({
     status: 400,
   },
   task_time_limit_invalid: {
-    model: `时间限制要是 ${TASK_MINUTES.min}–${TASK_MINUTES.max} 之间的整数（分钟）。`,
-    user: `时间限制要是 ${TASK_MINUTES.min}–${TASK_MINUTES.max} 分钟。`,
+    model: `时间限制要是不小于 ${MIN_TASK_MINUTES}、不超过设置上限的整数（分钟），范围见工具说明。`,
+    user: "时间限制超出允许的分钟数。",
     status: 400,
   },
   task_not_running: {
@@ -27,8 +27,8 @@ export const TASK_ERRORS = defineErrors({
     status: 400,
   },
   task_continuation_limit: {
-    model: `这项工作已经连续接续 ${MAX_TASK_CONTINUATIONS} 次仍未完成。不要再委派；向用户说明已完成的部分、卡在哪里和建议的下一步。`,
-    user: `这项工作已经连续接续 ${MAX_TASK_CONTINUATIONS} 次仍未完成。`,
+    model: "这项工作已经连续接续到设置的次数仍未完成。不要再委派；向用户说明已完成的部分、卡在哪里和建议的下一步。",
+    user: "这项工作已经连续接续到设置的次数仍未完成。",
     status: 409,
   },
   task_agent_unknown: {

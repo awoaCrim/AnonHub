@@ -16,7 +16,7 @@ import { createTableSpy, createStickerStore } from "../../plugins/sticker-manage
 import { config, pngBytes, scope, stickerId } from "../../plugins/sticker-manager/tests/preview-fixtures.js";
 import { createReplyTools } from "../src/agents/reply-tools.js";
 import { createFinishTool } from "../src/agents/tools.js";
-import { createDescribeImageTool, createReadTool, type ReadImagePolicy } from "../src/agents/tools.js";
+import { createReadTool, type ReadImagePolicy } from "../src/agents/tools.js";
 import { beginReplyJournal, createReplyJournalHistoryPlugin } from "../src/conversations/reply-journal.js";
 import { ChannelResources } from "../src/resources/index.js";
 
@@ -52,7 +52,6 @@ describe("actual SDK classified chat collection to modern reply", () => {
   it.each([
     { mode: "native" as const, manage: false },
     { mode: "vision" as const, manage: false },
-    { mode: "describe_image" as const, manage: false },
     { mode: "native" as const, manage: true },
   ])("completed $mode -> classified save -> manage=$manage -> search -> exact-ID mixed send without sticker preview", async ({ mode, manage }) => {
     const dir = await mkdtemp(join(tmpdir(), "collection-agent-"));
@@ -61,7 +60,7 @@ describe("actual SDK classified chat collection to modern reply", () => {
     const assetId = await resources.assets.put(pngBytes);
     const uri = `asset://${assetId}`;
     const model = mainModel([
-      { toolName: mode === "describe_image" ? "describe_image" : "read", input: { uri, ...(mode === "describe_image" ? { question: "what" } : {}) } },
+      { toolName: "read", input: { uri } },
       { toolName: "sticker_steal", input: { asset_id: assetId, category: "happy", description: "开心地挥手" } },
       ...(manage
         ? [
@@ -147,13 +146,7 @@ describe("actual SDK classified chat collection to modern reply", () => {
     });
     agent = createAgent({
       model,
-      tools: [
-        ...reply.tools,
-        createFinishTool(),
-        ...tools.filter((tool) => tool.name !== "sticker_send"),
-        createReadTool(resources, policy, projection),
-        ...(mode === "describe_image" ? [createDescribeImageTool(vision, resources)] : []),
-      ],
+      tools: [...reply.tools, createFinishTool(), ...tools.filter((tool) => tool.name !== "sticker_send"), createReadTool(resources, policy, projection)],
       requireTerminalTool: true,
       plugins: [
         createReplyJournalHistoryPlugin(),

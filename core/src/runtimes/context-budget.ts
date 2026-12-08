@@ -12,56 +12,13 @@ export const CONTEXT_TRIGGER_TOKENS = 100_000;
 /** Input capacity as a multiple of the trigger when no model limit is known: ordinary summaries fire before emergency. */
 export const DERIVED_INPUT_CAPACITY_FACTOR = 1.25;
 
-/** Internal planning controls, separate from the public Magic Context configuration. */
-export interface ContextBudgetOptions extends Partial<Pick<MagicContextConfig, "triggerTokens">> {
-  readonly historyBudgetPercentage?: number;
-  readonly recentMessages?: number;
-  readonly maxLoadedBlocks?: number;
-  readonly pageTokenBudget?: number;
-  readonly retainTurns?: number;
-}
+export type ContextBudgetOptions = Partial<Pick<MagicContextConfig, "triggerTokens">>;
 
 export interface ContextBudget {
   readonly contextWindow: number;
   readonly outputTokens: number;
   readonly marginTokens: number;
   readonly inputTokens: number;
-  readonly historyTokens: number;
-  readonly recentMessages: number;
-  readonly maxLoadedBlocks: number;
-  readonly pageTokens: number;
-  readonly retainTurns: number;
-}
-
-export interface ContextBudgetRemovedUnit {
-  readonly indices: readonly number[];
-  readonly kind: AgentRequestOrigin["kind"];
-  readonly sourceEntryIds: readonly string[];
-  readonly blockIds: readonly string[];
-}
-
-export interface ContextBudgetPlan {
-  readonly messages: readonly ModelMessage[];
-  readonly estimatedInputTokens: number;
-  readonly optionalTokens: number;
-  readonly mandatoryInputTokens: number;
-  readonly mandatoryHistoryTokens: number;
-  readonly estimatedHistoryTokens: number;
-  readonly evictedBlockIds: readonly string[];
-  readonly removedSourceEntryIds: readonly string[];
-  readonly removedHistorySourceEntryIds: readonly string[];
-  readonly removedUnits: readonly ContextBudgetRemovedUnit[];
-  readonly removedMessages: number;
-}
-
-export interface ContextBudgetPlanOptions {
-  /**
-   * Enforce the local estimate as a hard pre-provider limit. Core's Magic Context path leaves
-   * this disabled because provider-reported usage is authoritative for completed requests.
-   */
-  readonly enforceBudget?: boolean;
-  /** Keep units covering these proven source IDs when constructing a bounded raw fallback. */
-  readonly preserveSourceEntryIds?: ReadonlySet<string>;
 }
 
 export interface RequestUnit {
@@ -93,30 +50,7 @@ export function resolveContextBudget(config: ContextBudgetOptions, modelLimit?: 
   const marginTokens = Math.max(1024, Math.ceil(contextWindow * 0.1));
   const inputTokens = contextWindow - outputTokens - marginTokens;
   positiveInteger(inputTokens);
-  const percentage = config.historyBudgetPercentage ?? 25;
-  if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) throw new AppError(RUNTIME_ERRORS.context_budget_invalid, { effect: "none" });
-  const historyTokens = Math.min(20_000, Math.floor((inputTokens * percentage) / 100));
-  positiveInteger(historyTokens);
-  const pageTokens = config.pageTokenBudget ?? 4096;
-  positiveInteger(pageTokens, 4096);
-  if (pageTokens < 128 || pageTokens > historyTokens) throw new AppError(RUNTIME_ERRORS.context_budget_invalid, { effect: "none" });
-  const recentMessages = config.recentMessages ?? 20;
-  const maxLoadedBlocks = config.maxLoadedBlocks ?? 4;
-  const retainTurns = config.retainTurns ?? 2;
-  positiveInteger(recentMessages, 200);
-  positiveInteger(maxLoadedBlocks, 4);
-  if (!Number.isSafeInteger(retainTurns) || retainTurns < 0 || retainTurns > 2) throw new AppError(RUNTIME_ERRORS.context_budget_invalid, { effect: "none" });
-  return {
-    contextWindow,
-    outputTokens,
-    marginTokens,
-    inputTokens,
-    historyTokens,
-    recentMessages,
-    maxLoadedBlocks,
-    pageTokens,
-    retainTurns,
-  };
+  return { contextWindow, outputTokens, marginTokens, inputTokens };
 }
 
 /**
@@ -166,114 +100,6 @@ export function estimateContextMessage(message: ModelMessage): number {
 export async function estimateContextBase(context: Pick<AgentModelRequestContext, "system" | "tools" | "toolChoice">): Promise<number> {
   const tools = await contextToolDefinitions(context.tools);
   return 128 + estimateContextValue(context.system) + estimateContextValue(tools) + estimateContextValue(context.toolChoice);
-}
-
-/** Loaded-page replacement must use the same atomic units as budget eviction. */
-export function deduplicateContextHistory(
-  context: Pick<AgentModelRequestContext, "messages" | "projection">,
-  coveredSourceEntryIds: ReadonlySet<string>,
-): ModelMessage[] {
-  if (coveredSourceEntryIds.size === 0) return [...context.messages];
-  const units = requestUnits(context.messages, context.projection?.describe(context.messages) ?? context.messages.map(() => undefined));
-  const removed = new Set<number>();
-  for (const unit of units) {
-    if (unit.mandatory || unit.kind !== "history" || ![...unit.sourceEntryIds].some((id) => coveredSourceEntryIds.has(id))) continue;
-    for (const index of unit.indices) removed.add(index);
-  }
-  return context.messages.filter((_, index) => !removed.has(index));
-}
-
-/** Operates only on proven optional history. Protocol-linked messages form one removal unit. */
-export function planContextRequest(
-  context: Pick<AgentModelRequestContext, "messages" | "projection">,
-  budget: ContextBudget,
-  baseTokens: number,
-  multiplier = 1,
-  options: ContextBudgetPlanOptions = {},
-): ContextBudgetPlan {
-  const messages = context.messages;
-  const enforceBudget = options.enforceBudget ?? true;
-  const units = requestUnits(messages, context.projection?.describe(messages) ?? messages.map(() => undefined));
-  const costs = messages.map((message) => estimateContextMessage(message));
-  const removed = new Set<number>();
-  const evicted = new Set<string>();
-  const removedUnits: RequestUnit[] = [];
-  const cost = (unit: RequestUnit) => unit.indices.reduce((sum, index) => sum + costs[index]!, 0);
-  const drop = (unit: RequestUnit) => {
-    for (const index of unit.indices) removed.add(index);
-    for (const id of unit.blockIds) evicted.add(id);
-    if (!removedUnits.includes(unit)) removedUnits.push(unit);
-  };
-  const preserved = (unit: RequestUnit) =>
-    options.preserveSourceEntryIds !== undefined && [...unit.sourceEntryIds].some((id) => options.preserveSourceEntryIds!.has(id));
-  const history = units.filter((unit) => !unit.mandatory && unit.kind === "history").sort((a, b) => b.timestamp - a.timestamp);
-  // Current context-tool receipts are protected, but their historical material
-  // still shares H with summaries/pages (and already counts once in mandatory I).
-  const mandatoryHistoryCost = units
-    .filter((unit) => unit.mandatory)
-    .reduce((sum, unit) => sum + unit.indices.reduce((total, index) => total + contextToolHistoryCost(messages[index]!), 0), 0);
-  const measuredMandatoryHistory = Math.ceil(mandatoryHistoryCost * multiplier);
-  if (enforceBudget && measuredMandatoryHistory > budget.historyTokens) throw new AppError(RUNTIME_ERRORS.context_budget_exceeded, { effect: "none" });
-  const optionalHistoryBudget = Math.max(0, budget.historyTokens - measuredMandatoryHistory);
-  // The recent-history ring is a soft working set, not an unbounded claimant on H.
-  // Reserve space for explicitly loaded pages/summaries before selecting the ring;
-  // otherwise a large ring would immediately evict every successful ctx_expand.
-  const nonHistoryCost = units.filter((unit) => !unit.mandatory && unit.kind !== "history").reduce((sum, unit) => sum + cost(unit), 0);
-  const ringAllowance = Math.max(0, Math.floor(optionalHistoryBudget / multiplier) - nonHistoryCost);
-  let kept = 0;
-  let ringCost = 0;
-  for (const unit of history) {
-    const unitCost = cost(unit);
-    if (!preserved(unit) && (kept >= budget.recentMessages || ringCost + unitCost > ringAllowance)) drop(unit);
-    else {
-      kept += unit.indices.length;
-      ringCost += unitCost;
-    }
-  }
-  const mandatoryCost = units.filter((unit) => unit.mandatory).reduce((sum, unit) => sum + cost(unit), 0);
-  const measuredMandatoryInput = Math.ceil((baseTokens + mandatoryCost) * multiplier);
-  if (enforceBudget && measuredMandatoryInput > budget.inputTokens) throw new AppError(RUNTIME_ERRORS.context_budget_exceeded, { effect: "none" });
-  const optional = units.filter((unit) => !unit.mandatory).sort((a, b) => rank(a.kind) - rank(b.kind) || a.timestamp - b.timestamp);
-  let optionalCost = optional.filter((unit) => !removed.has(unit.indices[0]!)).reduce((sum, unit) => sum + cost(unit), 0);
-  for (const unit of optional) {
-    if (
-      Math.ceil(optionalCost * multiplier) <= optionalHistoryBudget &&
-      Math.ceil((baseTokens + mandatoryCost + optionalCost) * multiplier) <= budget.inputTokens
-    )
-      break;
-    if (removed.has(unit.indices[0]!) || preserved(unit)) continue;
-    drop(unit);
-    optionalCost -= cost(unit);
-  }
-  const estimatedInputTokens = Math.ceil((baseTokens + mandatoryCost + optionalCost) * multiplier);
-  if (enforceBudget && (estimatedInputTokens > budget.inputTokens || Math.ceil(optionalCost * multiplier) > optionalHistoryBudget))
-    throw new AppError(RUNTIME_ERRORS.context_budget_exceeded, { effect: "none" });
-  const removedSourceEntryIds = new Set<string>();
-  const removedHistorySourceEntryIds = new Set<string>();
-  for (const unit of removedUnits) {
-    for (const id of unit.sourceEntryIds) {
-      removedSourceEntryIds.add(id);
-      if (unit.kind === "history") removedHistorySourceEntryIds.add(id);
-    }
-  }
-  return {
-    messages: messages.filter((_, index) => !removed.has(index)),
-    estimatedInputTokens,
-    optionalTokens: Math.ceil(optionalCost * multiplier),
-    mandatoryInputTokens: Math.ceil((baseTokens + mandatoryCost) * multiplier),
-    mandatoryHistoryTokens: Math.ceil(mandatoryHistoryCost * multiplier),
-    estimatedHistoryTokens: Math.ceil(mandatoryHistoryCost * multiplier) + Math.ceil(optionalCost * multiplier),
-    evictedBlockIds: [...evicted],
-    removedSourceEntryIds: [...removedSourceEntryIds],
-    removedHistorySourceEntryIds: [...removedHistorySourceEntryIds],
-    removedUnits: removedUnits.map((unit) => ({
-      indices: [...unit.indices],
-      kind: unit.kind,
-      sourceEntryIds: [...unit.sourceEntryIds],
-      blockIds: [...unit.blockIds],
-    })),
-    removedMessages: removed.size,
-  };
 }
 
 export function requestUnits(messages: readonly { readonly content: unknown }[], origins: readonly (AgentRequestOrigin | undefined)[]): RequestUnit[] {
@@ -336,15 +162,6 @@ export function requestUnits(messages: readonly { readonly content: unknown }[],
     byRoot.set(root, unit);
   });
   return [...byRoot.values()];
-}
-
-function contextToolHistoryCost(message: ModelMessage): number {
-  if (message.role !== "tool") return 0;
-  return message.content.reduce(
-    (sum, part) =>
-      sum + (part.type === "tool-result" && ["ctx_search", "ctx_expand", "ctx_reduce"].includes(part.toolName) ? 32 + estimateContextValue(part) : 0),
-    0,
-  );
 }
 
 async function contextToolDefinitions(tools: ToolSet): Promise<unknown[]> {

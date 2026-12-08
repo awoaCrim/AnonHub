@@ -9,6 +9,7 @@ import {
   isImageSourceUri,
   ImageCancellationError,
   ImageOutputBudget,
+  IMAGE_OUTPUT_LIMIT,
   IMAGE_PROMPT_MAX_LENGTH,
   imageToolFailure,
   imageToolModelOutput,
@@ -45,8 +46,6 @@ const INPUT_SCHEMA = z
     message: "subjectType 为 specific 时必须提供 referenceUris",
     path: ["referenceUris"],
   });
-
-export type ImageGenerationErrorCode = Exclude<ImageToolResult, { ok: true }>["error"]["code"];
 
 export type GenerateImageToolResult = ImageToolResult;
 
@@ -103,7 +102,7 @@ export function createGenerateImageTool(options: GenerateImageToolOptions): Agen
       "保留参考图中的稳定身份特征（如发长、发型轮廓、脸部和物体辨识细节），不要凭文字猜测改写；衣服、动作和背景可按场景变化。",
       "只有 referenceInput.includedInRequest 表示像素已随本次请求传出，不证明上游遵循参考图或结果已保持身份一致。实际宽高与方向校验不符时会警告，复查后决定重绘或说明偏差再发送。",
       "成功结果会自动附带图片像素。必须先实际查看并对照用户要求，再决定发送、编辑或重绘；未完成视觉检查前不得发送。",
-      "局部问题优先使用 edit_image；构图或概念根本错误时重新生成。generate_image 与 edit_image 每轮合计最多输出 3 张图片。",
+      `局部问题优先使用 edit_image；构图或概念根本错误时重新生成。generate_image 与 edit_image 每轮合计最多输出 ${IMAGE_OUTPUT_LIMIT} 张图片。`,
       "达到上限时不要继续生成或编辑，使用 send_message 发送已有最佳图片并简短说明限制。本工具不会直接发送消息。",
       "只可选择方向，不支持 quality、fallback、多图或任意尺寸。若 provider 拒绝内容，应向用户说明，不能尝试规避。",
     ].join("\n"),

@@ -25,12 +25,15 @@ const accountSchema = z
       .strict(),
   })
   .strict();
+/** Write attempts kept to refuse a replayed operation id; past this many, the oldest are let go. */
+export const KEPT_ATTEMPTS = 5000;
+
 const stateSchema = z
   .object({
     version: z.literal(1),
     tenant: z.string().min(1),
     accounts: z.array(accountSchema).max(8),
-    attempts: z.record(z.string().regex(/^[a-f0-9]{64}$/), z.number().finite()).refine((rows) => Object.keys(rows).length <= 5000),
+    attempts: z.record(z.string().regex(/^[a-f0-9]{64}$/), z.number().finite()).refine((rows) => Object.keys(rows).length <= KEPT_ATTEMPTS),
   })
   .strict();
 export type GoogleAccount = z.infer<typeof accountSchema>;

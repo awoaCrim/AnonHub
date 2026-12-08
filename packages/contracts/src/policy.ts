@@ -112,7 +112,3 @@ export function authorizeTool(identity: InvocationIdentity, tool: ToolDescriptor
   const actors = [...new Set(identity.actors.map((actor) => actor.userId))];
   return actors.length && actors.every((actor) => users.includes(actor)) ? { allowed: true } : { allowed: false, reason: "actor-denied" };
 }
-
-function matches(pattern: string, value: string): boolean {
-  return pattern === "*" || pattern === value;
-}

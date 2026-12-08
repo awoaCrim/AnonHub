@@ -914,17 +914,7 @@ export class ContextWorkspace {
       : modelIdentity(model) === modelIdentity(this.options.model)
         ? this.options.modelLimit
         : undefined;
-    // Deprecated H/recent/lease config must not drive Magic selection. Only capacity is shared.
-    const capacity = resolveContextBudget(
-      {
-        triggerTokens: this.options.config.triggerTokens,
-        pageTokenBudget: 128,
-        historyBudgetPercentage: 100,
-      },
-      limit,
-      this.options.resolveModelOutput?.(model),
-    );
-    return { ...capacity, historyTokens: capacity.inputTokens };
+    return resolveContextBudget({ triggerTokens: this.options.config.triggerTokens }, limit, this.options.resolveModelOutput?.(model));
   }
   private budgetKey(model: LanguageModel, budget: ContextBudget): string {
     return `${modelIdentity(model)}:${budget.contextWindow}:${budget.outputTokens}`;

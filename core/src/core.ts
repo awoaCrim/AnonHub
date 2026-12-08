@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { isRetiredPlatform } from "@yesimbot/contracts/platforms";
+import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, systemClock } from "@yesimbot/foundation";
 
 import type { ChatAccount, SameAccount } from "./accounts.js";
@@ -246,6 +247,7 @@ export class YesImBotCore implements CoreService {
   private taskHost(): ConstructorParameters<typeof Tasks>[1] {
     const config = this.config;
     return {
+      limits: config.tasks,
       changed: () => {},
       // Made after the tasks: read when a task runs.
       instructions: {
@@ -289,7 +291,8 @@ export class YesImBotCore implements CoreService {
       open: async (origin, uri, signal) => {
         const scope = origin.scope ?? (await this.channels.storedContext(origin.channel));
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
-        return (await this.channels.resolve(scope)).resources.openStrict(uri, signal);
+        // Only a bot's avatar is opened this way: a picture as large as a role card's may be.
+        return (await this.channels.resolve(scope)).resources.openStrict(uri, signal, undefined, ROLE_CARD_PICTURE_MAX_BYTES);
       },
       prepare: async (record, signal) => {
         const scope = await this.channels.storedContext(record.channel);
@@ -359,7 +362,7 @@ export class YesImBotCore implements CoreService {
         if (!scope) return "obsolete";
         // A silent schedule's finding: the conversation's bot tells it in its own words, its process unseen.
         if (record.kind === "schedule") {
-          const posted = await this.messenger.postAndReport(scheduledNotice(scope, record), {
+          const posted = await this.messenger.postAndReport(scheduledNotice(scope, record, this.config.tasks.handoffHours), {
             trigger: true,
             ifBusy: "defer",
             historyMode: "conversation",
@@ -372,7 +375,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: "超过一天没有处理，任务会自动结束" } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让这个任务带着之前的完整经过接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。`,
+            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让这个任务带着之前的完整经过接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -455,7 +458,7 @@ function conversationLine(record: MessageRecord): string {
 }
 
 /** A silent schedule's background run found something worth telling: its conversation's bot tells it. */
-function scheduledNotice(scope: ChannelContext, record: TaskRecord) {
+function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours: number) {
   const title = record.instruction.split("\n")[0]?.trim() || "定时任务";
   const result = record.result?.trim() ?? "";
   const handoff = record.handoff?.state === "pending" ? record.handoff.instruction : undefined;
@@ -464,7 +467,7 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord) {
     eventType: "task.result" as const,
     task: { id: record.id, status: record.status },
     text:
-      `${title}刚在后台按计划执行完，认为有件事值得告诉对方（这不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: "超过一天没有处理，任务会自动结束" } : {}) })}。` +
+      `${title}刚在后台按计划执行完，认为有件事值得告诉对方（这不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: `超过 ${handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。` +
       "以你的身份，接着当前对话自然地告诉对方：先说结论，通常一条短消息，更多细节等对方追问；不提后台任务和检查过程，不写成检查报告。区分已核实的事实和不确定的信息。" +
       `对话里已经告诉过对方的就不再重复，直接用 finish 结束。${HANDOFF_CHECK}`,
     historyNote: `${title}在后台执行后交给你转告的结果：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,

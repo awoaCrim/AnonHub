@@ -294,7 +294,7 @@ test("a part changed behind the manager's back is never started", async (t) => {
 });
 
 test("an account moves to the pod layout and back without touching its data", async (t) => {
-  const { manager, mock, directory, root, config } = fixture(t);
+  const { mock, directory, root, config } = fixture(t);
   // Recorded before the pod images existed: the single container.
   const single = new RuntimeManager({ ...config, pod: undefined }, { run: mock.run, readinessAttempts: 1, retryDelay: 0 });
   single.cookie = async () => "private-cookie";

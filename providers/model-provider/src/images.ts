@@ -1,5 +1,4 @@
 import type { GoogleGenerativeAIProvider } from "@ai-sdk/google";
-import { createOpenAI } from "@ai-sdk/openai";
 import type { ImageModelV3 } from "@ai-sdk/provider";
 import { decodeBase64 } from "@yesimbot/foundation";
 import { APICallError, generateImage, NoImageGeneratedError } from "ai";
@@ -13,12 +12,6 @@ export interface OpenAIImageConnection {
   readonly apiKey: string;
   readonly modelId: string;
   readonly fetch?: typeof globalThis.fetch;
-}
-
-/** The Images protocol is independent of the connection's chat/responses format. */
-export function createOpenAIImageAdapter(options: OpenAIImageConnection): ImageModelAdapter {
-  const client = createOpenAI({ apiKey: options.apiKey, baseURL: options.baseURL, fetch: options.fetch ?? modelFetch });
-  return { model: client.image(options.modelId), edit: createOpenAIImageEditor(options) };
 }
 
 export function createOpenAIImageEditor(options: OpenAIImageConnection): ImageEditor {

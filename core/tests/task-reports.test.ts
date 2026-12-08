@@ -72,7 +72,7 @@ it("rejects malformed report values and oversize fields as correctable local err
     { input: { status: 12, result: "local report only" }, code: "task_report_status_invalid" },
     { input: { status: "failed", result: 123 }, code: "task_report_result_invalid" },
     { input: { status: "failed", result: " " }, code: "task_report_result_invalid" },
-    { input: { status: "failed", result: "x".repeat(12001) }, code: "task_report_result_invalid" },
+    { input: { status: "failed", result: "x".repeat(30_001) }, code: "task_report_result_invalid" },
     { input: { status: "waiting", result: "draft", handoff: 123 }, code: "task_report_handoff_invalid" },
     { input: { status: "waiting", result: "draft", handoff: " " }, code: "task_report_handoff_invalid" },
     { input: { status: "waiting", result: "draft", handoff: "x".repeat(2001) }, code: "task_report_handoff_invalid" },

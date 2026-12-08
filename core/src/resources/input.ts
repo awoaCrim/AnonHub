@@ -20,16 +20,21 @@ export interface MediaLimits {
   readonly images: number;
   readonly totalBytes: number;
 }
-/** A forwarded chat shows its last 20 messages; each picture of them is kept. */
+/**
+ * The defaults of `inboundImages`, `inboundMediaMiB` and `resourceReadTimeout`; the config takes them from here, so code
+ * built without a config (tests) uses the same values. A forwarded chat shows its last 20 messages; each picture is kept.
+ */
 export const DEFAULT_MEDIA_LIMITS: MediaLimits = { images: 20, totalBytes: 50 * 1024 * 1024 };
-const MAX_BYTES_PER_IMAGE = 5 * 1024 * 1024;
-const MAX_FILES = 2;
-/** One bounded native video per persistence call; its budget is separate from the image/text pool. */
-const MAX_VIDEOS = 1;
 
-/** 1 MiB of UTF-8 text already exceeds the read tool's character truncation; larger is useless to the model. */
-const MAX_BYTES_PER_FILE = 1024 * 1024;
-const RESOURCE_TIMEOUT_MS = 10_000;
+export const DEFAULT_RESOURCE_READ_TIMEOUT_MS = 30_000;
+
+/** As large as WeChat lets a picture be. */
+const MAX_BYTES_PER_IMAGE = 25 * 1024 * 1024;
+const MAX_FILES = 10;
+/** Native videos per persistence call; their budget is separate from the image/text pool. */
+const MAX_VIDEOS = 4;
+
+const MAX_BYTES_PER_FILE = 10 * 1024 * 1024;
 
 /** Cheap pre-filter so a large binary is never downloaded; the UTF-8 check after download is authoritative. */
 /* prettier-ignore */
@@ -93,7 +98,7 @@ export async function persistParts(
   parts: readonly Part[],
   resources: { readonly assets: AssetStore; readonly videoInput?: boolean; readonly mediaLimits?: MediaLimits },
   fetchMedia: MediaFetcher,
-  timeoutMs = RESOURCE_TIMEOUT_MS,
+  timeoutMs = DEFAULT_RESOURCE_READ_TIMEOUT_MS,
 ): Promise<Part[]> {
   const job: PersistJob = {
     store: resources.assets,

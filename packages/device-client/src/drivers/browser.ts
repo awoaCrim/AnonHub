@@ -701,7 +701,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         const named = e => e.tagName === 'IMG' ? (e.alt || e.title || (e.currentSrc || e.src || '').split(/[?#]/)[0].split('/').pop() || '') : (e.getAttribute('aria-label') || e.innerText || e.getAttribute('placeholder') || '');
         const find = ${JSON.stringify(only.find?.toLowerCase() ?? "")};
         const listed = elements.map((e,i) => ({ref:'e'+i,tag:e.tagName,role:e.getAttribute('role'),name:named(e).slice(0,300),type:e.getAttribute('type'),disabled:!!e.disabled,value:e.type!=='password' && 'value' in e ? String(e.value).slice(0,2000) : undefined})).filter(e => !find || e.name.toLowerCase().includes(find)).slice(0,${INSPECT_ELEMENTS});
-        return { snapshot: ${JSON.stringify(id)}, url: location.href, title: document.title, readyState: document.readyState, text: (document.body?.innerText || '').slice(0,24000), elements: listed, frames:[...document.querySelectorAll('iframe')].map(e=>({title:e.title,src:e.src})).slice(0,20) };
+        return { snapshot: ${JSON.stringify(id)}, url: location.href, title: document.title, readyState: document.readyState, text: (document.body?.innerText || '').slice(0,60000), elements: listed, frames:[...document.querySelectorAll('iframe')].map(e=>({title:e.title,src:e.src})).slice(0,20) };
       })()`,
     });
     if (result.exceptionDetails || !result.result?.value) throw new Error("browser_inspection_failed");

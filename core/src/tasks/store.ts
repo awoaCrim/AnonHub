@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { newId, readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
 import { TASK_ERRORS, taskError } from "./errors.js";
-import { MAX_TASK_AFTER, TASK_MINUTES } from "./limits.js";
+import { MAX_TASK_AFTER, MIN_TASK_MINUTES } from "./limits.js";
 import { isTaskSource, type TaskSource } from "./source.js";
 
 export type TaskKind = "computer" | "content" | "service" | "schedule";
@@ -157,7 +157,11 @@ export class TaskStore {
         const c = row.compaction;
         if (c !== undefined && (typeof c.summary !== "string" || typeof c.keepFrom !== "string" || !Number.isSafeInteger(c.at)))
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "compaction" });
-        if (!withinBudget(row.timeLimitMinutes, TASK_MINUTES) || (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt)))
+        // No upper bound: a stored limit stays valid when the setting is lowered later.
+        if (
+          !withinBudget(row.timeLimitMinutes, { min: MIN_TASK_MINUTES, max: Number.MAX_SAFE_INTEGER }) ||
+          (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt))
+        )
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "timeLimitMinutes" });
         const h = row.handoff;
         if (

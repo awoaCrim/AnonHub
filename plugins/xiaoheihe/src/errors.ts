@@ -5,7 +5,7 @@ import { AppError, defineErrors } from "@yesimbot/foundation";
  * (`errorCode` of activities) and the console's Chinese reasons read them by name, so none carries a domain prefix.
  * Network failures (`network_failed`, `network_timeout`, ...) are the foundation's own codes.
  */
-export const XIAOHEIHE_ERRORS = defineErrors({
+defineErrors({
   xiaoheihe_login_required: {
     model: "小黑盒还没有登录或登录已失效：请让管理员在控制台「服务连接」里扫码登录小黑盒。",
     user: "小黑盒还没有登录或登录已失效，请让管理员在控制台「服务连接」里扫码登录。",

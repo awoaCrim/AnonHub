@@ -20,9 +20,11 @@ async function remote() {
   const home = await mkdtemp(join(tmpdir(), "yib-remote-"));
   homes.push(home);
   const commands: string[] = [];
-  const invoke = vi.fn(async (_device: string, invocation: { input: { command: string } }) => {
+  const operations: string[] = [];
+  const invoke = vi.fn(async (_device: string, invocation: { operationId: string; input: { command: string } }) => {
     const command = invocation.input.command;
     commands.push(command);
+    operations.push(invocation.operationId);
     const script = /^ssh -o BatchMode=yes -o ConnectTimeout=15 -- [\w.@-]+ '([^']*)'$/.exec(command)?.[1];
     if (script === undefined) throw new Error(`unexpected command: ${command}`);
     try {
@@ -39,7 +41,7 @@ async function remote() {
     tool.execute!({ host: "web1", ...input } as never, { runtime: { id: "r" }, turnId: "t", toolCallId: `call-${++calls}`, messages: [] } as never) as Promise<
       Record<string, unknown>
     >;
-  return { home, call, commands };
+  return { home, call, commands, operations };
 }
 
 it("reads, edits and writes a file on the host without quoting, keeping its mode", async () => {
@@ -71,4 +73,22 @@ it("creates a new file under ~/, refuses to overwrite one it has not read, and s
   expect(await call({ action: "read", path: "~/missing.txt" })).toMatchObject({ code: "remote_file_not_found" });
   expect(await call({ action: "write", path: "~/no/such/dir.txt", content: "x" })).toMatchObject({ code: "remote_directory_missing" });
   expect(await call({ action: "edit", path: "~/notes.txt", oldString: "没有", newString: "x" })).toMatchObject({ code: "remote_edit_not_found" });
+});
+
+it("reads and writes files of up to 2 MiB in parts, each part its own operation", async () => {
+  const { home, call, commands, operations } = await remote();
+  const big = Array.from({ length: 40_000 }, (_, index) => `第 ${index} 行：日志内容`).join("\n");
+  expect(Buffer.byteLength(big)).toBeGreaterThan(1024 * 1024);
+  expect(await call({ action: "write", path: "~/big.log", content: big })).toMatchObject({ written: true, size: Buffer.byteLength(big) });
+  expect(await readFile(join(home, "big.log"), "utf8")).toBe(big);
+  expect(commands.length).toBeGreaterThan(1);
+  expect(new Set(operations).size).toBe(operations.length);
+  const read = await call({ action: "read", path: "~/big.log" });
+  expect(read).toMatchObject({ size: Buffer.byteLength(big) });
+  expect(read.text).toBe(big);
+  expect(read).not.toHaveProperty("truncated");
+  // Changed since that read: the last part is refused and the target keeps its content.
+  await writeFile(join(home, "big.log"), "changed elsewhere\n");
+  expect(await call({ action: "write", path: "~/big.log", content: big })).toMatchObject({ code: "remote_file_changed" });
+  expect(await readFile(join(home, "big.log"), "utf8")).toBe("changed elsewhere\n");
 });

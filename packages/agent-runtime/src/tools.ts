@@ -5,7 +5,6 @@ import type { AgentChannel } from "./channel.js";
 import type { AgentEntry } from "./entry.js";
 import { ToolConflictError } from "./errors.js";
 import type { AgentMessage } from "./message.js";
-import type { AgentPlugin, ToolCallContext, ToolHookContext, ToolResultContext } from "./plugin.js";
 import type { AgentStateManager } from "./state.js";
 import type { AgentStorage } from "./storage.js";
 const inputValidator = new Ajv({ strict: false, validateFormats: false });
@@ -66,40 +65,6 @@ export function mergeTools(toolSets: readonly AgentToolSet[]): AgentToolSet {
   }
 
   return merged;
-}
-
-export async function runBeforeToolHooks(plugins: readonly AgentPlugin[], call: ToolCallContext, context: ToolHookContext): Promise<ToolDecision> {
-  let current = call;
-  let currentDecision: ToolDecision = { type: "allow" };
-
-  for (const plugin of plugins) {
-    const decision = await plugin?.beforeToolCall?.(current, context);
-    if (!decision || decision.type === "allow") {
-      continue;
-    }
-
-    if (decision.type === "block") {
-      return decision;
-    }
-
-    current = { ...current, args: decision.args };
-    currentDecision = decision;
-  }
-
-  return currentDecision;
-}
-
-export async function runAfterToolHooks(plugins: readonly AgentPlugin[], result: ToolResultContext, context: ToolHookContext): Promise<ToolResultContext> {
-  let current = result;
-
-  for (const plugin of plugins) {
-    const patch = await plugin?.afterToolCall?.(current, context);
-    if (patch) {
-      current = { ...current, ...patch };
-    }
-  }
-
-  return current;
 }
 
 export function toAiToolSet(tools: AgentToolSet): ToolSet {

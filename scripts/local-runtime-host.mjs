@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
-import { readFile, writeFile, rename, mkdir, open, lstat } from "node:fs/promises";
+import { readFile, rename, mkdir, open, lstat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve, dirname, join, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";

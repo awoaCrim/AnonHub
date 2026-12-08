@@ -16,7 +16,7 @@ import type { ChannelContext, ChannelPluginSetupContext, ReplyStickerProvider, S
 import { PNG } from "pngjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 import type { StickerDeliveryService } from "../src/delivery.js";
 import { extension } from "../src/extension.js";
 import type { StickerManager } from "../src/manager.js";

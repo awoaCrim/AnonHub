@@ -25,8 +25,6 @@ import type { MemoryTable } from "./table.js";
 const HALF_LIFE_DAYS = 90;
 /** Days a forgotten memory is kept before it and its evidence are removed. */
 const FORGOTTEN_GRACE_DAYS = 30;
-/** Active memories kept per ownership scope; lower-ranked ones are soft-forgotten. */
-const MAX_ACTIVE_PER_SCOPE = 1_000;
 /** Minimum cosine similarity for a vector-only match to be recalled. */
 const SEMANTIC_MIN_SIMILARITY = 0.35;
 /** Ranking multiplier strength: score = retention x confidence x (1 + weight x similarity). */
@@ -44,6 +42,8 @@ export interface MemoryStoreOptions {
   /** Trusted ingress capability, never a model-owned argument or a display-name comparison. */
   readonly isOwner?: (context: ChannelContext) => boolean | Promise<boolean>;
   readonly indexer?: EmbeddingIndexer;
+  /** Active memories kept per ownership scope; lower-ranked ones are soft-forgotten. */
+  readonly maxActivePerScope: number;
 }
 
 export interface PrunePlan {
@@ -445,7 +445,7 @@ export class MemoryStore {
     return this.mutate(async () => {
       const tenantId = await this.tenantId();
       const memories = (await this.table.all()).map(fromRow).filter((memory) => memory.tenantId === tenantId);
-      const plan = planPrune(memories, now);
+      const plan = planPrune(memories, now, this.options.maxActivePerScope);
       for (const id of plan.forgetIds) {
         const memory = memories.find((item) => item.id === id)!;
         await this.table.set(id, { status: "forgotten", forgottenAt: now, updatedAt: now, revision: (memory.revision ?? 0) + 1 });
@@ -494,7 +494,7 @@ export class MemoryStore {
   }
 }
 
-export function planPrune(memories: readonly Memory[], now: number): PrunePlan {
+export function planPrune(memories: readonly Memory[], now: number, maxActivePerScope: number): PrunePlan {
   const forgetIds = new Set<string>();
   const removeIds: string[] = [];
   const grace = FORGOTTEN_GRACE_DAYS * 24 * 60 * 60 * 1_000;
@@ -513,7 +513,7 @@ export function planPrune(memories: readonly Memory[], now: number): PrunePlan {
   }
   for (const group of activeByScope.values()) {
     group.sort((left, right) => retentionScore(right, now, HALF_LIFE_DAYS) * right.confidence - retentionScore(left, now, HALF_LIFE_DAYS) * left.confidence);
-    for (const memory of group.slice(MAX_ACTIVE_PER_SCOPE)) forgetIds.add(memory.id);
+    for (const memory of group.slice(maxActivePerScope)) forgetIds.add(memory.id);
   }
   return { forgetIds: [...forgetIds], removeIds };
 }

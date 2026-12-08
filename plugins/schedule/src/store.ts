@@ -6,7 +6,6 @@ import { reject } from "./errors.js";
 import { scheduleHostState } from "./host-state.js";
 import { activeRun, newRun, retainRuns, runError, runSnapshot, type ScheduleRunReason } from "./run-history.js";
 import {
-  MAX_ENABLED_SCHEDULES,
   MAX_AGENT_LENGTH,
   MAX_NOTES_LENGTH,
   MAX_PROMPT_LENGTH,
@@ -15,6 +14,7 @@ import {
   REPLAY_GRACE_MS,
   validateCreate,
   validateRule,
+  type ScheduleLimits,
   type ScheduleRule,
   type ScheduleRuleShape,
 } from "./time.js";
@@ -64,6 +64,7 @@ export class ScheduleStore {
   public constructor(
     private readonly table: ScheduleTable,
     private readonly clock: Clock,
+    public readonly limits: ScheduleLimits,
     host: object = table,
   ) {
     this.mutations = scheduleHostState(host, "mutations", () => ({ tail: Promise.resolve() }));
@@ -72,7 +73,7 @@ export class ScheduleStore {
   public create(scope: ScheduleScope, input: ScheduleCreateInput): Promise<Schedule> {
     return this.mutate(async () => {
       const now = this.now();
-      validateCreate(input, now);
+      validateCreate(input, now, this.limits.minCronIntervalMinutes);
       validatePurpose(input.purpose, scope.platform, scope.type, input.kind);
       validateGroup(scope.groupId, agentOf(input.agent, null), input.purpose);
       await this.assertEnabledCapacity(scope);
@@ -205,7 +206,7 @@ export class ScheduleStore {
           : input.cron !== undefined
             ? { kind: input.kind ?? row.kind, cron: input.cron }
             : { kind: input.kind ?? row.kind, at: row.at ?? undefined, cron: row.cron ?? undefined };
-      validateRule(rule, now);
+      validateRule(rule, now, this.limits.minCronIntervalMinutes);
       kind = rule.kind;
       at = rule.kind === "once" ? rule.at : null;
       cron = rule.kind === "cron" ? rule.cron : null;
@@ -482,8 +483,8 @@ export class ScheduleStore {
 
   private async assertEnabledCapacity(scope: ScheduleScope): Promise<void> {
     const enabled = await this.table.get({ ...scopeQuery(scope), state: "enabled" });
-    if (enabled.length >= MAX_ENABLED_SCHEDULES) {
-      throw reject("schedule_limit_reached", `channel already has ${MAX_ENABLED_SCHEDULES} enabled schedules`);
+    if (enabled.length >= this.limits.maxEnabledSchedules) {
+      throw reject("schedule_limit_reached", `channel already has ${this.limits.maxEnabledSchedules} enabled schedules`);
     }
   }
 

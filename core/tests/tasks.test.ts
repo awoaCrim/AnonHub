@@ -296,7 +296,7 @@ it("cancelling a waiting handoff prevents stale completion from resuming it", as
 
 it("carries on unfinished work from a task result turn, closes the paused task it continues, and stops a long chain", async () => {
   const { Tasks } = await import("../src/tasks/manager.js");
-  const { MAX_TASK_CONTINUATIONS } = await import("../src/tasks/limits.js");
+  const MAX_TASK_CONTINUATIONS = (await import("../src/tasks/limits.js")).DEFAULT_TASK_LIMITS.maxContinuations;
   const { createCustomMessage } = await import("@yesimbot/agent-runtime");
   const { MockLanguageModelV3, convertArrayToReadableStream } = await import("ai/test");
   const { path } = await fixture();

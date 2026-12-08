@@ -3,7 +3,7 @@ import { generateText, wrapLanguageModel, type LanguageModel, type ModelMessage 
 
 import { CONFIRMATION_TOOL, createDesktopTools } from "./desktop-tools.js";
 
-const MAX_RESPONSE_TEXT = 4_000;
+const MAX_RESPONSE_TEXT = 16_000;
 const MAX_CALLS_PER_STEP = 8;
 const MAX_REPLAY_STEPS = 4;
 const OMITTED_SCREENSHOT_TEXT = "Earlier screenshots were omitted to keep this request bounded; use the latest screenshot as ground truth.";

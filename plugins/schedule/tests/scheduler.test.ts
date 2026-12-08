@@ -12,7 +12,7 @@ const sharedScope = { type: "guild", platform: "test", channelId: "room-1", guil
 const T0 = "2026-08-01T00:00:00.000Z";
 
 function newStore(model: ScheduleModel): ScheduleStore {
-  return new ScheduleStore(tableOf(model), systemClock(), model);
+  return new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 }, model);
 }
 
 /** A background run that finished at once and told nobody. */

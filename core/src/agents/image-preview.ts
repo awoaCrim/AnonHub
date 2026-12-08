@@ -82,7 +82,7 @@ export function createImagePreviewCapability(options: {
   };
 }
 
-/** Shared image description invocation; legacy read/describe_image retain their existing settings. */
+/** Shared image description invocation. */
 export function describeImageBytes(options: {
   model: LanguageModel;
   bytes: Uint8Array;

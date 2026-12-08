@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChannelResources, RESOURCE_ERRORS, RESOURCE_MAX_BYTES, resourceError } from "../../../core/src/resources/index.js";
 import { createOpenAIImageEditor } from "../../../providers/model-provider/src/images.js";
 import { createEditImageTool as createProviderEditImageTool, type EditImageToolOptions } from "../src/image-edit.js";
-import { ImageOutputBudget } from "../src/image-output.js";
+import { IMAGE_OUTPUT_LIMIT, ImageOutputBudget } from "../src/image-output.js";
 import { PNG_BYTES } from "./helpers.js";
 
 const roots: string[] = [];
@@ -299,23 +299,23 @@ describe("edit_image tool", () => {
     await expect(pending).resolves.toMatchObject({ ok: false, error: { code: "aborted" } });
   });
 
-  it("uses one shared three-output budget across generation and editing primitives", async () => {
+  it("uses one shared output budget across generation and editing primitives", async () => {
     const fixture = mockResources();
     const budget = new ImageOutputBudget();
     const edit = vi.fn(async () => ({ images: [{ uint8Array: PNG_BYTES }] }));
     const tool = createEditImageTool({ apiKey: "test", timeoutMs: 1000, resources: fixture.resources as never, budget, edit });
 
-    for (const toolCallId of ["one", "two", "three"]) {
+    for (const toolCallId of Array.from({ length: IMAGE_OUTPUT_LIMIT }, (_, index) => `call-${index}`)) {
       await expect(tool.execute({ uri: "artifact://generate_image/id", prompt: "edit" }, toolContext(toolCallId))).resolves.toMatchObject({ ok: true });
     }
-    await expect(tool.execute({ uri: "artifact://generate_image/id", prompt: "edit" }, toolContext("four"))).resolves.toEqual({
+    await expect(tool.execute({ uri: "artifact://generate_image/id", prompt: "edit" }, toolContext("over"))).resolves.toEqual({
       ok: false,
       error: {
         code: "image_budget_exhausted",
-        message: "This turn has reached the 3-image output limit. Send the best existing image with a brief note.",
+        message: `This turn has reached the ${IMAGE_OUTPUT_LIMIT}-image output limit. Send the best existing image with a brief note.`,
         retryable: false,
       },
     });
-    expect(edit).toHaveBeenCalledTimes(3);
+    expect(edit).toHaveBeenCalledTimes(IMAGE_OUTPUT_LIMIT);
   });
 });

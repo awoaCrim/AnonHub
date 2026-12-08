@@ -8,7 +8,7 @@ import { z } from "zod/v4";
 
 import type { PacingConfig } from "../config.js";
 import { CONVERSATION_ERRORS, conversationError } from "../conversations/errors.js";
-import { firstFrameToPng, isStillConvertible } from "../resources/image-transcode.js";
+import { firstFrameToPng, fitImageForModel, isStillConvertible, MODEL_IMAGE_MAX_BYTES } from "../resources/image-transcode.js";
 import {
   detectVideoMediaType,
   RESOURCE_MAX_BYTES,
@@ -30,6 +30,7 @@ import {
   type ContextLoadInput,
 } from "../runtimes/context-workspace.js";
 import { RUNTIME_ERRORS } from "../runtimes/errors.js";
+import { VIDEO_READS_PER_TURN } from "../runtimes/media-projection.js";
 import { isSkillUri, openSkill, type Skill } from "../skills/index.js";
 import { toolActors } from "../tool-policy.js";
 import { describeImageBytes } from "./image-preview.js";
@@ -38,11 +39,10 @@ import { describeImageBytes } from "./image-preview.js";
 const CONTEXT_FAILURE_CODES: ReadonlySet<string> = new Set<string>([
   ...Object.values(CONVERSATION_ERRORS),
   RUNTIME_ERRORS.context_budget_invalid,
-  RUNTIME_ERRORS.context_budget_exceeded,
   RUNTIME_ERRORS.context_budget_media_unsupported,
 ]);
 
-const READ_MAX_TEXT_CHARS = 30_000;
+const READ_MAX_TEXT_CHARS = 60_000;
 
 /** How long a WebP or GIF may take to become a PNG still for a model that refuses it. */
 const STILL_TIMEOUT_MS = 10_000;
@@ -54,17 +54,12 @@ const WEB_ADDRESS = /^https?:\/\//i;
 const WEB_READ_FAILURES: Readonly<Record<string, string>> = {
   resource_uri_invalid: "只能读取公开的 https 图片网址：默认端口、不带账号密码；内网和本机地址不能读取。",
   resource_not_image: "这个网址返回的不是 PNG、JPEG、GIF 或 WebP 图片。",
-  resource_too_large: "图片超过 5 MiB，没有读取。",
+  resource_too_large: `图片超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MiB，没有读取。`,
   resource_unavailable: "图片没有下载下来：网址打不开、返回了错误或跳转太多。不要根据网址猜测画面。",
   resource_timeout: "下载超时，图片没有读取。",
 };
 
 const resourceReadInput = z.object({ uri: z.string().describe("要读取的资源 URI") });
-
-const describeImageInput = z.object({
-  uri: z.string().describe("要描述的图片资源 URI，形如 asset://<32位十六进制id>"),
-  question: z.string().describe("要从图片中获取的信息"),
-});
 
 export type ReadImageMode = "native" | "vision" | "unavailable";
 
@@ -82,10 +77,6 @@ export type ResourceReadResult = {
   sourceBytes?: number;
   error?: string;
 };
-
-type DescribeImageInput = z.infer<typeof describeImageInput>;
-
-type DescribeImageOutput = { text: string } | { error: string };
 
 /** Execution context fields the native video branch needs; the rest stays in the AI SDK type. */
 type ReadExecution = {
@@ -168,7 +159,7 @@ export function createReadTool(
         mediaType: opened.mediaType,
         videoMode: "unavailable",
         error: "video_turn_limit",
-        text: "本回合已经成功读取过一个视频；本轮不会再次提供视频内容。",
+        text: `本回合已经成功读取过 ${VIDEO_READS_PER_TURN} 个视频；本轮不会再提供视频内容。`,
       };
     }
     let bytes: Uint8Array;
@@ -225,7 +216,7 @@ export function createReadTool(
   ];
   if (imagesVisible)
     lines.push(
-      "- https://…：公开网址上的图片，比如推文、网页和搜索结果里的图片链接，原样传入，可以带查询参数。只接受 PNG、JPEG、GIF、WebP，5 MiB 以内；内网和本机地址会被拒绝。不会保存，需要时重新读取。",
+      `- https://…：公开网址上的图片，比如推文、网页和搜索结果里的图片链接，原样传入，可以带查询参数。只接受 PNG、JPEG、GIF、WebP，${RESOURCE_MAX_BYTES / 1024 / 1024} MiB 以内；内网和本机地址会被拒绝。不会保存，需要时重新读取。`,
     );
   if (skills.length) lines.push("- skill://<技能名>/SKILL.md：系统提示里列出的技能说明；技能目录里的其他文件是 skill://<技能名>/<相对路径>。");
   for (const reader of resources
@@ -248,7 +239,7 @@ export function createReadTool(
   }
   if (videoPolicy?.mode === "native" && videoProjection && resources.videoInput) {
     lines.push(
-      "- 视频资源：支持原件不超过 200 MiB 的 MP4 频道资产，超过 50 MiB 时自动压缩后再提供，原件保留。压缩不截短视频时长并保留主音轨，但可能降低画质或音质；videoCompressed=true 表示你看到的是压缩版。读取成功后视频作为本轮用户输入交给当前主模型，不调用其他模型或抽帧；本轮最多成功读取一个视频。声音识别不作保证，不可用时返回 videoMode=unavailable 与 error。",
+      `- 视频资源：支持原件不超过 200 MiB 的 MP4 频道资产，超过 50 MiB 时自动压缩后再提供，原件保留。压缩不截短视频时长并保留主音轨，但可能降低画质或音质；videoCompressed=true 表示你看到的是压缩版。读取成功后视频作为本轮用户输入交给当前主模型，不调用其他模型或抽帧；本轮最多成功读取 ${VIDEO_READS_PER_TURN} 个视频。声音识别不作保证，不可用时返回 videoMode=unavailable 与 error。`,
     );
   } else {
     lines.push("- 视频资源只返回明确的不可用结果，当前无法查看视频内容；不要根据文件名或上下文猜测画面。");
@@ -337,7 +328,7 @@ export function createReadTool(
           const still =
             isStillConvertible(detectedImageType) && policy.nativeMediaTypes.includes("image/png")
               ? await firstFrameToPng(opened.bytes, detectedImageType, {
-                  maxBytes: RESOURCE_MAX_BYTES,
+                  maxBytes: MODEL_IMAGE_MAX_BYTES,
                   timeoutMs: STILL_TIMEOUT_MS,
                   signal: execution.abortSignal,
                 })
@@ -354,6 +345,14 @@ export function createReadTool(
           }
           seen = { bytes: still, mediaType: "image/png" };
           metadata += `\n你看到的是它的第一帧，转成了 PNG${detectedImageType === "image/gif" ? "；动图后面的画面没有看到" : ""}。`;
+        }
+        if (seen.bytes.byteLength > MODEL_IMAGE_MAX_BYTES) {
+          // Larger than a model takes: show it shrunk; the stored original is unchanged.
+          const fitted = await fitImageForModel(seen.bytes, seen.mediaType, { signal: execution.abortSignal });
+          if (!fitted || (policy.nativeMediaTypes && !policy.nativeMediaTypes.includes(fitted.mediaType)))
+            return tooLargeImage(uri, opened.filename, detectedImageType);
+          seen = fitted;
+          metadata += "\n原图太大，你看到的是缩小后的版本。";
         }
         if (execution.abortSignal?.aborted) {
           return {
@@ -391,11 +390,13 @@ export function createReadTool(
       }
 
       if (policy.mode === "vision" && policy.visionModel) {
+        const fitted = await fitImageForModel(opened.bytes, detectedImageType, { signal: execution.abortSignal });
+        if (!fitted) return tooLargeImage(uri, opened.filename, detectedImageType);
         try {
           const text = await describeImageBytes({
             model: policy.visionModel,
-            bytes: opened.bytes,
-            mediaType: detectedImageType,
+            bytes: fitted.bytes,
+            mediaType: fitted.mediaType,
             question: "请描述这张图片中清晰可见的内容，并说明无法确认的部分。",
             abortSignal: execution.abortSignal,
           });
@@ -496,35 +497,6 @@ export function createContextWorkspaceTools(workspace: ContextWorkspace): AgentT
   return tools;
 }
 
-export function createDescribeImageTool(model: LanguageModel, resources: ChannelResources): AgentTool<DescribeImageInput, DescribeImageOutput> {
-  return {
-    name: "describe_image",
-    description:
-      "当你需要了解图片内容、但当前无法直接查看图片时，使用本工具调用外部视觉模型生成图片描述。uri 必须是 asset://<32位十六进制id>。返回 {text} 或 {error}：invalid_uri 表示 URI 形状不合法；asset_not_found 表示资源不存在；not_an_image 表示该资源不是已知格式的图片；vision_call_failed 表示外部模型调用失败，可重试一次。",
-    inputSchema: describeImageInput,
-    execute: async ({ uri, question }, execution) => {
-      if (!/^asset:\/\/[a-f0-9]{32}$/.test(uri)) return { error: "invalid_uri" };
-      const id = uri.slice("asset://".length);
-      let bytes: Uint8Array;
-      try {
-        bytes = await resources.assets.get(id);
-      } catch {
-        return { error: "asset_not_found" };
-      }
-      const mediaType = detectImageType(bytes);
-      if (!mediaType) return { error: "not_an_image" };
-      try {
-        return {
-          text: await describeImageBytes({ model, bytes, mediaType, question, abortSignal: execution.abortSignal }),
-        };
-      } catch {
-        // The provider's own error text can carry request details; the model only needs the outcome.
-        return { error: execution.abortSignal?.aborted ? "resource_read_aborted" : "vision_call_failed" };
-      }
-    },
-  };
-}
-
 export function pacedDelay(segment: readonly Part[], pacing: PacingConfig, elapsed: number): number {
   const characters = segment.reduce((total, part) => total + partTextLength(part), 0);
   const delay = Math.min(Math.max(250, Math.ceil((characters / pacing.charactersPerSecond) * 1000)), 10_000);
@@ -599,4 +571,9 @@ function contextFailure(cause: unknown): ToolFailure {
   return toToolResult(
     cause instanceof AppError && CONTEXT_FAILURE_CODES.has(cause.code) ? cause : conversationError(CONVERSATION_ERRORS.context_read_failed, { cause }),
   );
+}
+
+/** An image no model route can take, even shrunk (FFmpeg missing or nothing small enough). */
+function tooLargeImage(uri: string, filename: string | undefined, mediaType: string): ResourceReadResult {
+  return { uri, ...(filename ? { filename } : {}), mediaType, imageMode: "unavailable", error: "resource_too_large", text: "模型没有看到图片内容。" };
 }

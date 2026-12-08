@@ -2,7 +2,7 @@ import { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { imageDimensions } from "@yesimbot/foundation";
 import { resourceErrorCode, type ChannelResources } from "koishi-plugin-yesimbot/kernel";
 
-export const IMAGE_OUTPUT_LIMIT = 3;
+export const IMAGE_OUTPUT_LIMIT = 8;
 
 export const IMAGE_PROMPT_MAX_LENGTH = 4000;
 
@@ -192,7 +192,7 @@ export function imageToolFailure(code: ImageToolErrorCode, retryable?: boolean):
     image_too_large: { message: "The image exceeds the resource size limit.", retryable: false },
     artifact_write_failed: { message: "The image could not be saved.", retryable: true },
     image_budget_exhausted: {
-      message: "This turn has reached the 3-image output limit. Send the best existing image with a brief note.",
+      message: `This turn has reached the ${IMAGE_OUTPUT_LIMIT}-image output limit. Send the best existing image with a brief note.`,
       retryable: false,
     },
     invalid_source_uri: {

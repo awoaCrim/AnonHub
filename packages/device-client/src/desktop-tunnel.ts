@@ -1,6 +1,6 @@
 import { connect, type Socket } from "node:net";
 
-import { authorizeTool, DESKTOP_CHUNK_BYTES, isDesktopStream, type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
+import { authorizeTool, DESKTOP_CHUNK_BYTES, DESKTOP_SESSION_MS, isDesktopStream, type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
 import type { Clock } from "@yesimbot/foundation";
 
 /** One opt-in loopback desktop session. No RFB bytes enter operation/history journals. */
@@ -38,7 +38,7 @@ export class LocalDesktopTunnel {
     this.streamId = id;
     const socket = (this.socket = connect({ host: "127.0.0.1", port: this.port }));
     socket.setNoDelay(true);
-    const deadline = setTimeout(() => this.close(id), 10 * 60_000);
+    const deadline = setTimeout(() => this.close(id), DESKTOP_SESSION_MS);
     deadline.unref();
     const connecting = setTimeout(() => this.close(id), 5000);
     connecting.unref();

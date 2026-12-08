@@ -5,17 +5,14 @@ import { type CoreService, defineExtension, protectPluginTools, type ImageModelA
 import { moduleConfig } from "./config.js";
 import { createEditImageTool } from "./image-edit.js";
 import { createGenerateImageTool } from "./image-generation.js";
-import { ImageOutputBudget } from "./image-output.js";
+import { IMAGE_OUTPUT_LIMIT, ImageOutputBudget } from "./image-output.js";
 
 /** Image generation and editing tools for chats; the Images models come from the model purposes. */
 export const extension = defineExtension({
   moduleConfig,
   parse: (raw) => parseConfig(moduleConfig, raw ?? {}),
-  start: (ctx) => registerTools(ctx.core),
+  start: (ctx) => registerTools(ctx.core, ctx.config.requestTimeoutSeconds * 1000),
 });
-
-/** Timeout for generation requests (including their reference reads) and edit provider requests. */
-const IMAGE_REQUEST_TIMEOUT_MS = 120_000;
 
 const log = logger("yesimbot.image-tools");
 
@@ -25,13 +22,13 @@ const DRAW_SKILL = {
   description: "画图和改图：按描述生成新图片，或在已有图片上修改（换背景、加字、改风格等）。用户要画、生成或修改图片时读它。",
   instructions: `# 画图
 
-- 全新创作用 generate_image，修改已有图片用 edit_image；两者每轮合计最多出 3 张。
+- 全新创作用 generate_image，修改已有图片用 edit_image；两者每轮合计最多出 ${IMAGE_OUTPUT_LIMIT} 张。
 - 具体人物、角色或商品要有核对过的参考图：先用频道里已有的图，没有就用图片搜索找，用 import_image_reference 导入并核对后再生成。私人或自定义对象缺图时请用户提供。
 - 生成或修改后先看结果，符合要求再用 send_message 发出；局部问题用 edit_image 修，构图或概念错了再重新生成。`,
   tools: ["generate_image", "edit_image"],
 };
 
-function registerTools(core: CoreService): (() => void) | undefined {
+function registerTools(core: CoreService, timeoutMs: number): (() => void) | undefined {
   const selectedModel = core.config?.imageModel;
   if (!selectedModel?.trim()) return undefined;
 
@@ -64,7 +61,7 @@ function registerTools(core: CoreService): (() => void) | undefined {
               modelId,
               referenceModelId: editModelId,
               edit: editing.edit,
-              timeoutMs: IMAGE_REQUEST_TIMEOUT_MS,
+              timeoutMs,
               resources,
               imageProjection,
               budget,
@@ -73,7 +70,7 @@ function registerTools(core: CoreService): (() => void) | undefined {
             createEditImageTool({
               modelId: editModelId,
               edit: editing.edit,
-              timeoutMs: IMAGE_REQUEST_TIMEOUT_MS,
+              timeoutMs,
               resources,
               imageProjection,
               budget,

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import type { Clock } from "@yesimbot/foundation";
@@ -7,11 +7,17 @@ import { z } from "zod/v4";
 
 import { toolOperationId } from "./computer-call.js";
 
-/** A file read from a host is shown up to this size; base64 of it still fits the shell's untruncated output. */
-const READ_MAX_BYTES = 256 * 1024;
+/** A file read from a host is shown up to this size. */
+const READ_MAX_BYTES = 2 * 1024 * 1024;
 
-/** What one write can carry: its base64 has to fit a single command line of the computer's shell. */
-const WRITE_MAX_BYTES = 45 * 1024;
+/** What one ssh command reads: its base64 still fits the computer shell's untruncated output. */
+const READ_CHUNK_BYTES = 256 * 1024;
+
+/** The largest file one write carries. */
+const WRITE_MAX_BYTES = 2 * 1024 * 1024;
+
+/** What one ssh command writes: its base64 has to fit a single command line of the computer's shell. */
+const WRITE_CHUNK_BYTES = 45 * 1024;
 
 /** An ssh destination: a `~/.ssh/config` alias, or `user@host`. */
 const HOST = /^(?:[A-Za-z0-9._-]{1,64}@)?[A-Za-z0-9._-]{1,253}$/;
@@ -52,14 +58,18 @@ export function createRemoteFileTool(devices: Devices, scope: ChannelContext, de
   const known = new Map<string, string>();
   const key = (input: RemoteInput) => `${input.host}:${input.port ?? 22}:${input.path}`;
 
+  /** Device calls of one tool call, each its own operation. */
+  const calls = new WeakMap<object, number>();
   const run = async (input: RemoteInput, script: string, execution: Parameters<NonNullable<AgentTool["execute"]>>[1]) => {
+    const call = (calls.get(execution) ?? 0) + 1;
+    calls.set(execution, call);
     const command = `ssh -o BatchMode=yes -o ConnectTimeout=15 ${input.port ? `-p ${input.port} ` : ""}-- ${input.host} '${script}'`;
     return devices.invoke(
       device(),
       {
         scope,
         actors: toolActors(execution.messages, scope.platform),
-        operationId: toolOperationId(execution, "remote-file"),
+        operationId: toolOperationId(execution, `remote-file-${call}`),
         capability: "computer.shell",
         method: "exec",
         input: { command, timeoutMs: 60_000 },
@@ -88,13 +98,24 @@ export function createRemoteFileTool(devices: Devices, scope: ChannelContext, de
   };
 
   const read = async (input: RemoteInput, execution: Parameters<NonNullable<AgentTool["execute"]>>[1]) => {
-    const result = outcome(await run(input, readScript(input.path), execution));
-    if (result.failure) return result.failure;
-    const [sizeLine = "", hashLine = "", marker, ...data] = result.stdout.split("\n");
-    const size = Number(sizeLine.replace(/^SIZE /, ""));
-    const sha256 = hashLine.replace(/^HASH /, "").trim();
-    if (marker !== "DATA" || !Number.isSafeInteger(size)) return { status: "failed", code: "remote_output_invalid", message: "远端返回的内容格式不对。" };
-    const bytes = Buffer.from(data.join(""), "base64");
+    let size = 0;
+    let sha256 = "";
+    const chunks: Buffer[] = [];
+    for (let at = 0; at === 0 || (at < size && at < READ_MAX_BYTES); at += READ_CHUNK_BYTES) {
+      const result = outcome(await run(input, readScript(input.path, at), execution));
+      if (result.failure) return result.failure;
+      const [sizeLine = "", hashLine = "", marker, ...data] = result.stdout.split("\n");
+      const chunkSize = Number(sizeLine.replace(/^SIZE /, ""));
+      const chunkHash = hashLine.replace(/^HASH /, "").trim();
+      if (marker !== "DATA" || !Number.isSafeInteger(chunkSize))
+        return { status: "failed", code: "remote_output_invalid", message: "远端返回的内容格式不对。" };
+      if (at > 0 && (chunkSize !== size || chunkHash !== sha256))
+        return { status: "failed", code: "remote_file_changed", message: "远端文件在读取过程中被改了，再读一次。" };
+      size = chunkSize;
+      sha256 = chunkHash;
+      chunks.push(Buffer.from(data.join(""), "base64"));
+    }
+    const bytes = Buffer.concat(chunks);
     let text: string;
     try {
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -125,9 +146,21 @@ export function createRemoteFileTool(devices: Devices, scope: ChannelContext, de
         code: "remote_content_too_large",
         message: `一次最多写 ${WRITE_MAX_BYTES} 字节；更大的文件先写到电脑上，再用 scp 或 rsync 传过去。`,
       };
-    const result = outcome(await run(input, writeScript(input.path, bytes, expected ?? known.get(key(input))), execution));
-    if (result.failure) return result.failure;
     const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const temporary = randomBytes(8).toString("hex");
+    const guard = expected ?? known.get(key(input));
+    const parts = Math.max(1, Math.ceil(bytes.byteLength / WRITE_CHUNK_BYTES));
+    for (let part = 0; part < parts; part++) {
+      const chunk = bytes.subarray(part * WRITE_CHUNK_BYTES, (part + 1) * WRITE_CHUNK_BYTES);
+      const result = outcome(
+        await run(input, writeScript(input.path, chunk, { temporary, first: part === 0, last: part === parts - 1, guard, sha256 }), execution),
+      );
+      if (result.failure) {
+        // A part that did not go through may leave the temporary file behind.
+        if (part > 0) await run(input, `${remotePath(input.path)}rm -f -- "$p.yesimbot-${temporary}"`, execution).catch(() => undefined);
+        return result.failure;
+      }
+    }
     known.set(key(input), sha256);
     return { host: input.host, path: input.path, written: true, size: bytes.byteLength, sha256 };
   };
@@ -183,19 +216,35 @@ function remotePath(path: string): string {
   return `p=$(printf %s ${encoded} | base64 -d) || exit 90; ${path.startsWith("~/") ? 'p="$HOME/$p"; ' : ""}`;
 }
 
-/** sha256 of the file at `$p`, by whichever tool the host has. */
-const HASH = '$( (sha256sum 2>/dev/null || shasum -a 256) < "$p" | cut -d" " -f1)';
+/** sha256 of the file in shell variable `name`, by whichever tool the host has. */
+const hashOf = (name: string) => `$( (sha256sum 2>/dev/null || shasum -a 256) < "$${name}" | cut -d" " -f1)`;
 
-function readScript(path: string): string {
-  return `${remotePath(path)}[ -e "$p" ] || exit 91; [ -f "$p" ] || exit 92; echo "SIZE $(wc -c < "$p" | tr -d " ")"; echo "HASH ${HASH}"; echo DATA; head -c ${READ_MAX_BYTES} "$p" | base64`;
+/** Size, hash and base64 of one chunk of the file, from byte `at`. */
+function readScript(path: string, at: number): string {
+  return (
+    `${remotePath(path)}[ -e "$p" ] || exit 91; [ -f "$p" ] || exit 92; echo "SIZE $(wc -c < "$p" | tr -d " ")"; echo "HASH ${hashOf("p")}"; echo DATA; ` +
+    `tail -c +${at + 1} "$p" | head -c ${READ_CHUNK_BYTES} | base64`
+  );
 }
 
-/** Rewrites the file in place (owner and mode stay); an existing one only when its hash is `expected`. */
-function writeScript(path: string, bytes: Buffer, expected?: string): string {
-  const guard = expected ? `[ -f "$p" ] || exit 91; [ "${HASH}" = "${expected}" ] || exit 94; ` : `[ -e "$p" ] && exit 96; `;
+/**
+ * One part of a write: the parts go to a temporary file next to the target, and the last one rewrites the target in
+ * place (owner and mode stay) once the whole content is there as sent, an existing file only when its hash is `guard`.
+ */
+function writeScript(
+  path: string,
+  bytes: Buffer,
+  part: { readonly temporary: string; readonly first: boolean; readonly last: boolean; readonly guard?: string; readonly sha256: string },
+): string {
+  const drop = (code: number) => `{ rm -f -- "$t"; exit ${code}; }`;
+  const guard = (fail: (code: number) => string) =>
+    part.guard ? `[ -f "$p" ] || ${fail(91)}; [ "${hashOf("p")}" = "${part.guard}" ] || ${fail(94)}; ` : `[ -e "$p" ] && ${fail(96)}; `;
   return (
-    `${remotePath(path)}[ -d "$(dirname -- "$p")" ] || exit 93; ${guard}t="$p.yesimbot-$$"; ` +
-    `printf %s ${bytes.toString("base64")} | base64 -d > "$t" || { rm -f -- "$t"; exit 95; }; ` +
-    `cat -- "$t" > "$p" || { rm -f -- "$t"; exit 95; }; rm -f -- "$t"`
+    `${remotePath(path)}t="$p.yesimbot-${part.temporary}"; ` +
+    (part.first ? `[ -d "$(dirname -- "$p")" ] || exit 93; ${guard((code) => `exit ${code}`)}` : `[ -f "$t" ] || exit 95; `) +
+    `printf %s ${bytes.toString("base64")} | base64 -d ${part.first ? ">" : ">>"} "$t" || ${drop(95)}; ` +
+    (part.last
+      ? `${part.first ? "" : guard(drop)}[ "${hashOf("t")}" = "${part.sha256}" ] || ${drop(95)}; cat -- "$t" > "$p" || ${drop(95)}; rm -f -- "$t"`
+      : "")
   );
 }

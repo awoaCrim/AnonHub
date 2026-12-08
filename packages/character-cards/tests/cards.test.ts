@@ -98,11 +98,11 @@ it("refuses ids that are not plain names, symlinks, and a picture whose content 
   await expect(readRoleCard(root, "abc")).rejects.toThrow();
 });
 
-it("keeps PNG, JPEG and WebP pictures within 5 MB only", () => {
+it("keeps PNG, JPEG and WebP pictures within 20 MB only", () => {
   expect(roleCardPictureType(PNG)).toBe("image/png");
   expect(roleCardPictureType(JPEG)).toBe("image/jpeg");
   expect(roleCardPictureType(new TextEncoder().encode("GIF89a"))).toBeUndefined();
-  const large = new Uint8Array(5 * 1024 * 1024 + 1);
+  const large = new Uint8Array(20 * 1024 * 1024 + 1);
   large.set(PNG);
   expect(roleCardPictureType(large)).toBeUndefined();
 });

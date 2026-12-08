@@ -7,7 +7,7 @@ import { AppError, createDirectory, logger, resolveInside, systemClock, writeFil
 import { Conversation, type ConversationReadOptions } from "../conversations/index.js";
 import type { MessageRecord } from "../messages/index.js";
 import { ChannelResources, type Disposer, type ResourceReader, type Resources } from "../resources/index.js";
-import type { MediaLimits } from "../resources/input.js";
+import { DEFAULT_RESOURCE_READ_TIMEOUT_MS, type MediaLimits } from "../resources/input.js";
 import { type ChannelContext, type ChannelKey, deriveChannelKey } from "./context.js";
 import { CHANNEL_ERRORS } from "./errors.js";
 
@@ -36,7 +36,7 @@ export class Channel {
     public readonly context: ChannelContext,
     public readonly root: string,
     imageInput = false,
-    readTimeoutMs = 10_000,
+    readTimeoutMs = DEFAULT_RESOURCE_READ_TIMEOUT_MS,
     videoInput = false,
     mediaLimits?: MediaLimits,
   ) {
@@ -65,7 +65,7 @@ export class Channels implements Resources {
     this.channelsPath = resolve(options.basePath, "channels");
     this.imageInput = options.imageInput ?? false;
     this.videoInput = options.videoInput ?? false;
-    this.readTimeoutMs = options.readTimeoutMs ?? 10_000;
+    this.readTimeoutMs = options.readTimeoutMs ?? DEFAULT_RESOURCE_READ_TIMEOUT_MS;
     this.mediaLimits = options.mediaLimits;
     this.clock = options.clock ?? systemClock();
     this.started = this.scan();

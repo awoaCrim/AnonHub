@@ -7,6 +7,9 @@ const CODE = /^[^\s[\]<>]{1,48}$/;
 
 const KNOWN_NAMESPACE = /^(?:cube|heygirl|grandemoji|bigemoji)\d*_/;
 
+/** Native emojis offered to the model per prompt. */
+const PROMPT_EMOJIS = 64;
+
 const COMMON_CODES = [
   "抱拳",
   "滑稽",
@@ -102,7 +105,7 @@ export function normalizeEmojis(value: unknown): readonly NativeEmoji[] {
 export function emojiPrompt(entries: readonly NativeEmoji[]): string {
   if (!entries.length) return "";
   const preferred = COMMON_CODES.flatMap((code) => entries.filter((emoji) => emoji.token === `[cube_${code}]`));
-  const chosen = [...new Set([...preferred, ...entries])].slice(0, 32);
+  const chosen = [...new Set([...preferred, ...entries])].slice(0, PROMPT_EMOJIS);
   return `可选的小黑盒原生表情（自然需要时少量使用，不必每条都加；只复制这里的完整代码，不猜代码）：${chosen.map((emoji) => `${emoji.token}（${emoji.name}）`).join("、")}`;
 }
 

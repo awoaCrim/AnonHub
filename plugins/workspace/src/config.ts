@@ -1,14 +1,19 @@
 import { defineModuleConfig } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
+export const DEFAULT_BASH_TIMEOUT_SECONDS = 30;
+
+export const DEFAULT_DESKTOP_TIMEOUT_SECONDS = 180;
+
 // Connections are configured here; platform/context capability declarations decide tool eligibility.
 const computer = z
   .looseObject({
     deviceId: z.string().default("").meta({ title: "默认电脑", description: "已绑定设备 ID；留空使用内置沙箱。" }),
     desktopModel: z.string().optional().meta({ title: "视觉操作模型", optionsSource: "models.chat" }),
+    desktopTimeoutSeconds: z.number().min(1).default(DEFAULT_DESKTOP_TIMEOUT_SECONDS).meta({ title: "桌面操作任务时限", unit: "秒" }),
   })
   .optional()
-  .meta({ title: "自己的电脑", description: "选择已绑定的设备；命令和桌面操作拥有该设备登录用户的权限。" });
+  .meta({ title: "绑定电脑", description: "选择已绑定的设备；命令和桌面操作拥有该设备登录用户的权限。" });
 
 const moduleConfig = defineModuleConfig(
   "yesimbot-workspace",
@@ -16,14 +21,14 @@ const moduleConfig = defineModuleConfig(
     storage: z
       .looseObject({
         kind: z.enum(["conversation", "shared", "device"]).default("conversation"),
-        deviceId: z.string().optional().meta({ title: "文件保存在设备时，填写自己的设备 ID；只需开启文件能力" }),
-        spaceId: z.string().optional().meta({ title: "显式共享空间 ID；必须是 UUID" }),
-        path: z.string().optional().meta({ title: "共享空间的存储路径；不会自动导入旧文件", widget: "path" }),
+        deviceId: z.string().optional().meta({ title: "文件设备 ID" }),
+        spaceId: z.string().optional().meta({ title: "共享空间 ID" }),
+        path: z.string().optional().meta({ title: "共享空间存储路径", widget: "path" }),
       })
       .prefault({})
       .meta({ title: "文件空间", description: "会话空间相互隔离；共享空间须明确指定，不能自动读取私聊文件。" }),
     computer,
-    htmlRendererUrl: z.string().optional().meta({ title: "独立 HTML-to-PNG 渲染服务的 HTTP(S) 地址；配置后可将网页内容渲染为图片，不操作桌面" }),
+    htmlRendererUrl: z.string().optional().meta({ title: "HTML 渲染服务地址" }),
     bash: z
       .looseObject({
         mounts: z
@@ -37,15 +42,16 @@ const moduleConfig = defineModuleConfig(
             }),
           )
           .default([])
-          .meta({ title: "Sandbox 挂载声明", widget: "table" }),
-        enableNetwork: z.boolean().default(false).meta({ title: "启用网络访问（仅拒绝私有地址，不设 URL 白名单）" }),
+          .meta({ title: "沙箱挂载", widget: "table" }),
+        enableNetwork: z.boolean().default(false).meta({ title: "网络访问" }),
         // Python/JavaScript run in just-bash's wasm worker; the workspace loads just-bash's ESM bundle on purpose
         // (its CJS bundle has esbuild turn `import.meta` into {} and the worker path fails with "Invalid URL").
-        enablePython: z.boolean().default(false).meta({ title: "启用 Python 执行" }),
-        enableJavascript: z.boolean().default(false).meta({ title: "启用 JavaScript 执行" }),
+        enablePython: z.boolean().default(false).meta({ title: "Python 执行" }),
+        enableJavascript: z.boolean().default(false).meta({ title: "JavaScript 执行" }),
+        timeoutSeconds: z.number().min(1).default(DEFAULT_BASH_TIMEOUT_SECONDS).meta({ title: "单条命令时限", unit: "秒" }),
       })
       .prefault({})
-      .meta({ title: "Bash 沙箱配置" }),
+      .meta({ title: "Bash 沙箱" }),
   }),
 );
 

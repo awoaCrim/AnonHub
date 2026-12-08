@@ -1,7 +1,15 @@
 import { spawn } from "node:child_process";
 
+/** The largest image handed to a model: model routes refuse bigger single images (some at about 5 MB). */
+export const MODEL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+/** How long one shrinking of a picture for a model may take. */
+export const IMAGE_FIT_TIMEOUT_MS = 30_000;
+
 /** A still copy only has to let a model see the picture; nothing needs more than this on the longest side. */
 const MAX_SIDE = 2048;
+/** Longest sides tried, largest first, until the picture fits `MODEL_IMAGE_MAX_BYTES`. */
+const FIT_SIDES = [MAX_SIDE, 1536, 1024] as const;
 const DEMUXERS = { "image/png": "png_pipe", "image/jpeg": "jpeg_pipe", "image/webp": "webp_pipe", "image/gif": "gif" } as const;
 
 /** What a model route that takes only PNG and JPEG needs converted. */
@@ -32,7 +40,48 @@ export function firstFrameToPng(bytes: Uint8Array, mediaType: StillConvertible, 
 export function stillImageToPng(
   bytes: Uint8Array,
   mediaType: StillImageType,
-  { maxBytes, timeoutMs, signal, maxSide }: StillImageOptions & { readonly maxSide: number },
+  options: StillImageOptions & { readonly maxSide: number },
+): Promise<Uint8Array | undefined> {
+  return stillImage(bytes, mediaType, { ...options, format: "png" });
+}
+
+/**
+ * A picture larger than a model takes, shrunk until it fits `MODEL_IMAGE_MAX_BYTES`: a JPEG stays JPEG, anything else
+ * tries PNG (keeping transparency) before JPEG, at each of the longest sides in turn; an animated one shows its first
+ * frame. The bytes as given when they already fit; undefined when FFmpeg is missing or nothing fits in time.
+ */
+export async function fitImageForModel(
+  bytes: Uint8Array,
+  mediaType: string,
+  options: { readonly signal?: AbortSignal; readonly timeoutMs?: number } = {},
+): Promise<{ readonly bytes: Uint8Array; readonly mediaType: "image/png" | "image/jpeg" | StillImageType } | undefined> {
+  if (!(mediaType in DEMUXERS)) return undefined;
+  const type = mediaType as StillImageType;
+  if (bytes.byteLength <= MODEL_IMAGE_MAX_BYTES) return { bytes, mediaType: type };
+  const formats: readonly ("png" | "jpeg")[] = type === "image/jpeg" ? ["jpeg"] : ["png", "jpeg"];
+  const timeoutMs = options.timeoutMs ?? IMAGE_FIT_TIMEOUT_MS;
+  // One time budget for all the attempts together.
+  const expired = new AbortController();
+  const timer = setTimeout(() => expired.abort(), timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, expired.signal]) : expired.signal;
+  try {
+    for (const maxSide of FIT_SIDES) {
+      for (const format of formats) {
+        if (signal.aborted) return undefined;
+        const fitted = await stillImage(bytes, type, { maxBytes: MODEL_IMAGE_MAX_BYTES, timeoutMs, signal, maxSide, format });
+        if (fitted) return { bytes: fitted, mediaType: format === "png" ? "image/png" : "image/jpeg" };
+      }
+    }
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function stillImage(
+  bytes: Uint8Array,
+  mediaType: StillImageType,
+  { maxBytes, timeoutMs, signal, maxSide, format }: StillImageOptions & { readonly maxSide: number; readonly format: "png" | "jpeg" },
 ): Promise<Uint8Array | undefined> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve(undefined);
@@ -52,8 +101,7 @@ export function stillImageToPng(
         `scale='min(${maxSide},iw)':'min(${maxSide},ih)':force_original_aspect_ratio=decrease`,
         "-f",
         "image2pipe",
-        "-c:v",
-        "png",
+        ...(format === "png" ? ["-c:v", "png"] : ["-c:v", "mjpeg", "-q:v", "3", "-pix_fmt", "yuvj420p"]),
         "pipe:1",
       ],
       { stdio: ["pipe", "pipe", "ignore"] },

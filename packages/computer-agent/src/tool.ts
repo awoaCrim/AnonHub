@@ -12,7 +12,7 @@ import { z } from "zod/v4";
 import { runComputerUse } from "./loop.js";
 
 const INPUT_SCHEMA = z.strictObject({
-  task: z.string().min(1).max(2_000).describe("要在隔离桌面中完成的具体任务"),
+  task: z.string().min(1).max(16_000).describe("要在隔离桌面中完成的具体任务"),
 });
 
 type ComputerUseOutput = ComputerUseResult & {

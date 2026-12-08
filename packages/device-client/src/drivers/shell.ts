@@ -10,11 +10,15 @@ import { z } from "zod/v4";
 import { DEADLINE_REASON, type DeviceDriver } from "../driver.js";
 import { prepareConversationWorkspace } from "./files.js";
 
-/** At most this many background jobs run at once on a computer; finished ones are kept for reading. */
-export const SHELL_JOB_RUNNING_LIMIT = 4;
+/** Background jobs on this computer, set by its owner in `capabilities.shellJobs`; the defaults are these. */
+export interface ShellJobLimits {
+  /** At most this many run at once; finished ones are kept for reading. */
+  readonly running: number;
+  /** One is stopped after this many hours, so a forgotten `tail -f` does not run forever. */
+  readonly hours: number;
+}
 
-/** A background job is stopped after this long, so a forgotten `tail -f` does not run forever. */
-export const SHELL_JOB_MAX_LIFETIME_MS = 4 * 60 * 60_000;
+export const DEFAULT_SHELL_JOB_LIMITS: ShellJobLimits = { running: 4, hours: 4 };
 
 /** Each foreground stream keeps its first and its latest bytes; a long output loses its middle, never the process. */
 const STREAM_HEAD_BYTES = 128 * 1024;
@@ -106,6 +110,7 @@ export class LocalShellDriver implements DeviceDriver {
   constructor(
     private readonly workspaceRoot: string,
     private readonly conversationDirectory = false,
+    private readonly limits: ShellJobLimits = DEFAULT_SHELL_JOB_LIMITS,
     private readonly clock: Clock = systemClock(),
   ) {}
 
@@ -127,7 +132,7 @@ export class LocalShellDriver implements DeviceDriver {
     const running = this.spawn(session ? sessionCommand(input.command, session, true) : input.command, cwd, home);
     const outcome = await settle(running, Math.min(input.timeoutMs ?? 60_000, Math.max(1, invocation.expiresAt - this.clock.now())), signal);
     const background = outcome === "timeout" && input.continueAfterTimeout === true && !this.stopped;
-    if (background && this.runningJobs() < SHELL_JOB_RUNNING_LIMIT) {
+    if (background && this.runningJobs() < this.limits.running) {
       const job = this.adopt(running, invocation, input.command, cwd, running.combined.total);
       return { status: "succeeded", output: { running: true, jobId: job.id, ...streams(running), cwd, durationMs: running.durationMs() } };
     }
@@ -156,13 +161,13 @@ export class LocalShellDriver implements DeviceDriver {
     const parsed = startSchema.safeParse(invocation.input);
     if (!parsed.success) return { status: "rejected", code: "invalid_shell_input" };
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
-    if (this.runningJobs() >= SHELL_JOB_RUNNING_LIMIT) return { status: "rejected", code: "shell_jobs_busy" };
+    if (this.runningJobs() >= this.limits.running) return { status: "rejected", code: "shell_jobs_busy" };
     const home = await this.workingDirectory(undefined, invocation);
     const session = parsed.data.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
     const cwd = parsed.data.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
     // Checked again after the await: another start may have taken the last slot meanwhile.
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
-    if (this.runningJobs() >= SHELL_JOB_RUNNING_LIMIT) return { status: "rejected", code: "shell_jobs_busy" };
+    if (this.runningJobs() >= this.limits.running) return { status: "rejected", code: "shell_jobs_busy" };
     // A background command starts from the session, but what it changes does not carry over.
     const running = this.spawn(session ? sessionCommand(parsed.data.command, session, false) : parsed.data.command, cwd, home);
     const job = this.adopt(running, invocation, parsed.data.command, cwd, 0);
@@ -216,7 +221,7 @@ export class LocalShellDriver implements DeviceDriver {
 
   private adopt(running: ShellProcess, invocation: DeviceInvocation, command: string, cwd: string, cursor: number): ShellJob {
     const job: ShellJob = { id: newId(), scope: scopeOf(invocation), command, cwd, process: running, cursor };
-    job.lifetime = setTimeout(() => void running.stop("max_lifetime"), Math.max(1, SHELL_JOB_MAX_LIFETIME_MS - running.durationMs()));
+    job.lifetime = setTimeout(() => void running.stop("max_lifetime"), Math.max(1, this.limits.hours * 3_600_000 - running.durationMs()));
     job.lifetime.unref();
     void running.exit.then(() => {
       clearTimeout(job.lifetime);

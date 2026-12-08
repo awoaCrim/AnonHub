@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DeviceCredential, DeviceInvocation } from "@yesimbot/contracts";
-import { bindDeviceDirectory, DeviceProcessLease, OperationStore } from "@yesimbot/device-store";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { DeviceGateway } from "../../device-gateway/src/gateway.js";

@@ -9,7 +9,6 @@ import {
   platformLabel,
   platformOfAdapter,
   PLATFORMS,
-  pluginAppliesTo,
   replyChannelId,
   supportsHeartbeat,
 } from "../src/platforms.js";
@@ -30,12 +29,6 @@ describe("platform registry", () => {
     expect(isRetiredPlatform("constructor")).toBe(false);
     expect(platformLabel("xiaoheihe")).toBe("小黑盒（旧记录）");
     expect(platformLabel("discord")).toBe("discord");
-  });
-
-  it("scopes platform-only plugins to their platform", () => {
-    expect(pluginAppliesTo("yesimbot-onebot-utils", "onebot")).toBe(true);
-    expect(pluginAppliesTo("yesimbot-onebot-utils", "wechat-bridge")).toBe(false);
-    expect(pluginAppliesTo("yesimbot-search-service", "wechat-bridge")).toBe(true);
   });
 
   it("formats direct channel IDs per platform", () => {

@@ -67,7 +67,7 @@ describe("native MP4 validation and bounded input", () => {
   it("accepts real video, rejects ftyp-only/audio-only files and keeps canonical limits separate", () => {
     expect(VIDEO_MAX_BYTES).toBe(50 * 1024 * 1024);
     expect(VIDEO_SOURCE_MAX_BYTES).toBe(200 * 1024 * 1024);
-    expect(RESOURCE_MAX_BYTES).toBe(5 * 1024 * 1024);
+    expect(RESOURCE_MAX_BYTES).toBe(25 * 1024 * 1024);
     expect(detectVideoMediaType(VIDEO_BYTES)).toBe("video/mp4");
     const ftypLength = new DataView(VIDEO_BYTES.buffer, VIDEO_BYTES.byteOffset).getUint32(0);
     expect(detectVideoMediaType(VIDEO_BYTES.slice(0, ftypLength))).toBeUndefined();
@@ -156,15 +156,23 @@ describe("native MP4 validation and bounded input", () => {
   it("reserves count across nested/concurrent input and uses an independent image pool", async () => {
     const owner = await resources();
     const ctx = context(paddedVideo(VIDEO_MAX_BYTES));
+    // Four videos per message, nested ones counted with the rest; pictures have a pool of their own.
     const elements = await persistInbound(
       ctx as never,
-      [video(), h("message", {}, [video()]), h("img", { src: "data:image/png;base64," + Buffer.from(PNG_BYTES).toString("base64") })],
+      [
+        video(),
+        video(),
+        video(),
+        h("message", {}, [video(), video()]),
+        h("img", { src: "data:image/png;base64," + Buffer.from(PNG_BYTES).toString("base64") }),
+      ],
       owner,
     );
-    expect(asset(elements[0])).toBeTruthy();
-    expect(elements[1]).toMatchObject({ type: "platform", tag: "message", parts: [{ type: "video", failure: expect.any(String) }] });
-    expect(asset(elements[2])).toBeTruthy();
-    expect(ctx.http).toHaveBeenCalledOnce();
+    expect(elements.slice(0, 3).every((element) => asset(element))).toBe(true);
+    expect(elements[3]).toMatchObject({ type: "platform", tag: "message", parts: [{ type: "video" }, { type: "video", failure: expect.any(String) }] });
+    expect(asset((elements[3] as { parts: unknown[] }).parts[0])).toBeTruthy();
+    expect(asset(elements[4])).toBeTruthy();
+    expect(ctx.http).toHaveBeenCalledTimes(4);
   });
 
   it("disabled input strips sources without downloading; generic-file MP4 stays out of scope", async () => {

@@ -14,6 +14,8 @@ import {
 import { writeJsonAtomic } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
+import { DEFAULT_SHELL_JOB_LIMITS } from "./drivers/shell.js";
+
 export const clientConfigSchema = z
   .object({
     version: z.literal(1),
@@ -57,6 +59,14 @@ export const clientConfigSchema = z
           .optional(),
         shell: z.boolean().default(false),
         shellConversationDirectory: z.boolean().default(false),
+        /** Background commands: how many at once, and after how many hours one is stopped. */
+        shellJobs: z
+          .object({
+            running: z.number().int().min(1).default(DEFAULT_SHELL_JOB_LIMITS.running),
+            hours: z.number().positive().default(DEFAULT_SHELL_JOB_LIMITS.hours),
+          })
+          .strict()
+          .optional(),
         /** Explicit opt-in to a loopback RFB server; no arbitrary host/URL can be supplied remotely. */
         remoteDesktop: z
           .object({ port: z.number().int().min(1024).max(65535) })

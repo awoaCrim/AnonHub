@@ -65,7 +65,7 @@ import {
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
-import { MAX_RUNNING_TASKS, MAX_TASK_AFTER, MAX_TASK_CONTINUATIONS, SCHEDULE_TASK_MINUTES, TASK_MINUTES } from "./limits.js";
+import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource } from "./source.js";
@@ -77,11 +77,8 @@ import { transcriptActivity, WorkerActivity, workerRepeatGuard } from "./worker-
 /** Finished tasks listed by task_status without an id; older ones are only counted. */
 export const TASK_OVERVIEW_FINISHED = 10;
 
-/**
- * A handoff nobody handled for this long ends its task (SakuraFrp check-ins waited 2.5–4.6 days while the daily
- * schedule kept creating new tasks).
- */
-export const HANDOFF_EXPIRY_MS = 24 * 60 * 60 * 1000;
+/** How long a task's reported result may be. */
+const REPORT_RESULT_MAX = 30_000;
 
 const OVERVIEW_TEXT_POINTS = 100;
 /** Of a task's updates, how many are shown, and how much of each but the latest. */
@@ -226,6 +223,8 @@ export interface WorkerSetup {
 }
 
 export interface TaskHost {
+  /** The configured bounds (`tasks` in the config); the defaults without one. */
+  readonly limits?: TaskLimits;
   /** Core-owned ordered choices, never supplied by task tool arguments. Omit for legacy hosts. */
   modelChoices?(origin?: TaskOrigin): readonly string[];
   /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
@@ -265,7 +264,7 @@ export interface TaskHost {
 }
 
 /**
- * Runtime-owned jobs, up to `MAX_RUNNING_TASKS` at once. A computer's desktop serves one agent at a time
+ * Runtime-owned jobs, up to `limits.maxRunning` at once. A computer's desktop serves one agent at a time
  * (`Devices.invoke`'s holder); its shell and browser tabs are shared.
  */
 export class Tasks {
@@ -302,6 +301,13 @@ export class Tasks {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+  private get limits(): TaskLimits {
+    return this.host.limits ?? DEFAULT_TASK_LIMITS;
+  }
+  /** Minutes a task may be given: at least the floor, at most the setting. */
+  private get minutes() {
+    return { min: MIN_TASK_MINUTES, max: this.limits.maxMinutes };
   }
   private changed() {
     this.host.changed();
@@ -367,7 +373,7 @@ export class Tasks {
   }
   /** Gives a running task more time: `minutes` from now, or from its current limit when that is later. */
   async extend(id: string, minutes: number, channel?: string) {
-    if (!withinBudget(minutes, TASK_MINUTES)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
+    if (!withinBudget(minutes, this.minutes)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
     await this.owned(id, channel);
     const record = await this.store.update(id, (row) => {
       if (row.status !== "running") throw taskError(TASK_ERRORS.task_not_running);
@@ -386,7 +392,7 @@ export class Tasks {
     let expired = 0;
     for (const record of await this.store.list()) {
       const handoff = record.handoff;
-      if (record.status !== "waiting" || handoff?.state !== "pending" || now - handoff.requestedAt < HANDOFF_EXPIRY_MS) continue;
+      if (record.status !== "waiting" || handoff?.state !== "pending" || now - handoff.requestedAt < this.limits.handoffHours * 3_600_000) continue;
       if (await this.host.handoffInProgress?.(record)) continue;
       await this.store.update(record.id, (row) => {
         if (row.status !== "waiting" || row.handoff?.state !== "pending" || row.handoff.id !== handoff.id) return;
@@ -424,13 +430,13 @@ export class Tasks {
     const existing = await this.store.findByKey(origin.channel, key);
     if (existing) return existing;
     const timeLimitMinutes = options.timeLimitMinutes;
-    if (!withinBudget(timeLimitMinutes, TASK_MINUTES)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
+    if (!withinBudget(timeLimitMinutes, this.minutes)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
     const after = [...new Set(options.after ?? [])];
     if (after.length > MAX_TASK_AFTER) throw taskError(TASK_ERRORS.task_after_invalid);
     for (const other of after) if ((await this.store.get(other))?.channel !== origin.channel) throw taskError(TASK_ERRORS.task_after_invalid);
     const parent = options.continues ? await this.store.get(options.continues) : undefined;
     const continues = parent && parent.channel === origin.channel ? { taskId: parent.id, depth: (parent.continues?.depth ?? 0) + 1 } : undefined;
-    if (continues && continues.depth > MAX_TASK_CONTINUATIONS) throw taskError(TASK_ERRORS.task_continuation_limit);
+    if (continues && continues.depth > this.limits.maxContinuations) throw taskError(TASK_ERRORS.task_continuation_limit);
     const choices = this.host.modelChoices?.(origin);
     if (!choices && options.model !== undefined) throw taskError(TASK_ERRORS.task_model_not_allowed);
     const modelRef = choices
@@ -633,7 +639,7 @@ export class Tasks {
         ...(target.history ? [target.history] : []),
         ...(previous?.kind === "schedule" && previous.channel === origin.channel ? [previousRunContext(previous)] : []),
       ],
-      { timeLimitMinutes: SCHEDULE_TASK_MINUTES, agent, group },
+      { timeLimitMinutes: this.limits.scheduleMinutes, agent, group },
     );
     return this.settled(record.id, request.onStart);
   }
@@ -675,7 +681,7 @@ export class Tasks {
     return this.pumping;
   }
   private async startReady() {
-    for (let index = 0; index < this.pending.length && this.running.size < MAX_RUNNING_TASKS && !this.stopped;) {
+    for (let index = 0; index < this.pending.length && this.running.size < this.limits.maxRunning && !this.stopped;) {
       const next = this.pending[index]!;
       if (!(await this.ready(next.id))) {
         index++;
@@ -1045,6 +1051,8 @@ export class Tasks {
   }
   plugin(origin: TaskOrigin): AgentPlugin {
     const idSchema = z.string().min(36).max(36);
+    const limits = this.limits;
+    const minutes = this.minutes;
     /** The model input of this conversation's latest request: what a task created in that turn inherits. */
     let latest: { turnId: string; messages: readonly ModelMessage[] } | undefined;
     const own = (id: string) => this.owned(id, origin.channel);
@@ -1059,7 +1067,7 @@ export class Tasks {
           "把工作交给另一个 bot（subagent）在后台做，立即返回任务编号，你继续回应对话。这些 bot 是这个实例共用的，由 task_agent 配置，分子 bot 和普通 bot；同一类事交给同一个 bot，它空闲时会在本会话里自己之前的会话上接着做，带着之前的经过和积累的经验；它正忙就另开一个会话。拿不准已有哪些 bot 时先看 task_status，没有合适的先用 task_agent 配置一个。它们不直接对用户说话，结果回到你这里，由你核实后转述。" +
           "subagent 会看到委派时这段对话的上下文，instruction 写清要做什么、期望的结果和不明显的约束即可。不要把 HTML、长文本或数据整段抄写进 instruction，过长的说明到 subagent 那里可能被截断：要渲染的 HTML 自己直接渲染；其他长材料先写进工作目录，instruction 里只给路径。不重复创建正在运行的同一任务。" +
           "后台不会按只读拦截工具：只该查看、核实，或有不能碰的东西时，在 instruction 里写明。" +
-          `任务默认同时进行，最多 ${MAX_RUNNING_TASKS} 个同时运行，多出的排队；互不依赖的几件事分成几个任务一起委派。同一台电脑的桌面同一时间只给一个任务用，命令行和浏览器可以同时用。`,
+          `任务默认同时进行，最多 ${limits.maxRunning} 个同时运行，多出的排队；互不依赖的几件事分成几个任务一起委派。同一台电脑的桌面同一时间只给一个任务用，命令行和浏览器可以同时用。`,
         inputSchema: z.strictObject({
           agent: z.string().min(1).max(40).describe("交给哪个 bot：写它的名字"),
           kind: z
@@ -1070,9 +1078,9 @@ export class Tasks {
           instruction: z.string().min(1).max(16000),
           timeLimitMinutes: z
             .int()
-            .min(TASK_MINUTES.min)
-            .max(TASK_MINUTES.max)
-            .describe(`预计要多少分钟，${TASK_MINUTES.min} 到 ${TASK_MINUTES.max}。超过时任务不会被停下，只是提醒你看一下它的进展。`),
+            .min(minutes.min)
+            .max(minutes.max)
+            .describe(`预计要多少分钟，${minutes.min} 到 ${minutes.max}。超过时任务不会被停下，只是提醒你看一下它的进展。`),
           after: z
             .array(idSchema)
             .min(1)
@@ -1114,7 +1122,7 @@ export class Tasks {
             session.handoff?.state !== "pending" &&
             session.pauseReason !== "context_budget"
           ) {
-            if (!withinBudget(input.timeLimitMinutes, TASK_MINUTES)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
+            if (!withinBudget(input.timeLimitMinutes, minutes)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
             const modelRef = input.model ?? (await this.resumeModel(session));
             await this.host.validateModel?.({ channel: session.channel, modelRef }, origin);
             return this.resume(session, input.instruction, {
@@ -1224,13 +1232,8 @@ export class Tasks {
         inputSchema: z.strictObject({
           id: idSchema,
           action: z.enum(["cancel", "extend", "update", "resolve_handoff"]),
-          minutes: z
-            .int()
-            .min(TASK_MINUTES.min)
-            .max(TASK_MINUTES.max)
-            .optional()
-            .describe(`extend 必填：再给的分钟数，${TASK_MINUTES.min} 到 ${TASK_MINUTES.max}`),
-          instruction: z.string().min(1).max(8000).optional().describe("update 必填：补充、纠正或后续要求"),
+          minutes: z.int().min(minutes.min).max(minutes.max).optional().describe(`extend 必填：再给的分钟数，${minutes.min} 到 ${minutes.max}`),
+          instruction: z.string().min(1).max(32000).optional().describe("update 必填：补充、纠正或后续要求"),
           handoffId: idSchema.optional().describe("resolve_handoff 必填：当前 pending 的 handoff.id"),
           note: z.string().max(8000).optional().describe("resolve_handoff：用户处理情况的说明"),
         }),
@@ -1320,7 +1323,7 @@ export class Tasks {
   /** The tasks this one carries on, oldest first: the first delegation of the chain through the task it continues. */
   private async chain(record: TaskRecord): Promise<TaskRecord[]> {
     const chain: TaskRecord[] = [];
-    for (let id = record.continues?.taskId; id && chain.length <= MAX_TASK_CONTINUATIONS;) {
+    for (let id = record.continues?.taskId; id && chain.length <= this.limits.maxContinuations;) {
       const task = await this.store.get(id);
       if (!task || task.channel !== record.channel || chain.some((earlier) => earlier.id === task.id)) break;
       chain.unshift(task);
@@ -1404,7 +1407,7 @@ export class Tasks {
             type: "object",
             properties: {
               status: { type: "string", enum: ["succeeded", "failed", "waiting"] },
-              result: { type: "string", minLength: 1, maxLength: 12000 },
+              result: { type: "string", minLength: 1, maxLength: REPORT_RESULT_MAX },
               handoff: { type: "string", minLength: 1, maxLength: 2000 },
               artifacts: { type: "array", items: { type: "string", maxLength: 2048 }, maxItems: 30 },
               ...(chooses ? { notify: { type: "boolean" } } : {}),
@@ -1433,8 +1436,11 @@ export class Tasks {
             return reject("task_report_notify_invalid", "notify 必须是 true 或 false，表示这份结果说不说出来；请修正后重新调用 task_report。");
           if (!["succeeded", "failed", "waiting"].includes(input.status))
             return reject("task_report_status_invalid", "status 必须是 succeeded、failed 或 waiting；请修正后重新调用 task_report。");
-          if (typeof input.result !== "string" || !input.result.trim() || input.result.length > 12000)
-            return reject("task_report_result_invalid", "result 必须是 1 至 12000 字符的真实结果文本，不能只填空白；请修正后重新调用 task_report。");
+          if (typeof input.result !== "string" || !input.result.trim() || input.result.length > REPORT_RESULT_MAX)
+            return reject(
+              "task_report_result_invalid",
+              `result 必须是 1 至 ${REPORT_RESULT_MAX} 字符的真实结果文本，不能只填空白；请修正后重新调用 task_report。`,
+            );
           if (input.handoff !== undefined && (typeof input.handoff !== "string" || !input.handoff.trim() || input.handoff.length > 2000))
             return reject("task_report_handoff_invalid", "handoff 必须是 1 至 2000 字符的实际人工操作说明；不需要人工操作时请移除此字段。");
           if (

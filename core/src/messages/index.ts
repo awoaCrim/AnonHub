@@ -237,10 +237,6 @@ export async function formatCurrentInputWithImages(
   return { role: "user", content: await materializeImageMarkers({ ...marked, text: wrapCurrentInput(marked.text, input) }, resolveImage) };
 }
 
-export function isWhisper(input: AgentMessage): boolean {
-  return isMessage(input) && input.data.whisper === true;
-}
-
 /**
  * Parses model-authored message content into deliverable segments: `<text>` blocks are kept
  * verbatim, `<inner_thought>` regions are stripped, and `<message/>` splits the result into one

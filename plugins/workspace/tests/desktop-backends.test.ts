@@ -11,7 +11,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ComputerActivity } from "../../../core/src/computer-activity.js";
 import type { DeviceDriver } from "../../../packages/device-client/src/driver.js";
 import { DeviceExecutor } from "../../../packages/device-client/src/executor.js";
-import { computerGuidance, createWorkspaceComputerTools } from "../src/computer.js";
+import { createWorkspaceComputerTools } from "../src/computer.js";
 
 vi.mock("@yesimbot/computer-agent", () => ({
   createComputerUseTool: (options: { driverFactory: (execution: AgentToolExecuteContext) => { execute(actions: unknown[]): Promise<unknown> } }) => ({

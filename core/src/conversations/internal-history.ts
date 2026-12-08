@@ -8,7 +8,6 @@ import { compactSourceTimestamp, type CompressionRecord } from "./compact.js";
 import { excludeCurrentReplyJournal, isReplyDeliveryProof, resolveReplyHistory } from "./reply-receipt.js";
 
 /** Keep native send calls/results; delivery journals remain durable recovery data only. */
-export const INTERNAL_HISTORY_PROJECTION_PLUGIN: AgentPlugin = createInternalHistoryProjectionPlugin("default");
 const HISTORICAL_OUTPUT_TOOL_NAME = "send_message";
 const HISTORICAL_EPHEMERAL_TOOL_NAMES = new Set(["edit_image", "generate_image"]);
 /** Upper bound for an event's history note; it labels past activity, it does not carry content. */

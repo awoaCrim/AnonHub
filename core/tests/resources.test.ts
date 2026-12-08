@@ -15,10 +15,13 @@ import { parseMarkup } from "../src/messages/markup.js";
 import { partView } from "../src/messages/parts.js";
 import { ChannelArtifactStore } from "../src/resources/artifact.js";
 import { ChannelAssetStore } from "../src/resources/asset.js";
-import { ChannelResources, prepareOutputSegments as prepareParts, RESOURCE_MAX_BYTES, type ResourceReader } from "../src/resources/index.js";
+import { ChannelResources, prepareOutputSegmentsWithProjection, RESOURCE_MAX_BYTES, type ResourceReader } from "../src/resources/index.js";
 import type { MediaLimits } from "../src/resources/input.js";
 import { persistInbound } from "./helpers/downloads.js";
 import { h, PNG_BYTES } from "./helpers/index.js";
+
+/** What one received picture may be. */
+const INBOUND_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
 
 const roots: string[] = [];
 
@@ -46,7 +49,7 @@ afterEach(async () => {
 
 describe("shared resource image validation", () => {
   it("exports the sendable byte limit and detects supported image formats from magic bytes", () => {
-    expect(RESOURCE_MAX_BYTES).toBe(5 * 1024 * 1024);
+    expect(RESOURCE_MAX_BYTES).toBe(25 * 1024 * 1024);
     expect(detectImageType(PNG_BYTES)).toBe("image/png");
     expect(detectImageType(new Uint8Array([0xff, 0xd8, 0xff]))).toBe("image/jpeg");
     expect(detectImageType(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]))).toBe("image/gif");
@@ -169,7 +172,7 @@ describe("session-live input resources", () => {
   });
 
   it.each([
-    [200, { "content-length": String(RESOURCE_MAX_BYTES + 1) }, "too_large"],
+    [200, { "content-length": String(INBOUND_IMAGE_MAX_BYTES + 1) }, "too_large"],
     [200, { "content-type": "text/html" }, "not_image"],
     [403, {}, "download_failed"],
   ] as const)("cancels rejected GET bodies for status %s and headers %j", async (status, headers, code) => {
@@ -192,7 +195,7 @@ describe("session-live input resources", () => {
       headers: new Headers(),
       data: new ReadableStream({
         start(c) {
-          c.enqueue(new Uint8Array(RESOURCE_MAX_BYTES + 1));
+          c.enqueue(new Uint8Array(INBOUND_IMAGE_MAX_BYTES + 1));
         },
         cancel,
       }),
@@ -464,7 +467,7 @@ describe("read tool resource errors", () => {
     });
 
     const oversizedResources = await createResources();
-    oversizedResources.use(reader("large", "large", async () => ({ bytes: new Uint8Array(5 * 1024 * 1024 + 1) })));
+    oversizedResources.use(reader("large", "large", async () => ({ bytes: new Uint8Array(RESOURCE_MAX_BYTES + 1) })));
     const oversizedTool = createReadTool(oversizedResources, false);
     await expect(oversizedTool.execute({ uri: "large:///file" }, { toolCallId: "c", abortSignal: undefined } as never)).resolves.toMatchObject({
       error: "resource_too_large",
@@ -484,10 +487,10 @@ describe("read tool resource errors", () => {
 
   it("marks long text reads with a bounded truncation marker", async () => {
     const resources = await createResources();
-    resources.use(reader("text", "text", async () => ({ bytes: new TextEncoder().encode("x".repeat(30_001)) })));
+    resources.use(reader("text", "text", async () => ({ bytes: new TextEncoder().encode("x".repeat(60_001)) })));
     const tool = createReadTool(resources, false);
     const result = await tool.execute({ uri: "text:///file" }, { toolCallId: "c", abortSignal: undefined } as never);
-    expect(result.text).toHaveLength(30_000);
+    expect(result.text).toHaveLength(60_000);
     expect(result.text).toContain("内容已截断");
   });
 
@@ -515,11 +518,11 @@ describe("prepareOutputSegments", () => {
   // Model markup and element-shaped fixtures in, the element view of each prepared part out.
   const prepareOutputSegments = async (segments: readonly (readonly unknown[])[], resources: ChannelResources) =>
     (
-      await prepareParts(
+      await prepareOutputSegmentsWithProjection(
         segments.map((segment) => partsFromElements(segment, { sources: true })),
         resources,
       )
-    ).map((segment) => segment.map(partView));
+    ).map((segment) => segment.parts.map(partView));
 
   it.each(["img", "file", "nested", "entities"])("blocks sticker artifact delivery through %s while retaining read access", async (shape) => {
     const resources = await createResources();

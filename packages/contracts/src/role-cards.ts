@@ -17,8 +17,6 @@ export const ROLE_SETTINGS = [
   { key: "rules", label: "规矩" },
 ] as const;
 
-export type RoleSettingKey = (typeof ROLE_SETTINGS)[number]["key"];
-
 export const ROLE_CARD_PICTURES = [
   { key: "reference", label: "参考图" },
   { key: "turnaround", label: "三视图" },
@@ -31,7 +29,7 @@ export const ROLE_CARD_PICTURE_TYPES = ["image/png", "image/jpeg", "image/webp"]
 
 export type RoleCardPictureType = (typeof ROLE_CARD_PICTURE_TYPES)[number];
 
-export const ROLE_CARD_PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+export const ROLE_CARD_PICTURE_MAX_BYTES = 20 * 1024 * 1024;
 
 export const ROLE_CARD_NAME_MAX = 200;
 

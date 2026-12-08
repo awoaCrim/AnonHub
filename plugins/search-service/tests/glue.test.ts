@@ -1,7 +1,7 @@
 import { systemClock } from "@yesimbot/foundation";
 import { describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 import { extension } from "../src/extension.js";
 
 describe("search-service extension", () => {

@@ -20,7 +20,7 @@ export const HEARTBEAT_TARGETS = [
 export const SCHEDULE_ERRORS = defineErrors({
   invalid_schedule: {
     model:
-      "定时任务的内容不符合要求：标题最长 120 字，提示词最长 2000 字，做法记录最长 2000 字；at 须是未来的 RFC 3339 时刻，cron 须是五段式且相邻两次执行至少间隔 15 分钟；二者只能给一个。请修正后重试。",
+      "定时任务的内容不符合要求：标题最长 120 字，提示词最长 16000 字，做法记录最长 16000 字；at 须是未来的 RFC 3339 时刻，cron 须是五段式且相邻两次执行的间隔不短于 cron 参数说明里的最短间隔；二者只能给一个。请修正后重试。",
     user: "定时任务的内容不符合要求。",
     status: 400,
   },
@@ -36,7 +36,7 @@ export const SCHEDULE_ERRORS = defineErrors({
     status: 400,
   },
   heartbeat_requires_recurring: { model: "心跳必须使用周期规则 cron，不能使用一次性规则 at。", user: "心跳必须是周期任务。", status: 400 },
-  schedule_limit_reached: { model: "当前会话已有 20 个启用的定时任务，请先取消或暂停一些再创建。", user: "当前会话的定时任务已达上限。", status: 409 },
+  schedule_limit_reached: { model: "当前会话启用的定时任务已达上限，请先取消或暂停一些再创建。", user: "当前会话的定时任务已达上限。", status: 409 },
   schedule_not_found: { model: "当前会话没有这个定时任务。", user: "找不到这个定时任务。", status: 404 },
   invalid_schedule_state: { model: "定时任务当前的状态不允许这个操作。", user: "定时任务当前的状态不允许这个操作。", status: 409 },
   schedule_changed: { model: "定时任务已被修改，请重新读取后再改。", user: "定时任务已被修改，请刷新后再试。", status: 409 },

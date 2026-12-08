@@ -4,11 +4,28 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
 import { createAgent } from "../src/agent.js";
+import { createAgentChannel } from "../src/channel.js";
 import { ToolConflictError } from "../src/errors.js";
 import type { AgentInternalEvent } from "../src/event.js";
 import type { AgentMessage } from "../src/message.js";
 import { createUserMessage } from "../src/message.js";
-import { mergeTools, runAfterToolHooks, runBeforeToolHooks, toAiToolSet } from "../src/tools.js";
+import { createPluginHost, type AgentPlugin, type PluginHostHelpers } from "../src/plugin.js";
+import { createStateManager } from "../src/state.js";
+import { createMemoryStorage } from "../src/storage.js";
+import { mergeTools, toAiToolSet } from "../src/tools.js";
+
+/** The tool hooks as the agent runs them, through its started plugin host. */
+async function toolHooks(plugins: AgentPlugin[]) {
+  const storage = createMemoryStorage();
+  const runtime = { id: "runtime_1", channel: createAgentChannel(), state: createStateManager({ storage }), storage };
+  const host = createPluginHost({ plugins, runtime });
+  await host.init();
+  return host.helpers;
+}
+const hooks = async (plugins: AgentPlugin[], call: Parameters<PluginHostHelpers["beforeToolCall"]>[1], context: never) =>
+  (await toolHooks(plugins)).beforeToolCall({ type: "allow" }, call, context);
+const afterHooks = async (plugins: AgentPlugin[], result: Parameters<PluginHostHelpers["afterToolCall"]>[0], context: never) =>
+  (await toolHooks(plugins)).afterToolCall(result, context);
 
 function createToolModel() {
   const finishReason = "stop" as unknown as LanguageModelV3FinishReason;
@@ -622,7 +639,7 @@ describe("tools", () => {
 
   it("short-circuits before hooks on block", async () => {
     const calls: string[] = [];
-    const decision = await runBeforeToolHooks(
+    const decision = await hooks(
       [
         {
           name: "a",
@@ -649,7 +666,7 @@ describe("tools", () => {
   });
 
   it("preserves replacement decisions across later allow hooks", async () => {
-    const decision = await runBeforeToolHooks(
+    const decision = await hooks(
       [
         { name: "replace", beforeToolCall: () => ({ type: "replace", args: { query: "replaced" } }) },
         { name: "allow", beforeToolCall: () => ({ type: "allow" }) },
@@ -691,7 +708,7 @@ describe("tools", () => {
   });
 
   it("pipes after hooks over the current result", async () => {
-    const result = await runAfterToolHooks(
+    const result = await afterHooks(
       [
         {
           name: "a",
@@ -783,36 +800,3 @@ describe("tools", () => {
     expect(pluginErrors).toContain("broken-observer:observer boom");
   });
 });
-
-function createObservedToolModel() {
-  const observedToolNames: string[][] = [];
-
-  return {
-    specificationVersion: "v3",
-    provider: "mock-provider",
-    modelId: "mock-model",
-    supportedUrls: {},
-    async doGenerate() {
-      throw new Error("not implemented");
-    },
-    async doStream(options: LanguageModelV3CallOptions) {
-      const tools = options.tools ?? {};
-      observedToolNames.push(Array.isArray(tools) ? tools.map((tool) => String((tool as { name: unknown }).name)) : Object.keys(tools));
-
-      return {
-        stream: new ReadableStream<LanguageModelV3StreamPart>({
-          start(controller) {
-            controller.enqueue({ type: "stream-start", warnings: [] });
-            controller.enqueue({
-              type: "finish",
-              finishReason: "stop" as unknown as LanguageModelV3FinishReason,
-              usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 0, text: 0, reasoning: 0 } },
-            });
-            controller.close();
-          },
-        }),
-      };
-    },
-    observedToolNames,
-  } as unknown as LanguageModelV3 & { observedToolNames: string[][] };
-}

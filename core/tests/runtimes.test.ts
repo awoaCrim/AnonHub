@@ -630,7 +630,7 @@ describe("ChannelRuntime scheduling", () => {
     }
   });
 
-  it("does not expose describe_image when native read gives the primary model original pixels", async () => {
+  it("offers read when native read gives the primary model original pixels", async () => {
     const root = await mkdtemp(join(tmpdir(), "yesimbot-runtime-native-image-"));
     const channel = new Channel({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, root);
     await channel.conversation.init();
@@ -648,7 +648,6 @@ describe("ChannelRuntime scheduling", () => {
     try {
       const tools = vi.mocked(createAgent).mock.calls.at(-1)?.[0].tools ?? [];
       expect(tools.map((tool) => tool.name)).toContain("read");
-      expect(tools.map((tool) => tool.name)).not.toContain("describe_image");
     } finally {
       await value.stop();
       await rm(root, { recursive: true, force: true });
@@ -2142,7 +2141,6 @@ describe("Runtimes identity", () => {
 
       expect(model.resolveChatModel).toHaveBeenNthCalledWith(1, "test:model", scope);
       expect(model.resolveChatModel).toHaveBeenNthCalledWith(3, "vision:model", scope);
-      expect(tools.map((tool) => tool.name)).not.toContain("describe_image");
       expect(read?.description).toContain("当前无法查看图片内容");
       expect(read?.description).not.toContain("自动调用视觉模型");
       expect(read?.description).not.toContain("图片字节将随结果返回");
@@ -2160,40 +2158,6 @@ describe("Runtimes identity", () => {
       });
       const failedProjection = await modelInput?.toModelMessages?.(missing, { history: [], current: [missing], live: [missing] } as never);
       expect(String((Array.isArray(failedProjection) ? failedProjection[0] : failedProjection)?.content)).toContain("[图片：资源不存在]");
-
-      await runtime.stop();
-      await runtimes.stop();
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-  it("does not register describe_image when the configured visionModel lacks image input", async () => {
-    const root = await mkdtemp(join(tmpdir(), "yesimbot-runtimes-"));
-    try {
-      vi.mocked(createAgent).mockClear();
-      const ctx = new TestEvents();
-      const channels = new Channels({ basePath: root });
-      const model = {
-        contextLimit: () => undefined,
-        outputLimit: () => undefined,
-        resolveChatModel: vi.fn((fullId: string) => ({
-          fullId,
-          providerId: fullId.split(":", 1)[0],
-          modelId: fullId.split(":", 2)[1],
-          model: {} as never,
-          entry: { modalities: { input: ["text"] } },
-        })),
-        resolveAuxiliaryModel: vi.fn(() => {
-          throw new Error("auxiliary unavailable");
-        }),
-      };
-      const runtimes = new Runtimes(ctx, channels, model as never, { ...config, basePath: root, visionModel: "vision:model", imageInput: false }, new Agents());
-      const scope = { type: "guild", platform: "test", channelId: "room", guildId: "room" } as const;
-      const runtime = await runtimes.get(await channels.resolve(scope), { platform: "test", selfId: "bot" } as never);
-      const agentConfig = vi.mocked(createAgent).mock.calls.at(-1)?.[0];
-      const tools = (agentConfig?.tools ?? []) as Array<{ name?: string }>;
-
-      expect(tools.map((tool) => tool.name)).not.toContain("describe_image");
 
       await runtime.stop();
       await runtimes.stop();

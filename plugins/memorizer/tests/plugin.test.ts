@@ -7,7 +7,7 @@ import { partsFromElements } from "koishi-plugin-yesimbot";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 
 vi.mock("../src/searcher.js", () => ({ runSearch: vi.fn() }));
 

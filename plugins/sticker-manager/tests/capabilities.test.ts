@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAssistantMessage, createToolMessage, type AgentMessage } from "@yesimbot/agent-runtime";
+import { RESOURCE_MAX_BYTES } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StickerFileStore } from "../src/files.js";
@@ -228,7 +229,7 @@ describe("scoped opt-in management and classified collection", () => {
     expect(await f.execute("sticker_steal", { ...input, tags: ["hidden"] })).toMatchObject({ error: { code: "input_invalid" } });
     f.assets.get.mockResolvedValueOnce(new Uint8Array([...pngBytes, 0]));
     expect(await f.execute("sticker_steal", input)).toMatchObject({ error: { code: "sticker_asset_mismatch" } });
-    f.assets.get.mockResolvedValueOnce(new Uint8Array(5 * 1024 * 1024 + 1));
+    f.assets.get.mockResolvedValueOnce(new Uint8Array(RESOURCE_MAX_BYTES + 1));
     expect(await f.execute("sticker_steal", input)).toMatchObject({ error: { code: "sticker_too_large" } });
     f.assets.get.mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     expect(await f.execute("sticker_steal", input)).toMatchObject({ error: { code: "sticker_image_unsupported" } });

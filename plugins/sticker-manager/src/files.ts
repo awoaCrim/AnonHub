@@ -5,8 +5,6 @@ import { AppError, detectImageType, writeFileAtomic } from "@yesimbot/foundation
 
 import { STICKER_ERRORS } from "./errors.js";
 
-const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg"]);
-
 export class StickerFileStore {
   public constructor(private readonly root: string) {}
 
@@ -91,12 +89,6 @@ export function detectImageMediaType(bytes: Uint8Array): string | undefined {
     return "image/svg+xml";
   }
   return undefined;
-}
-
-export function isSupportedImageFile(filename: string): boolean {
-  const dot = filename.lastIndexOf(".");
-  if (dot <= 0 || dot === filename.length - 1) return false;
-  return IMAGE_EXTENSIONS.has(filename.slice(dot + 1).toLowerCase());
 }
 
 function startsWithAscii(bytes: Uint8Array, prefix: string): boolean {

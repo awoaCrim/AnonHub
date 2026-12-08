@@ -12,6 +12,7 @@ import {
   MAX_DEVICE_FRAME_BYTES,
   MAX_DEVICE_INPUT_BYTES,
   MAX_DEVICE_FILE_INPUT_BYTES,
+  DESKTOP_SESSION_MS,
   deviceInputLimit,
   isScreenViewRead,
   isDesktopStream,
@@ -409,7 +410,7 @@ export class DeviceGateway {
         ws.close(1000);
         send(connection.socket, { type: "desktop-close", connectionId: connection.id, streamId });
       };
-      const lifetime = setTimeout(close, 10 * 60_000);
+      const lifetime = setTimeout(close, DESKTOP_SESSION_MS);
       lifetime.unref();
       let checking = false;
       const authorization = setInterval(() => {

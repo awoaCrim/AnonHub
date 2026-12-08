@@ -14,7 +14,6 @@ const BUILTIN: Record<string, ToolExecutionKind> = {
   task_status: "communication",
   task_control: "communication",
   read: "read",
-  describe_image: "read",
   ctx_search: "read",
   ctx_expand: "read",
   ctx_reduce: "read",

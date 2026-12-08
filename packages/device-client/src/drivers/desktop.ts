@@ -25,7 +25,7 @@ const actionSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   z.object({ type: z.literal("keypress"), keys: keys.min(1) }).strict(),
-  z.object({ type: z.literal("type"), text: z.string().min(1).max(4000) }).strict(),
+  z.object({ type: z.literal("type"), text: z.string().min(1).max(16_000) }).strict(),
   z.object({ type: z.literal("screenshot") }).strict(),
   z.object({ type: z.literal("wait") }).strict(),
 ]);

@@ -12,7 +12,7 @@ export const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_RESULT_LIMIT = 5;
 
 /** Upper bound for a search call's `limit`; image candidates are additionally capped by `MAX_IMAGE_CANDIDATES`. */
-const MAX_RESULT_LIMIT = 10;
+const MAX_RESULT_LIMIT = 20;
 
 const MAX_IMAGE_TEXT_LENGTH = 300;
 

@@ -20,7 +20,7 @@ const mcpServer = z.intersection(
   z.looseObject({
     enable: z.boolean().default(true).meta({ title: "启用" }),
     /** Defaults to true; false bypasses confirmation for this server's tools. */
-    requireConfirmation: z.boolean().default(true).meta({ title: "调用前先问我\n有外部影响或风险未知的工具，先问你再执行；关掉则直接执行" }),
+    requireConfirmation: z.boolean().default(true).meta({ title: "调用前确认\n有外部影响或风险未知的工具，先问你再执行；关掉则直接执行" }),
     type: z
       .union([
         z.literal("stdio").meta({ title: "本地命令" }),

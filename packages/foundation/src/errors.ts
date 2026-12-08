@@ -6,7 +6,7 @@ const DIAGNOSTIC_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const catalog = new Map<string, ErrorEntry>();
 
 // Registered after the catalog exists; an exported constant here would have to come first and see it uninitialized.
-const FOUNDATION_ERRORS = defineErrors({
+defineErrors({
   internal_error: { model: "内部错误，操作没有完成。", user: "内部错误，操作没有完成。", status: 500 },
   request_aborted: { model: "操作已取消。", user: "操作已取消。", status: 499 },
   input_invalid: { model: "参数不符合要求，请修正后重试。", user: "填写的内容不符合要求。", status: 400 },
@@ -29,9 +29,6 @@ const FOUNDATION_ERRORS = defineErrors({
   network_response_too_large: { model: "响应超过大小上限。", user: "响应超过大小上限。", status: 502 },
   network_failed: { model: "网络请求失败。", user: "网络请求失败。", status: 502, retryable: true },
 });
-
-/** The codes the foundation itself throws. */
-export type FoundationErrorCode = keyof typeof FOUNDATION_ERRORS;
 
 /** `none`: nothing happened outside; `unknown`: it may have; `done`: it did. */
 export type ErrorEffect = "none" | "unknown" | "done";

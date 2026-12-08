@@ -2,13 +2,17 @@ import { EphemeralImageProjectionStore, EphemeralVideoProjectionStore, type Agen
 
 import type { InputImageResolution } from "../messages/index.js";
 import type { ImageFailureCode } from "../resources/image-failure.js";
+import { fitImageForModel } from "../resources/image-transcode.js";
 import { resourceErrorCode, type ChannelResources } from "../resources/index.js";
+
+/** Native video payloads one turn may receive. */
+export const VIDEO_READS_PER_TURN = 4;
 
 /** Per-runtime media the model reads once and the runtime then drops: image/video projections and the native-video budget. */
 export class MediaProjections {
   public readonly images: EphemeralImageProjectionStore;
-  /** Turn ids that already received one successful native video payload. */
-  private readonly videoReadTurns = new Set<string>();
+  /** Successful native video payloads per live turn. */
+  private readonly videoReadTurns = new Map<string, number>();
 
   public constructor(
     images: EphemeralImageProjectionStore | undefined,
@@ -21,18 +25,21 @@ export class MediaProjections {
   }
 
   /**
-   * Synchronous per-turn reservation for the one native video payload. It is independent of the
+   * Synchronous per-turn reservation of a native video payload, up to `VIDEO_READS_PER_TURN`. It is independent of the
    * projection TTL and of call-id reuse, so a repeated or retried call cannot reset the budget.
    * Failed admissions never reserve, and a later turn may read a retained asset afresh.
    */
   public reserveVideoRead(turnId: string): boolean {
-    if (!this.turnIsLive(turnId) || this.videoReadTurns.has(turnId)) return false;
-    this.videoReadTurns.add(turnId);
+    const used = this.videoReadTurns.get(turnId) ?? 0;
+    if (!this.turnIsLive(turnId) || used >= VIDEO_READS_PER_TURN) return false;
+    this.videoReadTurns.set(turnId, used + 1);
     return true;
   }
 
   public releaseVideoRead(turnId: string): void {
-    this.videoReadTurns.delete(turnId);
+    const used = this.videoReadTurns.get(turnId) ?? 0;
+    if (used <= 1) this.videoReadTurns.delete(turnId);
+    else this.videoReadTurns.set(turnId, used - 1);
   }
 
   public clearVideos(): void {
@@ -49,7 +56,10 @@ export class MediaProjections {
     try {
       const opened = await this.resources.openStrict(`asset://${assetId}`, signal);
       const mediaType = this.resources.detectImageMediaType(opened.bytes);
-      return mediaType ? { bytes: opened.bytes, mediaType } : { error: "not_image" };
+      if (!mediaType) return { error: "not_image" };
+      // Larger than a model takes: show it shrunk; the stored original is unchanged.
+      const fitted = await fitImageForModel(opened.bytes, mediaType, { signal });
+      return fitted ?? { error: "too_large" };
     } catch (cause) {
       const code = resourceErrorCode(cause);
       if (!code) return { error: "resource_unavailable" };

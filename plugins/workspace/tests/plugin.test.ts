@@ -95,8 +95,10 @@ describe("WorkspacePlugin", () => {
   it("describes its own form: titles and no separate computer switches", () => {
     const form = configForm(moduleConfig.schema) as { properties: Record<string, { title?: string; properties?: Record<string, unknown> }> };
     expect(form.properties).not.toHaveProperty("mode");
-    expect(form.properties.computer?.title).toBe("自己的电脑");
-    expect(Object.keys(form.properties.computer?.properties ?? {})).toEqual(["deviceId", "desktopModel"]);
+    expect(form.properties.computer?.title).toBe("绑定电脑");
+    expect(Object.keys(form.properties.computer?.properties ?? {})).toEqual(["deviceId", "desktopModel", "desktopTimeoutSeconds"]);
+    expect(parseConfig(moduleConfig, {})).toMatchObject({ bash: { timeoutSeconds: 30 } });
+    expect(parseConfig(moduleConfig, { computer: { deviceId: "" } })).toMatchObject({ computer: { desktopTimeoutSeconds: 180 } });
     expect(form.properties.storage?.title).toBe("文件空间");
   });
 

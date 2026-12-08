@@ -74,8 +74,4 @@ export type TavilyConfig = z.output<typeof tavilyConfig>;
 
 export type SearXNGConfig = z.output<typeof searxngConfig>;
 
-export type SearchProviderName = "tavily" | "searxng";
-
-export type SearXNGSafeSearch = 0 | 1 | 2;
-
 export { moduleConfig };

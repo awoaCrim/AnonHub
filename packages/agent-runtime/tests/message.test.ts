@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgent } from "../src/agent.js";
 import { createAgentChannel } from "../src/channel.js";
 import { createMessageEntry } from "../src/entry.js";
-import { buildModelMessages, createAssistantMessage, createCustomMessage, createSystemMessage, createToolMessage, createUserMessage } from "../src/message.js";
+import { buildModelMessages, createAssistantMessage, createCustomMessage, createToolMessage, createUserMessage } from "../src/message.js";
 import { createPluginHost } from "../src/plugin.js";
 import type { AgentPlugin } from "../src/plugin.js";
 import { createStateManager } from "../src/state.js";
@@ -52,11 +52,9 @@ describe("message constructors", () => {
   });
 
   it("preserves built-in message roles", () => {
-    const systemMessage = createSystemMessage("rules");
     const assistantMessage = createAssistantMessage("answer");
     const toolMessage = createToolMessage([{ type: "tool-result", toolCallId: "call_1", toolName: "lookup", output: { type: "json", value: { ok: true } } }]);
 
-    expect(systemMessage.role).toBe("system");
     expect(assistantMessage.role).toBe("assistant");
     expect(toolMessage.role).toBe("tool");
   });

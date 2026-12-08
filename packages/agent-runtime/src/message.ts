@@ -52,10 +52,6 @@ export function createUserMessage(content: UserContent, options: CreateMessageOp
   return { ...createMessageBase(options), role: "user", content };
 }
 
-export function createSystemMessage(content: string, options: CreateMessageOptions = {}): AgentSystemMessage {
-  return { ...createMessageBase(options), role: "system", content };
-}
-
 export function createAssistantMessage(
   content: AssistantContent,
   options: Omit<Partial<AgentAssistantMessage>, "role" | "content"> = {},

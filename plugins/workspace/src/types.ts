@@ -15,6 +15,7 @@ export interface SandboxBashConfig {
   readonly enableNetwork?: boolean;
   readonly enablePython?: boolean;
   readonly enableJavascript?: boolean;
+  readonly timeoutSeconds?: number;
 }
 
 export interface WorkspacePluginConfig {
@@ -28,6 +29,7 @@ export interface WorkspaceComputerConfig {
   readonly deviceId: string;
   /** A registry chat model that operates the desktop on screenshots; absent means no `computer_use`. */
   readonly desktopModel?: string;
+  readonly desktopTimeoutSeconds?: number;
 }
 
 export interface WorkspaceMountSummary {

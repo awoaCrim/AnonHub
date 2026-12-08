@@ -10,7 +10,7 @@ import { GoogleManager, GOOGLE_CALLBACK_PATH } from "../src/connector.js";
 import { request } from "../src/http.js";
 import { permissions, requestedScopes, SCOPES } from "../src/scopes.js";
 import { sharedAppReader } from "../src/shared-app.js";
-import { GoogleStore } from "../src/store.js";
+import { GoogleStore, KEPT_ATTEMPTS } from "../src/store.js";
 
 const clean: Array<() => Promise<unknown> | void> = [];
 const records: LogRecord[] = [];
@@ -270,6 +270,22 @@ describe("encrypted persistence and API execution", () => {
     const reopened = new GoogleManager(await GoogleStore.open(dir, tenant), config);
     await expect(reopened.api(accountId, "gmail", "manage", "/drafts/send", options)).rejects.toThrow("google_operation_already_attempted");
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("keeps writing once the attempt record is full, letting the oldest attempts go", async () => {
+    const fetcher = vi.fn(async () => json({ id: "sent" }));
+    const { manager, seed, store } = await fixture(fetcher as typeof fetch);
+    await seed();
+    await store.change((state) => {
+      for (let i = 0; i < KEPT_ATTEMPTS; i++) state.attempts[createHash("sha256").update(`old-${i}`).digest("hex")] = i;
+    });
+    const send = (operationId: string) => manager.api(accountId, "gmail", "manage", "/drafts/send", { method: "POST", body: { id: "d1" }, operationId });
+    await expect(send("new-op")).resolves.toEqual({ id: "sent" });
+    const attempts = store.snapshot().attempts;
+    expect(Object.keys(attempts)).toHaveLength(KEPT_ATTEMPTS);
+    expect(attempts).not.toHaveProperty(createHash("sha256").update("old-0").digest("hex"));
+    expect(attempts).toHaveProperty(createHash("sha256").update("old-1").digest("hex"));
+    // The new attempt is still refused a replay.
+    await expect(send("new-op")).rejects.toThrow("google_operation_already_attempted");
   });
   it("sends a read lost in transit once more, but not a rejected read, and reports a second failure", async () => {
     const fetcher = vi.fn(async () => json({ messages: [] }));

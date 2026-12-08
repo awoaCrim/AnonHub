@@ -1,5 +1,5 @@
 import { DEFAULT_WORKSPACE_MOUNT } from "./mounts";
-import { BASH_TIMEOUT_MS, type Workspace } from "./workspace";
+import type { Workspace } from "./workspace";
 
 export interface WorkspacePromptOptions {
   readonly shared?: boolean;
@@ -21,7 +21,7 @@ export function formatWorkspacePrompt(workspace: Workspace, options: WorkspacePr
 export function formatBashInstructions(workspace: Workspace): string {
   const network = workspace.config.bash.network;
   return [
-    `Network: ${network ? "enabled (private/local addresses are refused)" : "disabled"}; command timeout ${BASH_TIMEOUT_MS} ms; stdout/stderr are each capped at about 30 KB, so narrow large output first.`,
+    `Network: ${network ? "enabled (private/local addresses are refused)" : "disabled"}; command timeout ${workspace.config.bash.timeoutMs} ms; stdout/stderr are each capped at about 30 KB, so narrow large output first.`,
     "Commands may not exist: check with help or which first. Shell state is not kept between calls; put dependent steps in one command. File changes persist in the workspace.",
     `Git data persists in the workspace; local init/add/config/commit/status/log/diff/branch/checkout work. ${network ? "Remote Git supports public HTTPS clone/fetch/pull only (no SSH, auth or push)." : "Remote Git is unavailable because the network is disabled."}`,
     "asset:// inputs and artifact:// tool outputs are not mounted: read them with Core read, then write into the workspace if bash needs them. Refer to sandbox files externally as workspace://.",

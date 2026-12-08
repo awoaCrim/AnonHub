@@ -8,13 +8,12 @@ import { createBrowserTool } from "./computer-browser.js";
 import { activityOrigin } from "./computer-call.js";
 import { createUiTool, remoteDesktop } from "./computer-desktop.js";
 import { createShellTools } from "./computer-shell.js";
+import { DEFAULT_DESKTOP_TIMEOUT_SECONDS } from "./config.js";
 import { ScreenFrames, usesNormalizedCoordinates } from "./coordinates.js";
 import { createRemoteFileTool } from "./remote-files.js";
 import type { WorkspaceComputerConfig } from "./types.js";
 
-/** Visual desktop task deadline and the screen size the vision model plans against. */
-const DESKTOP_TIMEOUT_MS = 180_000;
-
+/** The screen size the vision model plans against. */
 const DESKTOP_DISPLAY_WIDTH = 1280;
 
 const DESKTOP_DISPLAY_HEIGHT = 800;
@@ -75,7 +74,7 @@ export function createWorkspaceComputerTools(
         imageProjection,
         imageInput: nativeImageInput,
         model: desktop.model,
-        timeoutMs: DESKTOP_TIMEOUT_MS,
+        timeoutMs: (config.desktopTimeoutSeconds ?? DEFAULT_DESKTOP_TIMEOUT_SECONDS) * 1000,
         displayWidth: DESKTOP_DISPLAY_WIDTH,
         displayHeight: DESKTOP_DISPLAY_HEIGHT,
         driverFactory: (execution) => remoteDesktop(devices, scope, device(), execution, clock),

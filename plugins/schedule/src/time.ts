@@ -5,19 +5,21 @@ import type { CronExpression } from "cron-parser";
 import { reject } from "./errors.js";
 import type { ScheduleCreateInput } from "./types.js";
 
-export const MIN_CRON_INTERVAL_MINUTES = 15;
-
 export const MAX_TITLE_LENGTH = 120;
 
-export const MAX_PROMPT_LENGTH = 2000;
+export const MAX_PROMPT_LENGTH = 16_000;
 
-export const MAX_NOTES_LENGTH = 2000;
+export const MAX_NOTES_LENGTH = 16_000;
 export const MAX_AGENT_LENGTH = 40;
 
 /** An occurrence that came due while the bot was down still runs once if it is at most this late. */
 export const REPLAY_GRACE_MS = 10 * 60_000;
 
-export const MAX_ENABLED_SCHEDULES = 20;
+/** The configured limits a schedule is checked against. */
+export interface ScheduleLimits {
+  readonly minCronIntervalMinutes: number;
+  readonly maxEnabledSchedules: number;
+}
 
 const RFC_3339_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -48,8 +50,8 @@ export function nextRunAt(rule: ScheduleRule, after: Date): string {
   return nextCronRunAt(rule.cron, after);
 }
 
-/** Validates a full create input against the fixed title, prompt, and rule limits. */
-export function validateCreate(input: ScheduleCreateInput, now: Date): void {
+/** Validates a full create input against the title, prompt and rule limits. */
+export function validateCreate(input: ScheduleCreateInput, now: Date, minCronIntervalMinutes: number): void {
   if (input.title.length === 0) throw reject("invalid_schedule", "title must not be empty");
   if (input.title.length > MAX_TITLE_LENGTH) {
     throw reject("invalid_schedule", `title must not exceed ${MAX_TITLE_LENGTH} characters`);
@@ -61,11 +63,11 @@ export function validateCreate(input: ScheduleCreateInput, now: Date): void {
   if (input.delivery !== undefined && input.delivery !== "channel" && input.delivery !== "silent") {
     throw reject("invalid_schedule", "invalid delivery");
   }
-  validateRule(input, now);
+  validateRule(input, now, minCronIntervalMinutes);
 }
 
 /** Validates that exactly one canonical rule form is present and usable after `now`. */
-export function validateRule(rule: ScheduleRuleShape, now: Date): asserts rule is ScheduleRule {
+export function validateRule(rule: ScheduleRuleShape, now: Date, minCronIntervalMinutes: number): asserts rule is ScheduleRule {
   if ((rule.at === undefined) === (rule.cron === undefined)) {
     throw reject("invalid_schedule", "schedule must provide exactly one of at or cron");
   }
@@ -82,23 +84,23 @@ export function validateRule(rule: ScheduleRuleShape, now: Date): asserts rule i
   if (!isFiveFieldCron(rule.cron!)) {
     throw reject("invalid_schedule", "cron must have exactly five whitespace-separated fields");
   }
-  verifyMinCronInterval(rule.cron!, now);
+  verifyMinCronInterval(rule.cron!, now, minCronIntervalMinutes);
 }
 
 function isFiveFieldCron(cron: string): boolean {
   return cron.trim().split(/\s+/).length === 5;
 }
 
-function verifyMinCronInterval(cron: string, now: Date): void {
+function verifyMinCronInterval(cron: string, now: Date, minutes: number): void {
   let interval: CronExpression;
   try {
     interval = CronExpressionParser.parse(cron, { currentDate: now, tz: DEFAULT_TIME_ZONE, strict: false });
   } catch {
     throw reject("invalid_schedule", "invalid cron expression");
   }
-  const minimum = MIN_CRON_INTERVAL_MINUTES * 60_000;
+  const minimum = minutes * 60_000;
   let previous: number | null = null;
-  // A sub-15-minute density anywhere in the pattern must be rejected, so check
+  // A gap below the minimum anywhere in the pattern must be rejected, so check
   // every consecutive gap over a generous horizon instead of a single pair.
   for (let i = 0; i < 200; i++) {
     let current: number;
@@ -108,7 +110,7 @@ function verifyMinCronInterval(cron: string, now: Date): void {
       throw reject("invalid_schedule", "invalid cron expression");
     }
     if (previous !== null && current - previous < minimum) {
-      throw reject("invalid_schedule", `cron interval must be at least ${MIN_CRON_INTERVAL_MINUTES} minutes`);
+      throw reject("invalid_schedule", `cron interval must be at least ${minutes} minutes`);
     }
     previous = current;
   }

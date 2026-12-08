@@ -2,7 +2,7 @@ import { generateImage } from "ai";
 import { imageTransportFailure, type ImageModelAdapter } from "koishi-plugin-yesimbot";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createOpenAIImageAdapter, createOpenAIImageEditor } from "../src/images.js";
+import { createOpenAIImageEditor } from "../src/images.js";
 import { registerWith } from "./register.js";
 
 const bytes = new Uint8Array([0, 255, 1, 128]);
@@ -71,7 +71,7 @@ describe("shared OpenAI Images connection", () => {
 
   it("keeps each request's resource cap instead of sharing a previous channel's limit", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => response());
-    const { edit } = createOpenAIImageAdapter({ apiKey: "test", modelId: "image-1", fetch });
+    const edit = createOpenAIImageEditor({ apiKey: "test", modelId: "image-1", fetch });
     const request = { sourceDataUrls: ["data:image/png;base64,AQ=="], prompt: "edit", abortSignal: new AbortController().signal };
     await expect(edit({ ...request, maxBytes: 3 })).rejects.toMatchObject({ code: "image_too_large" });
     await expect(edit({ ...request, maxBytes: 4 })).resolves.toMatchObject({ images: [{ uint8Array: bytes }] });

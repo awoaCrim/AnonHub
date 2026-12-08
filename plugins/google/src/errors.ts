@@ -52,7 +52,6 @@ export const GOOGLE_ERRORS = defineErrors({
     user: "这次写入已经尝试过一次，不会重复执行。",
     status: 409,
   },
-  google_operation_limit: { model: "Google 写入记录已满，没有执行。", user: "Google 写入记录已满。", status: 409 },
   google_result_unknown: {
     model: "写入结果不确定，可能已经生效。先查询实际状态，不要自动重复写入。",
     user: "Google 写入结果不确定，可能已经生效。",

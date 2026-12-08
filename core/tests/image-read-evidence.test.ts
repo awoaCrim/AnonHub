@@ -50,8 +50,9 @@ describe("completed built-in image reads", () => {
     const other = createAssistantMessage([{ type: "tool-call", toolName: "other", toolCallId: "read", input: { uri: f.target.uri } }]);
     expect(hasCompletedImageRead([f.call, other, f.receipt], f.target)).toBe(false);
   });
-  it.each(["read", "describe_image"])("accepts only successful nonempty matching vision %s output", async (toolName) => {
+  it("accepts only successful nonempty matching vision read output", async () => {
     const f = await fixture();
+    const toolName = "read";
     const call = createAssistantMessage([{ type: "tool-call", toolName, toolCallId: "vision", input: { uri: f.target.uri } }]);
     const history = (value: object): AgentMessage[] => [
       call,
@@ -65,9 +66,7 @@ describe("completed built-in image reads", () => {
       { ...good, error: "vision_call_failed" },
     ])
       expect(hasCompletedImageRead(history(value), f.target)).toBe(false);
-    if (toolName === "read") {
-      expect(hasCompletedImageRead(history({ ...good, uri: "asset://foreign" }), f.target)).toBe(false);
-      expect(hasCompletedImageRead(history({ ...good, imageMode: "unavailable" }), f.target)).toBe(false);
-    }
+    expect(hasCompletedImageRead(history({ ...good, uri: "asset://foreign" }), f.target)).toBe(false);
+    expect(hasCompletedImageRead(history({ ...good, imageMode: "unavailable" }), f.target)).toBe(false);
   });
 });

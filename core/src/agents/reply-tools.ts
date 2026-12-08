@@ -13,6 +13,7 @@ import {
   type ReplyPart,
   type ReplySendFailureNotice,
   type ReplyStickerProvider,
+  REPLY_MAX_UNITS,
 } from "./reply.js";
 
 export interface ReplyToolsOptions {
@@ -145,7 +146,7 @@ function sendSchema(innerThought: boolean) {
         ]),
       )
       .min(1)
-      .max(13),
+      .max(REPLY_MAX_UNITS),
     channel: z.string().min(1).optional(),
     mode: z.enum(["element", "raw"]).optional(),
   });

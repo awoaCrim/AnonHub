@@ -10,7 +10,7 @@ import { createImagePreviewCapability } from "../../../core/src/agents/image-pre
 import { ChannelResources } from "../../../core/src/resources/index.js";
 import { createTestSendTool } from "../../../core/tests/helpers/send-tool.js";
 import { createOpenAIImageEditor } from "../../../providers/model-provider/src/images.js";
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 import { createGenerateImageTool } from "../../image-tools/src/image-generation.js";
 import { PNG_BYTES } from "../../image-tools/tests/helpers.js";
 import { createTavilyBackend } from "../src/backends/tavily.js";

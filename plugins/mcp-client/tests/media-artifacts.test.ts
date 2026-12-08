@@ -3,7 +3,7 @@ import { configureLogging } from "@yesimbot/foundation";
 import type { SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 
 const mocks = vi.hoisted(() => ({
   connectMcpServer: vi.fn<() => Promise<unknown>>(),
@@ -109,17 +109,17 @@ describe("mcp-client media outputs", () => {
     expect(artifactForTool).toHaveBeenCalledWith("mcp_hub-search_tool");
     expect(client.callTool).toHaveBeenCalledWith({ name: "search/tool", arguments: {} });
   });
-  it("bounds inline image persistence to Core image limits", async () => {
+  it("keeps at most ten inline images from one result", async () => {
     const { client, agentPlugin, artifactPut } = await buildPlugin();
     const image = { type: "image", data: PNG_BASE64, mimeType: "image/png" };
-    client.callTool.mockResolvedValueOnce({ content: [image, image, image, image, image] });
+    client.callTool.mockResolvedValueOnce({ content: Array.from({ length: 11 }, () => image) });
 
     const tool = agentPlugin.tools![0]!;
     const output = await tool.execute({}, {} as never);
     if (typeof tool.toModelOutput !== "function") throw new Error("toModelOutput unavailable");
     const modelOutput = await tool.toModelOutput({ output, toolCallId: "call-1" });
 
-    expect(artifactPut).toHaveBeenCalledTimes(4);
+    expect(artifactPut).toHaveBeenCalledTimes(10);
     expect(modelOutput).toMatchObject({ type: "text", value: expect.stringContaining("超出图片限制") });
   });
 

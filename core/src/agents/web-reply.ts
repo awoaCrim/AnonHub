@@ -5,12 +5,19 @@ import { z } from "zod/v4";
 
 import type { WebChatAccount } from "../accounts.js";
 import { parseMarkup } from "../messages/markup.js";
-import { materializeOutputPart, outputFileName, RESOURCE_MAX_BYTES, resourceErrorCode, type ChannelResources } from "../resources/index.js";
+import {
+  materializeOutputPart,
+  OUTPUT_IMAGE_MAX_BYTES,
+  outputFileName,
+  RESOURCE_MAX_BYTES,
+  resourceErrorCode,
+  type ChannelResources,
+} from "../resources/index.js";
 import { toolActors } from "../tool-policy.js";
 import type { ReplyDeliveryNotice, ReplySendFailureNotice } from "./reply.js";
 
 /** Same bound as the chat-platform sender's `parts`. */
-const MAX_WEB_MESSAGES = 13;
+const MAX_WEB_MESSAGES = 30;
 /** Clickable replies under the last message (user, 2026-11-18): a few short options. */
 const MAX_CHOICES = 4;
 const MAX_CHOICE_CHARS = 40;
@@ -153,10 +160,11 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
     if (!resources) return "这里不能发送文件";
     const src = String(part.src);
     try {
-      const opened = await resources.openStrict(src, signal, actorIds);
+      const opened = await resources.openStrict(src, signal, actorIds, part.type === "image" ? OUTPUT_IMAGE_MAX_BYTES : RESOURCE_MAX_BYTES);
       return materializeOutputPart(part, opened) ?? "<img> 指向的不是图片，要发其他文件请用 <file>";
     } catch (cause) {
       const code = resourceErrorCode(cause) ?? "resource_read_failed";
+      if (code === "resource_too_large" && part.type === "image") return `图片超过 ${OUTPUT_IMAGE_MAX_BYTES / 1024 / 1024} MB`;
       if (code !== "resource_too_large" || part.type !== "file") return resourceFailure(code);
     }
     try {
@@ -252,7 +260,7 @@ function resourceFailure(code: string): string {
 function webSendDescription(innerThought: boolean): string {
   return `把消息发到当前网页对话。用户只看得到本工具发出的内容；普通正文不会显示。
 messages 按顺序发送，每一项显示为一条消息，内容是 Markdown（段落、列表、代码块、表格都可以），原样显示，不用转义。每条是一个有意义的交流单元：短而完整的回应用一条；包含独立回答和必要补充时，按交流意图分成几条，通常两三条足够，无须凑条数。不按字数、句号或空行机械拆分；完整的代码块、表格、命令和精确引用放在同一条里。
-发文件或图片：单独占一项，整项只写一个元素，如 <file src="workspace:///报告.pdf"/> 或 <img src="workspace:///图.png"/>，用资源的真实 URI。任何类型的文件都可以：图片不超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB，电脑上的文件不超过 ${MAX_FILE_TRANSFER_BYTES / 1024 / 1024} MB（超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB 的要电脑在线才能下载），其他文件不超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB；文件名默认用原文件名，可加 title="名称.后缀" 另起。用户会看到预览或下载。Markdown 正文里的元素不会被解析；不支持 <at>、表情包或发往其他频道。
+发文件或图片：单独占一项，整项只写一个元素，如 <file src="workspace:///报告.pdf"/> 或 <img src="workspace:///图.png"/>，用资源的真实 URI。任何类型的文件都可以：图片不超过 ${OUTPUT_IMAGE_MAX_BYTES / 1024 / 1024} MB，电脑上的文件不超过 ${MAX_FILE_TRANSFER_BYTES / 1024 / 1024} MB（超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB 的要电脑在线才能下载），其他文件不超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB；文件名默认用原文件名，可加 title="名称.后缀" 另起。用户会看到预览或下载。Markdown 正文里的元素不会被解析；不支持 <at>、表情包或发往其他频道。
 需要对方在几个明确的选项里挑一个，或点一下就能接着往下时（例如「替我发 / 先等等」「继续」），可以加 choices（最多 ${MAX_CHOICES} 个短选项），它们显示在最后一条消息下面，对方点哪个就当作他回复了那一项；开放式的问题不用它，也不要每条都加。
 本工具只发送消息，不结束本轮：需要先简短确认再工作时，可以先发确认，再继续调用工具；确认任务完成且消息发送结果符合预期后，单独调用 finish 结束本轮。不要在同一步并行调用 send_message 和 finish。
 ${innerThought ? "inner_thought 是私有行为判断，不是角色台词，不会发送。\n" : ""}返回 ok 和 messageIds。失败时 sent 是已显示的消息；不要重发已显示的内容，也不要换别的工具重发。`;

@@ -173,11 +173,6 @@ export function callThenReport(name: string, input: (request: ModelRequest) => R
   };
 }
 
-/** Ends every turn silently. */
-export function staySilent(): ModelScript {
-  return (request) => (request.tools.some((tool) => tool.function.name === "finish") ? { toolCalls: [{ name: "finish", input: {} }] } : { text: "摘要" });
-}
-
 function currentIndex(request: ModelRequest): number {
   for (let index = request.messages.length - 1; index >= 0; index--) {
     const message = request.messages[index]!;

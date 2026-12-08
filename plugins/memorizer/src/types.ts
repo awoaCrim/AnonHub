@@ -191,20 +191,6 @@ export interface MemoryDeleteInput {
   readonly revision: number;
 }
 
-export function toMemoryRecall(memory: Memory, now: number, evidenceCount: number): MemoryRecall {
-  return {
-    id: memory.id,
-    type: memory.type,
-    content: memory.content,
-    scope: memory.scope,
-    importance: memory.importance,
-    confidence: memory.confidence,
-    updatedAt: memory.updatedAt,
-    relativeTime: formatRelativeTime(now - memory.updatedAt),
-    evidenceCount,
-  };
-}
-
 export function retentionScore(memory: Pick<Memory, "type" | "importance" | "lastAccessedAt" | "accessCount">, now: number, halfLifeDays: number): number {
   const factor = TYPE_DECAY_FACTOR[memory.type] ?? 1.0;
   const effectiveHalfLife = halfLifeDays * factor;
@@ -212,15 +198,4 @@ export function retentionScore(memory: Pick<Memory, "type" | "importance" | "las
   const decay = 2 ** (-age / (effectiveHalfLife * 24 * 60 * 60 * 1_000));
   const frequency = Math.min(2, 1 + Math.log(1 + memory.accessCount) / 4);
   return memory.importance * decay * frequency;
-}
-
-function formatRelativeTime(age: number): string {
-  const seconds = Math.max(0, Math.floor(age / 1_000));
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  const days = Math.floor(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
 }

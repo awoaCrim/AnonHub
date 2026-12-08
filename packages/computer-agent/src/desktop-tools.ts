@@ -4,7 +4,7 @@ import { z } from "zod/v4";
 
 export const CONFIRMATION_TOOL = "request_confirmation";
 
-const MAX_TEXT_LENGTH = 4_000;
+const MAX_TEXT_LENGTH = 16_000;
 const MAX_KEYS = 12;
 const MAX_KEY_LENGTH = 32;
 const MAX_DRAG_POINTS = 128;

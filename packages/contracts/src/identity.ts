@@ -52,4 +52,3 @@ export function workspaceOwnerKey(value: WorkspaceOwner): string {
 
 /** Ownership is derived from the authenticated binding, never a device's claimed tenant. */
 export const deviceIdentitySchema = z.object({ tenantId: uuid, deviceId: uuid }).strict();
-export type DeviceIdentity = z.infer<typeof deviceIdentitySchema>;

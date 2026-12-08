@@ -2,7 +2,7 @@ import { isIP } from "node:net";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { resourceErrorCode } from "../src/resources/index.js";
+import { RESOURCE_MAX_BYTES, resourceErrorCode } from "../src/resources/index.js";
 import { fetchRemoteImage } from "../src/resources/remote-image.js";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -113,13 +113,17 @@ describe("pictures by public web address", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("returns only real pictures of at most 5 MiB", async () => {
+  it("returns only real pictures of at most RESOURCE_MAX_BYTES", async () => {
     const cases: [string, Response, string][] = [
       ["html page", new Response("<html></html>", { headers: { "content-type": "text/html" } }), "resource_not_image"],
       ["untyped words", new Response("plain words", { headers: { "content-type": "application/octet-stream" } }), "resource_not_image"],
       ["svg", new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }), "resource_not_image"],
-      ["declared too large", new Response(PNG, { headers: { "content-type": "image/png", "content-length": String(6 * 1024 * 1024) } }), "resource_too_large"],
-      ["streamed too large", new Response(new Uint8Array(5 * 1024 * 1024 + 1)), "resource_too_large"],
+      [
+        "declared too large",
+        new Response(PNG, { headers: { "content-type": "image/png", "content-length": String(RESOURCE_MAX_BYTES + 1) } }),
+        "resource_too_large",
+      ],
+      ["streamed too large", new Response(new Uint8Array(RESOURCE_MAX_BYTES + 1)), "resource_too_large"],
       ["not found", new Response("missing", { status: 404 }), "resource_unavailable"],
     ];
     for (const [name, response, code] of cases)

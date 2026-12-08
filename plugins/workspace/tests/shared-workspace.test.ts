@@ -10,7 +10,7 @@ import { Workspace } from "../src/workspace";
 describe("shared workspace configuration", () => {
   it("describes shared visibility instead of channel isolation", async () => {
     const root = await mkdtemp(join(tmpdir(), "yesimbot-shared-workspace-"));
-    const workspace = await Workspace.create({ root, filesystem: {}, bash: {} });
+    const workspace = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
 
     const isolated = formatWorkspacePrompt(workspace);
     const shared = formatWorkspacePrompt(workspace, { shared: true });

@@ -28,6 +28,7 @@ import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { createBashToolSet } from "./bash-tool.js";
 import { ComputerSwitchStore, computerSelectionBasis, createComputerSwitchTool } from "./computer-switch.js";
 import { computerGuidance, createWorkspaceComputerTools, selectedComputer } from "./computer.js";
+import { DEFAULT_BASH_TIMEOUT_SECONDS } from "./config.js";
 import { createDeviceEditTool, createDeviceFileTools, DeviceFileState, deviceFileSize, projectFilesPrompt, readDeviceFile } from "./device-files.js";
 import { WORKSPACE_ERRORS } from "./errors.js";
 import { createHtmlRenderTool, RenderFileError, type WorkspaceFileReader } from "./html-render.js";
@@ -329,6 +330,7 @@ export class WorkspaceService implements ChannelPlugin {
         network: networkConfig,
         python: sandbox.enablePython,
         javascript: sandbox.enableJavascript,
+        timeoutMs: (sandbox.timeoutSeconds ?? DEFAULT_BASH_TIMEOUT_SECONDS) * 1000,
       },
       git: { network: networkConfig },
     };
@@ -341,6 +343,7 @@ export class WorkspaceService implements ChannelPlugin {
       enableNetwork: bash?.enableNetwork,
       enablePython: bash?.enablePython,
       enableJavascript: bash?.enableJavascript,
+      timeoutSeconds: bash?.timeoutSeconds,
     };
   }
 

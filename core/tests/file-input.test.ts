@@ -100,18 +100,18 @@ describe("inbound text files", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
-  it("keeps the 1 MiB and two-file intake limits visible", async () => {
-    const { ctx, resources } = await setup(new Uint8Array(1024 * 1024 + 1).fill(65));
+  it("keeps the 10 MiB and ten-file intake limits visible", async () => {
+    const { ctx, resources } = await setup(new Uint8Array(10 * 1024 * 1024 + 1).fill(65));
     const [oversize] = await persistInbound(ctx, [h("file", { src: SOURCE, name: "large.pem" })], resources);
     expect(oversize).toEqual({ type: "file", title: "large.pem", failure: "too_large" });
     const small = await setup();
     const files = await persistInbound(
       small.ctx,
-      ["a.pem", "b.pem", "c.pem"].map((name) => h("file", { src: SOURCE, name })),
+      Array.from({ length: 11 }, (_, index) => h("file", { src: SOURCE, name: `${index}.pem` })),
       small.resources,
     );
-    expect(files.slice(0, 2).every((file) => file.type === "file" && file.asset)).toBe(true);
-    expect(files[2]).toEqual({ type: "file", title: "c.pem", failure: "file_limit" });
+    expect(files.slice(0, 10).every((file) => file.type === "file" && file.asset)).toBe(true);
+    expect(files[10]).toEqual({ type: "file", title: "10.pem", failure: "file_limit" });
   });
 
   it("reports a download failure without retaining signed URLs", async () => {
@@ -190,7 +190,7 @@ describe("pictures sent as files", () => {
     );
     expect(elements.slice(0, 4).every((part) => part.type === "image" && /^[a-f0-9]{32}$/.test(String(part.asset)))).toBe(true);
     expect(elements[4]).toEqual({ type: "file", title: "e.webp", failure: "file_limit" });
-    const large = new Uint8Array(5 * 1024 * 1024 + 1);
+    const large = new Uint8Array(25 * 1024 * 1024 + 1);
     large.set(PNG);
     const big = await setup(large);
     const [oversize] = await persistInbound(big.ctx, [h("file", { src: SOURCE, file: "original.png" })], big.resources);

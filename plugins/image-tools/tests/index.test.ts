@@ -1,13 +1,20 @@
+import { createOpenAI } from "@ai-sdk/openai";
 import { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { detectImageType } from "@yesimbot/foundation";
 import { configForm, configureLogging, parseConfig, type LogRecord } from "@yesimbot/foundation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RESOURCE_MAX_BYTES } from "../../../core/src/resources/index.js";
-import { createOpenAIImageAdapter } from "../../../providers/model-provider/src/images.js";
+import { createOpenAIImageEditor } from "../../../providers/model-provider/src/images.js";
 import { identity } from "../../../tests/tool-policy.js";
+import { IMAGE_OUTPUT_LIMIT } from "../src/image-output.js";
 import { extension, moduleConfig } from "../src/index.js";
 import { PNG_BYTES } from "./helpers.js";
+
+/** An OpenAI connection's image model, as the model provider builds it. */
+function openAIImage(options: { apiKey: string; baseURL: string; modelId: string }) {
+  return { model: createOpenAI({ apiKey: options.apiKey, baseURL: options.baseURL }).image(options.modelId), edit: createOpenAIImageEditor(options) };
+}
 
 type RegisteredChannelAgent = {
   name: string;
@@ -38,7 +45,7 @@ function runtime(config: Record<string, unknown>, purposes?: { imageModel?: stri
   };
   const model = {
     resolveImage: vi.fn((fullId: string) =>
-      createOpenAIImageAdapter({ apiKey: "connection-key", baseURL: "https://shared.invalid/v1", modelId: fullId.slice(fullId.indexOf(":") + 1) }),
+      openAIImage({ apiKey: "connection-key", baseURL: "https://shared.invalid/v1", modelId: fullId.slice(fullId.indexOf(":") + 1) }),
     ),
     resolveChatModel: vi.fn(),
   };
@@ -51,12 +58,12 @@ function runtime(config: Record<string, unknown>, purposes?: { imageModel?: stri
 }
 
 describe("image-tools configuration", () => {
-  it("has no settings of its own and keeps unknown keys", () => {
+  it("has only its request timeout, defaulting to two minutes, and keeps unknown keys", () => {
     const form = configForm(moduleConfig.schema) as { properties?: Record<string, unknown>; required?: string[] };
-    expect(Object.keys(form.properties ?? {})).toEqual([]);
+    expect(Object.keys(form.properties ?? {})).toEqual(["requestTimeoutSeconds"]);
     expect(form.required ?? []).toEqual([]);
-    expect(parseConfig(moduleConfig, {})).toEqual({});
-    expect(parseConfig(moduleConfig, { apiKey: "leftover" })).toEqual({ apiKey: "leftover" });
+    expect(parseConfig(moduleConfig, {})).toEqual({ requestTimeoutSeconds: 120 });
+    expect(parseConfig(moduleConfig, { apiKey: "leftover" })).toEqual({ apiKey: "leftover", requestTimeoutSeconds: 120 });
   });
 
   it("registers its tools; which chats may use them is up to the tool policy", () => {
@@ -150,14 +157,14 @@ describe("image-tools registration", () => {
     expect((channelPlugin as unknown as { skills: { name: string; tools: string[] }[] }).skills).toEqual([
       expect.objectContaining({ name: "draw", tools: ["generate_image", "edit_image"] }),
     ]);
-    expect(tools.every((tool) => tool.description?.includes("每轮合计最多输出 3 张图片"))).toBe(true);
+    expect(tools.every((tool) => tool.description?.includes("每轮合计最多输出 8 张图片"))).toBe(true);
     expect(tools.find((tool) => tool.name === "edit_image")?.description).toContain("用户消息中的 [图片：asset://<32 位十六进制 id>] 就是可编辑的当前频道图片");
 
     configured.dispose?.();
     expect(configured.disposeAgent).toHaveBeenCalledOnce();
   });
 
-  it("shares a three-output budget across generation and editing, then clears it", async () => {
+  it("shares the output budget across generation and editing, then clears it", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(
       async () =>
         new Response(JSON.stringify({ data: [{ b64_json: Buffer.from(PNG_BYTES).toString("base64") }] }), {
@@ -179,20 +186,22 @@ describe("image-tools registration", () => {
     const edit = tools.find((tool) => tool.name === "edit_image");
     const context = (toolCallId: string) => ({ toolCallId, turnId: "turn-1", abortSignal: undefined, messages: [] }) as never;
 
-    await expect(generate?.execute({ subjectType: "generic", prompt: "one" } as never, context("one"))).resolves.toMatchObject({ ok: true });
-    await expect(edit?.execute({ uri: "artifact://generate_image/source", prompt: "two" } as never, context("two"))).resolves.toMatchObject({ ok: true });
-    await expect(generate?.execute({ subjectType: "generic", prompt: "three" } as never, context("three"))).resolves.toMatchObject({ ok: true });
-    await expect(edit?.execute({ uri: "artifact://generate_image/source", prompt: "four" } as never, context("four"))).resolves.toMatchObject({
+    for (let index = 0; index < IMAGE_OUTPUT_LIMIT; index++) {
+      const tool = index % 2 ? edit : generate;
+      const input = index % 2 ? { uri: "artifact://generate_image/source", prompt: `${index}` } : { subjectType: "generic", prompt: `${index}` };
+      await expect(tool?.execute(input as never, context(`call-${index}`))).resolves.toMatchObject({ ok: true });
+    }
+    await expect(edit?.execute({ uri: "artifact://generate_image/source", prompt: "over" } as never, context("over"))).resolves.toMatchObject({
       ok: false,
       error: { code: "image_budget_exhausted" },
     });
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(IMAGE_OUTPUT_LIMIT);
 
     channelPlugin?.onTurnFinish?.({}, { turnId: "turn-1" });
     await expect(edit?.execute({ uri: "artifact://generate_image/source", prompt: "after finish" } as never, context("five"))).resolves.toMatchObject({
       ok: true,
     });
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(IMAGE_OUTPUT_LIMIT + 1);
     imageProjection.clearAll();
   });
 });

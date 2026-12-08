@@ -5,8 +5,11 @@ import { join } from "node:path";
 
 import { afterEach, expect, it, vi } from "vitest";
 
-import { HANDOFF_EXPIRY_MS, Tasks } from "../src/tasks/manager.js";
+import { DEFAULT_TASK_LIMITS } from "../src/tasks/limits.js";
+import { Tasks } from "../src/tasks/manager.js";
 import { TaskStore } from "../src/tasks/store.js";
+
+const HANDOFF_EXPIRY_MS = DEFAULT_TASK_LIMITS.handoffHours * 3_600_000;
 
 const dirs: string[] = [];
 afterEach(async () => {

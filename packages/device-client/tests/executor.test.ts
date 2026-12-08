@@ -259,7 +259,7 @@ it("never journals a screen-view read, yet keeps policy, cancellation and ID-con
   expect(execute).toHaveBeenCalledTimes(3);
 });
 
-it("appends an upload's later parts to the file its first part created, up to 100 MiB, never through a link", async () => {
+it("appends an upload's later parts to the file its first part created, up to 500 MiB, never through a link", async () => {
   const root = await temp(),
     files = new LocalFilesDriver(root),
     signal = new AbortController().signal;
@@ -278,7 +278,7 @@ it("appends an upload's later parts to the file its first part created, up to 10
   expect(await write("upload.bin", "x", { append: true, expectedSha256: null })).toEqual({ status: "rejected", code: "invalid_file_input" });
   expect(await write("upload.bin", "x", { append: false })).toEqual({ status: "rejected", code: "invalid_file_input" });
   // A file already at the limit takes no more.
-  await truncate(join(root, directory, "upload.bin"), 100 * 1024 * 1024 - 1);
+  await truncate(join(root, directory, "upload.bin"), 500 * 1024 * 1024 - 1);
   expect(await write("upload.bin", "xy", { append: true })).toEqual({ status: "rejected", code: "file_too_large" });
   expect(await write("upload.bin", "x", { append: true })).toEqual({ status: "succeeded", output: { bytes: 1 } });
   // A second name for the file is refused, like a replace.
@@ -288,7 +288,7 @@ it("appends an upload's later parts to the file its first part created, up to 10
   expect(await readFile(join(root, "elsewhere.bin"), "utf8")).toBe("a");
 });
 
-it("reads a file of up to 100 MiB in parts with its size, and refuses a whole read over 8 MiB", async () => {
+it("reads a file of up to 500 MiB in parts with its size, and refuses a whole read over 8 MiB", async () => {
   const root = await temp(),
     files = new LocalFilesDriver(root),
     signal = new AbortController().signal;
@@ -313,7 +313,7 @@ it("reads a file of up to 100 MiB in parts with its size, and refuses a whole re
   expect(await read({ path: "big.pdf", length: 10 })).toEqual({ status: "rejected", code: "invalid_file_input" });
   expect(await read({ path: "big.pdf", offset: 0, length: 8 * 1024 * 1024 + 1 })).toEqual({ status: "rejected", code: "invalid_file_input" });
   expect(await read({ path: "missing.pdf", offset: 0 })).toEqual({ status: "failed", code: "file_not_found" });
-  await truncate(join(root, directory, "big.pdf"), 100 * 1024 * 1024 + 1);
+  await truncate(join(root, directory, "big.pdf"), 500 * 1024 * 1024 + 1);
   expect(await read({ path: "big.pdf", offset: 0, length: 0 })).toEqual({ status: "failed", code: "file_too_large" });
 });
 

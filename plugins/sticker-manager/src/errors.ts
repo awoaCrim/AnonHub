@@ -35,8 +35,6 @@ export const STICKER_ERRORS = defineErrors({
   sticker_import_unreadable: { model: "无法读取要导入的文件。", user: "无法读取要导入的文件。", status: 400 },
 });
 
-export type StickerErrorCode = keyof typeof STICKER_ERRORS;
-
 /** What a sticker tool returns to the model for a registered code (foundation codes included); anything else reads as `internal_error`. */
 export function stickerFailure(code: string, effect: ErrorEffect = "none"): ToolFailure {
   return toToolResult(new AppError(code, { effect }));

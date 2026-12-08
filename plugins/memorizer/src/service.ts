@@ -98,6 +98,7 @@ export class MemorizerService implements ChannelPlugin {
       tenantId: () => host.identity.tenantId(),
       isOwner: deps.isOwner,
       indexer,
+      maxActivePerScope: config.maxActivePerScope,
     });
     this.evidence = new EvidenceStore(deps.root);
     this.library = new MemoryLibrary({ store: this.store, evidence: this.evidence });

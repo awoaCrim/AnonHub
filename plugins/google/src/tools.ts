@@ -8,17 +8,6 @@ import { GoogleManager } from "./connector.js";
 import { googleError } from "./errors.js";
 import { address, findAttachment, mailSchema, mailView, rawMail, type GmailMessage } from "./mail.js";
 
-export const GOOGLE_TOOLS = [
-  "gmail",
-  "gmail_draft",
-  "gmail_send",
-  "gmail_modify",
-  "google_calendar",
-  "google_calendar_write",
-  "google_drive",
-  "google_drive_write",
-] as const;
-
 const log = logger("yesimbot.google");
 
 const accountId = z.string().uuid().optional().describe("Google 连接 ID（不是邮箱地址）；只有一个可用连接时省略，有多个时必须指定");
@@ -510,7 +499,7 @@ function driveWrite(manager: GoogleManager): AgentTool {
         fileId: id.optional(),
         name: z.string().min(1).max(250).optional(),
         description: z.string().max(4000).optional(),
-        content: z.string().max(64_000).optional(),
+        content: z.string().max(500_000).optional(),
         addParent: id.optional(),
         removeParent: id.optional(),
       })

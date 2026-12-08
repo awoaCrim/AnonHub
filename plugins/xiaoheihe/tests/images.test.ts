@@ -22,14 +22,15 @@ describe("post image storage", () => {
         "https://evil.example/b.jpg",
         "https://imgheybox.max-c.com/broken.jpg",
         "https://cdn.max-c.com/page.jpg",
-        "https://imgheybox.max-c.com/fifth.jpg",
+        ...Array.from({ length: 5 }, (_, index) => `https://imgheybox.max-c.com/more-${index}.jpg`),
+        "https://imgheybox.max-c.com/tenth.jpg",
       ],
       put,
     );
-    expect(stored).toEqual([`asset://${"f".repeat(32)}`]);
+    expect(stored).toEqual(Array.from({ length: 6 }, () => `asset://${"f".repeat(32)}`));
     expect(fetchImpl.mock.calls.map(([url]) => String(url))).not.toContain("https://evil.example/b.jpg");
-    // At most four candidates are considered.
-    expect(fetchImpl.mock.calls.map(([url]) => String(url))).not.toContain("https://imgheybox.max-c.com/fifth.jpg");
+    // At most nine candidates are considered.
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).not.toContain("https://imgheybox.max-c.com/tenth.jpg");
   });
 
   it("rejects images over the byte limit", async () => {

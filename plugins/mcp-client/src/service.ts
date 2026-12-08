@@ -24,12 +24,11 @@ export const MCP_CLIENT_ID = "yesimbot-mcp-client";
 
 const log = logger("yesimbot.mcp-client");
 
-/** ponytail: align MCP media with Core's default image-input budget. */
-const MCP_IMAGE_MAX_COUNT = 4;
+const MCP_IMAGE_MAX_COUNT = 10;
 
-const MCP_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const MCP_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 
-const MCP_IMAGE_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+const MCP_IMAGE_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 
 const MCP_MAX_OUTPUT_CHARS = 30_000;
 
@@ -40,7 +39,7 @@ const SUPPORTED_IMAGE_MIMES: Record<string, true> = { "image/jpeg": true, "image
 /** Bounds what a server says about itself in the skill catalog and in its SKILL.md. */
 const MCP_SKILL_DESCRIPTION_CHARS = 200;
 
-const MCP_SKILL_INSTRUCTIONS_CHARS = 4000;
+const MCP_SKILL_INSTRUCTIONS_CHARS = 16_000;
 
 const MCP_ARTIFACT_GUIDANCE =
   "MCP 工具可能返回 artifact:// 媒体引用。这些是工具产生的不可变工件，不是内联媒体；" +

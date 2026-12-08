@@ -28,17 +28,17 @@
     },
     {
       "name": "yesimbot-workspace",
-      "label": "工作区与电脑",
+      "label": "电脑控制",
       "description": "隔离文件工作区，可选连接自己的电脑"
     },
     {
       "name": "yesimbot-search-service",
-      "label": "搜索服务",
+      "label": "网络搜索",
       "description": "联网搜索与网页读取"
     },
     {
       "name": "yesimbot-image-tools",
-      "label": "图片工具",
+      "label": "图像生成",
       "description": "生成与编辑图片"
     },
     {
@@ -63,12 +63,12 @@
     },
     {
       "name": "yesimbot-onebot-utils",
-      "label": "QQ 专属动作",
+      "label": "QQ 专属功能",
       "description": "群管理、戳一戳等 QQ 专属动作"
     },
     {
       "name": "yesimbot-mcp-client",
-      "label": "MCP 工具",
+      "label": "MCP 服务",
       "description": "连接外部 MCP 工具服务器"
     },
     {

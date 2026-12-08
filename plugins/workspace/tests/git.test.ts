@@ -4,8 +4,17 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createGitCommand, createGitHttpClient } from "../src/git";
+import { createGitHttpClient, createGitLazyCommand, type GitCommandOptions } from "../src/git";
 import { Workspace } from "../src/workspace";
+
+/** The `git` command the workspace's shell registers, called directly. */
+function createGitCommand(fs: Workspace["fs"], options: GitCommandOptions = {}) {
+  const command = createGitLazyCommand(fs, options);
+  return async (args: string[], context: { cwd: string }) => {
+    const loaded = await command.load();
+    return loaded.execute(args, context as never);
+  };
+}
 
 async function tmpRoot(name: string): Promise<string> {
   return mkdtemp(join(tmpdir(), `yesimbot-git-${name}-`));
@@ -13,7 +22,7 @@ async function tmpRoot(name: string): Promise<string> {
 
 async function createGitWorkspace(options?: { network?: boolean }) {
   const root = await tmpRoot("workspace");
-  const workspace = await Workspace.create({ root, filesystem: {}, bash: {}, git: options?.network ? { network: {} } : undefined });
+  const workspace = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 }, git: options?.network ? { network: {} } : undefined });
   return workspace;
 }
 
@@ -330,7 +339,7 @@ describe("git via bash custom command", () => {
 describe("git mount persistence", () => {
   it("persists git repos to the workspace mount", async () => {
     const root = await tmpRoot("persist");
-    const workspace = await Workspace.create({ root, filesystem: {}, bash: {} });
+    const workspace = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
     const git = createGitCommand(workspace.fs);
 
     await git(["init"], { cwd: "/home/workspace" });
@@ -341,7 +350,7 @@ describe("git mount persistence", () => {
     await git(["commit", "-m", "persist"], { cwd: "/home/workspace" });
 
     // Create a second workspace with the same root — should see the repo
-    const workspace2 = await Workspace.create({ root, filesystem: {}, bash: {} });
+    const workspace2 = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
     const git2 = createGitCommand(workspace2.fs);
     const logResult = await git2(["log"], { cwd: "/home/workspace" });
     expect(logResult.exitCode).toBe(0);

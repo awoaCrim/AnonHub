@@ -220,56 +220,6 @@ export function createGitLazyCommand(fs: MountableFs, options: GitCommandOptions
 }
 
 /**
- * Creates a standalone git command function for direct use (e.g. in tests).
- */
-export function createGitCommand(
-  fs: MountableFs,
-  options: GitCommandOptions = {},
-): (args: string[], opts: { cwd: string; signal?: AbortSignal }) => Promise<GitCommandResult> {
-  let git: IsomorphicGit | undefined;
-  const fsClient = createFsClient(fs);
-  const http = createGitHttpClient(options);
-
-  return async (args, { cwd }): Promise<GitCommandResult> => {
-    if (args.length === 0 || args[0] === "--help" || args[0] === "-h" || args[0] === "help") {
-      return { stdout: formatGitHelp(options), stderr: "", exitCode: args.length === 0 ? 1 : 0 };
-    }
-    if (args[0] === "--version" || args[0] === "-v") {
-      return { stdout: GIT_VERSION_STRING, stderr: "", exitCode: 0 };
-    }
-
-    const subcommand = args[0]!;
-    const subArgs = args.slice(1);
-
-    if (REJECTED_SUBCOMMANDS.has(subcommand)) {
-      return { stdout: "", stderr: `git ${subcommand}: not supported in sandbox (push is not available)`, exitCode: 1 };
-    }
-
-    if (REMOTE_SUBCOMMANDS.has(subcommand)) {
-      if (!options.network) {
-        return { stdout: "", stderr: `git ${subcommand}: network access is disabled`, exitCode: 1 };
-      }
-      if (!http) {
-        return { stdout: "", stderr: `git ${subcommand}: HTTP transport is not available`, exitCode: 1 };
-      }
-    }
-
-    if (!LOCAL_SUBCOMMANDS.has(subcommand) && !REMOTE_SUBCOMMANDS.has(subcommand)) {
-      return { stdout: "", stderr: `git ${subcommand}: unsupported subcommand`, exitCode: 1 };
-    }
-
-    try {
-      if (!git) git = await import("isomorphic-git");
-      const result = await dispatchSubcommand(git, fsClient, http, cwd, subcommand, subArgs);
-      return truncateResult(result);
-    } catch (error) {
-      const message = failureText(error);
-      return { stdout: "", stderr: message, exitCode: 128 };
-    }
-  };
-}
-
-/**
  * Git smart HTTP for model-supplied remotes: `httpFetch` with the `untrusted` purpose, so every hop, redirects included,
  * must be an https address whose addresses are all public, checked before the request is sent.
  */

@@ -5,7 +5,7 @@ export const moduleConfig = defineModuleConfig(
   "yesimbot-xiaoheihe",
   z.looseObject({
     selfId: z.string().meta({ title: "绑定账号\n小黑盒账号 userid；登录账号不匹配时拒绝使用" }),
-    nativeEmojis: z.boolean().default(true).meta({ title: "使用小黑盒表情\n允许在发布的内容里自然使用小黑盒原生表情；目录不可用时退回纯文字" }),
+    nativeEmojis: z.boolean().default(true).meta({ title: "小黑盒表情\n允许在发布的内容里自然使用小黑盒原生表情；目录不可用时退回纯文字" }),
     dailyPostLimit: z.number().int().min(0).max(1000).default(1).meta({ title: "每日发帖上限\n0 禁止发帖；Asia/Shanghai 自然日重置", unit: "篇" }),
     dailyInteractionLimit: z
       .number()

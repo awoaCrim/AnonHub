@@ -101,14 +101,14 @@ function nativeResponse(request: Request, id: string) {
 }
 
 describe("actual ChannelRuntime native video admission and lifecycle", () => {
-  it("limits native video to one per real turn, clears matching payloads, and permits a fresh next turn", async () => {
+  it("limits native video to four per real turn, clears matching payloads, and permits a fresh next turn", async () => {
     const f = await fixture();
     const clear = vi.spyOn(f.projection, "clearTurn");
-    f.calls.push(f.read("first"), f.read("second"), f.finish());
+    f.calls.push(f.read("first"), f.read("second"), f.read("third"), f.read("fourth"), f.read("fifth"), f.finish());
     await f.handle();
-    expect(f.requests).toHaveLength(3);
+    expect(f.requests).toHaveLength(6);
     nativeResponse(f.requests[1]!, "first");
-    const denied = responses(f.requests[2]!).find((part) => part.id === "second");
+    const denied = responses(f.requests[5]!).find((part) => part.id === "fifth");
     expect(denied?.parts).toBeUndefined();
     expect(JSON.stringify(denied?.response)).toContain("video_turn_limit");
     expect(clear).toHaveBeenCalledOnce();
@@ -118,9 +118,9 @@ describe("actual ChannelRuntime native video admission and lifecycle", () => {
     expect(durable).toContain("first");
     f.calls.push(f.read("first"), f.finish());
     await f.handle();
-    expect(f.requests).toHaveLength(5);
-    expect(JSON.stringify(f.requests[3])).not.toContain(Buffer.from(VIDEO_BYTES).toString("base64"));
-    nativeResponse(f.requests[4]!, "first");
+    expect(f.requests).toHaveLength(8);
+    expect(JSON.stringify(f.requests[6])).not.toContain(Buffer.from(VIDEO_BYTES).toString("base64"));
+    nativeResponse(f.requests[7]!, "first");
     expect(clear).toHaveBeenCalledTimes(2);
     expect(clear.mock.calls[0]![0]).not.toBe(clear.mock.calls[1]![0]);
     await f.runtime.stop();

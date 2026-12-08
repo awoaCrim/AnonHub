@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 
 import {
-  capabilitiesSchema,
   clientFrameSchema,
   deviceHealthSchema,
   deviceRecordSchema,

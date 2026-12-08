@@ -23,7 +23,7 @@ export interface RemoteImageOptions {
  * pictures by URL, and the preview server reaches pbs.twimg.com only through the runtime egress). The address is
  * `untrusted` (convention 05): every hop, redirects included, is https on the default port without credentials, to a
  * host whose addresses are all public, so a chat cannot point the bot at its own machine or network. Only a PNG, JPEG,
- * GIF or WebP of at most 5 MiB comes back; nothing is stored.
+ * GIF or WebP of at most `RESOURCE_MAX_BYTES` comes back; nothing is stored.
  */
 export async function fetchRemoteImage(uri: string, options: RemoteImageOptions = {}): Promise<ResourceOpenResult> {
   if (options.signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);

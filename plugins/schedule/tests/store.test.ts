@@ -23,7 +23,7 @@ const PAST = "2020-01-01T00:00:00.000Z";
 
 /** The Store on the SQLite table; fake timers drive the system clock. */
 function newStore(model: ScheduleModel): ScheduleStore {
-  return new ScheduleStore(tableOf(model), systemClock(), model);
+  return new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 }, model);
 }
 
 describe("ScheduleStore", () => {
@@ -379,15 +379,29 @@ describe("ScheduleStore", () => {
     ).rejects.toMatchObject({ code: "schedule_limit_reached", detail: expect.stringContaining("20 enabled schedules") });
   });
 
-  it("enforces the 120-character title and 2000-character prompt limits", async () => {
+  it("enforces the 120-character title and 16000-character prompt limits", async () => {
     await expect(store.create(sharedScope, { title: "x".repeat(121), prompt: "Prepare the daily standup.", kind: "once", at: FUTURE })).rejects.toMatchObject({
       code: "invalid_schedule",
       detail: expect.stringContaining("120 characters"),
     });
 
-    await expect(store.create(sharedScope, { title: "standup", prompt: "x".repeat(2001), kind: "once", at: FUTURE })).rejects.toMatchObject({
+    await expect(store.create(sharedScope, { title: "standup", prompt: "x".repeat(16_001), kind: "once", at: FUTURE })).rejects.toMatchObject({
       code: "invalid_schedule",
-      detail: expect.stringContaining("2000 characters"),
+      detail: expect.stringContaining("16000 characters"),
+    });
+  });
+
+  it("checks the configured interval and number of enabled schedules", async () => {
+    const tight = new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 1, maxEnabledSchedules: 1 }, model);
+    await expect(tight.create(sharedScope, { title: "巡检", prompt: "看一眼", kind: "cron", cron: "*/5 * * * *" })).resolves.toMatchObject({
+      cron: "*/5 * * * *",
+    });
+    await expect(tight.create(sharedScope, { title: "再一个", prompt: "看一眼", kind: "once", at: FUTURE })).rejects.toMatchObject({
+      code: "schedule_limit_reached",
+    });
+    await expect(store.create(otherScope, { title: "巡检", prompt: "看一眼", kind: "cron", cron: "*/5 * * * *" })).rejects.toMatchObject({
+      code: "invalid_schedule",
+      detail: expect.stringContaining("at least 15 minutes"),
     });
   });
 
@@ -541,9 +555,9 @@ describe("ScheduleStore", () => {
     const noted = await store.update(sharedScope, created.id, { notes: "  用 computer_cua 点签到按钮。 " });
     expect(noted).toMatchObject({ title: "签到", prompt: "每天签到", notes: "用 computer_cua 点签到按钮。" });
     expect((await store.update(sharedScope, created.id, { kind: "cron", cron: "0 10 * * *" })).notes).toBe("用 computer_cua 点签到按钮。");
-    await expect(store.update(sharedScope, created.id, { notes: "x".repeat(2001) })).rejects.toMatchObject({
+    await expect(store.update(sharedScope, created.id, { notes: "x".repeat(16_001) })).rejects.toMatchObject({
       code: "invalid_schedule",
-      detail: expect.stringContaining("notes must not exceed 2000"),
+      detail: expect.stringContaining("notes must not exceed 16000"),
     });
     await expect(store.update(otherScope, created.id, { notes: "foreign" })).rejects.toMatchObject({
       code: "schedule_not_found",

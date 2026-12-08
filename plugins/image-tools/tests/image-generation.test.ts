@@ -114,7 +114,7 @@ describe("generate_image tool", () => {
     expect(JSON.stringify(result)).not.toContain(Buffer.from(PNG_BYTES).toString("base64"));
     expect(JSON.stringify(result)).not.toContain("A quiet lake at dawn");
     expect(tool.description).toContain("必须先实际查看");
-    expect(tool.description).toContain("每轮合计最多输出 3 张图片");
+    expect(tool.description).toContain("每轮合计最多输出 8 张图片");
     const projected = await tool.toModelOutput!({ toolCallId: "generate-1", input: { subjectType: "generic", prompt: "fixture" }, output: result });
     expect(projected.type).toBe("content");
     if (projected.type !== "content") throw new Error("expected generated image projection");

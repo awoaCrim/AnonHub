@@ -1,4 +1,4 @@
-import { AppError, logger, type Clock, type Logger } from "@yesimbot/foundation";
+import { AppError, logger, parseConfig, type Clock, type Logger } from "@yesimbot/foundation";
 import {
   protectPluginTools,
   type ChannelContext,
@@ -8,7 +8,7 @@ import {
   type SkillfulPlugin,
 } from "koishi-plugin-yesimbot/kernel";
 
-import type { Config } from "./config.js";
+import { moduleConfig, type Config } from "./config.js";
 import { isRejection } from "./errors.js";
 import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
@@ -78,7 +78,13 @@ export class ScheduleService implements ChannelPlugin {
     private readonly config: Partial<Config> = {},
   ) {
     this.log = deps.logger ?? logger("yesimbot.schedule");
-    this.store = new ScheduleStore(deps.table, deps.clock, deps.stateHost ?? deps.table);
+    const settings = parseConfig(moduleConfig, config);
+    this.store = new ScheduleStore(
+      deps.table,
+      deps.clock,
+      { minCronIntervalMinutes: settings.minCronIntervalMinutes, maxEnabledSchedules: settings.maxEnabledSchedules },
+      deps.stateHost ?? deps.table,
+    );
   }
 
   public async start(): Promise<void> {

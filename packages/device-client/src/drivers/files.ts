@@ -206,7 +206,7 @@ async function insideConversation(root: string, path: string, allowMissingLeaf: 
 
 async function listDirectory(target: string, showLinks: boolean): Promise<OperationResult> {
   const entries = await readdir(target, { withFileTypes: true });
-  if (entries.length > 2000) return { status: "failed", code: "directory_too_large" };
+  if (entries.length > 10_000) return { status: "failed", code: "directory_too_large" };
   return {
     status: "succeeded",
     output: entries

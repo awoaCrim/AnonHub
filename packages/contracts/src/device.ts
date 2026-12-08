@@ -5,7 +5,7 @@ import { actorSchema, conversationSchema, opaqueId, uuid } from "./identity.js";
 export const MAX_DEVICE_FRAME_BYTES = 20 * 1024 * 1024;
 
 /** The largest file moved to or from a device in parts (`file-upload-100m`). */
-export const MAX_FILE_TRANSFER_BYTES = 100 * 1024 * 1024;
+export const MAX_FILE_TRANSFER_BYTES = 500 * 1024 * 1024;
 
 export const MAX_DEVICE_INPUT_BYTES = 256 * 1024;
 
@@ -215,6 +215,9 @@ const desktopData = z
   .max(90_000)
   .regex(/^[A-Za-z0-9+/]*={0,2}$/);
 export const DESKTOP_CHUNK_BYTES = 64 * 1024;
+
+/** How long one remote desktop session lasts at most, at the gateway and on the device. */
+export const DESKTOP_SESSION_MS = 60 * 60_000;
 
 export interface DesktopReceiver {
   data(bytes: Uint8Array): void;

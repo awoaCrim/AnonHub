@@ -2,7 +2,7 @@ import type { LanguageModelV3, LanguageModelV3CallOptions, LanguageModelV3Finish
 import { createAgent, createAssistantMessage, createEntry, createMemoryStorage, createToolMessage, createUserMessage } from "@yesimbot/agent-runtime";
 import { describe, expect, it } from "vitest";
 
-import { INTERNAL_HISTORY_PROJECTION_PLUGIN } from "../src/conversations/internal-history.js";
+import { createInternalHistoryProjectionPlugin } from "../src/conversations/internal-history.js";
 import { createEvent, formatInput, isEvent, type EventRecord } from "../src/messages/index.js";
 
 function deliveryEvent(text: string, timestamp: number): ReturnType<typeof createEvent> {
@@ -96,7 +96,7 @@ describe("notify event model history", () => {
     const agent = createAgent({
       model: createCaptureModel(prompts),
       storage: createMemoryStorage([oldUser, oldAssistant, oldTool]),
-      plugins: [INTERNAL_HISTORY_PROJECTION_PLUGIN, inputPlugin()],
+      plugins: [createInternalHistoryProjectionPlugin(), inputPlugin()],
     });
 
     const stream = agent.run(currentEvent, { historyMode: "event" });
@@ -160,7 +160,7 @@ describe("notify event model history", () => {
     const agent = createAgent({
       model: createCaptureModel(prompts),
       storage: createMemoryStorage([oldUser, oldAssistant, oldTool]),
-      plugins: [INTERNAL_HISTORY_PROJECTION_PLUGIN],
+      plugins: [createInternalHistoryProjectionPlugin()],
     });
     const stream = agent.run(createUserMessage("90块能用多少glm5.3flash"));
     for await (const _event of stream) {
@@ -183,7 +183,7 @@ describe("notify event model history", () => {
     const agent = createAgent({
       model: createCaptureModel(prompts),
       storage: createMemoryStorage([oldEvent]),
-      plugins: [INTERNAL_HISTORY_PROJECTION_PLUGIN, inputPlugin()],
+      plugins: [createInternalHistoryProjectionPlugin(), inputPlugin()],
     });
 
     const stream = agent.run(currentMessage);

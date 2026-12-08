@@ -7,7 +7,7 @@ import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonA
 import { splitLists, type ResultList } from "./changes.js";
 
 /** How long a 子 bot's persona may be. */
-export const AGENT_PERSONA_MAX = 4000;
+export const AGENT_PERSONA_MAX = 16000;
 
 /** 子 bot one instance may have; past it the main bot hands work to one it already has. */
 export const MAX_AGENTS = 20;
@@ -212,7 +212,7 @@ export interface GroupMessage {
 /** How much of a log's end one read takes. */
 const GROUP_READ_BYTES = 512 * 1024;
 /** A logged text's length without the runtime's lists; the task record keeps the whole. */
-const GROUP_TEXT_MAX = 4000;
+const GROUP_TEXT_MAX = 16000;
 
 /**
  * What was said in each group of the console, one JSONL file per group. Work the main bot hands a bot is between the

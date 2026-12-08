@@ -19,7 +19,7 @@ describe("native Xiaoheihe emojis", () => {
     expect(() => normalizeEmojiText("[cube_不存在]", entries)).toThrow("unknown_native_emoji");
     expect(() => normalizeEmojiText("[cube_未闭合", entries)).toThrow("unknown_native_emoji");
     expect(emojiPrompt(entries)).toContain("[heygirl_rua!]（揉揉）");
-    expect(emojiPrompt(Array.from({ length: 100 }, (_, i) => ({ ...entries[0]!, token: `[cube_${i}]` }))).match(/（抱拳）/g)).toHaveLength(32);
+    expect(emojiPrompt(Array.from({ length: 100 }, (_, i) => ({ ...entries[0]!, token: `[cube_${i}]` }))).match(/（抱拳）/g)).toHaveLength(64);
   });
   it("rejects malformed/failed or unbounded catalogs", () => {
     for (const value of [

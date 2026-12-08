@@ -20,8 +20,8 @@ const MEDIA_WAIT_MS = 60_000;
 /** Download job states that may still bring the bytes. */
 const LIVE_JOB = new Set(["queued", "running", "available"]);
 
-/** Core keeps at most 5 MiB of an incoming picture or file (text files 1 MiB); a larger one is not fetched at all. */
-const FILE_MAX_BYTES = 5 * 1024 * 1024;
+/** WeChat's own cap on a picture or file; a larger one is not fetched at all. */
+const FILE_MAX_BYTES = 25 * 1024 * 1024;
 
 const QUOTED_KINDS: Readonly<Record<number, string>> = { 34: "[语音]", 43: "[视频]", 48: "[位置]" };
 

@@ -3,7 +3,7 @@ import { httpFetch } from "@yesimbot/foundation";
 /** Hosts of xiaoheihe image CDNs; anything else in a post body is never fetched. */
 const HOSTS = /(^|\.)(max-c\.com|xiaoheihe\.cn)$/;
 
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 9;
 
 const MAX_BYTES = 8 * 1024 * 1024;
 

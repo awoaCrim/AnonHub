@@ -7,7 +7,7 @@ import { closeStateDb, configureLogging, configureStorage, systemClock, type Log
 import type { ChannelPlugin } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 
 /** The plugin's table writes go through this spy, so a test can count them or fail one after it ran. */
 const spies = vi.hoisted(() => ({

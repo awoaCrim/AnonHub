@@ -124,12 +124,6 @@ export function platformOfAdapter(plugin: string): PlatformDefinition | undefine
   return PLATFORMS.find((platform) => platform.adapter === plugin);
 }
 
-/** Whether a plugin's tools apply on a platform: platform-only plugins apply only on their own. */
-export function pluginAppliesTo(plugin: string, platform: string): boolean {
-  const owner = PLATFORMS.find((item) => item.plugins.includes(plugin));
-  return !owner || owner.id === platform;
-}
-
 /** The channel ID of a direct chat with a user. */
 export function directChannelId(platform: string, userId: string): string {
   return `${platformDefinition(platform)?.directChannelPrefix ?? ""}${userId}`;

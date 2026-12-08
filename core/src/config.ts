@@ -3,6 +3,9 @@ import { REPLY_TRIGGER_DEFAULTS, REPLY_TRIGGER_PLATFORMS } from "@yesimbot/contr
 import { defineModuleConfig } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
+import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
+import { DEFAULT_TASK_LIMITS, MIN_TASK_MINUTES } from "./tasks/limits.js";
+
 const moduleConfig = defineModuleConfig(
   "yesimbot",
   z.looseObject({
@@ -56,9 +59,15 @@ const moduleConfig = defineModuleConfig(
       .int()
       .min(1)
       .max(100)
-      .default(20)
-      .meta({ title: "一条消息最多保存几张图片（合并转发的聊天记录算一条），超出的图片标为数量超限", group: "模型输入与资源读取" }),
-    inboundMediaMiB: z.number().int().min(1).max(500).default(50).meta({ title: "一条消息里图片和文本文件合计最多保存多少 MiB", group: "模型输入与资源读取" }),
+      .default(DEFAULT_MEDIA_LIMITS.images)
+      .meta({ title: "单条消息图片上限；合并转发的聊天记录算一条，超出的图片标为数量超限", group: "模型输入与资源读取" }),
+    inboundMediaMiB: z
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .default(DEFAULT_MEDIA_LIMITS.totalBytes / 1024 / 1024)
+      .meta({ title: "单条消息附件总量", unit: "MiB", group: "模型输入与资源读取" }),
     videoInput: z.boolean().default(false).meta({
       title: "为当前默认对话模型启用 MP4 视频输入；请确认模型支持视频；原件最多 200 MiB，超过 50 MiB 时自动压缩并保留原件；默认关闭",
       group: "模型输入与资源读取",
@@ -78,12 +87,16 @@ const moduleConfig = defineModuleConfig(
     groupRelays: z
       .union([z.number().int().min(0).max(200), z.literal(null).meta({ title: "不限" })])
       .default(20)
-      .meta({ title: "网页群聊里主人每次发话后，Bot 之间最多互相叫醒多少次；0 表示 Bot 之间不能互相叫醒", group: "模型输入与资源读取" }),
-    resourceReadTimeout: z.number().min(1).default(30).meta({ title: "上传图片/文件下载及资源读取的超时时间（秒）", group: "模型输入与资源读取" }),
+      .meta({ title: "Bot 互相唤醒上限；网页群聊中主人每次发言后计数，0 表示不互相唤醒", group: "模型输入与资源读取" }),
+    resourceReadTimeout: z
+      .number()
+      .min(1)
+      .default(DEFAULT_RESOURCE_READ_TIMEOUT_MS / 1000)
+      .meta({ title: "资源下载超时", unit: "秒", group: "模型输入与资源读取" }),
     pacing: z
       .looseObject({
-        charactersPerSecond: z.number().min(1).default(8).meta({ title: "send_message 相邻消息之间的发送速度（字符/秒）" }),
-        maxTotalDelayMs: z.number().min(1).default(60_000).meta({ title: "单次 send_message 调用的最大累计延迟（毫秒）" }),
+        charactersPerSecond: z.number().min(1).default(8).meta({ title: "打字速度", unit: "字 / 秒" }),
+        maxTotalDelayMs: z.number().min(1).default(60_000).meta({ title: "最长发送延迟", unit: "毫秒" }),
       })
       .prefault({})
       .meta({ title: "消息发送节奏" }),
@@ -95,6 +108,16 @@ const moduleConfig = defineModuleConfig(
       .array(z.string().meta({ widget: "path" }))
       .default([])
       .meta({ title: "技能文件或目录" }),
+    tasks: z
+      .looseObject({
+        maxMinutes: z.number().int().min(MIN_TASK_MINUTES).default(DEFAULT_TASK_LIMITS.maxMinutes).meta({ title: "委派任务时限上限", unit: "分钟" }),
+        scheduleMinutes: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.scheduleMinutes).meta({ title: "静默定时任务时限", unit: "分钟" }),
+        maxContinuations: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxContinuations).meta({ title: "自动接续次数上限" }),
+        maxRunning: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxRunning).meta({ title: "同时运行任务上限" }),
+        handoffHours: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.handoffHours).meta({ title: "人工交接有效期", unit: "小时" }),
+      })
+      .prefault({})
+      .meta({ title: "后台任务" }),
     session: z
       .looseObject({
         archive: z
@@ -120,11 +143,11 @@ const moduleConfig = defineModuleConfig(
         // Every background bot's session, by its model's window (user, 2026-12-08: configurable, with defaults).
         backgroundCompaction: z
           .looseObject({
-            reserveTokens: z.number().int().min(1).optional().meta({ title: "距离模型上限还剩多少时压缩（Token）；留空为 32768" }),
-            recentPercent: z.number().int().min(0).max(100).optional().meta({ title: "压缩后保留的最近消息，占模型窗口（%）；留空为 25" }),
-            idleMinutes: z.number().int().min(0).optional().meta({ title: "闲置多久后续做前先压缩（分钟）；0 不做；留空为 60" }),
-            idlePercent: z.number().int().min(0).max(100).optional().meta({ title: "闲置压缩要求已用模型窗口（%）；留空为 50" }),
-            lessonsMergeChars: z.number().int().min(0).optional().meta({ title: "经验超过多少字时压缩顺带合并；0 不合并；留空为 12000" }),
+            reserveTokens: z.number().int().min(1).optional().meta({ title: "压缩预留空间（Token）；留空为 32768" }),
+            recentPercent: z.number().int().min(0).max(100).optional().meta({ title: "压缩后保留近期消息（%）；占模型窗口，留空为 25" }),
+            idleMinutes: z.number().int().min(0).optional().meta({ title: "闲置压缩时间（分钟）；0 不压缩，留空为 60" }),
+            idlePercent: z.number().int().min(0).max(100).optional().meta({ title: "闲置压缩起点（%）；占模型窗口，留空为 50" }),
+            lessonsMergeChars: z.number().int().min(0).optional().meta({ title: "经验合并阈值（字）；0 不合并，留空为 12000" }),
           })
           .prefault({})
           .meta({ title: "后台 bot 压缩" }),
@@ -140,6 +163,8 @@ export type Config = z.output<typeof moduleConfig.schema>;
 export type ChannelAllowRule = Config["allowedChannels"][number];
 
 export type PacingConfig = Config["pacing"];
+
+export type TasksConfig = Config["tasks"];
 
 /** `triggerTokens`: actual main-model input that starts background summaries; unset means 100000. */
 export type MagicContextConfig = Config["session"]["magicContext"];

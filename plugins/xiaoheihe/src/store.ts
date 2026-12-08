@@ -153,10 +153,6 @@ export type AccountState = z.infer<typeof stateSchema>;
 
 export type Activity = z.infer<typeof activitySchema>;
 
-export type PendingReply = z.infer<typeof replySchema>;
-
-export type RecentComment = z.infer<typeof recentCommentSchema>;
-
 export type ActionKind = "post" | "interaction";
 
 export class AccountStore {

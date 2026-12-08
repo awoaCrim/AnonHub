@@ -8,10 +8,14 @@ import type { ChannelContext } from "../channels/index.js";
 import { ChannelArtifactStore, type ArtifactStore } from "./artifact.js";
 import { ChannelAssetStore, type AssetStore } from "./asset.js";
 import { RESOURCE_ERRORS, resourceError, resourceErrorCode } from "./errors.js";
-import { DEFAULT_MEDIA_LIMITS, persistParts, type MediaFetcher, type MediaLimits } from "./input.js";
+import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS, persistParts, type MediaFetcher, type MediaLimits } from "./input.js";
 import { detectVideoMediaType, VIDEO_SOURCE_MAX_BYTES } from "./video-media.js";
 
-export const RESOURCE_MAX_BYTES = 5 * 1024 * 1024;
+/** The largest resource a read opens, as large as a received picture; a picture larger than a model takes goes to it shrunk. */
+export const RESOURCE_MAX_BYTES = 25 * 1024 * 1024;
+
+/** A picture sent to a person is not read by the model, so it may be larger. */
+export const OUTPUT_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 
 const COMPLETE_ASSET_ID = /^[a-f0-9]{32}$/;
 
@@ -89,7 +93,7 @@ export class ChannelResources {
   public constructor(
     public readonly path: string,
     public readonly imageInput = false,
-    private readonly readTimeoutMs = 10_000,
+    private readonly readTimeoutMs = DEFAULT_RESOURCE_READ_TIMEOUT_MS,
     public readonly videoInput = false,
     public readonly mediaLimits: MediaLimits = DEFAULT_MEDIA_LIMITS,
   ) {
@@ -107,19 +111,19 @@ export class ChannelResources {
   }
 
   /** Strict raw-open used by tool factories: throws a typed error instead of collapsing to undefined. */
-  public async openStrict(uri: string, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceOpenResult> {
+  public async openStrict(uri: string, signal?: AbortSignal, actorIds?: readonly string[], maxBytes = RESOURCE_MAX_BYTES): Promise<ResourceOpenResult> {
     const parsed = parseUri(uri);
     if (!parsed) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
 
     try {
       if (parsed.protocol === "asset:") {
         if (!COMPLETE_ASSET_ID.test(parsed.hostname) || parsed.pathname !== "") throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
-        return normalize({ bytes: await this.readAssetBounded(parsed.hostname, RESOURCE_MAX_BYTES, signal) });
+        return normalize({ bytes: await this.readAssetBounded(parsed.hostname, maxBytes, signal) }, maxBytes);
       }
       if (parsed.protocol === "artifact:") {
         if (!parsed.hostname || parsed.pathname === "/") throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
         try {
-          return normalize(await this.artifacts.open(uri));
+          return normalize(await this.artifacts.open(uri), maxBytes);
         } catch (cause) {
           throw resourceError(RESOURCE_ERRORS.resource_not_found, { cause });
         }
@@ -129,7 +133,7 @@ export class ChannelResources {
 
       const reader = this.readers.get(parsed.protocol.slice(0, -1));
       if (!reader) throw resourceError(RESOURCE_ERRORS.resource_unavailable);
-      return await this.openReader(reader, parsed, signal, actorIds);
+      return await this.openReader(reader, parsed, signal, actorIds, maxBytes);
     } catch (cause) {
       if (resourceErrorCode(cause)) throw cause;
       throw resourceError(RESOURCE_ERRORS.resource_read_failed, { cause });
@@ -233,9 +237,15 @@ export class ChannelResources {
     };
   }
 
-  private async openReader(reader: ResourceReader, uri: URL, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceOpenResult> {
+  private async openReader(
+    reader: ResourceReader,
+    uri: URL,
+    signal: AbortSignal | undefined,
+    actorIds: readonly string[] | undefined,
+    maxBytes: number,
+  ): Promise<ResourceOpenResult> {
     try {
-      return normalize(await this.withDeadline(signal, (inner) => reader.setup(this, uri, { signal: inner, maxBytes: RESOURCE_MAX_BYTES, actorIds })));
+      return normalize(await this.withDeadline(signal, (inner) => reader.setup(this, uri, { signal: inner, maxBytes, actorIds })), maxBytes);
     } catch (cause) {
       if (resourceErrorCode(cause)) throw cause;
       if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
@@ -278,15 +288,6 @@ export class ChannelResources {
   public async persistParts(parts: readonly Part[], fetchMedia: MediaFetcher): Promise<Part[]> {
     return persistParts(parts, this, fetchMedia, this.readTimeoutMs);
   }
-}
-
-export async function prepareOutputSegments(
-  segments: readonly (readonly Part[])[],
-  resources: ChannelResources,
-  signal?: AbortSignal,
-  actorIds?: readonly string[],
-): Promise<Part[][]> {
-  return (await prepareOutputSegmentsWithProjection(segments, resources, signal, actorIds)).map((segment) => segment.parts);
 }
 
 /** Materialized transport and its surviving public source, without expanded resource bytes. */
@@ -392,12 +393,12 @@ function parseUri(value: string): URL | undefined {
   return uri;
 }
 
-function normalize(value: unknown): ResourceOpenResult {
+function normalize(value: unknown, maxBytes: number): ResourceOpenResult {
   if (!value || typeof value !== "object" || !("bytes" in value))
     throw resourceError(RESOURCE_ERRORS.resource_read_failed, { detail: "reader result is not an object with bytes" });
   const result = value as Partial<ResourceOpenResult>;
   if (!(result.bytes instanceof Uint8Array)) throw resourceError(RESOURCE_ERRORS.resource_read_failed, { detail: "reader bytes are not a Uint8Array" });
-  if (result.bytes.byteLength > RESOURCE_MAX_BYTES) throw resourceError(RESOURCE_ERRORS.resource_too_large);
+  if (result.bytes.byteLength > maxBytes) throw resourceError(RESOURCE_ERRORS.resource_too_large);
   if (result.mediaType !== undefined && !/^[a-zA-Z0-9!#$&^_.+-]+\/[a-zA-Z0-9!#$&^_.+-]+$/.test(result.mediaType))
     throw resourceError(RESOURCE_ERRORS.resource_read_failed, { detail: "reader media type is malformed" });
   if (result.filename !== undefined && (result.filename.length === 0 || /[\\/\0]/.test(result.filename)))

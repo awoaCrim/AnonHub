@@ -3,7 +3,7 @@ import { configureLogging, manualClock, type LogRecord } from "@yesimbot/foundat
 import { partsFromElements, type SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 
 const mocks = vi.hoisted(() => ({
   connectMcpServer: vi.fn<() => Promise<unknown>>(),
@@ -28,8 +28,6 @@ import {
   deriveChannelScopeKey,
   hashArgs,
   inspectLatestConfirmationInput,
-  parseConfirmationCode,
-  parseConfirmationFromMessages,
   pendingKey,
 } from "../src/confirmation";
 import { McpService } from "../src/service";
@@ -178,34 +176,38 @@ describe("classifyToolRisk", () => {
   });
 });
 
+/** The code a user message carries, read the way the gate reads the current turn. */
+const codeOf = (content: unknown) => inspectLatestConfirmationInput([{ role: "user", content }]).code;
+const confirmationCode = (messages: readonly unknown[] | undefined) => inspectLatestConfirmationInput(messages).code;
+
 describe("confirmation parsing", () => {
   it("accepts only the exact confirmation message", () => {
-    expect(parseConfirmationCode("确认 ABCDEF")).toBe("ABCDEF");
-    expect(parseConfirmationCode("确认 abcdef")).toBe("ABCDEF");
-    expect(parseConfirmationCode("确认\u3000ABCDEF")).toBe("ABCDEF");
-    expect(parseConfirmationCode("  确认 ABCDEF  ")).toBe("ABCDEF");
-    expect(parseConfirmationCode("好的，确认 ABCDEF")).toBeUndefined();
-    expect(parseConfirmationCode("确认 ABCDE")).toBeUndefined();
-    expect(parseConfirmationCode("确认ABCDEF")).toBeUndefined();
-    expect(parseConfirmationCode("确认 ABCDEF。")).toBeUndefined();
-    expect(parseConfirmationCode("")).toBeUndefined();
-    expect(parseConfirmationCode(undefined)).toBeUndefined();
+    expect(codeOf("确认 ABCDEF")).toBe("ABCDEF");
+    expect(codeOf("确认 abcdef")).toBe("ABCDEF");
+    expect(codeOf("确认\u3000ABCDEF")).toBe("ABCDEF");
+    expect(codeOf("  确认 ABCDEF  ")).toBe("ABCDEF");
+    expect(codeOf("好的，确认 ABCDEF")).toBeUndefined();
+    expect(codeOf("确认 ABCDE")).toBeUndefined();
+    expect(codeOf("确认ABCDEF")).toBeUndefined();
+    expect(codeOf("确认 ABCDEF。")).toBeUndefined();
+    expect(codeOf("")).toBeUndefined();
+    expect(codeOf(undefined)).toBeUndefined();
   });
 
   it("reads text from both string and parts user content", () => {
-    expect(parseConfirmationCode([{ text: "确认 ABCDEF", type: "text" }])).toBe("ABCDEF");
+    expect(codeOf([{ text: "确认 ABCDEF", type: "text" }])).toBe("ABCDEF");
     expect(
-      parseConfirmationCode([
+      codeOf([
         { image: "aGk=", mediaType: "image/png", type: "image" },
         { text: "确认 ABCDEF", type: "text" },
       ]),
     ).toBe("ABCDEF");
-    expect(parseConfirmationCode([{ image: "aGk=", mediaType: "image/png", type: "image" }])).toBeUndefined();
+    expect(codeOf([{ image: "aGk=", mediaType: "image/png", type: "image" }])).toBeUndefined();
   });
 
   it("parses raw yesimbot.message elements from the current turn", () => {
     expect(
-      parseConfirmationFromMessages([
+      confirmationCode([
         {
           data: { parts: partsFromElements([{ attrs: { content: "确认 ABCDEF" }, children: [], type: "text" }]) },
           role: "custom",
@@ -258,11 +260,11 @@ describe("confirmation parsing", () => {
   });
 
   it("uses only the newest user message of the current turn", () => {
-    expect(parseConfirmationFromMessages(undefined)).toBeUndefined();
-    expect(parseConfirmationFromMessages([])).toBeUndefined();
-    expect(parseConfirmationFromMessages([{ content: "确认 ABCDEF", role: "user" }])).toBe("ABCDEF");
+    expect(confirmationCode(undefined)).toBeUndefined();
+    expect(confirmationCode([])).toBeUndefined();
+    expect(confirmationCode([{ content: "确认 ABCDEF", role: "user" }])).toBe("ABCDEF");
     expect(
-      parseConfirmationFromMessages([
+      confirmationCode([
         { content: "确认 ABCDEF", role: "user" },
         { content: [{ text: "已下单", type: "text" }], role: "assistant" },
         { content: "好的", role: "user" },

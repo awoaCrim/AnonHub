@@ -20,9 +20,9 @@ export const REPLY_RECEIPT_VERSION = 1;
 export const REPLY_DELIVERY_PROOF_TYPE = "yesimbot.reply-delivery-proof" as const;
 
 /** Hard bounds; safety maxima, never layout targets. */
-export const REPLY_MAX_UNITS = 13;
+export const REPLY_MAX_UNITS = 30;
 
-export const REPLY_MAX_TEXT_UNITS = 12;
+export const REPLY_MAX_TEXT_UNITS = 30;
 
 export const REPLY_MAX_STICKERS = 1;
 

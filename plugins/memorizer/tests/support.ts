@@ -30,10 +30,10 @@ export function fakeMemoryTable(model: RowModel): MemoryTable {
 
 /** A store on a fake row store (or, when given a table, on that table). */
 export function memoryStore(model: unknown, options: Partial<MemoryStoreOptions> = {}): MemoryStore {
-  return new MemoryStore(fakeMemoryTable(model as RowModel), { clock: systemClock(), tenantId: TEST_TENANT, ...options });
+  return new MemoryStore(fakeMemoryTable(model as RowModel), { clock: systemClock(), tenantId: TEST_TENANT, maxActivePerScope: 1000, ...options });
 }
 
 /** A store on the real SQLite table; the test configures a storage root first. */
 export function sqliteStore(table: MemoryTable, options: Partial<MemoryStoreOptions> = {}): MemoryStore {
-  return new MemoryStore(table, { clock: systemClock(), tenantId: TEST_TENANT, ...options });
+  return new MemoryStore(table, { clock: systemClock(), tenantId: TEST_TENANT, maxActivePerScope: 1000, ...options });
 }

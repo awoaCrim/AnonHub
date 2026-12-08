@@ -9,9 +9,6 @@ import { createGitLazyCommand, type GitCommandOptions } from "./git";
 import { assertValidMountConfig, DEFAULT_WORKSPACE_MOUNT } from "./mounts";
 import type { WorkspaceMountSummary } from "./types";
 
-/** Per-command timeout for the sandbox shell. */
-export const BASH_TIMEOUT_MS = 30_000;
-
 const DEFAULT_SYSTEM_BIN_PATHS = ["/usr/local/bin", "/usr/bin", "/bin"] as const;
 
 const DEFAULT_SYSTEM_PATH = DEFAULT_SYSTEM_BIN_PATHS.join(":");
@@ -90,6 +87,8 @@ export interface SandboxWorkspaceConfig {
     network?: NetworkConfig;
     python?: boolean;
     javascript?: boolean;
+    /** Per-command timeout. */
+    timeoutMs: number;
   };
   git?: GitCommandOptions;
 }
@@ -185,14 +184,14 @@ export class Workspace {
     options?: { cwd?: string; signal?: AbortSignal },
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     try {
-      const timeoutSignal = AbortSignal.timeout(BASH_TIMEOUT_MS);
+      const timeoutSignal = AbortSignal.timeout(this.config.bash.timeoutMs);
       const signal = options?.signal ? AbortSignal.any([options.signal, timeoutSignal]) : timeoutSignal;
       const result = await this.bash.exec(command, { cwd: options?.cwd ?? DEFAULT_WORKSPACE_MOUNT, signal });
 
       return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode };
     } catch (error) {
       if (error instanceof Error && error.name === "TimeoutError") {
-        return { stdout: "", stderr: `Command timed out after ${BASH_TIMEOUT_MS}ms`, exitCode: 124 };
+        return { stdout: "", stderr: `Command timed out after ${this.config.bash.timeoutMs}ms`, exitCode: 124 };
       }
 
       return { stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 1 };
