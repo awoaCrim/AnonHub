@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, copyFile, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +7,7 @@ import { parseArgs } from "node:util";
 
 import { build } from "esbuild";
 
+import { AGENT_DESKTOP_NOTICE, downloadAgentDesktop, extractAgentDesktop } from "./agent-desktop.mjs";
 import { packageWindowsNode } from "./package-windows-node.mjs";
 const { values } = parseArgs({
   options: {
@@ -64,19 +64,10 @@ await copyFile("LICENSE", join(output, "LICENSE"));
 if (values["windows-node"]) await packageWindowsNode(output, values["windows-node"], values["windows-arch"]);
 if (values["agent-desktop"]) await packageAgentDesktop(output, values["agent-desktop"], values["windows-node"] ? "windows" : "portable");
 else if (values["windows-node"]) {
-  // A Windows client must actually contain its native desktop driver. Verify the pinned tarball below.
+  // A Windows client must actually contain its native desktop driver.
   const temporary = await mkdtemp(join(tmpdir(), "yesimbot-desktop-package-"));
   try {
-    const response = await fetch("https://registry.npmjs.org/agent-desktop/-/agent-desktop-1.2.0.tgz", {
-      redirect: "error",
-      signal: AbortSignal.timeout(120000),
-    });
-    if (!response.ok) throw new Error("desktop_driver_download_failed");
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > 256 * 1024 * 1024) throw new Error("desktop_driver_download_too_large");
-    const tarball = join(temporary, "desktop.tgz");
-    await writeFile(tarball, bytes);
-    await packageAgentDesktop(output, tarball, "windows");
+    await packageAgentDesktop(output, await downloadAgentDesktop(temporary), "windows");
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }
@@ -90,38 +81,24 @@ await writeFile(join(output, "SHA256SUMS"), entries.join("\n") + "\n");
 process.stdout.write(output + "\n");
 
 /**
- * agent-desktop, the desktop driver, ships beside client.cjs: the npm tarball (checked against the pinned
- * registry digest) carries every platform's binary with its own SHA-256. The portable package takes macOS and
- * Linux x64 (whose clipboard helper must sit beside it under its plain name); the Windows package takes Windows x64.
+ * agent-desktop, the desktop driver, ships beside client.cjs. The portable package takes macOS and Linux x64 (whose
+ * clipboard helper must sit beside it under its plain name); the Windows package takes Windows x64.
  */
 async function packageAgentDesktop(output, tarball, kind) {
-  const integrity = "sha512-sp8hHs8JfnuZe8ZQwiKZrqSOlu26SSeZXkjDog4KsU31L09G3uZJa8pITGN2vORif9uuh0iOSJHD146CEyTqag=="; // agent-desktop@1.2.0
-  const bytes = await readFile(tarball);
-  if ("sha512-" + createHash("sha512").update(bytes).digest("base64") !== integrity)
-    throw new Error("agent-desktop tarball does not match agent-desktop@1.2.0");
-  const work = await mkdtemp(join(tmpdir(), "agent-desktop-"));
-  try {
-    execFileSync("tar", ["-xzf", resolve(tarball), "-C", work]);
-    const files =
-      kind === "windows"
-        ? [["agent-desktop-win32-x64.exe"]]
-        : [
-            ["agent-desktop-darwin-arm64"],
-            ["agent-desktop-macos-helper-darwin-arm64"],
-            ["agent-desktop-darwin-x64"],
-            ["agent-desktop-macos-helper-darwin-x64"],
-            ["agent-desktop-linux-x64"],
-            ["agent-desktop-linux-clipboard-owner-linux-x64", "agent-desktop-linux-clipboard-owner"],
-          ];
-    for (const [name, target = name] of files) {
-      const data = await readFile(join(work, "package/bin", name));
-      const expected = (await readFile(join(work, "package/bin", name + ".sha256"), "utf8")).trim().split(/\s+/)[0];
-      if (createHash("sha256").update(data).digest("hex") !== expected) throw new Error(`agent-desktop checksum mismatch: ${name}`);
-      await writeFile(join(output, target), data, { mode: 0o755 });
-    }
-    notices.push("\nagent-desktop@1.2.0 (Apache-2.0) https://github.com/vercel-labs/agent-desktop\n");
-    await writeFile(join(output, "THIRD_PARTY_NOTICES.txt"), notices.join("\n"));
-  } finally {
-    await rm(work, { recursive: true, force: true });
-  }
+  await extractAgentDesktop(
+    tarball,
+    output,
+    kind === "windows"
+      ? [["agent-desktop-win32-x64.exe"]]
+      : [
+          ["agent-desktop-darwin-arm64"],
+          ["agent-desktop-macos-helper-darwin-arm64"],
+          ["agent-desktop-darwin-x64"],
+          ["agent-desktop-macos-helper-darwin-x64"],
+          ["agent-desktop-linux-x64"],
+          ["agent-desktop-linux-clipboard-owner-linux-x64", "agent-desktop-linux-clipboard-owner"],
+        ],
+  );
+  notices.push(AGENT_DESKTOP_NOTICE);
+  await writeFile(join(output, "THIRD_PARTY_NOTICES.txt"), notices.join("\n"));
 }

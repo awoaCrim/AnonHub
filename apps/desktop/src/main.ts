@@ -1,0 +1,395 @@
+import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
+import { join } from "node:path";
+
+import { httpFetch, systemClock } from "@yesimbot/foundation";
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, session, shell, Tray, utilityProcess, type UtilityProcess } from "electron";
+
+import { autostartEnabled, setAutostart } from "./autostart.js";
+import { BotBrowser } from "./browser.js";
+import { CANCEL_URL, CONNECT_URL, connectPage } from "./connect-page.js";
+import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, USERNAME } from "./local.js";
+import { keepOutput, logPath } from "./log.js";
+import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
+
+/** How long the host may take to answer after it starts. */
+const READY_TIMEOUT_MS = 120_000;
+/** How long the host may take to stop before the app exits anyway (the host's own limit is 30 s). */
+const STOP_TIMEOUT_MS = 35_000;
+const RESTART_MS = 3_000;
+/** The window's sign-in is renewed well before the console's session (at most 168 hours) ends. */
+const RENEW_MS = 6 * 3600_000;
+const HIDDEN = "--hidden";
+
+const ICON = join(__dirname, "..", "build", "icon.png");
+
+/** Where the instance lives: the local application data on Windows (it can grow large), the app's own folder elsewhere. */
+const root = process.platform === "win32" && process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "AnonHub") : join(app.getPath("userData"), "local");
+
+/** The host and the tools beside it: the packaged runtime, or this repository's build while developing. */
+const runtime = app.isPackaged ? join(process.resourcesPath, "runtime") : join(app.getAppPath(), "..", "..");
+/** The desktop driver for this system and processor, where agent-desktop ships one. */
+const agentDesktop = join(runtime, "agent-desktop", `agent-desktop-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`);
+const server = join(runtime, "node_modules", "@yesimbot", "server", "dist", "main.js");
+const deviceClient = join(runtime, "node_modules", "@yesimbot", "device-client", "dist", "index.js");
+
+const MESSAGES: Record<string, string> = {
+  owner_required: "只有账号所有者能添加电脑。",
+  device_gateway_unavailable: "这个网站没有开放电脑连接。",
+  revocation_not_confirmed: "网站没有确认撤销。",
+  host_not_ready: "bot 两分钟内没有启动。",
+};
+
+let instance: LocalInstance;
+let tools: LocalTools;
+let mode: Mode = "local";
+/** The website's origin while connecting or connected, else the last one typed. */
+let site = "";
+let host: UtilityProcess | undefined;
+let device: Device | undefined;
+let window: BrowserWindow | undefined;
+let tray: Tray | undefined;
+let browser: BotBrowser | undefined;
+let quitting = false;
+let busy = false;
+
+/**
+ * local: the bot runs here with this computer's data. connecting: the window is on a website until the person signs
+ * in there. remote: the website's data in the window, the local bot stopped, this computer one of the account's devices.
+ */
+type Mode = "local" | "connecting" | "remote";
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on("second-instance", () => show());
+  // macOS: clicking the Dock icon brings the hidden window back.
+  app.on("activate", () => show());
+  app.on("window-all-closed", () => undefined);
+  app.on("before-quit", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    void quit();
+  });
+  app
+    .whenReady()
+    .then(start)
+    .catch((error: unknown) => fail(error));
+}
+
+async function start(): Promise<void> {
+  if (process.platform !== "darwin") Menu.setApplicationMenu(null);
+  const paths = localPaths(root);
+  tools = { agentDesktop: existsSync(agentDesktop) ? agentDesktop : undefined };
+  instance = await prepareLocal(paths, tools);
+  browser = new BotBrowser(paths.browserProfile, instance.browserPort);
+  browser.start();
+  const link = await readRemote(root);
+  site = link?.origin ?? "";
+  if (link?.connected) mode = "remote";
+  createTray();
+  if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
+  setInterval(() => void (mode === "local" ? signIn() : Promise.resolve()).catch(() => undefined), RENEW_MS).unref();
+  if (mode === "remote") {
+    createWindow(!process.argv.includes(HIDDEN), site);
+    await startDevice().catch((error: unknown) => report("这台电脑没能连上网站", error));
+    return;
+  }
+  startHost();
+  await ready();
+  await signIn();
+  createWindow(!process.argv.includes(HIDDEN), consoleOrigin(instance));
+}
+
+/** The address the window may show: the local console, or the website while connecting or connected. */
+function allowedOrigin(): string {
+  return mode === "local" ? consoleOrigin(instance) : site;
+}
+
+function startHost(): void {
+  const child = utilityProcess.fork(join(__dirname, "host.cjs"), ["--main", server, "--state", localPaths(root).state], {
+    serviceName: "AnonHub",
+    cwd: localPaths(root).state,
+    stdio: "pipe",
+  });
+  keepOutput(child, "host");
+  host = child;
+  child.once("exit", () => {
+    // Stopped on purpose (quitting, or the app connected to a website): nothing to restart.
+    if (host !== child) return;
+    host = undefined;
+    if (quitting) return;
+    // The bot came down on its own: start it again and sign the window back in once it answers.
+    setTimeout(() => {
+      if (mode !== "local" || quitting) return;
+      startHost();
+      void ready()
+        .then(signIn)
+        .then(() => window?.loadURL(consoleOrigin(instance)));
+    }, RESTART_MS);
+  });
+}
+
+async function stopHost(): Promise<void> {
+  const child = host;
+  host = undefined;
+  if (!child) return;
+  const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  child.postMessage({ type: "exit" });
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, STOP_TIMEOUT_MS))]);
+  child.kill();
+}
+
+async function ready(): Promise<void> {
+  const clock = systemClock();
+  const deadline = clock.now() + READY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      const response = await httpFetch(`${consoleOrigin(instance)}/yesimbot/admin/session`, { purpose: "internal", timeoutMs: 5_000, maxBytes: 64 * 1024 });
+      await response.cancel();
+      if (response.ok) return;
+    } catch {
+      // Not listening yet.
+    }
+    if (clock.now() > deadline) throw new Error("host_not_ready");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+}
+
+/** Signs the window in as the console's administrator, whose password only the app holds. */
+async function signIn(): Promise<void> {
+  const origin = consoleOrigin(instance);
+  const response = await httpFetch(`${origin}/yesimbot/admin/login`, {
+    purpose: "internal",
+    timeoutMs: 30_000,
+    maxBytes: 64 * 1024,
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ username: USERNAME, password: instance.password }),
+  });
+  await response.cancel();
+  if (!response.ok) throw new Error(`sign_in_failed_${response.status}`);
+  for (const header of response.headers.getSetCookie()) {
+    const [pair, ...attributes] = header.split(";").map((part) => part.trim());
+    const at = pair!.indexOf("=");
+    const maxAge = attributes.find((attribute) => /^max-age=/i.test(attribute));
+    await session.defaultSession.cookies.set({
+      url: origin,
+      name: pair!.slice(0, at),
+      value: pair!.slice(at + 1),
+      path: "/",
+      httpOnly: true,
+      sameSite: "strict",
+      ...(maxAge ? { expirationDate: systemClock().now() / 1000 + Number(maxAge.split("=")[1]) } : {}),
+    });
+  }
+}
+
+function createWindow(visible: boolean, url: string): void {
+  window = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 360,
+    minHeight: 480,
+    show: false,
+    title: "AnonHub",
+    icon: ICON,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
+    autoHideMenuBar: true,
+    webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false },
+  });
+  const page = window.webContents;
+  // The console's pages stay in the window; every other address opens in the person's browser.
+  page.setWindowOpenHandler(({ url }) => {
+    if (new URL(url).origin === allowedOrigin()) return { action: "allow" };
+    void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  page.on("will-navigate", (event, url) => {
+    if (url.startsWith(CONNECT_URL) || url.startsWith(CANCEL_URL)) {
+      event.preventDefault();
+      if (url.startsWith(CANCEL_URL)) void window?.loadURL(consoleOrigin(instance));
+      else void connect(new URL(url).searchParams.get("site") ?? "");
+      return;
+    }
+    if (new URL(url).origin === allowedOrigin()) return;
+    event.preventDefault();
+    void shell.openExternal(url);
+  });
+  const navigated = (url: string) => {
+    if (!url.startsWith("http")) return;
+    // The local console's sign-in page means its session ended (the host restarted, or it expired): sign in again.
+    if (mode === "local" && new URL(url).pathname === "/login") void signIn().then(() => window?.loadURL(consoleOrigin(instance)));
+    // On the website, once the person is signed in there, this computer joins the account.
+    if (mode === "connecting" && new URL(url).origin === site)
+      void signedIn(page).then((yes) => {
+        if (yes) void finishConnect();
+      });
+  };
+  page.on("did-navigate", (_event, url) => navigated(url));
+  page.on("did-navigate-in-page", (_event, url) => navigated(url));
+  window.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    window?.hide();
+  });
+  if (visible) window.once("ready-to-show", () => window?.show());
+  void window.loadURL(url);
+}
+
+function show(): void {
+  if (!window) return;
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+/** 连接网页: the address page; the local bot keeps running until the website accepts this computer. */
+function openConnect(): void {
+  show();
+  void window?.loadURL(connectPage(site));
+}
+
+async function connect(typed: string): Promise<void> {
+  const origin = siteOrigin(typed);
+  if (!origin) {
+    void window?.loadURL(connectPage(typed, "只能连接 https 网站"));
+    return;
+  }
+  site = origin;
+  mode = "connecting";
+  refreshTray();
+  void window?.loadURL(origin);
+}
+
+/** Signed in on the website: pair this computer to the account, then leave the local data for the website's. */
+async function finishConnect(): Promise<void> {
+  if (busy || mode !== "connecting" || !window) return;
+  busy = true;
+  const page = window.webContents;
+  try {
+    const { gateway, code } = await sitePairing(page);
+    await writeDeviceConfig(root, site, gateway, tools, instance.browserPort);
+    device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
+    await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
+    await device.request({ type: "start" });
+    await writeRemote(root, { version: 1, origin: site, connected: true });
+    mode = "remote";
+    refreshTray();
+    await stopHost();
+  } catch (error) {
+    await device?.request({ type: "unpair" }).catch(() => undefined);
+    await device?.stop();
+    device = undefined;
+    await retireDevice(root);
+    mode = "local";
+    refreshTray();
+    void window.loadURL(consoleOrigin(instance));
+    report("这台电脑没能加入网站上的账号", error);
+  } finally {
+    busy = false;
+  }
+}
+
+/** A later start of the app on a connected website: the device comes back with its pairing. */
+async function startDevice(): Promise<void> {
+  await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort);
+  device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
+  await device.request({ type: "start" });
+}
+
+/** 断开网页: the website forgets this computer, and the window goes back to the local bot and its data. */
+async function disconnect(): Promise<void> {
+  if (busy) return;
+  if (mode === "connecting") {
+    // Not joined yet: the local bot never stopped.
+    mode = "local";
+    refreshTray();
+    void window?.loadURL(consoleOrigin(instance));
+    return;
+  }
+  busy = true;
+  try {
+    if (device) {
+      const revoked = await device.request({ type: "unpair" }).then(
+        () => true,
+        () => false,
+      );
+      if (!revoked) {
+        const { response } = await dialog.showMessageBox({
+          type: "warning",
+          message: "网站上的这台设备没能撤销",
+          detail: "断开后，网站上会留下一台离线的设备，可以在网页的电脑设置里删除。",
+          buttons: ["断开", "取消"],
+          defaultId: 1,
+          cancelId: 1,
+        });
+        if (response === 1) return;
+      }
+      await device.stop();
+      device = undefined;
+    }
+    await retireDevice(root);
+    await writeRemote(root, { version: 1, origin: site, connected: false });
+    mode = "local";
+    refreshTray();
+    show();
+    startHost();
+    await ready();
+    await signIn();
+    await window?.loadURL(consoleOrigin(instance));
+  } catch (error) {
+    report("没能回到本地", error);
+  } finally {
+    busy = false;
+  }
+}
+
+function report(title: string, error: unknown): void {
+  const code = error instanceof Error ? error.message : String(error);
+  dialog.showErrorBox(title, MESSAGES[code] ?? code);
+}
+
+function createTray(): void {
+  tray = new Tray(nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 }));
+  tray.setToolTip("AnonHub");
+  tray.on("click", () => show());
+  refreshTray();
+}
+
+function refreshTray(): void {
+  tray?.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "打开", click: () => show() },
+      mode === "local" ? { label: "连接网页…", click: () => openConnect() } : { label: "断开网页", click: () => void disconnect() },
+      {
+        label: "开机时启动",
+        type: "checkbox",
+        checked: autostartEnabled(),
+        click: (item) => void startWithSignIn(item.checked).then(refreshTray),
+      },
+      { type: "separator" },
+      { label: "退出", click: () => app.quit() },
+    ]),
+  );
+}
+
+/** Starting with the person's sign-in keeps the bot answering; the first start turns it on once, later the tray decides. */
+async function startWithSignIn(on: boolean): Promise<void> {
+  await setAutostart(on, [HIDDEN]);
+  await writeFile(join(root, "autostart-set"), "");
+}
+
+async function quit(): Promise<void> {
+  quitting = true;
+  browser?.stop();
+  await Promise.all([device?.stop(), stopHost()]);
+  tray?.destroy();
+  app.exit(0);
+}
+
+function fail(error: unknown): void {
+  const code = error instanceof Error ? error.message : String(error);
+  dialog.showErrorBox("AnonHub 没能启动", `${MESSAGES[code] ?? code}\n\n日志：${logPath("host")}`);
+  app.exit(1);
+}

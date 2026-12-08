@@ -1,0 +1,14 @@
+import { build } from "esbuild";
+
+// The main process and the utility-process entries (the host, this computer as a website's device), each one CommonJS file beside the app; Electron is the runtime's own.
+for (const entry of ["main", "host", "device"])
+  await build({
+    entryPoints: [`src/${entry}.ts`],
+    outfile: `dist/${entry}.cjs`,
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    external: ["electron"],
+    logLevel: "warning",
+  });

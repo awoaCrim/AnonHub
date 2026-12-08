@@ -1,31 +1,46 @@
 name: Release
 
-# Pushing a v* tag publishes its release once the tagged commit's CI on main has passed; the notes come from
-# scripts/release_notes.py. Run by hand with an existing tag, it only writes the notes into the run's summary.
+# Pushing a v* tag builds the desktop app (apps/desktop, packaged by scripts/package-desktop.mjs) on Windows, macOS and
+# Linux and writes the notes (scripts/release_notes.py); only when the tagged commit's CI on main and every build have
+# passed does publish put the release out, with the notes and every installer. A failed build publishes nothing: fix
+# it and run again (v0.1.12 went out without installers and was patched commit by commit on main).
+# Run by hand with an existing tag, it does the same from the branch it runs on and stops before publishing, a
+# rehearsal of the packaging; with publish on, it publishes too, or replaces the installers of that tag's release.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: An existing v* tag (writes the notes into the run summary, publishes nothing)
+        description: An existing v* tag
         required: true
+      publish:
+        description: "Publish (off: build only, as a rehearsal)"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref_name }}
 
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
 jobs:
-  release:
+  notes:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version tag: $TAG"; exit 1; }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
@@ -52,6 +67,89 @@ jobs:
         run: |
           python3 scripts/release_notes.py "$TAG" > notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+
+  desktop:
+    # Each system's installers are made on that system (dmg needs macOS, NSIS Windows); x64 and arm64 on each, as
+    # magpie ships. The host itself is plain JavaScript, so one runner packages both processors.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: win, runner: windows-2025 }
+          - { platform: mac, runner: macos-15 }
+          - { platform: linux, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      # The development Electron is not needed: electron-builder fetches the one for each target.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24.14.0"
+      - name: Build
+        run: |
+          node .yarn/releases/yarn-4.12.0.cjs install --immutable
+          node .yarn/releases/yarn-4.12.0.cjs build
+      - name: Package the app
+        run: |
+          for arch in x64 arm64; do
+            node scripts/package-desktop.mjs --platform ${{ matrix.platform }} --arch "$arch" --version "${TAG#v}" --output "release-desktop/$arch"
+          done
+          mkdir installers
+          find release-desktop -path "*/dist/AnonHub-*" \( -name "*.exe" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -exec cp {} installers/ \;
+          ls -l installers
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installers-${{ matrix.platform }}
+          path: installers/*
+          if-no-files-found: error
+
+  publish:
+    needs: [notes, desktop]
+    # Each result listed: with needs alone, one skipped job would skip publishing without a word.
+    if: ${{ !cancelled() && needs.notes.result == 'success' && needs.desktop.result == 'success' && (github.event_name == 'push' || inputs.publish) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Replace the installers of an existing release
+        id: existing
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            find dist -type f ! -name notes.md -exec gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber {} +
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish
-        if: github.event_name == 'push'
-        run: gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --title "AnonHub $TAG" --notes-file notes.md --latest
+        if: steps.existing.outputs.done != 'true'
+        run: |
+          # Latest only when no published release is newer, so a rerun of an older tag does not take the mark.
+          newest=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases -L 100 --json tagName -q '.[].tagName' | { cat; echo "$TAG"; } | sort -V | tail -1)
+          latest=false
+          [ "$newest" = "$TAG" ] && latest=true
+          # A draft first, so the release is seen only with every installer on it.
+          find dist -type f ! -name notes.md -print0 | xargs -0 gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "AnonHub $TAG" --notes-file dist/notes.md
+          # gh finds a draft by listing releases, which can lag right after its creation; magpie saw "release not found" there.
+          for _ in 1 2 3; do
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest="$latest" && exit 0
+            sleep 60
+          done
+          exit 1

@@ -1,0 +1,32 @@
+appId: io.github.awoacrim.anonhub.desktop
+productName: AnonHub
+copyright: AnonHub
+# The release workflow attaches the installers itself; the app has no update feed of its own.
+publish: null
+files:
+  - dist/**
+  - build/icon.png
+  - package.json
+icon: build/icon.png
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  shortcutName: AnonHub
+  artifactName: AnonHub-${version}-windows-${arch}-setup.${ext}
+mac:
+  target: dmg
+  category: public.app-category.productivity
+  # No Developer ID yet: an ad-hoc signature, which Apple silicon requires to run at all.
+  identity: "-"
+  artifactName: AnonHub-${version}-macos-${arch}.${ext}
+linux:
+  target: [AppImage, deb]
+  # The package is named @yesimbot/desktop; a path-safe name for the binary and the deb.
+  executableName: anonhub
+  category: Utility
+  maintainer: AnonHub
+  artifactName: AnonHub-${version}-linux-${arch}.${ext}

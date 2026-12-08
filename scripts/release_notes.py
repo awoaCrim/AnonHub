@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Writes the notes of a release from the commits since the previous v* tag.
+"""Writes the notes of a release from the commits since the previous published release.
 
 The commit types pick the groups (feat 新功能, fix 修复, anything else 改进) and leave out repository maintenance
 (ci, test, docs, build, chore, style); a model rewrites each commit as one line a
 user can follow when RELEASE_NOTES_BASE_URL, RELEASE_NOTES_API_KEY and RELEASE_NOTES_MODEL are set (an OpenAI
 chat-completions endpoint). Without them, or when the model fails or answers in another shape, each line is the
-commit's own summary, so a release never waits on the model.
+commit's own summary, so a release never waits on the model. Notes the model wrote end with MARKER; .github/workflows/
+notes.yml writes again, each hour, those of a release that went out without it.
 
     python3 scripts/release_notes.py v0.1.2 > notes.md
 """
@@ -15,7 +16,7 @@ import re
 import subprocess
 import sys
 import urllib.request
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Set, Tuple
 
 TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 GROUPS = ("新功能", "改进", "修复")
@@ -25,11 +26,13 @@ SUBJECT = re.compile(r"^(?P<type>[a-z]+)(?:\([^)]*\))?!?:\s*(?P<summary>.+)$")
 # A commit body ends with how it was checked (验证…, 未做…); the notes are about the change alone.
 CHECKS = re.compile(r"^(验证|未做)", re.M)
 MODEL_TIMEOUT_S = 120
+# Ends the notes the model wrote, and notes written by hand; a release without it gets its notes written again.
+MARKER = "<!-- notes:written -->"
 
 INSTRUCTIONS = """你在为开源项目 AnonHub 写发布说明，读者是部署和使用它的人。下面是编了号的提交，为每个提交写一句话，说用户能感知到的结果。
 - 只用中文，一句不超过 40 个字。
 - 不写工具名、参数名、配置键、具体实现和验证过程。
-- 只改 CI、测试、文档或仓库维护、用户感知不到的提交，写空字符串。
+- 只改 CI、发版和打包流程、测试、文档或仓库维护、用户感知不到的提交，写空字符串。
 - 只输出一个 JSON 字符串数组：第 i 项对应第 i 个提交，项数和提交数相同，不要别的文字。"""
 
 Commit = Tuple[str, str]
@@ -39,12 +42,24 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
 
+def released_tags() -> Set[str]:
+    """The tags of the published releases."""
+    command = ["gh", "release", "list", "-L", "1000", "--exclude-drafts", "--json", "tagName", "-q", ".[].tagName"]
+    return set(subprocess.run(command, check=True, capture_output=True, text=True).stdout.split())
+
+
 def previous_tag(tag: str) -> Optional[str]:
-    """The nearest v* tag before `tag`, or None for the first release."""
-    try:
-        return git("describe", "--tags", "--abbrev=0", "--match", "v*", f"{tag}^").strip() or None
-    except subprocess.CalledProcessError:
-        return None
+    """The nearest v* tag before `tag` with a published release, or None for the first release. A tag whose release
+    never went out (v0.1.12) has its commits told by the next release."""
+    released = released_tags()
+    candidate = tag
+    while True:
+        try:
+            candidate = git("describe", "--tags", "--abbrev=0", "--match", "v*", f"{candidate}^").strip()
+        except subprocess.CalledProcessError:
+            return None
+        if candidate in released:
+            return candidate
 
 
 def commits(tag: str, since: Optional[str]) -> List[Commit]:
@@ -128,7 +143,7 @@ def notes(tag: str, env: Mapping[str, str]) -> str:
     if lines is None:
         print("::warning::the model did not answer one line per commit; the notes list the commit subjects", file=sys.stderr)
         return grouped(found)
-    return grouped(found, lines)
+    return grouped(found, lines) + "\n" + MARKER + "\n"
 
 
 if __name__ == "__main__":

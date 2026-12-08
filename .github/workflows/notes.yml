@@ -1,0 +1,67 @@
+name: Notes
+
+# Writes again the notes of releases the model did not write. v0.1.13 went out with its commit subjects as notes after
+# the model timed out, and they stayed. Each hour this looks at the newest releases: one whose notes lack
+# scripts/release_notes.py's marker gets them written again, and is edited only when the model wrote them. Notes
+# written by hand carry the marker and are never touched. At the first failure it stops; the next hour tries again.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Tags to write again, space-separated (default every recent release without the marker)
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notes
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    if: github.repository == 'awoaCrim/AnonHub'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAGS: ${{ github.event.inputs.tags }}
+      MARKER: "<!-- notes:written -->"
+    steps:
+      - name: Releases without written notes
+        id: find
+        run: |
+          set -euo pipefail
+          want="${TAGS:-$(gh release list -R "$GITHUB_REPOSITORY" -L 30 --exclude-drafts --json tagName -q '.[].tagName')}"
+          todo=""
+          for tag in $want; do
+            if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" --json body -q .body | grep -qF "$MARKER"; then todo="$todo $tag"; fi
+          done
+          echo "Without written notes:${todo:- none}"
+          echo "tags=${todo# }" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.find.outputs.tags != ''
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Write the notes again
+        if: steps.find.outputs.tags != ''
+        env:
+          FOUND: ${{ steps.find.outputs.tags }}
+          RELEASE_NOTES_BASE_URL: ${{ secrets.RELEASE_NOTES_BASE_URL }}
+          RELEASE_NOTES_API_KEY: ${{ secrets.RELEASE_NOTES_API_KEY }}
+          RELEASE_NOTES_MODEL: ${{ secrets.RELEASE_NOTES_MODEL }}
+        run: |
+          set -uo pipefail
+          for tag in $FOUND; do
+            if ! python3 scripts/release_notes.py "$tag" > notes.md; then echo "$tag: no notes"; continue; fi
+            if ! grep -qF "$MARKER" notes.md; then
+              echo "::warning::$tag: the model wrote no notes; the next hour tries again"
+              exit 0
+            fi
+            gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes-file notes.md > /dev/null
+            echo "$tag: notes written again"
+            cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          done

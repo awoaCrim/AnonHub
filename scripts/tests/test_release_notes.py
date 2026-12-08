@@ -28,14 +28,21 @@ class Repository(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {**env, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
         self.env.start()
         self.git("init", "-q", "-b", "main")
+        # Every v* tag counts as published unless a test says otherwise.
+        self.released = mock.patch.object(release_notes, "released_tags", side_effect=self.tags)
+        self.released.start()
 
     def tearDown(self):
+        self.released.stop()
         self.env.stop()
         os.chdir(self.cwd)
         self.dir.cleanup()
 
     def git(self, *args):
         subprocess.run(["git", *args], check=True, capture_output=True)
+
+    def tags(self):
+        return set(subprocess.run(["git", "tag", "-l", "v*"], check=True, capture_output=True, text=True).stdout.split())
 
     def commit(self, message):
         self.git("commit", "-q", "--allow-empty", "-m", message)
@@ -54,6 +61,17 @@ class Repository(unittest.TestCase):
             [("feat(core): 后台任务可以同时进行", "验证：全部测试通过"), ("fix(onebot): QQ 掉线后自动登回", "")],
         )
         self.assertEqual(release_notes.commits("v0.1.1", None), [("初始提交", "")])
+
+    def test_a_tag_whose_release_never_went_out_is_told_by_the_next_release(self):
+        self.commit("初始提交")
+        self.git("tag", "v0.1.1")
+        self.commit("feat(desktop): Windows 客户端")
+        self.git("tag", "v0.1.2")
+        self.commit("fix(desktop): 托盘菜单能退出")
+        self.git("tag", "v0.1.3")
+        with mock.patch.object(release_notes, "released_tags", return_value={"v0.1.1", "v0.1.3"}):
+            self.assertEqual(release_notes.previous_tag("v0.1.3"), "v0.1.1")
+            self.assertEqual(release_notes.notes("v0.1.3", {}), "## 新功能\n- Windows 客户端\n\n## 修复\n- 托盘菜单能退出\n")
 
     def test_without_a_model_the_subjects_are_grouped_by_type_and_maintenance_is_left_out(self):
         self.commit("初始提交")
@@ -90,7 +108,7 @@ class Repository(unittest.TestCase):
         self.git("tag", "v0.1.2")
         written = '```json\n["后台任务最多 4 个同时进行。", "- QQ 掉线后会自己登回来。"]\n```'
         with mock.patch.object(release_notes, "ask_model", return_value=written) as ask:
-            self.assertEqual(release_notes.notes("v0.1.2", MODEL), "## 新功能\n- 后台任务最多 4 个同时进行。\n\n## 修复\n- QQ 掉线后会自己登回来。\n")
+            self.assertEqual(release_notes.notes("v0.1.2", MODEL), "## 新功能\n- 后台任务最多 4 个同时进行。\n\n## 修复\n- QQ 掉线后会自己登回来。\n\n<!-- notes:written -->\n")
         self.assertEqual(ask.call_args.args[:3], ("https://models.example/v1/", "k", "m"))
         self.assertEqual([subject for subject, _ in ask.call_args.args[3]], ["feat(core): 后台任务可以同时进行", "fix(onebot): QQ 掉线后自动登回"])
         fallback = "## 新功能\n- 后台任务可以同时进行\n\n## 修复\n- QQ 掉线后自动登回\n"

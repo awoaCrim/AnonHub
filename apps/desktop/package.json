@@ -1,0 +1,21 @@
+{
+  "name": "@yesimbot/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AnonHub",
+  "homepage": "https://github.com/awoaCrim/AnonHub",
+  "author": "AnonHub",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "check-types": "tsc --noEmit",
+    "start": "node build.mjs && electron ."
+  },
+  "devDependencies": {
+    "@yesimbot/device-client": "workspace:^",
+    "@yesimbot/foundation": "workspace:^",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0"
+  },
+  "productName": "AnonHub"
+}

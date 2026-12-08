@@ -24,7 +24,9 @@ export class AgentDesktopDriver implements DeviceDriver {
   private readonly command: string;
   /** Without an agent-desktop to run, the rest of the client keeps working and desktop control reports unhealthy. */
   constructor(options: { command?: string; physicalInput?: boolean } = {}) {
-    const bundled = options.command ? undefined : bundledAgentDesktop();
+    // A given command still gets its helpers (the macOS helper's path) when it sits among agent-desktop's own files.
+    const bundled =
+      options.command && isAbsolute(options.command) ? bundledAgentDesktop(dirname(options.command)) : options.command ? undefined : bundledAgentDesktop();
     const command = options.command ?? bundled?.command;
     this.command = command && isAbsolute(command) ? command : "";
     this.client = this.command
