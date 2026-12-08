@@ -1,7 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 
 import type { AgentTool } from "@yesimbot/agent-runtime";
-import type { Clock } from "@yesimbot/foundation";
+import { newId, type Clock } from "@yesimbot/foundation";
 import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -147,7 +147,7 @@ export function createRemoteFileTool(devices: Devices, scope: ChannelContext, de
         message: `一次最多写 ${WRITE_MAX_BYTES} 字节；更大的文件先写到电脑上，再用 scp 或 rsync 传过去。`,
       };
     const sha256 = createHash("sha256").update(bytes).digest("hex");
-    const temporary = randomBytes(8).toString("hex");
+    const temporary = newId();
     const guard = expected ?? known.get(key(input));
     const parts = Math.max(1, Math.ceil(bytes.byteLength / WRITE_CHUNK_BYTES));
     for (let part = 0; part < parts; part++) {
