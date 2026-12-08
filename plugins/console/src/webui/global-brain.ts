@@ -1,7 +1,7 @@
 import { type AgentMessage, type AgentPlugin, type AgentTool } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { directChannelId, isRetiredPlatform, WEB_CHAT } from "@yesimbot/contracts/platforms";
-import type { ChannelContext, SkillfulPlugin, WhisperResult } from "koishi-plugin-yesimbot/kernel";
+import { resourceErrorCode, type ChannelContext, type ResourceOpenResult, type SkillfulPlugin, type WhisperResult } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { AdminAuth } from "../admin-auth.js";
@@ -17,6 +17,8 @@ const MAX_TEXT = 4000;
 
 /** How long the 全局大脑 waits for the other conversation's turn before reporting it as still running. */
 const RELAY_WAIT_MS = 10 * 60_000;
+
+const MAX_FILES = 8;
 
 const READ_DEFAULT = 30;
 
@@ -34,6 +36,12 @@ const READ_CONVERSATION_SCHEMA = z.strictObject({
 const RELAY_SCHEMA = z.strictObject({
   conversation: z.string().describe("list_conversations 返回的 conversation"),
   text: z.string().min(1).max(MAX_TEXT).describe("以主人的口吻完整转达的正文，包含事项、限制、执行时机和回复方式；要求原样传递时保留原文"),
+  files: z
+    .array(z.string())
+    .min(1)
+    .max(MAX_FILES)
+    .describe("随私话交给目标的文件：本会话能读的 asset://、artifact:// 等 URI。目标收到的是它自己的图片和文件，可以直接读和发")
+    .optional(),
 });
 
 const NAMES_MS = 60_000;
@@ -49,6 +57,7 @@ const CROSS_CHAT_SKILL = {
 - list_conversations 列出会话，read_conversation 读某个会话最近的记录，relay_to_conversation 把主人的话转达给那个会话里的你，并立即唤醒它。
 - 后台任务仍绑定发起它的会话；在 instruction 写入另一个会话的 ID 不会改变 schedule_* 等会话工具的归属。用户要求另一会话里的你执行操作、例如在该会话创建或管理计划时，用 relay_to_conversation 把完整请求转给指定会话，由目标会话自己执行。
 - 转达须保留事项、限制、执行时机和回复方式；用户要求原样传递的正文要完整原样转达，不得自行追加改变执行时机或限制范围的文字，不把问题与目标会话应执行的步骤拆给网页任务。
+- 资源 URI 只在所在会话有效，目标读不到本会话的 asset://、artifact://。要交给目标的图片、HTML、文档等放进 files，正文只写要它做什么，不把文件内容塞进正文。
 - relay 会立即唤醒目标，因此暂不查询、等待心跳后核实、只用 reply_owner 私下返回等约束必须随正文送达。仅转达已授权范围，不自行扩大目标、检查范围或创建额外计划。
 - status=done 只表示目标本轮结束，不代表目标后台操作完成；queued/accepted 也不是完成回执。创建计划须核对实际计划 ID、nextRunAt 和所属会话；创建心跳还须核对 purpose=heartbeat，不得为绕过会话限制省略 purpose 或降级为普通 task。未取得回执时如实说明。`,
 };
@@ -80,15 +89,24 @@ export class Conversations {
       .map((summary) => ({ summary, name: names.get(nameKey(summary)) ?? summary.channelId }));
   }
 
+  /** What a conversation of the bot can read, for handing its files over. */
+  public resources(context: ChannelContext) {
+    return this.ctx.yesimbot.resource.get(context);
+  }
+
   public async find(key: string): Promise<ConversationChannelSummary | undefined> {
     return (await this.list()).find((item) => item.summary.key === key)?.summary;
   }
 
   /** Posts the private word and, once the turn has ended, reads what the bot did in it. */
-  public async whisper(summary: ConversationChannelSummary, text: string): Promise<{ result: WhisperResult; outputs?: WhisperOutputs }> {
+  public async whisper(
+    summary: ConversationChannelSummary,
+    text: string,
+    files: readonly ResourceOpenResult[] = [],
+  ): Promise<{ result: WhisperResult; outputs?: WhisperOutputs }> {
     const context = channelContext(summary);
     if (!context) throw new Error("conversation_not_addressable");
-    const result = await this.ctx.yesimbot.messenger.whisper(context, text);
+    const result = await this.ctx.yesimbot.messenger.whisper(context, text, { files });
     if (result.kind !== "run") return { result };
     return { result, outputs: await this.outputs(summary.key, result.messageId) };
   }
@@ -161,7 +179,7 @@ export function installGlobalBrain(ctx: Host, auth: AdminAuth) {
     id: "yesimbot-console",
     setup: (context: ChannelContext): SkillfulPlugin | null =>
       context.platform === WEB_CHAT.platform
-        ? brainPlugin(conversations)
+        ? brainPlugin(conversations, context)
         : context.type === "direct" || context.type === "channel" || context.type === "guild"
           ? whisperPlugin()
           : null,
@@ -270,7 +288,7 @@ function whisperPlugin(): AgentPlugin {
 }
 
 /** In a web conversation: see every chat conversation of this bot and relay to its bot there, with the cross-chat skill. */
-function brainPlugin(conversations: Conversations): SkillfulPlugin {
+function brainPlugin(conversations: Conversations, source: ChannelContext): SkillfulPlugin {
   const list: AgentTool<z.infer<typeof LIST_CONVERSATIONS_SCHEMA>> = {
     name: "list_conversations",
     description: "列出你在各聊天平台上的会话（群聊和私聊），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
@@ -299,12 +317,25 @@ function brainPlugin(conversations: Conversations): SkillfulPlugin {
   const relay: AgentTool<z.infer<typeof RELAY_SCHEMA>> = {
     name: "relay_to_conversation",
     description:
-      "替主人向指定会话里的你完整转达私话，会立即唤醒目标会话；私话留在目标上下文里，聊天成员看不到。正文须保留事项、限制、执行时机和回复方式，不能只摘出问题。在目标会话创建或管理计划时，转达完整执行要求，由目标会话自己执行；当前会话的 schedule_* 不能指定其他会话。等目标本轮结束后返回其私下回复和实际发出的聊天消息。status=done 只表示目标本轮结束；若目标只返回后台子任务 queued/accepted，操作尚未核实完成。",
+      "替主人向指定会话里的你完整转达私话，会立即唤醒目标会话；私话留在目标上下文里，聊天成员看不到。要交给目标的图片和文件放进 files。正文须保留事项、限制、执行时机和回复方式，不能只摘出问题。在目标会话创建或管理计划时，转达完整执行要求，由目标会话自己执行；当前会话的 schedule_* 不能指定其他会话。等目标本轮结束后返回其私下回复和实际发出的聊天消息。status=done 只表示目标本轮结束；若目标只返回后台子任务 queued/accepted，操作尚未核实完成。",
     inputSchema: RELAY_SCHEMA,
-    execute: async ({ conversation, text }, options) => {
+    execute: async ({ conversation, text, files: uris }, options) => {
       const summary = await conversations.find(conversation);
       if (!summary) return { ok: false, error: "conversation_not_found" };
-      const run = conversations.whisper(summary, text);
+      const files: ResourceOpenResult[] = [];
+      if (uris?.length) {
+        const resources = await conversations.resources(source);
+        for (const uri of uris) {
+          try {
+            files.push(await resources.openStrict(uri, options.abortSignal));
+          } catch (cause) {
+            const code = resourceErrorCode(cause);
+            if (!code) throw cause;
+            return { ok: false, error: code, file: uri };
+          }
+        }
+      }
+      const run = conversations.whisper(summary, text, files);
       const waited = await Promise.race([
         run,
         new Promise<"running">((resolve) => {

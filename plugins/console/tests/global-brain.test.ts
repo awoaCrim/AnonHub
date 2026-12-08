@@ -316,11 +316,47 @@ it("preserves a complete multi-paragraph private request and its constraints in 
 
   const result = await relay.execute({ conversation: f.key, text }, { abortSignal: new AbortController().signal } as never);
 
-  expect(whisper).toHaveBeenCalledExactlyOnceWith(f.context, text);
+  expect(whisper).toHaveBeenCalledExactlyOnceWith(f.context, text, { files: [] });
   expect((await f.entries()).find((entry) => entry.kind === "user")).toMatchObject({ whisper: true, text });
   for (const paragraph of paragraphs) expect(f.requests[0].prompt).toContain(paragraph);
   expect(result).toEqual({ ok: true, status: "done", privateReplies: [privateReply], chatMessages: [] });
   expect(f.bot.sent).toEqual([]);
+});
+
+it("hands files from the web conversation to the target as its own pictures and files, and refuses one it cannot read", async () => {
+  const f = await fixture();
+  f.script.push({ tool: "finish", input: {} });
+  const web = { type: "direct" as const, platform: "web", channelId: "owner", selfId: "bot", userId: "owner" };
+  const plugin = f.plugins.find((item) => (item as { id?: string }).id === "yesimbot-console")!;
+  const brain = await plugin.setup(web, {} as never);
+  const relay = (brain!.tools as AgentTool[]).find((tool) => tool.name === "relay_to_conversation")!;
+  const own = await f.core.resource.get(web);
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const html = new TextEncoder().encode("<!doctype html><style>.a{color:red}</style><p class=a>hi</p>");
+  const picture = await own.artifacts.forTool("render_html").put(png, { mediaType: "image/png" });
+  const page = await own.artifacts.forTool("render_html").put(html, { mediaType: "text/html", filename: "card.html" });
+  const whisper = vi.spyOn(f.core.messenger, "whisper");
+  const signal = new AbortController().signal;
+
+  expect(
+    await relay.execute({ conversation: f.key, text: "发到群里", files: [picture, "artifact://render_html/missing"] }, { abortSignal: signal } as never),
+  ).toEqual({
+    ok: false,
+    error: "resource_not_found",
+    file: "artifact://render_html/missing",
+  });
+  expect(whisper).not.toHaveBeenCalled();
+
+  const result = await relay.execute({ conversation: f.key, text: "把图发到群里，再把网页渲染了发", files: [picture, page] }, { abortSignal: signal } as never);
+  expect(result).toMatchObject({ ok: true, status: "done" });
+  // The target never sees the web conversation's URIs, only assets of its own that it can read.
+  const prompt = f.requests[0].prompt;
+  expect(prompt).not.toContain("artifact://");
+  const assets = [...prompt.matchAll(/asset:\/\/([a-f0-9]{32})/g)].map((match) => match[1]);
+  expect(prompt).toContain("[文件：card.html asset://");
+  const target = await f.core.resource.get(f.context);
+  const opened = await Promise.all([...new Set(assets)].map((id) => target.openStrict(`asset://${id}`)));
+  expect(opened.map((file) => Buffer.from(file.bytes).toString("hex")).sort()).toEqual([png, html].map((bytes) => Buffer.from(bytes).toString("hex")).sort());
 });
 
 it("refuses malformed requests and unknown conversations, and maps stored conversations back to their own key only", async () => {

@@ -1,13 +1,13 @@
-import { textPart } from "@yesimbot/contracts/parts";
+import { textPart, type Part } from "@yesimbot/contracts/parts";
 import { WEB_CHAT, webChatConversation } from "@yesimbot/contracts/platforms";
-import { AppError, logger, newId, systemClock, type Clock } from "@yesimbot/foundation";
+import { AppError, detectImageType, logger, newId, systemClock, type Clock } from "@yesimbot/foundation";
 
 import type { ChatAccount } from "../accounts.js";
 import type { Channels } from "../channels/index.js";
 import { type ChannelContext, contextFromRecord } from "../channels/index.js";
 import type { ChannelAllowRule } from "../config.js";
 import { CHANNEL_TYPE, type EventRecord, type MessageRecord } from "../messages/index.js";
-import type { ChannelResources } from "../resources/index.js";
+import type { ChannelResources, ResourceOpenResult } from "../resources/index.js";
 import type { PostOptions, Runtimes } from "../runtimes/index.js";
 import type { TurnOutcome } from "../runtimes/types.js";
 import { MESSENGER_ERRORS } from "./errors.js";
@@ -111,9 +111,14 @@ export class Messenger {
   /**
    * The account holder's private word to the bot in one conversation, from the WebUI. It is stored in that
    * conversation as a message marked `whisper` (nobody in the chat sees it, it stays in context) and always
-   * starts a turn, after any running one. Resolves when that turn has ended.
+   * starts a turn, after any running one. Resolves when that turn has ended. `files` are saved into that conversation
+   * and come with the word as its pictures and files.
    */
-  public async whisper(context: ChannelContext, text: string, options: { readonly at?: number } = {}): Promise<WhisperResult> {
+  public async whisper(
+    context: ChannelContext,
+    text: string,
+    options: { readonly at?: number; readonly files?: readonly ResourceOpenResult[] } = {},
+  ): Promise<WhisperResult> {
     if (this.stopped) return { kind: "closed" };
     if (context.platform === WEB_CHAT.platform) throw new AppError(MESSENGER_ERRORS.whisper_target_denied, { effect: "none" });
     const body = text.trim();
@@ -121,6 +126,12 @@ export class Messenger {
     const bot = this.requireAccount(context.platform, context.selfId!);
     const channel = await this.options.channels.resolve(context);
     const runtime = await this.options.runtimes.get(channel, bot);
+    const files: Part[] = [];
+    for (const file of options.files ?? []) {
+      const asset = await channel.resources.assets.put(file.bytes);
+      const title = file.filename === undefined ? {} : { title: file.filename };
+      files.push(detectImageType(file.bytes) ? { type: "image", asset, ...title } : { type: "file", asset, ...title });
+    }
     const messageId = `whisper-${newId()}`;
     const record: MessageRecord = {
       platform: context.platform,
@@ -129,7 +140,7 @@ export class Messenger {
       user: { id: OWNER_ID, name: "主人" },
       timestamp: options.at ?? this.clock.now(),
       messageId,
-      parts: [textPart(body)],
+      parts: [textPart(body), ...files],
       whisper: true,
     };
     const result = await runtime.post(record, { trigger: true, ifBusy: "defer", historyMode: "conversation" });
