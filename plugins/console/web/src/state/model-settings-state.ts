@@ -223,7 +223,7 @@ export async function requestModelSettings(body?: ModelSettingsSave, fresh = fal
       }
       if (message) throw new Error(message);
     }
-    throw new Error(response.status === 400 ? "模型设置未通过验证。" : body ? "模型设置没能保存，请稍后重试。" : "无法读取模型设置，请稍后重试。");
+    throw new Error(response.status === 400 ? "模型设置未通过验证。" : body ? "模型设置保存失败，请稍后重试。" : "无法读取模型设置，请稍后重试。");
   }
   return response.json();
 }
@@ -464,7 +464,7 @@ function notifySaved(text: string, undo?: () => void): void {
 }
 
 function errorText(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : "模型设置没能保存，请稍后重试。";
+  return error instanceof Error && error.message ? error.message : "模型设置保存失败，请稍后重试。";
 }
 
 function clone<T>(value: T): T {

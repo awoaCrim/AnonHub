@@ -39,13 +39,12 @@ it("keeps each settings page to its own kind of setting", () => {
     abilities = read("Features.vue"),
     models = read("BotModels.vue"),
     system = read("SystemSettings.vue");
-  // 对话: when and how it replies and how long chats are kept; 模型: models with their inputs; 系统 only looks.
+  // 对话: when it replies and how replies go out; 模型: only models; 系统 › 运行: how it runs.
   expect(reply).toContain('<BotBehavior part="speaking" />');
-  expect(reply).toContain('<BotBehavior part="groups" />');
-  expect(reply).toContain('<BotBehavior part="memory" />');
+  expect(reply.match(/<BotBehavior/g)).toHaveLength(1);
   expect(reply).not.toContain("FeatureSettings");
-  expect(models).toContain('<BotBehavior part="input" />');
-  expect(system).not.toContain("BotBehavior");
+  expect(models).not.toContain("BotBehavior");
+  expect(system).toContain('part="runtime"');
   expect(system).toContain("<PromptOverview />");
   expect(abilities).not.toContain("FeatureSettings");
   expect(ABILITIES.map((ability) => ability.plugin)).toEqual([

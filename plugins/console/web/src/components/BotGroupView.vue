@@ -14,7 +14,7 @@
       v-model="draft"
       input-id="group-input"
       label="在群里说话"
-      :placeholder="`在${group.title}说点什么…`"
+      :placeholder="`发送消息到${group.title}`"
       :disabled="!members.length"
       :ready="!!draft.trim() && !!state.snapshot"
       :error="state.error"

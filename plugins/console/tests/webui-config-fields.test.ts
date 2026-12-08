@@ -52,7 +52,6 @@ it("saves only the owned fields onto the config as read, keeping other fields an
 });
 
 it("clearing a value removes the key so the plugin default applies, and absent fields are never invented", async () => {
-  const d = drafts();
   const config = { pacing: { charactersPerSecond: 8 }, other: 1 };
   const request = vi.fn(async (_path: string, body?: unknown) => (body ? { revision: "r2" } : { revision: "r1", config }));
   const editor = createConfigFieldsEditor(FIELDS, { request: request as never });
@@ -110,7 +109,6 @@ it("ignores old persisted edits for enabled and disabled instances", async () =>
 });
 
 it("ignores a late load after switching instances", async () => {
-  const d = drafts();
   let resolve!: (value: unknown) => void;
   const request = vi.fn((path: string) =>
     path.endsWith("one") ? new Promise((r) => (resolve = r)) : Promise.resolve({ revision: "two", config: { imageInput: true } }),

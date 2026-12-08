@@ -10,7 +10,7 @@ import * as vue from "vue";
 
 import LimitedList from "../web/src/components/LimitedList.vue";
 import WorkStepView from "../web/src/components/WorkStepView.vue";
-import { api, ApiError } from "../web/src/lib/api";
+import { ApiError } from "../web/src/lib/api";
 import * as summaries from "../web/src/lib/document-summary";
 import * as workSteps from "../web/src/lib/work-steps";
 import { ui } from "./fixtures/ui";

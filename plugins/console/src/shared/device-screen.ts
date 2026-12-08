@@ -21,22 +21,11 @@ export type DeviceScreenError =
   | { message: "not_found" | "device_connection_unavailable" | "screen_timeout" | "invalid_device" | "invalid_source" }
   | { message: "login_required" | "owner_required" | "same_origin_required" };
 
-export type DeviceActivityError = { message: "invalid_device" | "invalid_limit" | "login_required" | "owner_required" | "same_origin_required" };
-
 export type ScreenStreamHeader =
   | { type: "frame"; mediaType: "image/png" | "image/jpeg"; size: number; capturedAt: number; width?: number; height?: number; scaleFactor?: number }
   | { type: "problem"; status: number; body: DeviceScreenError }
   | { type: "alive"; capturedAt?: number }
   | { type: "end" };
-
-/** Browser-only DTOs: screen success is binary, with the following response headers. */
-export interface DeviceScreenHeaders {
-  "Content-Type": "image/png" | "image/jpeg";
-  "Cache-Control": "no-store";
-  "X-Captured-At": string;
-  "X-Screen-Width"?: string;
-  "X-Screen-Height"?: string;
-}
 
 export interface ScreenStreamRecord {
   header: ScreenStreamHeader;

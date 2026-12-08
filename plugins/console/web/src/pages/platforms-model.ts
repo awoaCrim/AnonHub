@@ -11,7 +11,7 @@ export const ADAPTER_STATE: Record<PanelAdapter["state"], string> = {
   configured: "已配置，未连接",
   unconfigured: "未配置",
   disabled: "已关闭",
-  error: "连接出错",
+  error: "连接错误",
   offline: "已离线",
 };
 
@@ -71,7 +71,7 @@ export function platformSummary(platforms: readonly PlatformState[]): { tone: To
   const label = known
     .map(
       (platform) =>
-        `${platform.label} ${platformOff(platform) ? "已关闭" : platform.state === "online" ? "在线" : platform.state === "offline" ? "离线" : platform.state === "error" ? "出错" : "未连接"}`,
+        `${platform.label} ${platformOff(platform) ? "已关闭" : platform.state === "online" ? "在线" : platform.state === "offline" ? "离线" : platform.state === "error" ? "错误" : "未连接"}`,
     )
     .join(" · ");
   const tone: Tone = chats.every((platform) => platform.state === "online")

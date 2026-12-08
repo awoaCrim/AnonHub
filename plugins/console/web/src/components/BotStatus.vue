@@ -132,7 +132,7 @@ const allRows = computed<Row[]>(() => {
     list.push({
       id: "features",
       label: "功能",
-      value: features.length === 1 ? `${pluginName(first)}${first.status === "failed" ? "没能启动" : "还需要设置"}` : `${features.length} 项功能需要看一下`,
+      value: features.length === 1 ? `${pluginName(first)}${first.status === "failed" ? "启动失败" : "需要设置"}` : `${features.length} 项功能需要处理`,
       detail: features.length === 1 ? "" : features.map((entry) => pluginName(entry)).join("、"),
       tone: failed ? "danger" : "warn",
       to: featureLink(first.name),

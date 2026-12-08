@@ -30,7 +30,7 @@ export const CONNECTION_TABS = [
   { key: "connection", label: "连接" },
   { key: "chat", label: "聊天模型" },
   { key: "embedding", label: "向量模型" },
-  { key: "image", label: "生图模型" },
+  { key: "image", label: "图像生成模型" },
   { key: "advanced", label: "高级" },
 ] as const;
 const ROLE_NAMES: Record<keyof ModelSettingsRoles, string> = {
@@ -38,7 +38,7 @@ const ROLE_NAMES: Record<keyof ModelSettingsRoles, string> = {
   auxiliaryModel: "辅助",
   visionModel: "识图",
   embeddingModel: "向量检索",
-  imageModel: "生图",
+  imageModel: "图像生成",
   imageEditModel: "图片编辑",
 };
 /** The purposes each kind of model can serve. */

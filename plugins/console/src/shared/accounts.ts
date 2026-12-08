@@ -7,15 +7,6 @@ export type OpsProgramState = "RUNNING" | "STARTING" | "STOPPED" | "STOPPING" | 
 
 export type OpsProgramName = "koishi" | "napcat";
 
-export interface AccountSession {
-  enabled: boolean;
-  authenticated: boolean;
-  username?: string;
-  expiresAt?: number;
-  accountId?: string;
-  role?: AccountRole;
-}
-
 export interface RuntimeView {
   id: string;
   state: "setup-required" | "starting" | "running" | "stopping" | "stopped" | "error";
@@ -116,11 +107,6 @@ export interface OpsInstance {
 export interface OpsSnapshot {
   owner?: OpsInstance;
   accounts: Record<string, OpsInstance>;
-}
-
-export interface InstanceRestartInput {
-  target: string;
-  program: OpsProgramName;
 }
 
 export interface InstanceRestartResponse {

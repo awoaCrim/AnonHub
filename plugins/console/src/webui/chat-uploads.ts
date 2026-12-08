@@ -201,7 +201,11 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
       let copy: { uri: string; deviceId: string } | undefined;
       if (computer.deviceId && bytes.length <= fileLimit) {
         try {
-          await writeOnComputer(computer.deviceId, scope, { path, data: bytes.toString("base64") });
+          // An image larger than one part goes over in parts, as a file sent in parts does.
+          for (let offset = 0; offset < bytes.length; offset += PART_BYTES) {
+            const data = bytes.subarray(offset, offset + PART_BYTES).toString("base64");
+            await writeOnComputer(computer.deviceId, scope, { path, data, ...(offset ? { append: true as const } : {}) });
+          }
           await verifyTarget(http, session, scope, computer.deviceId);
           copy = { uri: `workspace:///${path}`, deviceId: computer.deviceId };
         } catch (error) {

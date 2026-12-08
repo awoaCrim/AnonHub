@@ -12,7 +12,7 @@ it("reports what an owner should act on, once per cause", () => {
   expect(accountIssues(account("running"), row(healthy))).toEqual([]);
   expect(accountIssues(account("running", false), row(null, "not_running"))).toEqual([]);
   expect(accountIssues(account("error"), undefined).map((issue) => issue.label)).toEqual(["bot 启动失败"]);
-  expect(accountIssues(account("setup-required"), undefined).map((issue) => issue.label)).toEqual(["好友还没完成首次设置"]);
+  expect(accountIssues(account("setup-required"), undefined).map((issue) => issue.label)).toEqual(["好友尚未完成首次设置"]);
   expect(accountIssues(account("stopped"), undefined).map((issue) => issue.label)).toEqual(["bot 未运行"]);
   expect(accountIssues(account("running"), row(null, "timeout")).map((issue) => issue.label)).toEqual(["状态读取超时"]);
   expect(accountIssues(account("running"), row(null, "unreachable")).map((issue) => issue.label)).toEqual(["无法读取状态"]);
@@ -86,24 +86,24 @@ it("flags a bot or QQ process the manager reports down, but not one that is only
   expect(opsProblems(undefined)).toEqual([]);
   expect(opsProblems(ops())).toEqual([]);
   expect(opsProblems(ops("STARTING", "UNKNOWN"))).toEqual([]);
-  expect(opsProblems(ops("FATAL")).map((item) => item.label)).toEqual(["bot 没在运行"]);
-  expect(opsProblems(ops("RUNNING", "BACKOFF")).map((item) => item.label)).toEqual(["QQ 进程没在运行"]);
-  expect(opsProblems(ops("RUNNING", "RUNNING", false)).map((item) => item.label)).toEqual(["容器没在运行"]);
+  expect(opsProblems(ops("FATAL")).map((item) => item.label)).toEqual(["bot 未运行"]);
+  expect(opsProblems(ops("RUNNING", "BACKOFF")).map((item) => item.label)).toEqual(["QQ 进程未运行"]);
+  expect(opsProblems(ops("RUNNING", "RUNNING", false)).map((item) => item.label)).toEqual(["容器未运行"]);
 });
 
 it("puts manager-reported problems into a friend's and the owner's status", () => {
   const running = account("running");
   const friend = friendStatus(running, row(healthy), ops("RUNNING", "STOPPED"));
-  expect(friend).toMatchObject({ tone: "danger", label: "QQ 进程没在运行" });
+  expect(friend).toMatchObject({ tone: "danger", label: "QQ 进程未运行" });
   // The same cause is named once even when both sources see it.
   const both = friendStatus(running, row({ ...healthy, qqOnline: false }), ops("EXITED"));
-  expect(both.problems.map((item) => item.label)).toEqual(["bot 没在运行", "QQ 掉线"]);
+  expect(both.problems.map((item) => item.label)).toEqual(["bot 未运行", "QQ 掉线"]);
   // A stopped friend's old container state is not shown as a problem.
   expect(friendStatus(account("running", false), undefined, ops("EXITED")).problems).toEqual([]);
-  expect(friendStatus(account("stopped"), undefined, ops("EXITED")).label).toBe("没在运行");
+  expect(friendStatus(account("stopped"), undefined, ops("EXITED")).label).toBe("未运行");
   expect(ownerStatus(healthy, ops())).toMatchObject({ tone: "ok", label: "正常" });
   expect(ownerStatus(null, undefined)).toMatchObject({ tone: "ok", label: "运行中" });
   expect(ownerStatus({ ...healthy, qqOnline: false }, ops()).label).toBe("QQ 掉线");
-  expect(ownerStatus(healthy, ops("STOPPED")).label).toBe("bot 没在运行");
+  expect(ownerStatus(healthy, ops("STOPPED")).label).toBe("bot 未运行");
   expect(friendOrder(friend)).toBe(0);
 });

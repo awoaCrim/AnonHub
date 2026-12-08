@@ -75,7 +75,7 @@
               <span v-else class="avatar-space" aria-hidden="true"></span>
               <div class="body">
                 <div v-if="row.node.whisper" class="meta">
-                  <strong>你 · 私话</strong><span>群里看不到</span><time>{{ clock(row.node.timestamp) }}</time>
+                  <strong>你 · 私话</strong><span>仅自己可见</span><time>{{ clock(row.node.timestamp) }}</time>
                 </div>
                 <div v-else-if="row.first" class="meta">
                   <strong :title="row.node.sender">{{ senderName(row.node.sender) }}</strong
@@ -326,7 +326,7 @@ async function loadLatest() {
       scrollToEnd();
     }
   } catch (cause) {
-    if (!disposed && token === generation && !loaded.value) error.value = cause instanceof Error ? cause.message : "读不到这段记录。";
+    if (!disposed && token === generation && !loaded.value) error.value = cause instanceof Error ? cause.message : "无法读取此段记录。";
   } finally {
     if (latestPending === token) latestPending = undefined;
   }
@@ -350,7 +350,7 @@ async function loadMore() {
     await nextTick();
     if (scroller) scroller.scrollTop = top + Math.max(0, scroller.scrollHeight - height);
   } catch (cause) {
-    if (!disposed && token === generation) error.value = cause instanceof Error ? cause.message : "读不到更早的记录。";
+    if (!disposed && token === generation) error.value = cause instanceof Error ? cause.message : "无法读取更早的记录。";
   } finally {
     if (!disposed && token === generation) loadingMore.value = false;
   }

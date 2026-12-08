@@ -13,7 +13,7 @@ import { authorizeOwner } from "./plugins.js";
 
 export const WHISPER_PATH = "/yesimbot/api/v1/conversations/whisper";
 
-const MAX_TEXT = 4000;
+const MAX_TEXT = 32_000;
 
 /** How long the 全局大脑 waits for the other conversation's turn before reporting it as still running. */
 const RELAY_WAIT_MS = 10 * 60_000;
@@ -23,7 +23,7 @@ const MAX_FILES = 20;
 
 const READ_DEFAULT = 30;
 
-const READ_MAX = 100;
+const READ_MAX = 500;
 
 const REPLY_OWNER_SCHEMA = z.strictObject({ text: z.string().min(1).max(MAX_TEXT).describe("给主人的私下回复") });
 
@@ -132,7 +132,7 @@ export class Conversations {
         .sort()
         .at(-1);
     if (!summary || !session) return { privateReplies: [], chatMessages: [] };
-    const detail = await readConversationDetail(this.ctx, { channel: key, session, limit: 200 }, chatHistory);
+    const detail = await readConversationDetail(this.ctx, { channel: key, session, limit: 1000 }, chatHistory);
     return whisperOutputs(detail.entries, messageId);
   }
 
@@ -294,7 +294,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
     description: "列出你在各聊天平台上的会话（群聊和私聊），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
     inputSchema: LIST_CONVERSATIONS_SCHEMA,
     execute: async () => ({
-      conversations: (await conversations.list()).slice(0, 100).map(({ summary, name }) => ({
+      conversations: (await conversations.list()).slice(0, 1000).map(({ summary, name }) => ({
         conversation: summary.key,
         name,
         kind: summary.type === "direct" ? "私聊" : "群聊",

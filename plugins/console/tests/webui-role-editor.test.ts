@@ -6,12 +6,6 @@ import { api, ApiError } from "../web/src/lib/api";
 import { cardPictureUrl, createRoleEditor } from "../web/src/state/role-editor";
 
 function harness() {
-  const values = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => values.set(key, value),
-    removeItem: (key: string) => values.delete(key),
-  };
   const fields = (name: string) => blankRoleCardText(name);
   let snapshot: CardsSnapshot = {
     revision: "r1",
@@ -48,9 +42,8 @@ function harness() {
     if (url.endsWith("/enabled")) return { path: "~role" };
     return JSON.parse(JSON.stringify(snapshot));
   });
-  const open = (writer = "test") => createRoleEditor(request as typeof api);
+  const open = () => createRoleEditor(request as typeof api);
   return {
-    values,
     request,
     open,
     fail: (error?: Error) => {
@@ -69,7 +62,6 @@ it("reads the selected card and sends its etag plus explicit cleared fields", as
     "/yesimbot/api/v1/characters/save",
     expect.objectContaining({ revision: "r1", etag: "a1", id: "a", fields: expect.objectContaining({ name: "", rules: "" }) }),
   );
-  expect(h.values.size).toBe(0);
 });
 it("loads saved cards when reopened without restoring edits", async () => {
   const h = harness(),
@@ -81,7 +73,6 @@ it("loads saved cards when reopened without restoring edits", async () => {
   view.edit({ ...view.state.value, name: "Bob 草稿" });
   await view.load("role", "a");
   expect(view.state.value.name).toBe("Alice");
-  expect(h.values.size).toBe(0);
 });
 it("keeps the original draft and etag after a conflict", async () => {
   const h = harness(),
@@ -92,7 +83,6 @@ it("keeps the original draft and etag after a conflict", async () => {
   expect(await view.save()).toBe(false);
   expect(view.state.value.name).toBe("草稿");
   expect(view.state.etag).toBe("a1");
-  expect(h.values.size).toBe(0);
   expect(view.state.error).toContain("当前输入仍保留在页面中");
 });
 it("switches with one request and does not save or discard another card's draft", async () => {
@@ -102,7 +92,6 @@ it("switches with one request and does not save or discard another card's draft"
   view.edit({ ...view.state.value, name: "草稿" });
   expect(await view.switchCard("b")).toBe(true);
   expect(view.state.snapshot?.active).toBe("b");
-  expect(h.values.size).toBe(0);
   expect(h.request).toHaveBeenLastCalledWith("/yesimbot/api/v1/characters/switch", { path: "role", revision: "r1", id: "b" });
 });
 it("explicit reload discards only the selected card's draft", async () => {
@@ -112,7 +101,6 @@ it("explicit reload discards only the selected card's draft", async () => {
   view.edit({ ...view.state.value, name: "草稿" });
   await view.load("role", "a");
   expect(view.state.value.name).toBe("Alice");
-  expect(h.values.size).toBe(0);
 });
 it("late responses cannot replace another plugin's view", async () => {
   const h = harness(),
@@ -134,33 +122,31 @@ it("late responses cannot replace another plugin's view", async () => {
 
 it("does not restore unsaved edits after a page reload", async () => {
   const h = harness(),
-    first = h.open("before-reload");
+    first = h.open();
   await first.load("role");
   first.edit({ ...first.state.value, name: "旧草稿" });
   first.dispose();
-  const second = h.open("after-reload");
+  const second = h.open();
   await second.load("role");
   expect(second.state.value.name).toBe("Alice");
   await second.load("role", "a");
   await second.load("role", "a");
   expect(second.state.value.name).toBe("Alice");
   expect(second.dirty.value).toBe(false);
-  expect(h.values.size).toBe(0);
 });
 
 it("does not restore unsaved new cards after reload", async () => {
   const h = harness(),
-    first = h.open("old");
+    first = h.open();
   await first.load("role");
   first.create();
   first.edit({ ...first.state.value, name: "新建草稿" });
   first.dispose();
-  const second = h.open("new");
+  const second = h.open();
   await second.load("role");
   second.create();
   expect(second.state.value.name).toBe("");
   expect(await second.save()).toBe(true);
-  expect(h.values.size).toBe(0);
   second.create();
   expect(second.state.value.name).toBe("");
 });

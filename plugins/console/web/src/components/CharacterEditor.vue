@@ -284,11 +284,11 @@ function picked(event: Event) {
 }
 async function setPicture(key: RoleCardPictureKey, picture: File | null) {
   if (!card.value) {
-    error.value = "先保存人设，再设置头像。";
+    error.value = "请先保存人设，再设置头像。";
     return;
   }
   if (picture && picture.size > ROLE_CARD_PICTURE_MAX_BYTES) {
-    error.value = "图片要 PNG、JPEG 或 WebP，5 MB 以内。";
+    error.value = "图片须为 PNG、JPEG 或 WebP，且不超过 20 MB。";
     return;
   }
   error.value = "";

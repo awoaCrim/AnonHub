@@ -22,7 +22,7 @@ it("picks an online computer with a desktop and words every capture failure", ()
   expect(screen.pickScreenDevice([])).toBeUndefined();
 
   expect(screen.screenProblem(409, { message: "screen_unavailable", reason: "offline" })).toEqual({
-    text: "电脑不在线，连上之后这里会显示它的屏幕。",
+    text: "电脑不在线，连接后将显示屏幕。",
     stop: false,
   });
   expect(screen.screenProblem(409, { message: "screen_unavailable", reason: "no_desktop" }).text).toContain("没有开放桌面操作");
@@ -33,12 +33,12 @@ it("picks an online computer with a desktop and words every capture failure", ()
     update: true,
   });
   expect(screen.screenProblem(409, { message: "screen_unavailable", reason: "offline" }).update).toBeUndefined();
-  expect(screen.screenProblem(409, { message: "screen_unavailable", reason: "not_ready" }).text).toBe("桌面服务还没就绪，稍后会自动重试。");
+  expect(screen.screenProblem(409, { message: "screen_unavailable", reason: "not_ready" }).text).toBe("桌面服务尚未就绪，稍后自动重试。");
   expect(screen.screenProblem(504, { message: "screen_timeout" })).toEqual({ text: "截屏超时了，稍后会自动重试。", stop: false });
   expect(screen.screenProblem(503).stop).toBe(false);
   // An unknown computer and a server without the route both stop the loop.
-  expect(screen.screenProblem(404, { message: "not_found" })).toEqual({ text: "找不到这台电脑，它可能已经被撤销。", stop: true });
-  expect(screen.screenProblem(404)).toEqual({ text: "这台服务器的版本还不支持看屏幕。", stop: true });
+  expect(screen.screenProblem(404, { message: "not_found" })).toEqual({ text: "找不到此电脑，可能已被撤销。", stop: true });
+  expect(screen.screenProblem(404)).toEqual({ text: "当前服务器版本不支持屏幕查看。", stop: true });
   expect(screen.screenProblem(401).stop).toBe(true);
 
   expect([0, 1, 2, 3, 4, 9].map(screen.backoff)).toEqual([3000, 6000, 12000, 24000, 30000, 30000]);
@@ -54,8 +54,8 @@ it("shows the bot's browser first wherever the computer can show it", () => {
   const problem = (reason: string) => screen.screenProblem(409, { message: "screen_unavailable", reason }, "browser");
   expect(problem("no_browser").text).toContain("切到「桌面」");
   expect(problem("update_required")).toEqual({ text: expect.stringContaining("更新客户端"), stop: false, update: true });
-  expect(problem("not_ready").text).toBe("bot 的浏览器还没就绪，稍后会自动重试。");
-  expect(problem("offline").text).toBe("电脑不在线，连上之后这里会显示它的屏幕。");
+  expect(problem("not_ready").text).toBe("bot 的浏览器尚未就绪，稍后自动重试。");
+  expect(problem("offline").text).toBe("电脑不在线，连接后将显示屏幕。");
 });
 
 const source = readFileSync(new URL("../web/src/components/ComputerScreen.vue", import.meta.url), "utf8");
@@ -263,7 +263,7 @@ it("shows each streamed picture, keeps the last one through a problem, and opens
   expect(urls.revokeObjectURL).toHaveBeenCalledWith("blob:1");
   expect(view.capturedAt.value).toBe(2000);
   // The last good picture stays, with the problem worded over it.
-  expect(view.problem.value).toBe("电脑不在线，连上之后这里会显示它的屏幕。");
+  expect(view.problem.value).toBe("电脑不在线，连接后将显示屏幕。");
   expect(delays()).toEqual([screen.STREAM_RECONNECT_MS]);
   fire(screen.STREAM_RECONNECT_MS);
   await flush();
@@ -321,7 +321,7 @@ it("does nothing while hidden or paused, and stops where retrying cannot help", 
 
   const gone = mount({ devices: [pc], responses: [() => live([shared.encodeScreenRecord({ type: "problem", status: 404, body: { message: "not_found" } })])] });
   await flush();
-  expect(gone.view.problem.value).toBe("找不到这台电脑，它可能已经被撤销。");
+  expect(gone.view.problem.value).toBe("找不到此电脑，可能已被撤销。");
   expect(gone.view.stopped.value).toBe(true);
   expect(gone.delays()).toEqual([]);
   const denied = mount({ devices: [pc], responses: [() => failure(403, { message: "owner_required" })] });

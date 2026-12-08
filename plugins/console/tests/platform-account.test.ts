@@ -9,7 +9,6 @@ import ts from "typescript";
 import { afterEach, expect, it, vi } from "vitest";
 import * as vue from "vue";
 
-import { type api } from "../web/src/lib/api";
 import * as pluginConfig from "../web/src/lib/plugin-config";
 import * as autosave from "../web/src/state/autosave";
 import * as fields from "../web/src/state/config-fields";

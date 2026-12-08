@@ -18,7 +18,7 @@ import { ConfigError, ConfigStore } from "../config/store.js";
 import type { CardsSnapshot } from "../shared/character-cards.js";
 import { pluginBaseName } from "../shared/plugin-catalog.js";
 
-const MAX_CARDS = 100;
+const MAX_CARDS = 1000;
 
 export type CardAction = "save" | "create" | "switch" | "remove" | "picture";
 

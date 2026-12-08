@@ -8,7 +8,7 @@ const messages: Record<string, string> = {
   extension_name_invalid: "请填写 npm 包名。",
   extension_version_invalid: "版本应为 1.2.3 这样的确定版本。",
   extension_installed: "这个扩展已经装了。",
-  extension_install_busy: "另一个扩展正在安装，请等它装完。",
+  extension_install_busy: "另一个扩展正在安装，请稍后重试。",
   extension_limit: "扩展数量已达上限，请先移除不用的。",
   extension_install_failed: "安装失败：npm 上没有这个包或这个版本，或者网络不通。",
   extension_not_extension: "这个包不是扩展。",

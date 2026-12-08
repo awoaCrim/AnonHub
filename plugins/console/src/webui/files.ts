@@ -11,9 +11,9 @@ import { authorizeOwner } from "./plugins.js";
 /** Uploaded files land here, relative to the Koishi base directory that plugin paths resolve against. */
 export const UPLOAD_ROOT = "data/yesimbot/uploads";
 
-export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
-const MAX_ENTRIES = 500;
+const MAX_ENTRIES = 5000;
 
 const IMAGE_TYPES: Record<string, string> = {
   ".png": "image/png",

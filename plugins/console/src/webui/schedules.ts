@@ -204,14 +204,14 @@ export function validatePatch(value: unknown, state = false): Record<string, unk
   )
     throw new Error("invalid_schedule");
   // Notes may be cleared with an empty string.
-  if ("notes" in patch && (typeof patch.notes !== "string" || patch.notes.length > 2000)) throw new Error("invalid_schedule");
+  if ("notes" in patch && (typeof patch.notes !== "string" || patch.notes.length > 16_000)) throw new Error("invalid_schedule");
   // An empty name gives the schedule back to the conversation's bot.
   if ("agent" in patch && (typeof patch.agent !== "string" || patch.agent.length > 40)) throw new Error("invalid_schedule");
   // An empty ID takes it out of its group.
   if ("groupId" in patch && (typeof patch.groupId !== "string" || patch.groupId.length > 36)) throw new Error("invalid_schedule");
   for (const [key, limit] of [
     ["title", 120],
-    ["prompt", 2000],
+    ["prompt", 16_000],
     ["at", 40],
     ["cron", 200],
   ] as const) {

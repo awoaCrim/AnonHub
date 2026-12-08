@@ -35,7 +35,7 @@
       </GroupRow>
     </template>
     <div v-else class="state-line">
-      <span>{{ state.query ? "没有匹配的服务" : "还没有模型服务" }}</span>
+      <span>{{ state.query ? "没有匹配的服务" : "暂无模型服务" }}</span>
       <Button v-if="state.query" variant="outline" size="sm" @click="state.query = ''">清除搜索</Button>
       <Button v-else size="sm" :disabled="!editable" @click="startConnection">添加服务</Button>
     </div>

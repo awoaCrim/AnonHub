@@ -54,11 +54,7 @@ const dialog = {
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
 
-async function harness(
-  role: "owner" | "member" = "owner",
-  part: "speaking" | "groups" | "memory" | "input" = "speaking",
-  options: { writable?: boolean; locked?: boolean } = {},
-) {
+async function harness(role: "owner" | "member" = "owner", part: "speaking" | "runtime" = "speaking", options: { writable?: boolean; locked?: boolean } = {}) {
   const unmount: (() => void)[] = [];
   const plugins = vue.reactive({ writable: options.writable ?? true, tree: [{ name: "yesimbot", path: "yesimbot:core", locked: options.locked }] });
   const config = { imageInput: true, session: { archive: { maxKB: 1024 } }, untouched: "keep" };
@@ -78,7 +74,8 @@ async function harness(
             resourceReadTimeout: { type: "number" },
             inboundImages: { type: "number" },
             inboundMediaMiB: { type: "number" },
-            groupRelays: { type: "union", list: [{ type: "number" }, { type: "const", value: null }] },
+            groupRelays: { type: "union", list: [{ type: "number" }, { type: "const", value: null }], meta: { default: 20 } },
+            tasks: { type: "object", dict: { maxMinutes: { type: "number" }, maxRunning: { type: "number" } } },
           },
         },
       };
@@ -195,24 +192,26 @@ it("saves a change at once and offers 撤销, which restores what it replaced", 
   expect(h.toast.mock.calls.at(-1)).toEqual(["已撤销：记录内部判断", "ok", undefined, undefined]);
 });
 
-it("sets how often bots wake each other in a group, or no limit, and back to the default", async () => {
-  const h = await harness("owner", "groups");
-  expect(h.state.visibleSections.value.map((section) => section.title)).toEqual(["群聊"]);
-  h.state.setUnlimited(h.row("groupRelays"), true);
+it("sets how often bots wake each other in a group in one field: its default like every other, cleared for no limit", async () => {
+  const h = await harness("owner", "runtime");
+  const field = (value: string) => ({ target: { value, checkValidity: () => true } }) as never;
+  // Unset, it shows its default the way every other number does.
+  expect(h.state.shown(["groupRelays"])).toBe("");
+  expect((await h.render()).list).toContain('placeholder="默认 20"');
+  h.state.setNumber(h.row("groupRelays"), field("8"));
   await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
   await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
-  expect(h.writes()[0][1]!.config).toEqual({ ...h.config, groupRelays: null });
-  expect(h.state.value(["groupRelays"])).toBeNull();
-  // The number field shows 不限 and takes no input meanwhile.
-  expect((await h.render()).list).toMatch(/disabled[^>]*placeholder="不限"|placeholder="不限"[^>]*disabled/);
-  h.state.setUnlimited(h.row("groupRelays"), false);
+  expect(h.writes()[0][1]!.config).toEqual({ ...h.config, groupRelays: 8 });
+  h.state.setNumber(h.row("groupRelays"), field(""));
   await vi.waitFor(() => expect(h.writes()).toHaveLength(2));
   await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
-  expect(h.writes()[1][1]!.config).toEqual(h.config);
+  expect(h.writes()[1][1]!.config).toEqual({ ...h.config, groupRelays: null });
+  // No second control says the same thing.
+  expect((await h.render()).list.match(/不限/g)).toHaveLength(1);
 });
 
 it("saves the owner's long-conversation settings to the shared policy, never to the bot", async () => {
-  const h = await harness("owner", "memory");
+  const h = await harness("owner", "runtime");
   expect(h.state.visibleSections.value.filter((s) => s.requires === "session")).toHaveLength(2);
   h.state.setNumber(h.row("session.magicContext.triggerTokens"), { target: { value: "50000", checkValidity: () => true } } as never);
   await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
@@ -222,49 +221,58 @@ it("saves the owner's long-conversation settings to the shared policy, never to 
 });
 
 it("does not load administrator settings or expose long-conversation controls to a member", async () => {
-  const h = await harness("member", "memory");
+  const h = await harness("member", "runtime");
   expect(h.request.mock.calls.some((call) => call[0].includes("/admin/"))).toBe(false);
-  expect(h.state.visibleSections.value).toEqual([]);
+  expect(h.state.visibleSections.value.filter((section) => section.requires === "session")).toEqual([]);
+  expect(h.state.blocks.value.map((block) => block.title)).toEqual(["后台 bot", "输入和网络", "Bot 群聊"]);
 });
 
-it("shows each part where it belongs: 对话 says and remembers, 模型 takes input and network", async () => {
-  const titles = (h: Awaited<ReturnType<typeof harness>>) => h.state.visibleSections.value.map((section) => section.title);
+it("shows each part where it belongs: 对话 how replies go out, 系统 › 运行 how it runs", async () => {
   const speaking = await harness("owner", "speaking");
-  expect(titles(speaking)).toEqual(["节奏"]);
+  expect(speaking.state.blocks.value.map((block) => block.title)).toEqual(["发送节奏"]);
   // How it talks never touches the shared long-conversation policy.
   expect(speaking.request.mock.calls.some(([path]) => path === "/yesimbot/admin/context-policy")).toBe(false);
   speaking.dispose();
-  const memory = await harness("owner", "memory");
-  expect(titles(memory)).toEqual(["长对话", "后台 bot 压缩"]);
-  // Background bots compact by settings of their own, a card of their own saved by the same editor.
-  expect(memory.state.blocks.value.map((block) => block.title)).toEqual(["上下文管理", "后台 bot 上下文"]);
-  expect(memory.state.blocks.value[1].sections[0].rows.map((row) => row.path.at(-1))).toEqual([
-    "reserveTokens",
-    "recentPercent",
-    "idleMinutes",
-    "idlePercent",
-    "lessonsMergeChars",
+  const runtime = await harness("owner", "runtime");
+  expect(runtime.state.blocks.value.map((block) => block.title)).toEqual(["上下文", "后台 bot", "输入和网络", "Bot 群聊"]);
+  const rows = (title: string) =>
+    runtime.state.blocks.value.find((block) => block.title === title)!.sections.flatMap((section) => section.rows.map((row) => row.path.join(".")));
+  expect(rows("后台 bot")).toEqual([
+    "session.backgroundCompaction.reserveTokens",
+    "session.backgroundCompaction.recentPercent",
+    "session.backgroundCompaction.idleMinutes",
+    "session.backgroundCompaction.idlePercent",
+    "session.backgroundCompaction.lessonsMergeChars",
+    "tasks.maxMinutes",
+    "tasks.scheduleMinutes",
+    "tasks.maxContinuations",
+    "tasks.maxRunning",
+    "tasks.handoffHours",
   ]);
+  // Two sections in one card both render.
+  const view = (await runtime.render()).list;
+  for (const path of ["session.backgroundCompaction.reserveTokens", "tasks.maxRunning"]) expect(view).toContain(runtime.row(path).label);
   // Session files still split in the background, but the size is no longer a setting on the page; the stored value is kept.
-  const rows = memory.state.visibleSections.value[0].rows.map((row) => row.path.join("."));
-  expect(rows).not.toContain("session.archive.maxKB");
-  expect(memory.state.value(["session", "archive", "maxKB"])).toBe(5120);
-  memory.dispose();
-  const input = await harness("owner", "input");
-  expect(titles(input)).toEqual(["看图和视频", "网络"]);
-  expect(input.state.visibleSections.value.some((section) => section.rows.some((row) => row.path[0] === "replyReview"))).toBe(false);
+  expect(rows("上下文")).not.toContain("session.archive.maxKB");
+  expect(runtime.state.value(["session", "archive", "maxKB"])).toBe(5120);
+  expect(runtime.state.visibleSections.value.some((section) => section.rows.some((row) => row.path[0] === "replyReview"))).toBe(false);
+  // A task setting is the bot's own config; a session setting is the shared policy.
+  runtime.state.setNumber(runtime.row("tasks.maxRunning"), { target: { value: "6", checkValidity: () => true } } as never);
+  await vi.waitFor(() => expect(runtime.writes()).toHaveLength(1));
+  expect(runtime.writes()[0][0]).toBe("/yesimbot/api/v1/plugins/update");
+  expect(runtime.writes()[0][1]!.config).toEqual({ ...runtime.config, tasks: { maxRunning: 6 } });
 });
 
 it("shows its controls in place: no dialog, no save bar, no guidance text", async () => {
-  const h = await harness("owner", "input");
+  const h = await harness("owner", "runtime");
   const view = await h.render();
-  for (const label of ["直接看图片", "读取视频", "每条消息最多保存", "每条消息图片和文件合计", "出错重试", "下载超时"]) expect(view.list).toContain(label);
+  for (const label of ["图片输入", "视频输入", "单条消息图片上限", "单条消息附件总量", "模型请求重试", "资源下载超时"]) expect(view.list).toContain(label);
   expect(view.list).not.toMatch(/<(dialog|small|footer|details)[\s>]/);
   expect(view.dialog).toBe("");
 });
 
 it("rereads the saved copy when a save fails, so the form never shows a value that was not kept", async () => {
-  const h = await harness("owner", "input");
+  const h = await harness("owner", "runtime");
   h.request.mockRejectedValueOnce(new ApiError(400, "invalid_config"));
   h.state.setFlag(h.row("imageInput"), false);
   await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
@@ -274,7 +282,7 @@ it("rereads the saved copy when a save fails, so the form never shows a value th
 });
 
 it.each([{ writable: false }, { locked: true }])("does not mutate or save read-only behavior settings: %j", async (options) => {
-  const h = await harness("owner", "input", options);
+  const h = await harness("owner", "runtime", options);
   h.state.setFlag(h.row("imageInput"), false);
   await vue.nextTick();
   expect(h.state.value(["imageInput"])).toBe(true);
@@ -282,7 +290,7 @@ it.each([{ writable: false }, { locked: true }])("does not mutate or save read-o
 });
 
 it("uses the renamed core path after an external enable or disable without rereading", async () => {
-  const h = await harness("owner", "input");
+  const h = await harness("owner", "runtime");
   h.request.mockClear();
   h.plugins.tree[0].path = "~yesimbot:core";
   await vue.nextTick();
@@ -294,7 +302,7 @@ it("uses the renamed core path after an external enable or disable without rerea
 });
 
 it("shows a change made while saving at once and sends everything made meanwhile in one save", async () => {
-  const h = await harness("owner", "input");
+  const h = await harness("owner", "runtime");
   const original = h.request.getMockImplementation()!;
   let release!: () => void;
   h.request.mockImplementationOnce(
@@ -315,5 +323,5 @@ it("shows a change made while saving at once and sends everything made meanwhile
   await vi.waitFor(() => expect(h.writes()).toHaveLength(2));
   await vi.waitFor(() => expect(h.toast).toHaveBeenCalledTimes(2));
   expect(h.writes()[1][1]!.config).toMatchObject({ imageInput: true, videoInput: true });
-  expect(h.toast.mock.calls.map((call) => call[0])).toEqual(["已保存：直接看图片", "已保存：读取视频、直接看图片"]);
+  expect(h.toast.mock.calls.map((call) => call[0])).toEqual(["已保存：图片输入", "已保存：视频输入、图片输入"]);
 });

@@ -95,16 +95,3 @@ export interface ChatSendRequest {
 export interface ChatSendResponse {
   messageId: string;
 }
-
-/** `POST /yesimbot/api/v1/conversations/whisper`: the account holder's private word to the bot in one conversation. */
-export interface WhisperRequest {
-  /** The conversation's history key, as listed on the 对话 page. */
-  channel: string;
-  text: string;
-  /** UUID; a repeat within ten minutes is accepted again without a second word. */
-  clientId: string;
-}
-
-export interface WhisperResponse {
-  accepted: true;
-}

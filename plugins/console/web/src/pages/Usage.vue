@@ -72,7 +72,7 @@
             </p>
           </template>
         </GroupRow>
-        <GroupRow v-if="!rows.length" title="还没有记录" class="text-muted-foreground" />
+        <GroupRow v-if="!rows.length" title="暂无记录" class="text-muted-foreground" />
       </SettingsGroup>
     </template>
   </div>

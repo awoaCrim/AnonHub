@@ -1,4 +1,4 @@
-import { defineComponent, provide, reactive, ref, type InjectionKey, type PropType } from "vue";
+import { defineComponent, provide, reactive, ref, type PropType } from "vue";
 import { routeLocationKey, START_LOCATION, type RouteLocationNormalized, type RouteLocationNormalizedLoaded } from "vue-router";
 
 /**

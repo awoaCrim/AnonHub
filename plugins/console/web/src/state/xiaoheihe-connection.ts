@@ -8,7 +8,7 @@ export function xiaoheiheError(error: unknown): string {
   return (
     (
       {
-        xiaoheihe_unavailable: "小黑盒扩展没有运行，请先在「能力」里启用它。",
+        xiaoheihe_unavailable: "小黑盒未运行，请先在「能力」中启用。",
         owner_required: "只有主人能登录小黑盒。",
       } as Record<string, string>
     )[code] ?? "小黑盒暂时无法连接，请稍后重试。"

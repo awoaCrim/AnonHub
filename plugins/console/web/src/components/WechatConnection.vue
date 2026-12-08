@@ -67,7 +67,7 @@ const FIELD = "rounded-[10px] border-transparent bg-group-tile font-mono text-xs
 const PROBLEMS = {
   endpoint: "地址要以 https:// 开头。",
   token: "令牌至少 32 个字符。",
-  failed: "没能切换，微信仍按原来的方式接入。",
+  failed: "切换失败，微信仍使用原接入方式。",
 } as const;
 const PATH = "/yesimbot/wechat/connection";
 

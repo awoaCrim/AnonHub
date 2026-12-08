@@ -9,7 +9,6 @@
     </Alert>
     <ModelPurposes />
     <ConnectionList />
-    <BotBehavior part="input" />
   </div>
 </template>
 
@@ -25,7 +24,6 @@ import { onCacheRefresh } from "../lib/cache";
 import { toastErrors } from "../lib/toast";
 import { createModelSettingsState } from "../state/model-settings-state";
 import { createModelsPage, MODELS_PAGE } from "../state/models-page";
-import BotBehavior from "./BotBehavior.vue";
 
 const view = createModelSettingsState();
 provide(MODELS_PAGE, createModelsPage(view));

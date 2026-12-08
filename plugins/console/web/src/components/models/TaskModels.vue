@@ -2,7 +2,7 @@
   <Button
     variant="outline"
     class="w-full min-w-0 justify-between gap-3 rounded-[10px] border-transparent bg-group-tile font-normal shadow-none dark:border-transparent dark:bg-group-tile dark:hover:bg-group-tile"
-    aria-label="选择子 Bot 用的模型"
+    aria-label="子 Bot 可用模型"
     :disabled="!editable"
     @click="openPicker"
   >

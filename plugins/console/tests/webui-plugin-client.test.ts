@@ -110,7 +110,7 @@ describe("插件 Schema 模型", () => {
     try {
       await api("/plugins/update", {}, {}, fetcher as typeof fetch);
     } catch (error) {
-      expect(pluginError(error)).toContain("你的修改还在");
+      expect(pluginError(error)).toContain("你的修改仍保留");
       expect((error as ApiError).path).toBe("x");
     }
     expect(a.load()?.value).toEqual({ revision: "old", config: { x: 1 } });

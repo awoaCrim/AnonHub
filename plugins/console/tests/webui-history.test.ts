@@ -1,8 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-import * as history from "../src/conversation-history.js";
 import { installHistory, pollingTopic } from "../src/webui/history.js";
-import { TopicRegistry } from "../src/webui/topics.js";
 
 interface TestHttp {
   headers?: Record<string, string>;

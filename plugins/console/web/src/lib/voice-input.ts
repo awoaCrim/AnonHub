@@ -25,8 +25,8 @@ export function voiceError(code: string): string {
   if (code === "no-speech" || code === "aborted") return "";
   if (code === "not-allowed" || code === "service-not-allowed") return "浏览器没有允许使用麦克风，请在地址栏的网站设置里打开。";
   if (code === "audio-capture") return "没有找到可用的麦克风。";
-  if (code === "network") return "连不上浏览器的语音识别服务（Chrome 需要能访问 Google），可以换 Edge 或 Safari 试试。";
-  return "语音识别出错了，请再试一次。";
+  if (code === "network") return "无法连接浏览器的语音识别服务（Chrome 需要访问 Google），请改用 Edge 或 Safari。";
+  return "语音识别失败，请重试。";
 }
 
 /**
@@ -70,7 +70,7 @@ export function useVoiceInput(draft: Ref<string>, onError: (message: string) => 
       active = recognition;
       listening.value = true;
     } catch {
-      onError("语音识别没能开始，请再试一次。");
+      onError("语音识别启动失败，请重试。");
     }
   }
   function stop() {

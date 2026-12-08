@@ -1,4 +1,3 @@
-import type { ToolPolicy } from "@yesimbot/contracts";
 import { expect, it } from "vitest";
 
 import type { PanelPayload } from "../src/shared/panel";

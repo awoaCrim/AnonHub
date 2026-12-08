@@ -9,8 +9,8 @@
           {{ pending === "napcat" ? "重启中…" : "重启 QQ" }}
         </Button>
       </template>
-      <GroupRow v-if="!ops" title="运行状态" detail="暂时读不到运行状态，稍后自动重试。" :icon="Activity" icon-tone="warn" />
-      <GroupRow v-else-if="!ops.container.running" title="容器" value="容器没在运行" tone="danger" :icon="Server" icon-tone="danger" />
+      <GroupRow v-if="!ops" title="运行状态" detail="暂时无法读取运行状态，稍后自动重试。" :icon="Activity" icon-tone="warn" />
+      <GroupRow v-else-if="!ops.container.running" title="容器" value="容器未运行" tone="danger" :icon="Server" icon-tone="danger" />
       <template v-else>
         <GroupRow
           title="bot"

@@ -14,15 +14,6 @@ import type { TenantManagerClient } from "./tenant-manager-client.js";
 export const memberId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const scrypt = promisify(derive);
 
-export interface AccountsConfig {
-  enabled: boolean;
-  usersFile: string;
-  managerEndpoint: string;
-  managerKeyFile: string;
-  ownerRuntimeId?: string;
-  ownerOneBotPath?: string;
-}
-
 export interface MemberAccount {
   id: string;
   username: string;

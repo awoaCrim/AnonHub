@@ -256,7 +256,7 @@ const status = computed(() => {
   if (stat.outside) return { tone: "warn", text: "路径在数据目录之外，无法检查" };
   if (!stat.exists) {
     if ((props.extra as { allowCreate?: unknown } | undefined)?.allowCreate) return { tone: "", text: "尚不存在，会自动创建" };
-    return { tone: "danger", text: mode.value === "file" ? "找不到这个文件，启动时会出错" : "找不到这个路径" };
+    return { tone: "danger", text: mode.value === "file" ? "文件不存在，启动时将失败" : "路径不存在" };
   }
   if (stat.type === "directory") return { tone: "ok", text: mode.value === "file" ? "这是一个文件夹，需要选择文件" : "文件夹存在" };
   return { tone: mode.value === "directory" ? "warn" : "ok", text: `文件存在 · ${formatBytes(stat.size ?? 0)}` };

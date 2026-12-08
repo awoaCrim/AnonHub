@@ -159,11 +159,7 @@ async function load(conversation?: string) {
     if (disposed || token !== generation) return;
     const code = cause instanceof ApiError ? cause.code : "";
     error.value =
-      code === "no_conversation"
-        ? "还没有任何会话，先和它聊一句再来看。"
-        : code === "bot_unavailable"
-          ? "这个会话的账号不在线，换一个会话看看。"
-          : "没能读到提示词，请稍后重试。";
+      code === "no_conversation" ? "暂无会话" : code === "bot_unavailable" ? "此会话的账号不在线，请选择其他会话。" : "无法读取提示词，请稍后重试。";
   } finally {
     if (!disposed && token === generation) loading.value = false;
   }

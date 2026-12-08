@@ -7,7 +7,7 @@ import type { BotContacts, ContactEntry, ContactsResponse } from "../shared/cont
 import { authorizeOwner } from "./plugins.js";
 
 export const CONTACTS_PATH = "/yesimbot/api/v1/bot/contacts";
-const MAX_PER_KIND = 2000;
+const MAX_PER_KIND = 10_000;
 const TIMEOUT_MS = 5_000;
 const CACHE_MS = 60_000;
 /** Koishi `Status.ONLINE`; not imported to keep this module free of runtime Koishi values. */

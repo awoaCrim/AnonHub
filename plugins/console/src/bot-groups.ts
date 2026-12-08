@@ -5,7 +5,7 @@ import { newId, readJson, withPathLock, writeJsonAtomic, type Clock } from "@yes
 
 import type { BotGroup } from "./shared/agents.js";
 
-export const GROUP_LIMITS = { title: 40, groups: 50, members: 20 };
+export const GROUP_LIMITS = { title: 40, groups: 200, members: 50 };
 
 export type BotGroupFields = Partial<Pick<BotGroup, "title" | "members" | "foldLong">>;
 

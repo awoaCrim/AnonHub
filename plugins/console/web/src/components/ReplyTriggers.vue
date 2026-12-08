@@ -25,7 +25,8 @@
           ><Input
             class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
             type="number"
-            min="1"
+            min="0.1"
+            max="3600"
             step="any"
             aria-label="等待秒数"
             :value="quietSeconds"
@@ -167,7 +168,7 @@ async function setDebounce(enabled: boolean, undo = false) {
 async function setQuiet(event: Event, undoValue?: number) {
   const input = event.target as HTMLInputElement | null;
   const next = undoValue ?? Number(input?.value);
-  if (disposed || busy.value || !debounceEditable.value || !Number.isFinite(next) || next <= 0) {
+  if (disposed || busy.value || !debounceEditable.value || !Number.isFinite(next) || next < 0.1 || next > 3600) {
     if (input) input.value = quietSeconds.value;
     return;
   }

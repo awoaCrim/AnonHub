@@ -2,8 +2,8 @@
   <div ref="scroller" class="messages" role="log" aria-live="polite" aria-label="对话消息" @scroll="track">
     <slot name="top" />
     <div v-if="state.unavailable" class="empty-state">
-      <h3>网页对话还没有开启</h3>
-      <p>这台服务器的版本还不支持在网页上聊天。现在可以在 QQ 或微信里私聊它。</p>
+      <h3>网页对话未开启</h3>
+      <p>当前服务器版本不支持网页对话。</p>
     </div>
     <div v-else-if="!state.snapshot && !state.loadError" class="loading" aria-busy="true">
       <Skeleton v-for="n in 3" :key="n" class="skeleton" :style="{ width: `${[56, 38, 64][n - 1]}%` }"></Skeleton>

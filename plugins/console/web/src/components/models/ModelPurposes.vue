@@ -1,24 +1,8 @@
 <template>
-  <!-- 能力 › 画图: only the image models, chosen where drawing is switched on. -->
-  <SettingsGroup v-if="state.draft && only === 'image'" title="模型">
-    <fieldset :disabled="!editable" class="role-list">
-      <GroupRow v-for="role in imageRoles" :key="role.key" :title="role.label" :icon="role.icon">
-        <div class="picker">
-          <PickerMenu
-            :model-value="roleValue(role.key)"
-            field
-            :label="role.label"
-            :options="modelOptions(role.key, role.fallback)"
-            @update:model-value="choose(role.key, $event)"
-          />
-        </div>
-      </GroupRow>
-    </fieldset>
-  </SettingsGroup>
-  <template v-else-if="state.draft">
+  <template v-if="state.draft">
     <SettingsGroup title="主要模型">
       <fieldset :disabled="!editable" class="role-list">
-        <GroupRow title="对话" :icon="MessageSquare" :detail="state.draft.roles.chatModel ? undefined : '未选对话模型'">
+        <GroupRow title="对话" :icon="MessageSquare" :detail="state.draft.roles.chatModel ? undefined : '尚未选择对话模型'">
           <div class="picker">
             <PickerMenu
               :model-value="state.draft.roles.chatModel"
@@ -75,20 +59,17 @@ import SettingsGroup from "../group/SettingsGroup.vue";
 import PickerMenu from "../PickerMenu.vue";
 import TaskModels from "./TaskModels.vue";
 
-/** `image`: only 生图 and 改图 (on 能力 › 画图). */
-defineProps<{ only?: "image" }>();
 const { view, state, editable } = inject(MODELS_PAGE)!;
 /** 模型 (user, 2026-11-21): three models to choose; every other use follows one of them unless set. A choice saves at once, with 撤销. */
 const primaryRoles: { key: keyof ModelSettingsRoles; label: string; fallback: string; icon: Component }[] = [
   { key: "auxiliaryModel", label: "辅助", fallback: "未设置", icon: Sparkles },
-  { key: "imageModel", label: "生图", fallback: "不画图", icon: ImagePlus },
+  { key: "imageModel", label: "图像生成", fallback: "不使用", icon: ImagePlus },
 ];
 const followRoles: { key: keyof ModelSettingsRoles; label: string; fallback: string; icon: Component }[] = [
-  { key: "visionModel", label: "看图", fallback: "对话模型直接看", icon: Eye },
-  { key: "imageEditModel", label: "改图", fallback: "跟随生图", icon: Pencil },
-  { key: "embeddingModel", label: "检索记忆", fallback: "只按关键词", icon: Brain },
+  { key: "visionModel", label: "图像理解", fallback: "使用对话模型", icon: Eye },
+  { key: "imageEditModel", label: "图像编辑", fallback: "跟随图像生成", icon: Pencil },
+  { key: "embeddingModel", label: "记忆检索", fallback: "仅关键词", icon: Brain },
 ];
-const imageRoles = [...primaryRoles, ...followRoles].filter((role) => role.key === "imageModel" || role.key === "imageEditModel");
 const ROLE_LABELS: Partial<Record<keyof ModelSettingsRoles, string>> = Object.fromEntries(
   [{ key: "chatModel", label: "对话" }, ...primaryRoles, ...followRoles].map((role) => [role.key, role.label]),
 );
@@ -111,7 +92,7 @@ function modelOptions(key: keyof ModelSettingsRoles, empty: string): PickerOptio
     ...choices.map((choice) => ({
       value: choice.value,
       label: choice.label,
-      ...(key === "imageEditModel" && !state.draft?.roles.imageModel ? { disabled: true, note: "先选择生图模型" } : {}),
+      ...(key === "imageEditModel" && !state.draft?.roles.imageModel ? { disabled: true, note: "请先选择图像生成模型" } : {}),
     })),
   ];
 }

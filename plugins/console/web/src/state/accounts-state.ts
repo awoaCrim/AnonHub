@@ -91,7 +91,7 @@ export function createAccountsState(request: Request = adminRequest) {
             state.username = "";
             state.qqAccount = "";
             state.share = { username: result.account.username, password, reason: "created" };
-            state.notice = "好友已添加。把登录信息发给好友就行。";
+            state.notice = "好友已添加";
           }
         } finally {
           state.password = "";
@@ -104,7 +104,7 @@ export function createAccountsState(request: Request = adminRequest) {
         if (!disposed)
           state.notice =
             !result.account.enabled && !["stopped", "setup-required"].includes(result.account.runtime.state)
-              ? "已停用，好友原来的登录已失效，数据保留。好友的 bot 还没确认停止，请刷新状态后检查。"
+              ? "已停用，好友原来的登录已失效，数据保留。尚未确认好友的 bot 已停止，请刷新状态后检查。"
               : "状态已更新，原来的登录已失效；数据保留。";
       }),
     /** Resolves true once the friend, their bot, computer and data are gone. */

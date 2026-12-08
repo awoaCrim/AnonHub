@@ -24,7 +24,7 @@
             variant="outline"
             size="sm"
             :model-value="source"
-            aria-label="看哪里"
+            aria-label="显示内容"
             :disabled="!!control.token.value || control.busy.value"
             @update:model-value="choose"
           >

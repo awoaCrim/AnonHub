@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import type { PluginSchemaNode as Schema } from "../src/shared/plugin-config";
 import { ApiError } from "../web/src/lib/api";
 import { draftStore, itemStore, type ConfigStore } from "../web/src/schema/config-store";
-import { emptyValue, itemSummary, layout, parsePath, pathText, type Path } from "../web/src/schema/schema-model";
+import { emptyValue, itemSummary, layout, parsePath, type Path } from "../web/src/schema/schema-model";
 import { createAutosave } from "../web/src/state/autosave";
 import { readPath } from "../web/src/state/config-fields";
 import { createPluginSettings, rootFields } from "../web/src/state/settings-store";
@@ -140,7 +140,6 @@ it("starts a new item from the discriminators its shape fixes and summarizes it 
   expect(itemSummary(server, { type: "http", url: "https://mcp.example" })).toBe("HTTP · https://mcp.example");
   expect(rootFields(search)).toEqual(["provider", "tavily", "searxng", "blacklist"]);
   expect(parsePath("a.b[0].c")).toEqual(["a", "b", "0", "c"]);
-  expect(pathText(["a", "b", "0", "c"])).toBe("a.b[0].c");
 });
 
 it("saves a list item as the whole list and keeps a new item local until it is added", () => {

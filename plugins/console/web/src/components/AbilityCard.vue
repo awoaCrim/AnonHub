@@ -97,7 +97,7 @@ const ICONS: Record<string, Component> = {
 };
 const icon = computed(() => ICONS[props.ability.plugin] ?? Plug);
 /** Its settings open on their own; a capability with nothing to set has none. */
-const openable = computed(() => !!props.entry && props.ability.body !== "none");
+const openable = computed(() => !!props.entry);
 const session = useSession();
 /** A start failure is read in the server log. */
 const logs = computed(() => (props.entry?.status === "failed" && session.state.role === "owner" ? "/settings/system?tab=server" : undefined));

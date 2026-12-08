@@ -1,11 +1,8 @@
 import type { DeviceView } from "@yesimbot/contracts";
-import { platformDefinition } from "@yesimbot/contracts/platforms";
 
 import type { PanelPayload } from "../../../src/shared/panel";
 import type { WebUIFeatures } from "../../../src/shared/webui";
-import type { ConversationChannelSummary, ConversationIndex } from "../state/history-types";
 import { ADAPTER_STATE, platformOff, platformSummary, presentPlatforms } from "./platforms-model";
-import { optionalSetupLink } from "./setup-model";
 
 export type Tone = "ok" | "warn" | "danger" | "";
 
@@ -16,16 +13,6 @@ export interface StatusRow {
   value: string;
   detail: string;
   tone: Tone;
-  to: string;
-}
-
-export interface RecentConversation {
-  key: string;
-  label: string;
-  /** Platform name shown under the conversation (QQ, 微信…). */
-  platform: string;
-  type: ConversationChannelSummary["type"];
-  lastActivityAt: number;
   to: string;
 }
 
@@ -57,7 +44,7 @@ export function statusRows(panel: PanelPayload, features: Pick<WebUIFeatures, "n
     {
       id: "platforms",
       label: "聊天平台",
-      value: !summary ? "还没有接入" : platforms.length === 1 ? ADAPTER_STATE[platforms[0]!.state!] : `${online}/${platforms.length} 个在线`,
+      value: !summary ? "未接入" : platforms.length === 1 ? ADAPTER_STATE[platforms[0]!.state!] : `${online}/${platforms.length} 个在线`,
       detail: (failing && panel.adapters.find((adapter) => adapter.platform === failing.id && adapter.error)?.error) ?? summary?.label ?? "",
       tone: summary?.tone ?? "warn",
       to: focus ? `/settings/platforms?platform=${encodeURIComponent(focus.id)}` : "/settings/platforms",
@@ -65,7 +52,7 @@ export function statusRows(panel: PanelPayload, features: Pick<WebUIFeatures, "n
     {
       id: "model",
       label: "回复模型",
-      value: model.modelId ?? "还没有选择",
+      value: model.modelId ?? "未选择",
       detail: model.provider ?? "",
       tone: panel.model.chatModel ? "ok" : "warn",
       to: "/settings/models",
@@ -77,7 +64,7 @@ export function statusRows(panel: PanelPayload, features: Pick<WebUIFeatures, "n
     rows.push({
       id: "computer",
       label: "电脑",
-      value: !live.length ? "还没有接入" : !up.length ? "离线" : live.length === 1 ? "在线" : `${up.length}/${live.length} 台在线`,
+      value: !live.length ? "未接入" : !up.length ? "离线" : live.length === 1 ? "在线" : `${up.length}/${live.length} 台在线`,
       // State only, no guidance (user, 2026-11-21).
       detail: live.map((device) => device.name).join("、"),
       tone: !live.length ? "" : up.length ? "ok" : "warn",
@@ -85,14 +72,6 @@ export function statusRows(panel: PanelPayload, features: Pick<WebUIFeatures, "n
     });
   }
   return rows;
-}
-
-export function onboardingSteps(panel: PanelPayload, features: Pick<WebUIFeatures, "napcat"> = { napcat: true }) {
-  if (panel.onboarding.complete) return [];
-  // Model setup stays in the wizard; optional steps use their permanent editor.
-  return panel.onboarding.steps
-    .filter((step) => step.id !== "adapter" || features.napcat)
-    .map((step) => ({ ...step, to: optionalSetupLink(step.id) ?? `/setup?step=${step.id}` }));
 }
 
 export function formatUptime(seconds: number): string {
@@ -113,27 +92,4 @@ export function modelIdentity(value: string | null): { provider?: string; modelI
   if (!value) return {};
   const separator = value.indexOf(":");
   return separator > 0 && separator < value.length - 1 ? { provider: value.slice(0, separator), modelId: value.slice(separator + 1) } : { modelId: value };
-}
-
-/** Most recently active sources, linked to their newest session. */
-export function recentConversations(
-  index: ConversationIndex | undefined,
-  limit = 5,
-  name?: (channel: ConversationChannelSummary) => string,
-): RecentConversation[] {
-  return (index?.channels ?? [])
-    .filter((channel) => channel.lastActivityAt !== null && Number.isFinite(channel.lastActivityAt) && channel.sessions.length)
-    .sort((a, b) => b.lastActivityAt! - a.lastActivityAt! || a.key.localeCompare(b.key))
-    .slice(0, limit)
-    .map((channel) => {
-      const newest = [...channel.sessions].sort((a, b) => b.filename.localeCompare(a.filename))[0];
-      return {
-        key: channel.key,
-        label: name ? name(channel) : channel.type === "direct" ? channel.userId || channel.channelId : channel.guildId || channel.channelId,
-        platform: platformDefinition(channel.platform)?.label ?? channel.platform,
-        type: channel.type,
-        lastActivityAt: channel.lastActivityAt!,
-        to: `/history/${encodeURIComponent(channel.key)}/${encodeURIComponent(newest.filename)}`,
-      };
-    });
 }

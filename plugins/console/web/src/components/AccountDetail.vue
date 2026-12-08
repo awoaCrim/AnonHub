@@ -156,22 +156,22 @@ const chatTypes = { channel: "频道", guild: "群聊", direct: "私聊" } as co
 const model = computed(() => {
   const value = health.value;
   if (value?.chatModel) return modelIdentity(value.chatModel).modelId ?? value.chatModel;
-  return value?.modelReady === true ? "已选择" : value?.modelReady === false ? "还没选" : "未知";
+  return value?.modelReady === true ? "已选择" : value?.modelReady === false ? "未选择" : "未知";
 });
 const role = computed(() => {
   const value = health.value;
   if (!value) return "未知";
   if (value.roleReady === null) return value.modelReady === null ? "未知" : "不用角色卡";
-  return value.roleReady ? "已设置" : "还没设置";
+  return value.roleReady ? "已设置" : "未设置";
 });
 /** Usually everything is granted, so the exceptions say more than the count. */
 const grantSummary = computed(() => {
   const granted = new Set(props.account.plugins);
   const offered = OPTIONAL_MEMBER_PLUGINS;
   const missing = offered.filter((item) => !granted.has(item.name)).map((item) => item.label);
-  if (!missing.length) return `全部 ${offered.length} 项都能用`;
-  if (missing.length === offered.length) return "只能聊天，可选功能都没有给";
-  return missing.length <= 3 ? `除了${missing.join("、")}，其他都能用` : `能用 ${offered.length - missing.length} / ${offered.length} 项`;
+  if (!missing.length) return `全部 ${offered.length} 项可用`;
+  if (missing.length === offered.length) return "仅对话，未授权可选功能";
+  return missing.length <= 3 ? `${missing.join("、")}以外可用` : `可用 ${offered.length - missing.length} / ${offered.length} 项`;
 });
 
 const stats = computed(() => {
@@ -194,7 +194,7 @@ const lines = computed(() => {
   return [
     { label: "回复模型", value: model.value, title: value.chatModel ?? undefined },
     { label: "角色", value: role.value },
-    { label: "回复范围", value: value.allowedChannels == null ? "未知" : value.allowedChannels ? `${value.allowedChannels} 条规则` : "还没选" },
+    { label: "回复范围", value: value.allowedChannels == null ? "未知" : value.allowedChannels ? `${value.allowedChannels} 条规则` : "未选择" },
     { label: "发送失败", value: value.failures == null ? "未知" : value.failures ? `最近 ${value.failures} 条` : "没有" },
   ];
 });

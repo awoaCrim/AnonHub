@@ -84,10 +84,10 @@ it("shows bot and QQ process state, uptime, memory and the short version, with t
 
 it("says so, and disables restarting, when the manager cannot be read or the container is down", async () => {
   const unknown = await opsCard(undefined).view.html();
-  expect(unknown).toContain("暂时读不到运行状态");
+  expect(unknown).toContain("暂时无法读取运行状态");
   expect(unknown.match(/ disabled(=""|>| )/g)?.length).toBe(2);
   const down = await opsCard({ ...sample, container: { name: "x", running: false } }).view.html();
-  expect(down).toContain("容器没在运行");
+  expect(down).toContain("容器未运行");
   expect(down.match(/ disabled(=""|>| )/g)?.length).toBe(2);
 });
 

@@ -111,6 +111,10 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
   expect(created.body).not.toHaveProperty("sessions");
   // Only the named fields change; the lessons are the bot's own file, which the holder may correct.
   expect((await h.post({ name: "运维", lessons: "改配置前先备份。" })).body).toMatchObject({ persona: "谨慎", lessons: "改配置前先备份。" });
+  // Lessons have no length cap, as the bot writes them.
+  const long = "备份。".repeat(3000);
+  expect((await h.post({ name: "运维", lessons: long })).body).toMatchObject({ lessons: long });
+  await h.post({ name: "运维", lessons: "改配置前先备份。" });
   expect((await h.post({ name: "运维", computer: null })).body).not.toHaveProperty("computer");
   // A duty has no length limit: a whole handover goes in.
   const handover = "服务器上的运维\n" + "- 交接：这一步照原样做\n".repeat(5_000);

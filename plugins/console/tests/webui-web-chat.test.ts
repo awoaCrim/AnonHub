@@ -85,13 +85,13 @@ it("keeps a refused message on screen as failed with the reason, and refuses emp
   expect(request).not.toHaveBeenCalled();
   expect(await chat.send("在吗")).toBe(false);
   expect(chat.messages.value).toMatchObject([{ text: "在吗", status: "failed" }]);
-  expect(chat.failure(chat.messages.value[0]!.id)).toBe("它还在处理前面的消息，等一下再发。");
+  expect(chat.failure(chat.messages.value[0]!.id)).toBe("正在处理之前的消息，请稍后再发送。");
   // A real refusal is not retried by itself.
   expect(request).toHaveBeenCalledTimes(1);
 
-  expect(chatError(new ApiError(503, "runtime_not_ready"))).toBe("机器人还没准备好，请稍后再发。");
-  expect(chatError(new ApiError(400, "invalid_chat_request"))).toBe("消息不能为空，也不能超过 4000 个字。");
-  expect(chatError(new TypeError("fetch failed"))).toBe("网络连接不上，消息还没发出去，请稍后重试。");
+  expect(chatError(new ApiError(503, "runtime_not_ready"))).toBe("机器人尚未就绪，请稍后再发送。");
+  expect(chatError(new ApiError(400, "invalid_chat_request"))).toBe("消息不能为空，也不能超过 32000 个字。");
+  expect(chatError(new TypeError("fetch failed"))).toBe("网络连接失败，消息未发送，请稍后重试。");
 });
 
 it("retries a send whose answer was lost under the same client ID, so it lands once and never fails", async () => {
@@ -202,7 +202,7 @@ it("treats a server without the web chat as unavailable instead of failing forev
   );
   await flaky.load();
   expect(flaky.state.unavailable).toBe(false);
-  expect(flaky.state.loadError).toBe("暂时读不到对话，稍后会自动重试。");
+  expect(flaky.state.loadError).toBe("暂时无法读取对话，稍后自动重试。");
 });
 
 const source = readFileSync(new URL("../web/src/components/WebChat.vue", import.meta.url), "utf8");
@@ -762,7 +762,7 @@ it("refuses a drop while uploads are unavailable: no upload, an explaining error
     c.view.drop(dragEvent(["Files"], [new File(["a"], "one.txt")]));
     expect(request).not.toHaveBeenCalled();
     expect(c.view.files.value).toEqual([]);
-    expect(c.toast).toHaveBeenCalledExactlyOnceWith("现在不能上传：机器人还没准备好，请稍后再试。", "danger");
+    expect(c.toast).toHaveBeenCalledExactlyOnceWith("暂时无法上传：机器人尚未就绪，请稍后重试。", "danger");
     expect(c.view.dragging.value).toBe(false);
   } finally {
     c.dispose();

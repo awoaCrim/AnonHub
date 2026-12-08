@@ -48,23 +48,22 @@ export interface ScreenProblem {
 export function screenProblem(status: number, body?: { message?: unknown; reason?: unknown }, source: ScreenViewSource = "desktop"): ScreenProblem {
   const message = typeof body?.message === "string" ? body.message : "";
   if (status === 409 && message === "screen_unavailable") {
-    if (body?.reason === "offline") return { text: "电脑不在线，连上之后这里会显示它的屏幕。", stop: false };
+    if (body?.reason === "offline") return { text: "电脑不在线，连接后将显示屏幕。", stop: false };
     if (source === "browser") {
       if (body?.reason === "no_browser") return { text: "这台电脑没有给 bot 配浏览器，可以切到「桌面」看屏幕。", stop: false };
       if (body?.reason === "update_required")
-        return { text: "这台电脑的客户端版本太旧，看不了 bot 的浏览器。在电脑上更新客户端后，这里会自动显示。", stop: false, update: true };
-      return { text: "bot 的浏览器还没就绪，稍后会自动重试。", stop: false };
+        return { text: "此电脑的客户端版本过旧，无法显示 bot 的浏览器。请在电脑上更新客户端。", stop: false, update: true };
+      return { text: "bot 的浏览器尚未就绪，稍后自动重试。", stop: false };
     }
     if (body?.reason === "no_desktop") return { text: "这台电脑没有开放桌面操作。在电脑上的客户端里打开后就能看到屏幕。", stop: false };
-    if (body?.reason === "update_required")
-      return { text: "这台电脑的客户端版本太旧，看不了屏幕。在电脑上更新客户端后，这里会自动显示。", stop: false, update: true };
-    return { text: "桌面服务还没就绪，稍后会自动重试。", stop: false };
+    if (body?.reason === "update_required") return { text: "此电脑的客户端版本过旧，无法显示屏幕。请在电脑上更新客户端。", stop: false, update: true };
+    return { text: "桌面服务尚未就绪，稍后自动重试。", stop: false };
   }
   if (status === 504) return { text: "截屏超时了，稍后会自动重试。", stop: false };
   if (status === 503) return { text: "设备连接服务暂时不可用，稍后会自动重试。", stop: false };
   if (status === 404)
-    return message === "not_found" ? { text: "找不到这台电脑，它可能已经被撤销。", stop: true } : { text: "这台服务器的版本还不支持看屏幕。", stop: true };
+    return message === "not_found" ? { text: "找不到此电脑，可能已被撤销。", stop: true } : { text: "当前服务器版本不支持屏幕查看。", stop: true };
   if (status === 401) return { text: "登录已过期，请重新登录。", stop: true };
   if (status === 403) return { text: "没有权限查看这台电脑的屏幕。", stop: true };
-  return { text: "暂时看不到屏幕，稍后会自动重试。", stop: false };
+  return { text: "暂时无法显示屏幕，稍后自动重试。", stop: false };
 }

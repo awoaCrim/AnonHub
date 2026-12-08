@@ -54,9 +54,9 @@
         </ToggleGroup>
       </div>
     </div>
-    <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="SOUL.md"></textarea>
+    <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="16000" spellcheck="false" aria-label="SOUL.md"></textarea>
     <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
-    <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="MEMORY.md"></textarea>
+    <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" spellcheck="false" aria-label="MEMORY.md"></textarea>
   </BotFileWindow>
 </template>
 <script setup lang="ts">
@@ -89,7 +89,7 @@ type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
   task_agent_config_required: "要写明 AGENTS.md，并至少选一个工具。",
   task_agent_model_required: "要选择默认模型。",
-  task_model_not_allowed: "这个模型已经不能用了，请重新选择。",
+  task_model_not_allowed: "此模型已不可用，请重新选择。",
   task_agent_name_taken: "已经有这个名字的 Bot。",
   task_agent_limit: "Bot 已经太多了。",
   task_agent_computer_unknown: "这台电脑已经不在了，请重新选择。",
@@ -208,7 +208,7 @@ async function remove() {
 async function setAvatar(picture: File | null) {
   const bot = props.bot;
   if (!bot) return;
-  const refused = "图片要 PNG、JPEG 或 WebP，5 MB 以内。";
+  const refused = "图片须为 PNG、JPEG 或 WebP，且不超过 20 MB。";
   if (picture && picture.size > ROLE_CARD_PICTURE_MAX_BYTES) {
     error.value = refused;
     return;

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 
 import type { LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-sdk/provider";
-import { createAssistantMessage, createEntry, createToolMessage, currentModelRequestContext, jsonSchema } from "@yesimbot/agent-runtime";
+import { createEntry, currentModelRequestContext, jsonSchema } from "@yesimbot/agent-runtime";
 import { partsFromElements } from "@yesimbot/contracts/parts";
 import { defineModuleConfig, systemClock } from "@yesimbot/foundation";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
@@ -23,7 +23,7 @@ import { buildConversationIndex, readConversationDetail } from "../src/conversat
 import { installInstanceManagement } from "../src/instance-management.js";
 import { relayChatUsername } from "../src/relay-chat-identity.js";
 import { webChatContext, webConversationContext } from "../src/webui/chat-bot.js";
-import { CHAT_PATH, CHAT_PENDING_LIMIT, installChat } from "../src/webui/chat.js";
+import { CHAT_PATH, CHAT_PENDING_LIMIT, installChat, MAX_TEXT } from "../src/webui/chat.js";
 import { installEvents } from "../src/webui/events.js";
 import { chatHistory } from "../src/webui/history.js";
 import type { HttpContext } from "../src/webui/plugins.js";
@@ -806,11 +806,11 @@ it("bounds pending messages, validates body/auth/origin and reports readiness wi
   expect((await f.call(CHAT_PATH, undefined, { origin: "http://evil.test" }, "GET")).status).toBe(403);
   for (const body of [
     { text: " ", clientId: randomUUID() },
-    { text: "x".repeat(4001), clientId: randomUUID() },
+    { text: "x".repeat(MAX_TEXT + 1), clientId: randomUUID() },
     { text: "x", clientId: "bad" },
     { text: "x", clientId: randomUUID(), userId: "other" },
     { text: 42, clientId: randomUUID() },
-    { text: "x".repeat(33000), clientId: randomUUID() },
+    { text: "x".repeat(300_000), clientId: randomUUID() },
   ])
     expect((await f.call(undefined, body)).status).toBe(400);
   expect(f.handle).not.toHaveBeenCalled();

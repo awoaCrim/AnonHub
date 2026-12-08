@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PassThrough } from "node:stream";
 
+import { MAX_FILE_TRANSFER_BYTES } from "@yesimbot/contracts";
 import { systemClock } from "@yesimbot/foundation";
 import type { ChannelContext } from "koishi-plugin-yesimbot";
 import { expect, it, vi } from "vitest";
@@ -358,7 +359,7 @@ it("does not issue a native attachment token for an unknown device write result"
 it("keeps an image in the conversation's own assets without a computer", async () => {
   const f = fixture();
   f.devices.workspaceDevice.mockReturnValue(undefined as never);
-  expect(await f.status()).toEqual({ available: true, files: false, maxBytes: 8 * 1024 * 1024, imageMaxBytes: 5 * 1024 * 1024 });
+  expect(await f.status()).toEqual({ available: true, files: false, maxBytes: 8 * 1024 * 1024, imageMaxBytes: 20 * 1024 * 1024 });
   const http = await f.binary("截图.png", PNG);
   expect(http.body).toMatchObject({ name: "截图.png", kind: "image" });
   expect(f.devices.invoke).not.toHaveBeenCalled();
@@ -373,7 +374,7 @@ it("keeps an image in the conversation's own assets without a computer", async (
 
 it("also puts an image on a connected computer, and sends it without that copy once the computer changes", async () => {
   const f = fixture();
-  expect(await f.status()).toEqual({ available: true, files: true, maxBytes: 8 * 1024 * 1024, imageMaxBytes: 5 * 1024 * 1024 });
+  expect(await f.status()).toEqual({ available: true, files: true, maxBytes: 8 * 1024 * 1024, imageMaxBytes: 20 * 1024 * 1024 });
   const http = await f.binary("a.png", PNG);
   expect(f.devices.invoke.mock.calls[0]![1]).toMatchObject({ scope, method: "write", input: { data: PNG.toString("base64") } });
   const id = (http.body as UploadResult).id;
@@ -399,32 +400,39 @@ it("sends an image even when its copy on the computer fails", async () => {
   expect(file.uri).toBeUndefined();
 });
 
-it("sends an image larger than the bot can be shown only to the computer, as a file there", async () => {
+it("shows the bot an image of up to 20 MB, copying it to the computer in parts when the computer appends", async () => {
   const f = fixture();
-  const large = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
-  const http = await f.binary("large.png", large);
+  const six = Buffer.concat([PNG, Buffer.alloc(6 * 1024 * 1024)]);
+  const http = await f.binary("six.png", six);
   expect(http.body).toMatchObject({ kind: "image" });
-  expect(f.stored.size).toBe(0);
+  expect(f.stored.size).toBe(1);
   const [file] = await f.uploads.resolve([(http.body as UploadResult).id], scope);
-  expect(file.asset).toBeUndefined();
+  expect(file.asset).toEqual(expect.any(String));
   expect(file.uri).toMatch(/^workspace:\/\/\//);
-  // Without a computer nothing larger than an image the bot can be shown is even read.
+  // Larger than one part: shown, and on a computer that appends, copied there in parts.
+  appending(f);
+  f.devices.invoke.mockClear();
+  const twelve = Buffer.concat([PNG, Buffer.alloc(12 * 1024 * 1024)]);
+  const copied = await f.binary("twelve.png", twelve);
+  expect(copied.body).toMatchObject({ kind: "image" });
+  expect(f.devices.invoke.mock.calls.map(([, request]) => (request.input as { append?: true }).append ?? false)).toEqual([false, true]);
+  // Past what the bot can be shown, an image sent whole is refused without being read.
   f.devices.workspaceDevice.mockReturnValue(undefined as never);
-  expect((await f.binary("large.png", large)).body).toEqual({ message: "upload_client_limit" });
+  expect((await f.binary("huge.png", Buffer.concat([PNG, Buffer.alloc(20 * 1024 * 1024)]))).body).toEqual({ message: "upload_client_limit" });
 });
 
 const PART = 8 * 1024 * 1024;
-/** A computer whose client appends, so it takes a file of up to 100 MB in parts. */
+/** A computer whose client appends, so it takes a file of up to the transfer limit in parts. */
 function appending(f: ReturnType<typeof fixture>) {
   f.devices.list.mockResolvedValue([
     { deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m", "file-upload-100m"] },
   ]);
 }
 
-it("takes a file of up to 100 MB in parts, each written after the last on the computer", async () => {
+it("takes a file of up to the transfer limit in parts, each written after the last on the computer", async () => {
   const f = fixture();
   appending(f);
-  expect(await f.status()).toEqual({ available: true, files: true, maxBytes: 100 * 1024 * 1024, imageMaxBytes: 5 * 1024 * 1024 });
+  expect(await f.status()).toEqual({ available: true, files: true, maxBytes: MAX_FILE_TRANSFER_BYTES, imageMaxBytes: 20 * 1024 * 1024 });
   const parts = [Buffer.alloc(PART, 1), Buffer.alloc(PART, 2), Buffer.from("end")];
   const started = await f.first("big.zip", parts[0]!, 2 * PART + 3);
   expect(started.body).toEqual({ id: expect.any(String), received: PART });
@@ -466,12 +474,12 @@ it("ends a file sent in parts at a wrong offset, a short middle part, a changed 
 it("refuses a file in parts beyond the computer's limit, without a computer that appends or with a short first part", async () => {
   const f = fixture();
   appending(f);
-  expect((await f.first("huge.bin", Buffer.alloc(PART), 100 * 1024 * 1024 + 1)).body).toEqual({ message: "upload_client_limit" });
+  expect((await f.first("huge.bin", Buffer.alloc(PART), MAX_FILE_TRANSFER_BYTES + 1)).body).toEqual({ message: "upload_client_limit" });
   expect((await f.first("short.bin", Buffer.alloc(PART - 1), PART + 1)).body).toEqual({ message: "invalid_upload" });
   f.devices.list.mockResolvedValue([{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]);
   expect((await f.first("big.bin", Buffer.alloc(PART), PART + 1)).body).toEqual({ message: "upload_client_limit" });
-  // Without a computer no more than an image the bot can be shown is even read.
+  // Without a computer a file sent in parts has nowhere to go.
   f.devices.workspaceDevice.mockReturnValue(undefined as never);
-  expect((await f.first("big.bin", Buffer.alloc(PART), PART + 1)).body).toEqual({ message: "upload_client_limit" });
+  expect((await f.first("big.bin", Buffer.alloc(PART), PART + 1)).body).toEqual({ message: "upload_computer_required" });
   expect(f.devices.invoke).not.toHaveBeenCalled();
 });

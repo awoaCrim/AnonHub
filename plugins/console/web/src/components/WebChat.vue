@@ -1,6 +1,6 @@
 <template>
   <ChatPane :aria-label="`和${bot.name}对话`">
-    <ChatMessages ref="list" :chat="chat" :empty="open?.id ? '新的对话' : '和它打个招呼'" :bot-name="bot.name" @open="viewing = $event">
+    <ChatMessages ref="list" :chat="chat" :empty="'新的对话'" :bot-name="bot.name" @open="viewing = $event">
       <template #top><slot name="top" /></template>
     </ChatMessages>
 
@@ -8,8 +8,8 @@
       v-model="draft"
       input-id="web-chat-input"
       :class="{ dropping: dragging, refusing: dragging && !acceptsDrop() }"
-      label="给它发消息"
-      :placeholder="state.unavailable ? '网页对话还没有开启' : `和${bot.name}说点什么…`"
+      label="发送消息"
+      :placeholder="state.unavailable ? '网页对话未开启' : `发送消息给 ${bot.name}`"
       :disabled="state.unavailable"
       :ready="(!!draft.trim() || !!files.length) && !uploading && !state.unavailable"
       :stoppable="stoppable"
@@ -165,7 +165,7 @@ const files = ref<Array<{ id: string; name: string; kind: string }>>([]),
   uploadAvailable = ref(false),
   fileUploads = ref(false),
   uploadMaxBytes = ref(180 * 1024),
-  imageMaxBytes = ref(5 * 1024 * 1024),
+  imageMaxBytes = ref(20 * 1024 * 1024),
   uploading = ref(false),
   /** Percent sent of a file that goes in parts. */
   uploadProgress = ref<number>();
@@ -261,8 +261,8 @@ async function uploadFiles(selected: File[]) {
       failureMessage = limit ? `文件必须非空且不超过 ${formatBytes(limit)}` : COMPUTER_FOR_FILES;
       if (file.size > limit || !file.size) throw Error(failureMessage);
       failureMessage = "上传未能确认，请检查电脑连接及文件大小后重试。";
-      // A file that fits in one part goes as it is; a larger one names its size and sends its first part.
-      const parts = file.size > UPLOAD_PART_BYTES;
+      // A file that fits in one part, or an image the bot can be shown, goes as it is; a larger one names its size and sends its first part.
+      const parts = file.size > UPLOAD_PART_BYTES && !(isImageFile(file) && file.size <= imageMaxBytes.value);
       let reply = await api<ChatUploadReply>(
         `/yesimbot/api/v1/chat/uploads?name=${encodeURIComponent(file.name)}${parts ? `&size=${file.size}` : ""}`,
         undefined,
@@ -306,8 +306,8 @@ const dragging = ref(false);
 let dragDepth = 0;
 const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
 const acceptsDrop = () => canUpload() && !uploading.value;
-const UPLOAD_UNAVAILABLE = "现在不能上传：机器人还没准备好，请稍后再试。";
-const COMPUTER_FOR_FILES = "没连电脑时只能发图片（PNG、JPG、GIF、WebP，不超过 5 MB）；其他文件要先连接网页对话绑定的电脑。";
+const UPLOAD_UNAVAILABLE = "暂时无法上传：机器人尚未就绪，请稍后重试。";
+const COMPUTER_FOR_FILES = "未连接电脑时仅可发送图片（PNG、JPG、GIF、WebP，不超过 20 MB）；发送其他文件需先连接网页对话绑定的电脑。";
 /** Hand dropped or pasted files to the upload path; without a connected computer say why nothing happened. */
 function receiveFiles(list: File[]) {
   if (!list.length) return;

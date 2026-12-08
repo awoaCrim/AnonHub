@@ -13,7 +13,6 @@ import { ApiError } from "../web/src/lib/api";
 import * as pluginConfig from "../web/src/lib/plugin-config";
 import * as webPlatform from "../web/src/lib/web-platform";
 import * as model from "../web/src/pages/platforms-model";
-import { ui } from "./fixtures/ui";
 
 const entry = (path: string, name: string, extra: Partial<PluginConfigEntry> = {}): PluginConfigEntry => ({
   path,

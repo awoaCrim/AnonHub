@@ -92,7 +92,7 @@ function activity(account: AccountView) {
   if (!account.enabled) return "";
   if (!health) return account.runtime.state === "running" ? "正在读取状态…" : "";
   const today = health.todayCalls ? `今天回复 ${health.todayCalls} 次` : "";
-  const last = health.lastActivityAt ? `${relativeTime(health.lastActivityAt)}聊过` : "还没聊过";
+  const last = health.lastActivityAt ? `${relativeTime(health.lastActivityAt)}活跃` : "暂无对话";
   return [today, last].filter(Boolean).join(" · ");
 }
 const detailOf = (account: AccountView) =>
@@ -102,9 +102,7 @@ const copied = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 async function copyRelogin(account: AccountView) {
   const url = `${globalThis.location?.origin ?? ""}/login?returnTo=${encodeURIComponent("/settings/platforms")}`;
-  const text = ["你的 bot 的 QQ 掉线了，重新扫码登录一下就好：", `打开 ${url}`, `用你的账号（${account.username}）登录后，用手机 QQ 扫页面上的二维码。`].join(
-    "\n",
-  );
+  const text = ["你的 bot 的 QQ 已掉线，请重新扫码登录：", `打开 ${url}`, `用你的账号（${account.username}）登录后，用手机 QQ 扫页面上的二维码。`].join("\n");
   try {
     await navigator.clipboard.writeText(text);
     copied.value = account.id;

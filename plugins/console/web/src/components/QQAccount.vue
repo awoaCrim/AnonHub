@@ -162,7 +162,7 @@ async function restartQq() {
     await restartInstance(target, "napcat");
     toast("QQ 正在重启");
   } catch {
-    toast("没能重启 QQ，请稍后重试。", "danger");
+    toast("QQ 重启失败，请稍后重试。", "danger");
     restartingQq.value = false;
   }
 }

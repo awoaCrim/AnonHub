@@ -82,7 +82,7 @@ async function change(mode: QQConnection["mode"]) {
     connection.value = await api<QQConnection>(PATH, { mode });
     error.value = "";
   } catch {
-    error.value = mode === "external" ? "没能切换到外部，内置 QQ 仍在使用。" : "没能切换回内置 QQ，请重试。";
+    error.value = mode === "external" ? "切换到外部失败，仍使用内置 QQ。" : "切换回内置 QQ 失败，请重试。";
   } finally {
     busy.value = false;
   }

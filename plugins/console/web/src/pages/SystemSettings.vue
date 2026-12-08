@@ -14,6 +14,7 @@
       ></SettingsGroup>
     </template>
     <Usage v-else-if="current === 'usage'" />
+    <BotBehavior v-else-if="current === 'runtime'" part="runtime" />
     <System v-else-if="current === 'server'"><GroupRow title="提示词" :icon="FileText" clickable @open="promptOpen = true" /></System>
     <SettingsGroup v-else title="运行"><GroupRow title="提示词" :icon="FileText" clickable @open="promptOpen = true" /></SettingsGroup>
     <SettingsSubpage v-model:open="promptOpen" title="提示词" dialog-class="sm:max-w-4xl"><PromptOverview /></SettingsSubpage>
@@ -36,18 +37,20 @@ import { useSession } from "../context";
 import { useRouteState } from "../lib/route-state";
 import { useTopic } from "../lib/use-topic";
 import TopicFeedback from "../shell/TopicFeedback.vue";
+import BotBehavior from "./BotBehavior.vue";
 import System from "./System.vue";
 import Usage from "./Usage.vue";
 
-/** 设置 → 系统: how the bot is doing, what it used, the server (owner) and the prompt. Its old 高级 settings moved to 对话 and 模型. */
+/** 设置 → 系统: how the bot is doing, what it used, how it runs, the server (owner) and the prompt. */
 const session = useSession();
 const panel = useTopic<PanelPayload | null>("panel");
-type Tab = "status" | "usage" | "server" | "advanced";
+type Tab = "status" | "usage" | "runtime" | "server" | "advanced";
 const tabs = computed(
   () =>
     [
       { id: "status", label: "运行状态" },
       ...(session.state.features.usage || (session.state.role === "owner" && session.state.features.accounts) ? [{ id: "usage", label: "用量" }] : []),
+      { id: "runtime", label: "运行" },
       ...(session.state.role === "owner" ? [{ id: "server", label: "诊断" }] : [{ id: "advanced", label: "提示词" }]),
     ] as { id: Tab; label: string }[],
 );

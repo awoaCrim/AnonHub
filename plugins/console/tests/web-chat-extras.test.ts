@@ -76,6 +76,6 @@ it("asks the server to stop the open conversation's reply and explains a failure
   expect(await chat.stop()).toBe("");
   expect(request).toHaveBeenCalledWith("/yesimbot/api/v1/chat/stop", { conversation: "" });
   chat.accept({ conversation: { platform: "web", channel: "c", session: "s", id: "0000abcd" }, messages: [], typing: true });
-  expect(await chat.stop()).toBe("没能停下，请稍后再试。");
+  expect(await chat.stop()).toBe("停止失败，请稍后重试。");
   expect(chat.state.stopping).toBe(false);
 });

@@ -5,13 +5,13 @@
     <Alert v-if="editor.state.error && !editor.state.config" variant="destructive" as="p" role="alert">
       {{ editor.state.error }} <Button variant="outline" size="sm" :disabled="busy" @click="load()">重试读取</Button>
     </Alert>
-    <SettingsGroup v-if="core && !editor.state.config && editor.state.loading" :title="title ?? PART_TITLES[part]" aria-busy="true">
+    <SettingsGroup v-if="core && !editor.state.config && editor.state.loading" :title="CARDS[part][0]" aria-busy="true">
       <div class="grid gap-2 p-2"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
     </SettingsGroup>
     <div v-else-if="editor.state.config && visibleSections.length" class="grid gap-10">
       <SettingsGroup v-for="block in blocks" :key="block.title" :title="block.title">
         <fieldset :disabled="busy || !writable" class="contents">
-          <template v-for="section in block.sections" :key="section.title">
+          <template v-for="section in block.sections" :key="section.rows[0]!.path.join('.')">
             <Alert v-if="section.requires === 'session' && sharedSessions && policy.state.error" variant="destructive" as="p" role="alert" class="m-2 w-auto">
               {{ policy.state.error }}
               <Button variant="outline" size="sm" type="button" :disabled="busy" @click="retryPolicy">{{
@@ -24,9 +24,6 @@
             <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
               <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
                 <GroupRow v-if="row.kind === 'follow'" :title="row.label" value="辅助模型" :to="{ name: 'settings-models' }" />
-                <GroupRow v-else-if="row.kind === 'unlimited'" :title="row.label"
-                  ><Switch :aria-label="row.label" :model-value="value(row.path) === null" @update:model-value="setUnlimited(row, $event)"
-                /></GroupRow>
                 <GroupRow v-else-if="row.unit === undefined" :title="row.label"
                   ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
                 /></GroupRow>
@@ -39,9 +36,8 @@
                       :min="row.min"
                       :max="row.max"
                       step="any"
-                      :disabled="value(row.path) === null"
                       :value="shown(row.path, row.scale)"
-                      :placeholder="value(row.path) === null ? '不限' : (row.empty ?? placeholder(row.path, row.scale))"
+                      :placeholder="row.kind === 'limit' && value(row.path) === null ? '不限' : (row.empty ?? placeholder(row.path, row.scale))"
                       @change="setNumber(row, $event)"
                     /><span class="w-12 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{{ row.unit }}</span></span
                   ></GroupRow
@@ -75,30 +71,28 @@ import { createConfigFieldsEditor, readPath, schemaAt, schemaDefault } from "../
 import { createContextPolicyEditor } from "../state/context-policy";
 
 /**
- * Core reply settings, one card per part where it belongs (user, 2026-11-21): `speaking`, `groups` and `memory` on 对话,
- * `input` on 模型. Every change saves at once and offers 撤销; nothing waits for a save bar.
+ * Core settings in two places (user, 2026-12-08): `speaking` on 对话 (how replies go out), `runtime` on 系统 › 运行 (context,
+ * background bots, input and network, bot groups). Every change saves at once and offers 撤销; nothing waits for a save bar.
  */
-type Part = "speaking" | "groups" | "memory" | "input";
-const props = defineProps<{ part: Part; title?: string }>();
-/** Formal names (replacing 说话的样子 / 聊久了). */
-const PART_TITLES: Record<Part, string> = { speaking: "发送节奏", groups: "Bot 群聊", memory: "上下文管理", input: "输入和网络" };
+type Part = "speaking" | "runtime";
+const props = defineProps<{ part: Part }>();
+/** The cards of each part, in order. */
+const CARDS: Record<Part, readonly string[]> = { speaking: ["发送节奏"], runtime: ["上下文", "后台 bot", "输入和网络", "Bot 群聊"] };
 /** Core fields each part owns; everything else in the core config is left exactly as read. */
 const PART_FIELDS: Record<Part, readonly string[]> = {
   speaking: ["pacing", "customInnerThought"],
-  groups: ["groupRelays"],
-  memory: ["session"],
-  input: ["imageInput", "videoInput", "inboundImages", "inboundMediaMiB", "modelRetries", "resourceReadTimeout"],
+  runtime: ["session", "tasks", "imageInput", "videoInput", "inboundImages", "inboundMediaMiB", "modelRetries", "resourceReadTimeout", "groupRelays"],
 };
 const FIELDS = PART_FIELDS[props.part];
 
 /**
  * A row without `unit` is a switch; numbers are shown in `unit` and stored divided by `scale`. `follow` only points
- * elsewhere; `unlimited` switches the number at the same path to `null` (no limit) and back to its default.
+ * elsewhere; `limit` is a number that, cleared, means no limit (`null`).
  */
 interface Row {
   path: string[];
   label: string;
-  kind?: "follow" | "unlimited";
+  kind?: "follow" | "limit";
   unit?: string;
   scale?: number;
   min?: number;
@@ -108,17 +102,15 @@ interface Row {
 }
 interface Section {
   part: Part;
-  title: string;
+  card: string;
   /** Host-managed for members: hidden when the projected schema lacks it. */
   requires?: string;
-  /** A card of its own on the page, under this title; without it the section is in its part's card. */
-  heading?: string;
   rows: Row[];
 }
 const sections: Section[] = [
   {
     part: "speaking",
-    title: "节奏",
+    card: "发送节奏",
     rows: [
       { path: ["pacing", "charactersPerSecond"], label: "打字速度", unit: "字 / 秒", min: 1 },
       { path: ["pacing", "maxTotalDelayMs"], label: "最长发送延迟", unit: "秒", scale: 1000, min: 0.001 },
@@ -126,58 +118,53 @@ const sections: Section[] = [
     ],
   },
   {
-    part: "groups",
-    title: "群聊",
-    rows: [
-      { path: ["groupRelays"], label: "互相叫醒上限", unit: "次", min: 0, max: 200 },
-      { path: ["groupRelays"], kind: "unlimited", label: "不限" },
-    ],
-  },
-  {
-    part: "memory",
-    title: "长对话",
+    part: "runtime",
+    card: "上下文",
     requires: "session",
     rows: [
-      {
-        path: ["session", "magicContext", "triggerTokens"],
-        label: "主 bot 压缩阈值",
-        unit: "Token",
-        min: 8000,
-        empty: "100000",
-      },
+      { path: ["session", "magicContext", "triggerTokens"], label: "主 bot 压缩阈值", unit: "Token", min: 8000, empty: "默认 100000" },
       { path: ["auxiliaryModel"], kind: "follow", label: "压缩模型" },
     ],
   },
   {
-    part: "memory",
-    title: "后台 bot 压缩",
-    heading: "后台 bot 上下文",
+    part: "runtime",
+    card: "后台 bot",
     requires: "session",
     rows: [
-      { path: ["session", "backgroundCompaction", "reserveTokens"], label: "距模型上限剩余时压缩", unit: "Token", min: 1, empty: "32768" },
-      { path: ["session", "backgroundCompaction", "recentPercent"], label: "压缩后保留最近消息", unit: "%", min: 0, max: 100, empty: "25" },
-      { path: ["session", "backgroundCompaction", "idleMinutes"], label: "闲置多久后压缩", unit: "分钟", min: 0, empty: "60" },
-      { path: ["session", "backgroundCompaction", "idlePercent"], label: "闲置压缩需已用窗口", unit: "%", min: 0, max: 100, empty: "50" },
-      { path: ["session", "backgroundCompaction", "lessonsMergeChars"], label: "经验超过多少字合并", unit: "字", min: 0, empty: "12000" },
+      { path: ["session", "backgroundCompaction", "reserveTokens"], label: "压缩预留空间", unit: "Token", min: 1, empty: "默认 32768" },
+      { path: ["session", "backgroundCompaction", "recentPercent"], label: "压缩后保留近期消息", unit: "%", min: 0, max: 100, empty: "默认 25" },
+      { path: ["session", "backgroundCompaction", "idleMinutes"], label: "闲置压缩时间", unit: "分钟", min: 0, empty: "默认 60" },
+      { path: ["session", "backgroundCompaction", "idlePercent"], label: "闲置压缩起点", unit: "%", min: 0, max: 100, empty: "默认 50" },
+      { path: ["session", "backgroundCompaction", "lessonsMergeChars"], label: "经验合并阈值", unit: "字", min: 0, empty: "默认 12000" },
     ],
   },
   {
-    part: "input",
-    title: "看图和视频",
+    part: "runtime",
+    card: "后台 bot",
     rows: [
-      { path: ["imageInput"], label: "直接看图片" },
-      { path: ["videoInput"], label: "读取视频" },
-      { path: ["inboundImages"], label: "每条消息最多保存", unit: "张", min: 1, max: 100 },
-      { path: ["inboundMediaMiB"], label: "每条消息图片和文件合计", unit: "MiB", min: 1, max: 500 },
+      { path: ["tasks", "maxMinutes"], label: "任务时限上限", unit: "分钟", min: 5 },
+      { path: ["tasks", "scheduleMinutes"], label: "定时任务时限", unit: "分钟", min: 1 },
+      { path: ["tasks", "maxContinuations"], label: "自动接续次数", unit: "次", min: 1 },
+      { path: ["tasks", "maxRunning"], label: "同时运行任务", unit: "个", min: 1 },
+      { path: ["tasks", "handoffHours"], label: "人工交接有效期", unit: "小时", min: 1 },
     ],
   },
   {
-    part: "input",
-    title: "网络",
+    part: "runtime",
+    card: "输入和网络",
     rows: [
-      { path: ["modelRetries"], label: "出错重试", unit: "次", min: 0, max: 5 },
-      { path: ["resourceReadTimeout"], label: "下载超时", unit: "秒", min: 1 },
+      { path: ["imageInput"], label: "图片输入" },
+      { path: ["videoInput"], label: "视频输入" },
+      { path: ["inboundImages"], label: "单条消息图片上限", unit: "张", min: 1, max: 100 },
+      { path: ["inboundMediaMiB"], label: "单条消息附件总量", unit: "MiB", min: 1, max: 500 },
+      { path: ["modelRetries"], label: "模型请求重试", unit: "次", min: 0, max: 5 },
+      { path: ["resourceReadTimeout"], label: "资源下载超时", unit: "秒", min: 1 },
     ],
+  },
+  {
+    part: "runtime",
+    card: "Bot 群聊",
+    rows: [{ path: ["groupRelays"], kind: "limit", label: "互相唤醒上限", unit: "次", min: 0, max: 200 }],
   },
 ];
 
@@ -188,7 +175,8 @@ const core = computed(() => flattenPlugins(subscription.state.data?.tree ?? []).
 const writable = computed(() => !!subscription.state.data?.writable && !!core.value && !core.value.locked);
 const sharedSessions = computed(() => session.state.role === "owner" && session.state.features.accounts);
 const usesPolicy = computed(() => sharedSessions.value && FIELDS.includes("session"));
-const editor = createConfigFieldsEditor(usesPolicy.value ? [] : FIELDS, { savedNotice: "" });
+// The owner's session settings are the shared context policy; the rest is the core config.
+const editor = createConfigFieldsEditor(usesPolicy.value ? FIELDS.filter((field) => field !== "session") : FIELDS, { savedNotice: "" });
 onUnmounted(editor.dispose);
 const policy = createContextPolicyEditor();
 onUnmounted(policy.dispose);
@@ -252,17 +240,12 @@ const value = autosave.value;
 const has = (path: readonly string[]) =>
   shared(path) || (schema.value === undefined ? path[0] !== "session" || value(path) !== undefined : !!schemaAt(schema.value, path));
 const visibleSections = computed(() => sections.filter((section) => section.part === props.part && (!section.requires || has([section.requires]))));
-/** The cards the part shows: its own, and one for each section with a heading. One editor saves them all. */
-const blocks = computed(() => {
-  const cards: { title: string; sections: Section[] }[] = [];
-  for (const section of visibleSections.value) {
-    const title = section.heading ?? props.title ?? PART_TITLES[props.part];
-    const card = cards.find((item) => item.title === title);
-    if (card) card.sections.push(section);
-    else cards.push({ title, sections: [section] });
-  }
-  return cards;
-});
+/** The part's cards that have something to show. One editor saves them all. */
+const blocks = computed(() =>
+  CARDS[props.part]
+    .map((title) => ({ title, sections: visibleSections.value.filter((section) => section.card === title) }))
+    .filter((card) => card.sections.length),
+);
 
 /** Saves at once; a change made while another is saving goes out right after it, with any others made meanwhile. */
 function commit(label: string, changes: [readonly string[], unknown][]) {
@@ -283,7 +266,8 @@ const round = (number: number) => String(Math.round(number * 1000) / 1000);
 function setNumber(row: Row, event: Event) {
   if (disposed || busy.value || !writable.value || !has(row.path)) return;
   const input = event.target as HTMLInputElement;
-  if (input.value.trim() === "") return commit(row.label, [[row.path, undefined]]);
+  // Cleared, a limit is lifted; any other number goes back to its default.
+  if (input.value.trim() === "") return commit(row.label, [[row.path, row.kind === "limit" ? null : undefined]]);
   const number = Number(input.value);
   if (!Number.isFinite(number) || !input.checkValidity()) return void (input.value = shown(row.path, row.scale));
   commit(row.label, [[row.path, Math.round(number * (row.scale ?? 1))]]);
@@ -292,10 +276,6 @@ const flag = (path: readonly string[]) => {
   const current = value(path);
   return typeof current === "boolean" ? current : schemaDefault(schema.value, path) === true;
 };
-function setUnlimited(row: Row, unlimited: boolean) {
-  if (disposed || busy.value || !writable.value || !has(row.path)) return;
-  commit(row.label, [[row.path, unlimited ? null : undefined]]);
-}
 function setFlag(row: Row, enabled: boolean) {
   if (disposed || busy.value || !writable.value || !has(row.path)) return;
   commit(row.label, [[row.path, enabled]]);

@@ -16,9 +16,7 @@ import {
 
 import type { Host } from "./host.js";
 
-const MAX_SESSION_ENTRIES = 3_000;
-
-const MAX_ASSET_DATA_URL_BYTES = 1024 * 1024;
+const MAX_ASSET_DATA_URL_BYTES = 20 * 1024 * 1024;
 
 const COMPLETE_ASSET_ID = /^[a-f0-9]{32}$/;
 
@@ -164,15 +162,9 @@ interface SessionTail {
   readonly peerName?: string;
 }
 
-export async function parseConversationJsonl(
-  content: string,
-  session: string,
-  channelRoot: string,
-  now = 0,
-): Promise<{ entries: ConversationEntryView[]; truncated: boolean }> {
+export async function parseConversationJsonl(content: string, session: string, channelRoot: string, now = 0): Promise<{ entries: ConversationEntryView[] }> {
   const entries: ConversationEntryView[] = [];
   let sequence = 0;
-  let truncated = false;
   for (const line of content.split("\n")) {
     if (!line.trim()) continue;
     let raw: unknown;
@@ -182,14 +174,9 @@ export async function parseConversationJsonl(
       continue;
     }
     sequence += 1;
-    const parsed = await parseRawEntry(raw, session, sequence, channelRoot, now);
-    if (entries.length + parsed.length > MAX_SESSION_ENTRIES) {
-      truncated = true;
-      break;
-    }
-    entries.push(...parsed);
+    entries.push(...(await parseRawEntry(raw, session, sequence, channelRoot, now)));
   }
-  return { entries, truncated };
+  return { entries };
 }
 
 export async function readConversationPage(

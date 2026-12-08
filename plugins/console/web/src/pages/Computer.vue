@@ -46,16 +46,13 @@
               <h2 id="my-computers">
                 我的电脑 <span v-if="computers.length > 1" class="muted count">{{ computers.length }}</span>
               </h2>
-              <p>在电脑上运行客户端并配对后，它就能在你允许的地方用这台电脑。</p>
             </div>
             <Button variant="default" size="sm" :disabled="available !== true" @click="openBinding">接入新电脑</Button>
           </CardHeader>
           <div v-if="available === undefined && !error" class="loading">
             <Skeleton v-for="n in 2" :key="n" class="skeleton" style="height: 44px"></Skeleton>
           </div>
-          <p v-else-if="available === true && !computers.length" class="empty-state">
-            还没有接入电脑。点击「接入新电脑」开始配对，支持 Windows、macOS 和 Linux。
-          </p>
+          <p v-else-if="available === true && !computers.length" class="empty-state">尚未接入电脑</p>
           <ul v-if="computers.length" class="devices" aria-label="已接入的电脑">
             <li v-for="device in computers" :key="device.deviceId" class="device">
               <span class="device-icon" aria-hidden="true"><Icon name="device" /></span>
@@ -83,10 +80,10 @@
                 </div>
                 <Alert v-if="updateNeeded(device)" variant="warn" class="update">
                   <p v-if="updateNeeded(device) === 'screen'">
-                    <strong>客户端需要更新</strong>，更新后才能在「<RouterLink :to="{ path: pages.home.path, query: { panel: 'computer' } }">对话</RouterLink
-                    >」旁边看到它的屏幕，以后也会自己更新。{{ installHint(device) }}
+                    <strong>客户端需要更新</strong>，更新后可在「<RouterLink :to="{ path: pages.home.path, query: { panel: 'computer' } }">对话</RouterLink
+                    >」旁查看屏幕，之后将自动更新。{{ installHint(device) }}
                   </p>
-                  <p v-else><strong>再手动更新一次客户端</strong>，以后它就会自己更新。{{ installHint(device) }}</p>
+                  <p v-else><strong>请手动更新一次客户端</strong>，之后将自动更新。{{ installHint(device) }}</p>
                   <div v-if="downloads" class="downloads">
                     <a
                       v-for="release in releasesFor(device)"
@@ -112,14 +109,11 @@
       <Card class="gap-0 p-5 max-sm:p-4" as-child v-if="plugins.data && !workspace?.enabled"
         ><section class="card enable">
           <div>
-            <h3>让它用电脑和工作区</h3>
-            <p class="muted">开启后，它就能用上面接入的电脑和自己的工作区。</p>
+            <h3>电脑控制</h3>
           </div>
           <Button variant="default" :disabled="enabling || !plugins.data.writable" @click="enableWorkspace">{{ enabling ? "开启中…" : "开启" }}</Button>
         </section></Card
       >
-
-      <p v-if="workspace?.enabled" class="muted small">电脑能力由系统按平台适配，敏感工具只有管理员能让机器人调用。本机客户端的授权仍需单独确认。</p>
     </template>
     <SettingsSubpage v-model:open="bindingOpen" title="接入新电脑" dialog-class="sm:max-w-3xl">
       <ComputerBinding v-if="bindingOpen" />
@@ -284,7 +278,7 @@ async function clearSwitch(notify = false): Promise<void> {
     botSwitch.value = undefined;
     if (notify) toast("已改回默认电脑。");
   } catch {
-    if (!disposed) toast("没能改回默认电脑，请重试。", "danger");
+    if (!disposed) toast("无法恢复默认电脑，请重试。", "danger");
   } finally {
     switchBusy.value = false;
   }
@@ -302,7 +296,7 @@ async function chooseDefault(deviceId: string) {
     // Choosing again, even the same computer, overrides a switch the bot made itself.
     await clearSwitch();
     toast("默认电脑已更新，新任务按此设置执行。");
-  } else toast(defaults.state.error || "没能设为默认，请重试。", "danger");
+  } else toast(defaults.state.error || "设为默认失败，请重试。", "danger");
 }
 const enabling = ref(false);
 /** Turns the computer feature on; created first if this bot never had it. */

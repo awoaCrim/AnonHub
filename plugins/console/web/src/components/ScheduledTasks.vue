@@ -133,7 +133,6 @@
                 </dd>
               </div>
             </dl>
-            <p v-if="selected.purpose === 'heartbeat'" class="text-xs text-muted-foreground">心跳检查 · 有值得告诉你的事才发消息，没事保持安静</p>
             <section class="space-y-2">
               <h4 class="text-sm font-medium">任务内容</h4>
               <p class="task-prompt">{{ selected.prompt }}</p>

@@ -5,7 +5,7 @@ import type { PanelPayload } from "../src/shared/panel";
 import type { WebUIFeatures } from "../src/shared/webui";
 import { createSession } from "../web/src/lib/session";
 import { sessionTopics, visibleGroups, visibleSettings } from "../web/src/nav";
-import { onboardingSteps, statusRows } from "../web/src/pages/overview-model";
+import { statusRows } from "../web/src/pages/overview-model";
 import { createAppRouter, createRoutes } from "../web/src/router";
 
 const features: WebUIFeatures = { napcat: false, accounts: false, tenant: true, usage: false };
@@ -163,11 +163,10 @@ it("links the platforms status even without QR login, and omits the unreachable 
   expect(statusRows(panel, features).map((row) => row.to)).toEqual(["/settings/platforms", "/settings/models"]);
   // The computer line appears only once the device list is known.
   expect(statusRows(panel, features, []).map((row) => [row.to, row.value, row.tone])).toEqual([
-    ["/settings/platforms", "还没有接入", "warn"],
-    ["/settings/models", "还没有选择", "warn"],
-    ["/settings/extensions?section=yesimbot-workspace", "还没有接入", ""],
+    ["/settings/platforms", "未接入", "warn"],
+    ["/settings/models", "未选择", "warn"],
+    ["/settings/extensions?section=yesimbot-workspace", "未接入", ""],
   ]);
-  expect(onboardingSteps(panel, features).map((step) => step.to)).toEqual(["/setup?step=model", "/settings/platforms?section=scope"]);
 });
 
 it("keeps web chat independent of previous management selections", async () => {

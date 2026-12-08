@@ -58,10 +58,10 @@ describe("listContacts", () => {
     expect(timed.partial).toBe(true);
     expect(timed.contacts.every((entry) => entry.direct)).toBe(true);
 
-    const many = bot({ getGuildList: async () => ({ data: Array.from({ length: 2100 }, (_, i) => ({ id: String(i) })) }) });
+    const many = bot({ getGuildList: async () => ({ data: Array.from({ length: 10_100 }, (_, i) => ({ id: String(i) })) }) });
     const capped = await listContacts(many as never, systemClock());
     expect(capped.partial).toBe(true);
-    expect(capped.contacts.filter((entry) => !entry.direct)).toHaveLength(2000);
+    expect(capped.contacts.filter((entry) => !entry.direct)).toHaveLength(10_000);
   });
 });
 

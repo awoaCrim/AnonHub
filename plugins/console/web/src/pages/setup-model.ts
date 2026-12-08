@@ -33,7 +33,7 @@ export function setupSteps(session: SetupSession, panel: PanelPayload | undefine
     steps.push({
       id: "runtime",
       title: "启动机器人",
-      description: "启动你的专属机器人；QQ、微信和电脑可以分别接入。",
+      description: "启动你的专属机器人",
       required: true,
       done: session.memberRuntime === "running",
     });
@@ -41,9 +41,4 @@ export function setupSteps(session: SetupSession, panel: PanelPayload | undefine
   const model = panel?.onboarding.steps.find((step) => step.id === "model");
   steps.push({ id: "model", ...MODEL_STEP, required: false, done: model?.done ?? false });
   return steps;
-}
-
-/** A required step is still open: members are sent to the wizard once per session. */
-export function needsSetup(session: SetupSession, panel: PanelPayload | undefined): boolean {
-  return setupSteps(session, panel).some((step) => step.required && !step.done);
 }

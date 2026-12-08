@@ -33,7 +33,7 @@ export function createEditorRegistry() {
       confirm = () =>
         confirmDialog({
           title: "修改尚未保存",
-          message: "未保存的修改还没有生效。是否离开当前页面？",
+          message: "修改尚未保存。是否离开当前页面？",
           confirmLabel: "离开页面",
           cancelLabel: "继续编辑",
           danger: true,
@@ -43,7 +43,7 @@ export function createEditorRegistry() {
       // A save that is still on its way (most pages save each change as it is made) is waited for, so the next page
       // reads it; only one that never finishes keeps the owner here.
       if (busy() && !(await settled(busy, wait))) {
-        toast("保存还没完成，请稍后再切换页面。", "danger");
+        toast("正在保存，请稍后再切换页面。", "danger");
         return false;
       }
       if (!changed()) return true;

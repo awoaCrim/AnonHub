@@ -32,17 +32,17 @@ function unanswered(error: unknown): boolean {
 
 /** Plain words for the send errors the chat API answers with. */
 export function chatError(error: unknown): string {
-  if (!(error instanceof ApiError)) return "网络连接不上，消息还没发出去，请稍后重试。";
-  if (error.status === 404) return "这台服务器还没有开启网页对话。";
+  if (!(error instanceof ApiError)) return "网络连接失败，消息未发送，请稍后重试。";
+  if (error.status === 404) return "此服务器未开启网页对话。";
   return (
     {
       upload_expired: "附件已过期或电脑连接已改变，请重新上传。",
-      busy: "它还在处理前面的消息，等一下再发。",
-      runtime_not_ready: "机器人还没准备好，请稍后再发。",
+      busy: "正在处理之前的消息，请稍后再发送。",
+      runtime_not_ready: "机器人尚未就绪，请稍后再发送。",
       conversation_not_found: "这个对话已经不在列表里了，换一个对话再发。",
-      invalid_chat_request: "消息不能为空，也不能超过 4000 个字。",
+      invalid_chat_request: "消息不能为空，也不能超过 32000 个字。",
       login_required: "登录已过期，请重新登录。",
-      task_agent_unknown: "群里还没有 Bot，先加一个。",
+      task_agent_unknown: "群内暂无 Bot，请先添加。",
     }[error.code] ?? "消息没有发出去，请稍后重试。"
   );
 }
@@ -103,7 +103,7 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
     } catch (error) {
       if (token !== generation || state.snapshot) return;
       if (error instanceof ApiError && (error.status === 404 || error.code === "runtime_not_ready")) state.unavailable = true;
-      else state.loadError = "暂时读不到对话，稍后会自动重试。";
+      else state.loadError = "暂时无法读取对话，稍后自动重试。";
     }
   }
 
@@ -205,9 +205,9 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
       if (!(error instanceof ApiError)) return "网络连接不上，请稍后再试。";
       return (
         {
-          unknown_model: "这个模型现在用不了，换一个试试。",
+          unknown_model: "此模型当前不可用，请选择其他模型。",
           conversation_not_found: "这个对话已经不在了。",
-          too_many_conversations: "对话太多了，先移除几个不用的。",
+          too_many_conversations: "对话数量已达上限，请移除不再使用的对话。",
           login_required: "登录已过期，请重新登录。",
         }[error.code] ?? "没有改成，请稍后再试。"
       );
@@ -225,8 +225,8 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
       await request<{ stopped: boolean }>("/yesimbot/api/v1/chat/stop", { conversation });
       return "";
     } catch (error) {
-      if (!(error instanceof ApiError)) return "网络连接不上，没能停下，请稍后再试。";
-      return error.code === "login_required" ? "登录已过期，请重新登录。" : "没能停下，请稍后再试。";
+      if (!(error instanceof ApiError)) return "网络连接失败，未能停止，请稍后重试。";
+      return error.code === "login_required" ? "登录已过期，请重新登录。" : "停止失败，请稍后重试。";
     } finally {
       state.stopping = false;
     }

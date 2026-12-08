@@ -331,10 +331,10 @@ it("only the owner is offered the Google app setup", async () => {
   const unset = { available: true, configured: false, accounts: [] };
   const owner = await connectionsPage(false, unset);
   expect(owner.view.owner.value).toBe(true);
-  expect(owner.view.headline.value).toContain("设置一次");
+  expect(owner.view.headline.value).toContain("尚未设置");
   const friend = await connectionsPage(true, { ...unset, shared: true });
   expect(friend.view.owner.value).toBe(false);
-  expect(friend.view.headline.value).toBe("主人还没设置好 Google，暂时不能连接。");
+  expect(friend.view.headline.value).toBe("管理员尚未设置 Google 应用");
 });
 it("drops Google app edits on dismissal without asking, but keeps them while an operation is still running", async () => {
   const { view, confirmDiscard } = await connectionsPage(false);

@@ -58,14 +58,7 @@
       </section></Card
     >
 
-    <ResponsiveDialog
-      v-if="owner"
-      :open="setupOpen"
-      title="设置 Google 应用"
-      description="所有账号共用这一个应用，设置一次就行。"
-      wide
-      @update:open="setSetupOpen"
-    >
+    <ResponsiveDialog v-if="owner" :open="setupOpen" title="设置 Google 应用" wide @update:open="setSetupOpen">
       <ol class="setup-steps">
         <li>
           <strong>1. 准备 Google 应用</strong>
@@ -98,11 +91,7 @@
           /></label>
           <label class="field"
             ><span>Client Secret</span
-            ><Input
-              v-model.trim="app.clientSecret"
-              type="password"
-              autocomplete="new-password"
-              :placeholder="snapshot?.configured ? '已保存，不改就留空' : 'GOCSPX-…'"
+            ><Input v-model.trim="app.clientSecret" type="password" autocomplete="new-password" :placeholder="snapshot?.configured ? '已设置' : 'GOCSPX-…'"
           /></label>
           <p class="muted">
             回调地址自动用上面这个，不用再填。改成别的应用后，已连接的账号需要重新连接。这里保存客户端配置，不会替你发布应用或完成 Google 验证。
@@ -111,7 +100,7 @@
       </ol>
       <template #footer>
         <Button variant="outline" :disabled="!!state.busy" @click="setSetupOpen(false)">取消</Button>
-        <Button :disabled="!!state.busy || !app.clientId || (!snapshot?.configured && !app.clientSecret)" @click="saveApp">保存，所有账号可用</Button>
+        <Button :disabled="!!state.busy || !app.clientId || (!snapshot?.configured && !app.clientSecret)" @click="saveApp">保存</Button>
       </template>
     </ResponsiveDialog>
   </div>
@@ -146,7 +135,7 @@ const owner = computed(() => !session.features.tenant && !snapshot.value?.shared
 const ready = computed(() => !!snapshot.value?.available && !!snapshot.value.configured);
 const headline = computed(() => {
   if (!snapshot.value || ready.value) return "Gmail · 日历 · 网盘";
-  return owner.value ? "还没设置 · 所有账号共用一个应用，设置一次就行" : "主人还没设置好 Google，暂时不能连接。";
+  return owner.value ? "尚未设置" : "管理员尚未设置 Google 应用";
 });
 const status = computed(() => {
   const accounts = snapshot.value?.accounts ?? [];
@@ -220,7 +209,7 @@ async function disconnect(account: GoogleAccountView) {
   if (
     !(await confirmDialog({
       title: "断开 Google 连接？",
-      message: `断开 ${account.email} 后，它将无法再访问这个账号。`,
+      message: `断开后，bot 将无法访问 ${account.email}。`,
       confirmLabel: "断开连接",
       danger: true,
     })) ||

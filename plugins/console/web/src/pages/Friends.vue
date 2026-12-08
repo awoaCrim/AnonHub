@@ -139,7 +139,7 @@ const statuses = computed(
 const ownerOps = computed(() => ownerStatus(health.value?.owner, ops.value?.owner));
 const ownerTile = computed(() => ({
   status: ownerOps.value,
-  note: health.value?.owner?.lastActivityAt != null ? `${relativeTime(health.value.owner.lastActivityAt)}聊过` : health.value ? "还没聊过" : "正在读取状态…",
+  note: health.value?.owner?.lastActivityAt != null ? `${relativeTime(health.value.owner.lastActivityAt)}活跃` : health.value ? "暂无对话" : "正在读取状态…",
 }));
 const visible = computed(() =>
   state.accounts
@@ -178,7 +178,7 @@ async function loadHealth(fresh = false) {
     healthError.value = "";
     ownerRestarting.value = false;
   } catch {
-    if (revision === healthRevision && !ownerRestarting.value) healthError.value = "暂时读不到各实例的状态，稍后自动重试";
+    if (revision === healthRevision && !ownerRestarting.value) healthError.value = "暂时无法读取各实例状态，稍后自动重试";
     if (ownerRestarting.value && Date.now() > ownerGiveUp) ownerRestarting.value = false;
   } finally {
     if (revision === healthRevision && active) healthTimer = setTimeout(() => void loadHealth(ownerRestarting.value), ownerRestarting.value ? 4_000 : 30_000);
@@ -201,7 +201,7 @@ async function restart(target: string, program: OpsProgramName) {
     toast(program === "koishi" ? "bot 已重启。" : "QQ 已重启，稍等片刻会自动登回。");
     void loadHealth(true);
   } catch {
-    toast("重启没有成功：实例可能正忙或没在运行，请稍后再试。", "danger");
+    toast("重启失败：实例可能正忙或未运行，请稍后重试。", "danger");
   }
 }
 const visibility = () => void loadHealth(ownerRestarting.value);

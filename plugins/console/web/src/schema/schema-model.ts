@@ -68,9 +68,6 @@ export const isSecret = (v: unknown): v is { $secret: true; sourcePath?: string[
 /** A segment's label: the option's name without what follows a comma or bracket (「HTTP（远程服务）」 → 「HTTP」). */
 export const shortLabel = (label: string) => label.split(/[，,（(]/)[0]!.trim() || label;
 
-/** The text form of a config path, as `validate` and the server write it (`a.b[0]`). */
-export const pathText = (path: Path) => path.reduce((text, part) => (/^\d+$/.test(part) ? `${text}[${part}]` : text ? `${text}.${part}` : part), "");
-
 export function description(v: unknown): string {
   return typeof v === "string" ? v : isRecord(v) ? String(v.zh ?? v["zh-CN"] ?? v[""] ?? "") : "";
 }

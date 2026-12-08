@@ -139,7 +139,7 @@ export function createWorkTools(
       {
         id: z.string().max(36),
         action: z.enum(["cancel", "update", "resolve_handoff"]),
-        instruction: z.string().max(8000).optional(),
+        instruction: z.string().max(32000).optional(),
         handoffId: z.string().max(36).optional(),
       },
       async (value, authorize) => {

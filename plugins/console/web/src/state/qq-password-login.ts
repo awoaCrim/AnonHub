@@ -71,7 +71,7 @@ export function createQQPasswordLogin(request: typeof adminRequest = adminReques
       return;
     }
     if (step.step === "device") {
-      show("device", step.scanned ? "已扫码，请在手机上确认登录。" : "QQ 需要确认这是你的新设备：请用已登录这个 QQ 的手机扫码并确认。");
+      show("device", step.scanned ? "已扫码，请在手机上确认登录。" : "QQ 需要验证新设备：请使用已登录此 QQ 的手机扫码确认。");
       state.deviceImage = step.image;
       state.scanned = !!step.scanned;
       timer = setTimeout(() => void send("device", {}, run), DEVICE_POLL_MS);

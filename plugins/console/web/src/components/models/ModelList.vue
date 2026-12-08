@@ -1,7 +1,7 @@
 <template>
   <div class="model-workspace">
-    <SettingsGroup :title="tab === 'image' ? '生图模型' : tab === 'chat' ? '聊天模型' : '向量模型'">
-      <div v-if="!supported" class="state-line">{{ tab === "image" ? "当前协议不支持生图" : "当前协议不支持向量检索" }}</div>
+    <SettingsGroup :title="tab === 'image' ? '图像生成模型' : tab === 'chat' ? '聊天模型' : '向量模型'">
+      <div v-if="!supported" class="state-line">{{ tab === "image" ? "当前协议不支持图像生成" : "当前协议不支持向量检索" }}</div>
       <label v-if="searchable" class="search-field"
         ><span class="sr-only">搜索模型</span
         ><Input

@@ -90,10 +90,10 @@ function toRole(to: RouteLocation) {
 // multi-second latency, so a first visit must not wait for a route chunk.
 export function createRoutes(): RouteRecordRaw[] {
   return [
-    { path: "/conversations", name: "conversations", component: Conversations, meta: { ...meta(pages.conversations), fill: true } },
+    { path: "/conversations", name: "conversations", component: Conversations, meta: { ...meta(pages.conversations), fill: true, header: false } },
     { path: pages.bots.path, name: pages.bots.name, component: Bots, meta: { ...meta(pages.bots), header: false } },
     { path: "/login", name: "login", component: Login, meta: { title: "登录", public: true, shell: false } },
-    { path: "/setup", name: "setup", component: Setup, meta: { title: "设置你的机器人", shell: false } },
+    { path: "/setup", name: "setup", component: Setup, meta: { title: "设置机器人", shell: false } },
     { path: "/", name: "home", component: Home, meta: { ...meta(pages.home), header: false } },
     { path: pages.friends.path, name: pages.friends.name, component: Friends, meta: meta(pages.friends) },
     {
@@ -143,7 +143,7 @@ export function createAppRouter(session: Session, history: RouterHistory = creat
     // The 设置 window opens over the page and closes back onto it: that page keeps its scroll position.
     scrollBehavior: (to, from, saved) => saved ?? (to.path === from.path || keepsPageScroll(to, from) ? false : { top: 0 }),
   });
-  router.beforeEach(async (to, from) => {
+  router.beforeEach(async (to) => {
     const authenticated = await session.ensure();
     if (to.meta.public) return authenticated && to.name === "login" ? safeReturnPath(to.query.returnTo) : true;
     if (!authenticated)

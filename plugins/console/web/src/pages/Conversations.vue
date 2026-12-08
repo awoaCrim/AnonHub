@@ -1,7 +1,19 @@
 <template>
   <div class="page grouped conversations">
-    <aside class="directory" :class="selected ? 'hidden md:block' : ''" aria-label="会话列表">
-      <ConversationList :selected="selected" :web="[]" :channels="index.data?.channels ?? []" :name="name" :loaded="!!index.data" management @select="select" />
+    <aside class="directory" :class="selected ? 'hidden md:grid' : ''" aria-label="会话列表">
+      <!-- The page's name heads its list, so the thread starts at the top of the window. -->
+      <h1 class="directory-title">{{ route.meta.title }}</h1>
+      <div class="directory-list">
+        <ConversationList
+          :selected="selected"
+          :web="[]"
+          :channels="index.data?.channels ?? []"
+          :name="name"
+          :loaded="!!index.data"
+          management
+          @select="select"
+        />
+      </div>
     </aside>
     <ConversationThread v-if="channel" :key="selected" :channel="channel" :label="name(channel)" :back="mobile" embedded @back="select('')" />
     <SettingsGroup v-else-if="!mobile" :label="selected ? '会话暂不可用' : '未选择会话'" class="empty-pane">
@@ -74,9 +86,19 @@ function select(c: string) {
   min-height: 0;
 }
 .directory {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+  min-height: 0;
+}
+.directory-title {
+  @apply hidden font-sans text-2xl font-semibold md:block;
+  letter-spacing: -0.01em;
+}
+.directory-list {
   overflow-y: auto;
   overscroll-behavior: contain;
-  min-width: 0;
   min-height: 0;
 }
 .empty-pane {
@@ -96,7 +118,7 @@ function select(c: string) {
   .conversations {
     grid-template-columns: 300px minmax(0, 1fr);
   }
-  .directory {
+  .directory-list {
     margin: 0 -16px;
     padding: 0 16px;
   }

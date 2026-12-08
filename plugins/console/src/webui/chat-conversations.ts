@@ -4,8 +4,6 @@ import { dirname } from "node:path";
 import { WEB_CONVERSATION_ID } from "@yesimbot/contracts/platforms";
 import { systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
-export const MAX_WEB_CONVERSATIONS = 200;
-
 export const MAX_REACTIONS = 100;
 
 const TITLE_LENGTH = 40;
@@ -130,7 +128,7 @@ function parse(value: unknown): StoredFile {
   const file = value as Partial<StoredFile> | null;
   if (!file || file.version !== 1 || !Array.isArray(file.conversations)) throw new Error("invalid_file");
   const conversations: StoredConversation[] = [];
-  for (const item of file.conversations.slice(0, MAX_WEB_CONVERSATIONS)) {
+  for (const item of file.conversations) {
     if (!item || typeof item !== "object" || typeof item.id !== "string" || (item.id && !WEB_CONVERSATION_ID.test(item.id))) continue;
     if (conversations.some((entry) => entry.id === item.id)) continue;
     const time = (input: unknown) => (Number.isSafeInteger(input) && (input as number) >= 0 ? (input as number) : 0);

@@ -44,11 +44,11 @@ const emit = defineEmits<{ close: [] }>();
 const url = computed(() => `${globalThis.location?.origin ?? ""}/login`);
 const text = computed(() =>
   [
-    "你的 AnonHub 已经开好了：",
+    "你的 AnonHub 账号已开通：",
     `登录地址：${url.value}`,
     `用户名：${props.login.username}`,
     `密码：${props.login.password}`,
-    "登录后按提示一步步设置，就能用上你自己的 bot。",
+    "登录后按提示完成设置即可使用。",
   ].join("\n"),
 );
 const copied = ref(false),

@@ -75,16 +75,6 @@ it.each(["rename", "delete"] as const)("模型 %s 后刷新读取已保存模型
       },
     ],
   };
-  const values = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      values.set(key, value);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-  };
   const query: Record<string, vue.Ref<string>> = {
     connection: vue.ref("main"),
     tab: vue.ref("chat"),

@@ -1,9 +1,5 @@
 <template>
-  <DetailDialog
-    title="各平台可用工具"
-    description="由代码统一声明，对话里实际给它的工具就按这张表来。所有会话都有这些工具，只有管理员（在平台页登记）能让它调用带“敏感”标记的工具；扩展和 MCP 工具按各自声明，不在表内。"
-    @update:open="(open) => open && load()"
-  >
+  <DetailDialog title="各平台可用工具" @update:open="(open) => open && load()">
     <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
     <p v-else-if="!catalog" class="text-sm text-muted-foreground">正在读取…</p>
     <div v-else class="catalog-scroll">

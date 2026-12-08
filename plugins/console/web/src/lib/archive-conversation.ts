@@ -39,7 +39,7 @@ export async function archiveConversation(target: ArchiveTarget, current: () => 
       code === "conversation_changed"
         ? "当前会话已变化，请等待列表更新后重试。"
         : code === "conversation_empty"
-          ? "当前会话还没有记录，无需归档。"
+          ? "当前会话暂无记录，无需归档。"
           : code === "conversation_not_found"
             ? "此会话已不存在，请重新打开会话列表。"
             : "归档未能确认，请检查会话列表后重试。",

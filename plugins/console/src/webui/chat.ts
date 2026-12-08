@@ -20,9 +20,15 @@ import { projectChatParts } from "./web-chat.js";
 export const CHAT_PATH = "/yesimbot/api/v1/chat";
 
 /** Messages accepted over HTTP but not yet saved by Core. Saved messages no longer count. */
-export const CHAT_PENDING_LIMIT = 4;
+export const CHAT_PENDING_LIMIT = 20;
 
 const RETRY_WINDOW = 10 * 60_000;
+
+/** Characters one message may carry. */
+export const MAX_TEXT = 32_000;
+
+/** Uploads one message may carry. */
+export const MAX_UPLOADS = 20;
 
 const MAX_RECEIPTS = 4096;
 
@@ -263,7 +269,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     const session = auth.sessionFromCookie(cookie)!;
     let request: ChatSendRequest;
     try {
-      const body = (await readAdminLoginBody(http, 32 * 1024)) as Partial<ChatSendRequest>;
+      const body = (await readAdminLoginBody(http, 256 * 1024)) as Partial<ChatSendRequest>;
       if (
         Object.keys(body).some((key) => key !== "text" && key !== "clientId" && key !== "conversation" && key !== "uploads") ||
         typeof body.text !== "string" ||
@@ -275,10 +281,10 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       const text = body.text.trim();
       if (
         body.uploads !== undefined &&
-        (!Array.isArray(body.uploads) || body.uploads.length > 8 || body.uploads.some((id) => typeof id !== "string" || !UUID.test(id)))
+        (!Array.isArray(body.uploads) || body.uploads.length > MAX_UPLOADS || body.uploads.some((id) => typeof id !== "string" || !UUID.test(id)))
       )
         throw new Error();
-      if ((!text.length && !body.uploads?.length) || [...text].length > 4000) throw new Error();
+      if ((!text.length && !body.uploads?.length) || [...text].length > MAX_TEXT) throw new Error();
       request = {
         text,
         uploads: body.uploads,

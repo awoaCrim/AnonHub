@@ -224,7 +224,7 @@ const probeKind = ref<ModelKind>("chat");
 const probeKinds = computed(() => [
   { value: "chat" as const, label: "聊天模型" },
   ...(["openai", "google"].includes(connection.value?.type ?? "") ? [{ value: "embedding" as const, label: "向量模型" }] : []),
-  ...(servesImages(connection.value?.type) ? [{ value: "image" as const, label: "生图模型" }] : []),
+  ...(servesImages(connection.value?.type) ? [{ value: "image" as const, label: "图像生成模型" }] : []),
 ]);
 const probeTarget = computed(() =>
   probeKind.value === "image"

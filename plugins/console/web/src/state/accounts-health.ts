@@ -12,7 +12,7 @@ export function accountIssues(account: Pick<AccountView, "enabled" | "runtime">,
   if (!account.enabled) return [];
   const state = account.runtime.state;
   if (state === "error") return [{ tone: "danger", label: "bot 启动失败" }];
-  if (state === "setup-required") return [{ tone: "warn", label: "好友还没完成首次设置" }];
+  if (state === "setup-required") return [{ tone: "warn", label: "好友尚未完成首次设置" }];
   if (state !== "running") return [{ tone: "warn", label: "bot 未运行" }];
   if (!row) return [];
   if (!row.health) return row.error === "not_running" ? [] : [{ tone: "warn", label: row.error === "timeout" ? "状态读取超时" : "无法读取状态" }];
@@ -26,11 +26,6 @@ export function summaryIssues(health: BotSummary): AccountIssue[] {
   if (health.allowedChannels === 0) issues.push({ tone: "warn", label: "未选择回复范围" });
   if (health.attention) issues.push({ tone: "warn", label: `${health.attention} 个提醒` });
   return issues;
-}
-
-/** The one badge for a bot summary: its first problem, or 运行正常. */
-export function summaryBadge(health: BotSummary): { tone: "danger" | "warn" | "ok"; label: string } {
-  return summaryIssues(health)[0] ?? { tone: "ok", label: "运行正常" };
 }
 
 export interface FriendProblem {
@@ -53,9 +48,9 @@ const down = (state: string | undefined) => state !== undefined && !["RUNNING", 
 export function opsProblems(ops: OpsInstance | undefined): FriendProblem[] {
   if (!ops) return [];
   const problems: FriendProblem[] = [];
-  if (!ops.container.running) return [{ tone: "danger", label: "容器没在运行", hint: "到「实例」详情里重启 bot；还不行请看服务器日志。" }];
-  if (down(ops.programs.koishi?.state)) problems.push({ tone: "danger", label: "bot 没在运行", hint: "点「重启 bot」，通常几十秒后恢复。" });
-  if (down(ops.programs.napcat?.state)) problems.push({ tone: "danger", label: "QQ 进程没在运行", hint: "点「重启 QQ」，之后可能需要重新扫码。" });
+  if (!ops.container.running) return [{ tone: "danger", label: "容器未运行", hint: "请在「实例」详情中重启 bot；仍无法恢复时请查看服务器日志。" }];
+  if (down(ops.programs.koishi?.state)) problems.push({ tone: "danger", label: "bot 未运行", hint: "点按「重启 bot」，通常数十秒后恢复。" });
+  if (down(ops.programs.napcat?.state)) problems.push({ tone: "danger", label: "QQ 进程未运行", hint: "点「重启 QQ」，之后可能需要重新扫码。" });
   return problems;
 }
 
@@ -94,12 +89,12 @@ function baseFriendStatus(account: Pick<AccountView, "enabled" | "runtime">, row
   if (state === "setup-required") return one({ tone: "warn", label: "等好友首次设置", hint: "把登录信息发给好友，让他登录后按提示完成设置。" });
   if (state === "starting") return { tone: "warn", label: "正在启动", problems: [] };
   if (state === "stopping") return { tone: "warn", label: "正在停止", problems: [] };
-  if (state !== "running") return one({ tone: "warn", label: "没在运行", hint: "停用再重新启用后会重新启动。" });
+  if (state !== "running") return one({ tone: "warn", label: "未运行", hint: "停用后重新启用即可重启。" });
   if (!row) return { tone: "ok", label: "运行中", problems: [] };
   if (!row.health)
     return row.error === "not_running"
       ? { tone: "ok", label: "运行中", problems: [] }
-      : one({ tone: "warn", label: "状态读不到", hint: "它可能正忙或刚重启，过一会儿会自动重试。" });
+      : one({ tone: "warn", label: "无法读取状态", hint: "可能正忙或刚重启，稍后自动重试。" });
   const health = row.health;
   const problems: FriendProblem[] = [];
   if (health.qqOnline === false) problems.push({ tone: "danger", label: "QQ 掉线", hint: "在下面的 QQ 卡片里扫码重新登录，或让好友登录自己的控制台扫码。" });
@@ -115,12 +110,6 @@ function baseFriendStatus(account: Pick<AccountView, "enabled" | "runtime">, row
 /** Friends that need a look first, then running ones, then stopped ones; each group keeps its order. */
 export function friendOrder(status: FriendStatus): number {
   return status.problems.length ? 0 : status.tone === "" ? 2 : 1;
-}
-
-/** Badge tone of an account's runtime; a disabled account has none. */
-export function runtimeTone(account: Pick<AccountView, "enabled" | "runtime">): "" | "ok" | "danger" | "warn" {
-  if (!account.enabled) return "";
-  return account.runtime.state === "running" ? "ok" : account.runtime.state === "error" ? "danger" : "warn";
 }
 
 export function matchesFilter(

@@ -1,22 +1,12 @@
 import { expect, it, vi } from "vitest";
 
 import { ApiError } from "../web/src/lib/api";
-import type { ConfigFieldsDraft } from "../web/src/state/config-fields";
 import { createContextPolicyEditor } from "../web/src/state/context-policy";
-import { createDraft } from "./legacy-draft-fixture";
 
 const session = () => ({
   magicContext: { triggerTokens: 120000 },
   archive: { maxKB: 5120 },
 });
-function draft() {
-  const data = new Map<string, string>();
-  return createDraft<ConfigFieldsDraft>("policy:owner:admin", 1, {
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => void data.set(key, value),
-    removeItem: (key) => void data.delete(key),
-  });
-}
 it("saves long-conversation fields to the shared policy and retains unshown settings", async () => {
   const request = vi.fn(async (_path, body) => ({ revision: body ? "r2" : "r1", policy: { session: body?.session ?? session() } }));
   const editor = createContextPolicyEditor(request as never);

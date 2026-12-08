@@ -6,7 +6,7 @@ import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import type { CharacterBot, GroupMessage, TaskRecord } from "koishi-plugin-yesimbot/kernel";
+import { AGENT_PERSONA_MAX, type CharacterBot, type GroupMessage, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
@@ -21,7 +21,8 @@ import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const LIMITS = { name: 40, text: 4000, tools: 100, tool: 80, model: 512, messages: 200 };
+/** `said`: what the account holder writes in a group, as long as a web chat message (the two share the composer). */
+const LIMITS = { name: 40, persona: AGENT_PERSONA_MAX, said: 32_000, tools: 100, tool: 80, model: 512, messages: 200 };
 
 /** A request that carries an AGENTS.md, which has no length limit: only the request itself is bounded. */
 const AGENTS_BODY_BYTES = 4 * 1024 * 1024;
@@ -72,8 +73,8 @@ function parse(body: Record<string, unknown>) {
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
   if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
-  if (persona !== undefined && !text(persona, LIMITS.text)) return undefined;
-  if (lessons !== undefined && !text(lessons, LIMITS.text)) return undefined;
+  if (persona !== undefined && !text(persona, LIMITS.persona)) return undefined;
+  if (lessons !== undefined && typeof lessons !== "string") return undefined;
   if (tools !== undefined && (!Array.isArray(tools) || !tools.length || tools.length > LIMITS.tools || tools.some((tool) => !text(tool, LIMITS.tool) || !tool)))
     return undefined;
   if (computer !== undefined && computer !== null && (!text(computer, 80) || !computer)) return undefined;
@@ -303,7 +304,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!authorizeOwner(http, auth, true)) return;
     const { conversation: id, text: said, clientId, ...rest } = body ?? {};
     try {
-      const words = text(said, LIMITS.text) ? (said as string).trim() : "";
+      const words = text(said, LIMITS.said) ? (said as string).trim() : "";
       const valid = !Object.keys(rest).length && !!words && typeof clientId === "string" && CLIENT_ID.test(clientId);
       const group = valid ? (await groups.list()).find((row) => row.id === id) : undefined;
       if (!group) {

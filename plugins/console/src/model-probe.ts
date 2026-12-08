@@ -17,7 +17,7 @@ const DEFAULT_BASE: Record<string, string> = {
 
 const MAX_BYTES = 1024 * 1024;
 
-const MAX_MODELS = 500;
+const MAX_MODELS = 2000;
 
 const TIMEOUT_MS = 8_000;
 

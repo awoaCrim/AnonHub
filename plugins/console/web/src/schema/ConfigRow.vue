@@ -56,7 +56,7 @@
         :placeholder="placeholder"
         :disabled="store.disabled"
         @change="changeText"
-      /><span v-if="meta.unit" class="unit">{{ meta.unit }}</span
+      /><span v-if="meta.unit || row.kind === 'number'" class="unit">{{ meta.unit }}</span
       ><Button
         v-if="row.kind === 'secret' && hasValue && !required"
         variant="ghost"
@@ -198,6 +198,10 @@ async function clearSecret() {
 }
 .unit {
   @apply shrink-0 whitespace-nowrap text-sm text-muted-foreground;
+}
+/* Every number keeps the same unit column, so its field lines up with the others, as on 运行. */
+.control.number .unit {
+  width: 3rem;
 }
 /* Without a name the field is the whole row. */
 .untitled :deep(.row-main) {

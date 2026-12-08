@@ -27,8 +27,8 @@
       </div>
       <label v-else class="field">Cron 表达式<Input v-model="form.cron" required maxlength="200" :disabled="busy || terminal" placeholder="0 9 * * *" /></label>
     </div>
-    <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="2000" rows="8" :disabled="busy"></Textarea></label>
-    <label class="field">做法记录<Textarea v-model="form.notes" maxlength="2000" rows="4" :disabled="busy"></Textarea></label>
+    <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="16000" rows="8" :disabled="busy"></Textarea></label>
+    <label class="field">做法记录<Textarea v-model="form.notes" maxlength="16000" rows="4" :disabled="busy"></Textarea></label>
     <label v-if="agentOptions.length > 1" class="field">负责的 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
     <label v-if="groupOptions.length > 1" class="field">所属会话<PickerMenu v-model="form.groupId" field :options="groupOptions" :disabled="busy" /></label>
     <!-- A 子 bot and a group's member work in the background, so their schedule has no other way to run. -->
@@ -63,7 +63,7 @@ import { Textarea } from "./ui/textarea";
 const props = defineProps<{ task: ScheduledTask }>();
 const PURPOSE_OPTIONS: PickerOption[] = [
   { value: "task", label: "定时任务" },
-  { value: "heartbeat", label: "主动检查（心跳）" },
+  { value: "heartbeat", label: "心跳检查" },
 ];
 const MODE_OPTIONS: PickerOption[] = [
   { value: "daily", label: "每天" },
@@ -72,12 +72,12 @@ const MODE_OPTIONS: PickerOption[] = [
 ];
 const DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
   { value: "channel", label: "发送到所属会话" },
-  { value: "silent", label: "后台执行，有事再通知" },
+  { value: "silent", label: "后台执行" },
 ];
 // Silent runs in the background on the task model; the conversation's bot hears only what is worth telling.
 const HEARTBEAT_DELIVERY_OPTIONS: PickerOption<ScheduledTask["delivery"]>[] = [
-  { value: "silent", label: "静默：后台检查，有事再通知" },
-  { value: "channel", label: "显式：在对话里唤醒它" },
+  { value: "silent", label: "静默" },
+  { value: "channel", label: "在对话中唤醒" },
 ];
 const agents = useTopic<BotsSnapshot>("agents");
 /** The main bot by name, which a group's schedule names like any member; elsewhere no name means the main bot. */
@@ -223,7 +223,7 @@ async function save() {
       cause instanceof ApiError && cause.code === "schedule_changed"
         ? "任务已被修改或触发，请取消编辑并刷新后重试。"
         : cause instanceof ApiError && cause.code === "invalid_schedule"
-          ? "请检查任务内容与执行时间：内容不能为空，一次性任务需设为未来时间，重复任务至少间隔 15 分钟。"
+          ? "请检查任务内容与执行时间：内容不能为空，一次性任务需设为未来时间，重复任务的间隔不能短于定时任务设置里的最短间隔。"
           : "保存未能确认，请刷新列表检查后重试。";
   } finally {
     if (!disposed) busy.value = false;

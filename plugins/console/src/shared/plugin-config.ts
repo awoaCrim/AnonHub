@@ -42,8 +42,3 @@ export interface PluginConfigSnapshot {
   revision: string;
   config: Record<string, unknown>;
 }
-
-export interface SecretMarker {
-  $secret: true;
-  sourcePath?: string[];
-}

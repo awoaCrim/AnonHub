@@ -147,7 +147,7 @@ async function remove(tab: CustomPlatformTab) {
   if (busy.value || !revision || tab.entry.locked) return;
   const ok = await confirmDialog({
     title: `移除${tab.label}？`,
-    message: "会删除这个平台接入和它的设置，机器人不再从这里收发消息。已有的聊天记录会保留。",
+    message: "将删除此平台接入及其设置，机器人不再通过此平台收发消息。已有聊天记录会保留。",
     confirmLabel: "移除",
     danger: true,
   });

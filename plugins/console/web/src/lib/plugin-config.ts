@@ -41,7 +41,7 @@ export function pluginStatus(entry: PluginConfigEntry): string {
     ? "需要配置"
     : {
         active: "运行中",
-        failed: "出错",
+        failed: "运行失败",
         disabled: "已停用",
         loading: "加载中",
       }[entry.status];
@@ -63,7 +63,7 @@ export function pluginError(error: unknown): string {
     {
       write_unknown: "保存超时，服务器结果尚未确认。草稿仍保留；请检查服务器状态后再保存。",
       read_timeout: "读取超时，请重试。",
-      config_changed: "这项设置刚被其他页面改过。你的修改还在；点「放弃」读取最新设置后再改。",
+      config_changed: "此设置已在其他页面修改，你的修改仍保留。点按「放弃」读取最新设置后再修改。",
       not_found: "这项功能已不存在，请刷新页面。",
       locked: "此配置由服务器管理，无法在这里修改。",
       not_permitted: "当前账号没有这项功能的管理权限。",

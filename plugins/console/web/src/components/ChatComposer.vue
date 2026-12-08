@@ -11,7 +11,7 @@
         v-model="draft"
         :rows="inputRows"
         wrap="off"
-        maxlength="4000"
+        maxlength="32000"
         :placeholder="placeholder"
         :disabled="disabled"
         @keydown="keydown"
@@ -27,7 +27,7 @@
         :disabled="disabled"
         :aria-pressed="voice.listening.value"
         :aria-label="voice.listening.value ? '停止语音输入' : '语音输入'"
-        :title="voice.listening.value ? '正在听，点一下结束' : '语音输入：说的话会变成文字放进输入框'"
+        :title="voice.listening.value ? '停止语音输入' : '语音输入'"
         @click="voice.toggle()"
         ><Mic class="size-5"
       /></Button>
@@ -38,7 +38,7 @@
         type="button"
         :disabled="stopping"
         aria-label="停止回复"
-        title="停止这一轮回复（交给 Bot 的事不受影响）"
+        title="停止本轮回复"
         @click="emit('stop')"
       >
         <Square weight="Filled" />

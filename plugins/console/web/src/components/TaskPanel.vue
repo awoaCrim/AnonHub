@@ -126,7 +126,7 @@
               </button>
               <p v-if="stepsError" class="tab-note text-destructive" role="alert">{{ stepsError }}</p>
               <LoadingRows v-else-if="stepsLoading && !steps.length" label="正在读取执行记录" :count="2" />
-              <p v-else-if="!steps.length" class="tab-note">{{ live(selected.status) ? "还没有执行任何操作" : "没有执行记录" }}</p>
+              <p v-else-if="!steps.length" class="tab-note">暂无执行记录</p>
             </div>
           </aside>
           <section id="task-pane" ref="pane" class="task-pane" role="tabpanel" aria-live="polite">
@@ -376,7 +376,7 @@ async function archive(list: Task[], archived = true) {
       toast("已撤销");
     }
   } catch {
-    if (!disposed) toast(archived ? "没能归档，请稍后再试。" : "没能撤销，请稍后再试。", "danger");
+    if (!disposed) toast(archived ? "归档失败，请稍后重试。" : "撤销失败，请稍后重试。", "danger");
   } finally {
     busy.value = "";
   }
@@ -444,7 +444,7 @@ async function act(task: Task, action: "cancel" | "resolve-handoff") {
     if (disposed) return;
     error.value =
       cause instanceof ApiError && cause.code === "task_handoff_not_ready"
-        ? "请先交还电脑并确认它在线；若原会话已经结束，此任务不能继续。"
+        ? "请先交还电脑并确认电脑在线；若原会话已结束，此任务无法继续。"
         : cause instanceof ApiError && cause.code === "task_handoff_stale"
           ? "这次交接已结束或已更新，请刷新任务状态。"
           : "未能确认操作结果，请查看最新状态后再试。";

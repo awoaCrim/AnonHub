@@ -190,15 +190,6 @@ export function eventTitle(node: MainNode): string {
 
 export const decisionLabel = (decision?: string) => (decision === "trigger" ? "决定回复" : "继续等待");
 
-export function inlineJson(value: unknown): string {
-  try {
-    const text = typeof value === "string" ? value : JSON.stringify(value);
-    return text === undefined ? "" : text.length > 160 ? `${text.slice(0, 160)}…` : text;
-  } catch {
-    return "";
-  }
-}
-
 export function prettyJson(value: unknown): string {
   if (value === undefined || value === null) return "无";
   try {

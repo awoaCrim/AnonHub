@@ -491,10 +491,12 @@ footer .btn :deep(.icon) {
   min-height: 0;
   overflow: clip;
 }
+/* It uses the whole width and draws its own heading, so its columns start at the top. */
 .fill-shell .content {
   flex: 1;
   min-height: 0;
-  grid-template-rows: auto minmax(0, 1fr);
+  max-width: none;
+  grid-template-rows: minmax(0, 1fr);
   align-content: stretch;
   padding-bottom: 24px;
 }

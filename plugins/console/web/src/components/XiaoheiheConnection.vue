@@ -24,7 +24,7 @@
       <Alert v-if="state.error" variant="destructive" as="p" role="alert" class="mx-5 mb-4 w-auto">{{ state.error }}</Alert>
 
       <div v-if="connection && !connection.available" class="body">
-        <p class="muted">小黑盒扩展没有运行。到<RouterLink :to="extensionLink">能力</RouterLink>启用它，并在设置里填好小黑盒账号 ID。</p>
+        <p class="muted">小黑盒未运行。请在<RouterLink :to="extensionLink">能力</RouterLink>中启用，并设置小黑盒账号 ID。</p>
       </div>
       <div v-else-if="connection" class="body">
         <dl class="facts">
@@ -50,8 +50,6 @@
         </figure>
         <p v-if="connection.login.message" role="status" class="text-sm">{{ connection.login.message }}</p>
       </div>
-
-      <p class="service-note">读帖、搜索和逛社区在所有会话里可用；发帖和评论属于敏感操作，只有管理员能让它做，且按明确要求进行。</p>
     </section></Card
   >
 </template>
@@ -179,15 +177,9 @@ onBeforeUnmount(() => {
 .qr figcaption {
   @apply text-sm text-muted-foreground;
 }
-.service-note {
-  @apply text-xs text-muted-foreground;
-  padding: 12px 20px 20px;
-  line-height: 1.6;
-}
 @media (max-width: 640px) {
   .service-head,
-  .body,
-  .service-note {
+  .body {
     padding-inline: 16px;
   }
   .facts {

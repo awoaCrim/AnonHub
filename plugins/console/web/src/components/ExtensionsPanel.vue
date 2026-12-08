@@ -144,7 +144,7 @@ async function install() {
 
 async function remove(item: ExtensionItem) {
   if (disposed || busy.value) return;
-  if (item.module && !(await confirmDialog({ title: `移除「${item.name}」？`, message: "它会停用，设置和安装文件一并删除。", confirmLabel: "移除" }))) return;
+  if (item.module && !(await confirmDialog({ title: `移除「${item.name}」？`, message: "扩展将停用，设置和安装文件一并删除。", confirmLabel: "移除" }))) return;
   if (disposed || busy.value) return;
   busy.value = true;
   try {

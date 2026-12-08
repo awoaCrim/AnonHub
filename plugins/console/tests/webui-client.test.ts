@@ -240,7 +240,7 @@ it("summarizes the bot status from panel data and the bound computers", () => {
   expect(computer([device("A", true)])).toMatchObject({ value: "在线", detail: "A", tone: "ok", to: "/settings/extensions?section=yesimbot-workspace" });
   expect(computer([device("A", false), device("B", true), device("C", true, 1)])).toMatchObject({ value: "1/2 台在线", detail: "A、B", tone: "ok" });
   expect(computer([device("A", false)])).toMatchObject({ value: "离线", tone: "warn" });
-  expect(computer([])).toMatchObject({ value: "还没有接入", tone: "" });
+  expect(computer([])).toMatchObject({ value: "未接入", tone: "" });
   expect(botHealth(panel)).toEqual({ tone: "ok", title: "运行正常" });
   expect(botHealth({ ...panel, attention: [{ level: "warning", message: "x" }] }).tone).toBe("warn");
   expect(botHealth({ ...panel, health: { ...panel.health, online: false } })).toEqual({ tone: "danger", title: "机器人离线" });

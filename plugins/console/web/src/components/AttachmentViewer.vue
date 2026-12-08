@@ -172,7 +172,7 @@ watch(
       const response = await fetch(attachment.url, { credentials: "same-origin", headers: { Accept: "*/*" } });
       if (!response.ok) {
         const reason = ((await response.json().catch(() => ({}))) as { message?: string }).message;
-        throw Error(reason === "computer_offline" ? "电脑现在不在线，连上之后才能打开这个文件。" : "打不开这个文件，它可能已经被删除了。");
+        throw Error(reason === "computer_offline" ? "电脑不在线，连接后才能打开此文件。" : "无法打开此文件，文件可能已被删除。");
       }
       const type = response.headers.get("content-type") ?? "";
       const blob = await response.blob();

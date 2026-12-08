@@ -49,7 +49,7 @@ export function fileError(error: unknown): string {
       network: "网络连接中断，请重试。",
       too_large: `文件太大，最大 ${MAX_UPLOAD_BYTES / 1024 / 1024} MB。`,
       outside_base: "只能访问 Koishi 数据目录内的文件。",
-      not_found: "找不到这个位置。",
+      not_found: "位置不存在。",
       invalid_upload: "上传失败，请重新选择文件。",
       empty_upload: "文件是空的。",
       owner_required: "只有所有者可以管理文件。",

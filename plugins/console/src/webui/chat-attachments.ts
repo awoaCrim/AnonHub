@@ -11,8 +11,8 @@ import { authorizeOwner, type HttpContext } from "./plugins.js";
 
 export const ATTACHMENT_PATH = "/yesimbot/api/v1/chat/attachment";
 
-/** Core's bound for one image it reads: an image the bot is shown directly is never larger. */
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** The largest image a message carries as an image the bot is shown. */
+export const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 
 /** One whole read: an asset, or a file from a computer that cannot read in parts. */
 const FILE_MAX_BYTES = 8 * 1024 * 1024;
