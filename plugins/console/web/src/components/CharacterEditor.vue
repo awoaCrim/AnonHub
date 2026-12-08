@@ -33,14 +33,7 @@
     </template>
     <textarea v-show="tab === 'persona'" v-model="soul" class="bot-file-text" spellcheck="false" aria-label="SOUL.md" :disabled="locked"></textarea>
     <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" @state="memory = $event" />
-    <textarea
-      v-show="tab === 'agents'"
-      v-model="agents"
-      class="bot-file-text"
-      :maxlength="AGENTS_FILE_MAX"
-      spellcheck="false"
-      aria-label="AGENTS.md"
-    ></textarea>
+    <textarea v-show="tab === 'agents'" v-model="agents" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <div v-if="create && state.snapshot?.presets.length" class="field">
         <span class="field-name">模板</span>
@@ -83,7 +76,7 @@ import {
 import { GalleryAdd as ImagePlus, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import { AGENTS_FILE_MAX, type BotFilesRequest, type BotsSnapshot, type BotView } from "../../../src/shared/agents";
+import type { BotFilesRequest, BotsSnapshot, BotView } from "../../../src/shared/agents";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";

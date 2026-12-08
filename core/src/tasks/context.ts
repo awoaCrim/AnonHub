@@ -1,6 +1,5 @@
 import { createUserMessage, type AgentMessage, type AgentPlugin } from "@yesimbot/agent-runtime";
 import { isAssetId, type Part } from "@yesimbot/contracts/parts";
-import { newId } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
 
 import type { Message, Event } from "../messages/index.js";
@@ -60,51 +59,6 @@ export function workerTaskHistory(): AgentPlugin {
     enforce: "pre",
     transformMessages: (messages) => messages.flatMap((message) => (isMessage(message) || isEvent(message) ? workerTaskContext([message]) : [message])),
   };
-}
-
-const CHECKPOINT_ID = "checkpoint-";
-const BACKGROUND_OMITTED = "（当时的主对话上下文已省略）";
-
-/**
- * Keeps a worker's session within its model's window however long it lives. A resumed session keeps everything it ever
- * did and gets the main conversation again with each delegation (preview, 2026-12-03: a 子 bot's session filled up and
- * every later resume failed at its first request). A checkpoint is a user message holding the progress so far; requests
- * show the session from its latest checkpoint on, and of the main-conversation backgrounds only the latest.
- * Request only: the transcript keeps everything.
- */
-export function workerCheckpoints(): {
-  /** A checkpoint to give the next turn among its context messages; what came before it leaves the requests. */
-  checkpoint(text: string): AgentMessage;
-  /** The main conversation as given to this run. */
-  background(message: AgentMessage): void;
-  readonly plugin: AgentPlugin;
-} {
-  // The checkpoint and the background of the turn under way are its own messages, not yet history.
-  let pending: string | undefined;
-  let background: string | undefined;
-  return {
-    checkpoint(text) {
-      const message = createUserMessage(text, { id: `${CHECKPOINT_ID}${newId()}` });
-      pending = message.id;
-      return message;
-    },
-    background(message) {
-      background = message.id;
-    },
-    plugin: {
-      name: "core.worker-checkpoints",
-      transformMessages: (messages) => {
-        const at = messages.map((message) => message.id.startsWith(CHECKPOINT_ID)).lastIndexOf(true);
-        const kept = pending && messages[at]?.id !== pending ? [] : at < 0 ? messages : messages.slice(at);
-        const latest = background ?? kept.filter(isBackground).at(-1)?.id;
-        return kept.map((message) => (isBackground(message) && message.id !== latest ? { ...message, content: BACKGROUND_OMITTED } : message));
-      },
-    },
-  };
-}
-
-function isBackground(message: AgentMessage): message is Extract<AgentMessage, { role: "user" }> {
-  return message.role === "user" && typeof message.content === "string" && message.content.startsWith(INHERITED_HEADER);
 }
 
 /**
@@ -211,7 +165,8 @@ function attachmentParts(parts: readonly Part[]): Part[] {
   });
 }
 
-function transcriptText(message: ModelMessage): string {
+/** A request message as plain text; tool calls and results clipped to `clipAt` characters. */
+export function transcriptText(message: ModelMessage, clipAt = 2000): string {
   if (message.role === "system") return "";
   if (typeof message.content === "string") return message.content.trim();
   return message.content
@@ -224,11 +179,11 @@ function transcriptText(message: ModelMessage): string {
         case "file":
           return "[文件]";
         case "tool-call":
-          return `调用 ${part.toolName}：${clip(JSON.stringify(part.input) ?? "", 2000)}`;
+          return `调用 ${part.toolName}：${clip(JSON.stringify(part.input) ?? "", clipAt)}`;
         case "tool-result": {
           const output = part.output as { type?: string; value?: unknown };
           const value = typeof output?.value === "string" ? output.value : JSON.stringify(output?.value ?? output);
-          return `${part.toolName} 返回：${clip(value ?? "", 2000)}`;
+          return `${part.toolName} 返回：${clip(value ?? "", clipAt)}`;
         }
         default:
           return "";

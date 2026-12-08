@@ -41,6 +41,18 @@ function toolStream(name: string, input: unknown, id: string) {
   };
 }
 
+function textStream(text: string) {
+  return {
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
+      { type: "text-start" as const, id: "t" },
+      { type: "text-delta" as const, id: "t", delta: text },
+      { type: "text-end" as const, id: "t" },
+      { type: "finish" as const, finishReason: { unified: "stop" as const, raw: "stop" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
+    ]),
+  };
+}
+
 function providerError() {
   return new APICallError({
     message: "SECRET_PROVIDER_BODY key=sk-private-provider-value",
@@ -245,7 +257,8 @@ function requestText(options: { prompt: unknown }) {
   return JSON.stringify((options.prompt as { role: string }[]).filter((message) => message.role !== "system"));
 }
 
-it("has a worker whose session is nearly full write a checkpoint and carry on from it", async () => {
+// User, 2026-12-08: a background bot's session is compacted the traditional way, not checkpointed by the worker.
+it("compacts a worker's session near its window with its own model and carries on with the summary and the latest step", async () => {
   const requests: string[] = [];
   const probe = {
     name: "probe",
@@ -257,86 +270,25 @@ it("has a worker whose session is nearly full write a checkpoint and carry on fr
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       requests.push(requestText(options));
-      const tools = options.tools?.map((tool) => tool.name).sort();
+      if (!options.tools?.length) return textStream("【交接】已经探过一次，还差核对。\n【经验】探针要先登录才能用。");
       if (requests.length === 1) {
-        // The provider counts this request as nearly the whole window.
+        // The provider counts this request as all but the reserve of the default 200K window.
         const stream = toolStream("probe", {}, "probe-1");
         return {
           stream: stream.stream.pipeThrough(
             new TransformStream({
               transform: (part, controller) =>
-                controller.enqueue(part.type === "finish" ? { ...part, usage: { inputTokens: { total: 100000 }, outputTokens: { total: 1 } } } : part),
+                controller.enqueue(part.type === "finish" ? { ...part, usage: { inputTokens: { total: 170000 }, outputTokens: { total: 1 } } } : part),
             }),
           ),
         };
       }
-      if (requests.length === 2) {
-        // Written, not offered: the worker cannot take the narrowed request for lost tools and report instead.
-        expect(tools).toEqual(["task_checkpoint"]);
-        expect(options.toolChoice).toEqual({ type: "required" });
-        expect(requests[1]).toContain("这个会话快满了");
-        return toolStream("task_checkpoint", { progress: "已经探过一次，还差核对。" }, "checkpoint-1");
-      }
-      expect(tools).toContain("probe");
       return toolStream("task_report", { status: "succeeded", result: "核对完了。" }, "report-1");
     },
   });
-  const { manager, diagnostic } = await fixture(async () => ({ config: { model, tools: [probe as never] } }));
-  try {
-    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "checkpoint");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "核对完了。" });
-    expect((await manager.store.get(task.id))?.pauseReason).toBeUndefined();
-    // What came before the checkpoint left the requests; the delegation and the progress written are what remains.
-    expect(requests).toHaveLength(3);
-    expect(requests[2]).not.toContain("探到的结果");
-    expect(requests[2]).toContain("当前的委派：\\n探一下再核对");
-    expect(requests[2]).toContain("已经探过一次，还差核对。");
-    expect(diagnostic).not.toHaveBeenCalled();
-  } finally {
-    await manager.stop();
-  }
-});
-
-it("keeps what a worker learned when it checkpoints, as the main bot's lessons for a task of no other bot", async () => {
-  const requests: string[] = [];
-  const systems: string[] = [];
-  const probe = {
-    name: "probe",
-    description: "probe",
-    executionKind: "content",
-    inputSchema: jsonSchema({ type: "object" }),
-    execute: async () => "探到的结果",
-  };
-  let step = 0;
-  const model = new MockLanguageModelV3({
-    doStream: async (options) => {
-      requests.push(requestText(options));
-      systems.push(JSON.stringify((options.prompt as { role: string; content: unknown }[]).filter((message) => message.role === "system")));
-      step++;
-      if (step === 1) {
-        const stream = toolStream("probe", {}, "probe-1");
-        return {
-          stream: stream.stream.pipeThrough(
-            new TransformStream({
-              transform: (part, controller) =>
-                controller.enqueue(part.type === "finish" ? { ...part, usage: { inputTokens: { total: 100000 }, outputTokens: { total: 1 } } } : part),
-            }),
-          ),
-        };
-      }
-      if (step === 2) {
-        expect(requests[1]).toContain("一并写进 memory");
-        return toolStream("task_checkpoint", { progress: "已经探过一次，还差核对。", memory: "探针要先登录才能用。" }, "checkpoint-1");
-      }
-      return toolStream("task_report", { status: "succeeded", result: "核对完了。" }, "report-" + step);
-    },
-  });
-  const root = await mkdtemp(join(tmpdir(), "yib-task-lessons-"));
+  const root = await mkdtemp(join(tmpdir(), "yib-task-compaction-"));
   directories.push(root);
-  // The main bot without a character: its AGENTS.md in the data root.
   const instructions = new Instructions({ path: () => join(root, "AGENTS.md") }, () => () => {});
-  await instructions.write("先查再改");
   const manager = new Tasks(join(root, "tasks"), {
     prepare: async () => ({ config: { model, tools: [probe as never] } }),
     notify: async () => "delivered",
@@ -347,11 +299,56 @@ it("keeps what a worker learned when it checkpoints, as the main bot's lessons f
   });
   await manager.start();
   try {
-    const first = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "checkpoint");
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "compaction");
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    expect(requests).toHaveLength(3);
+    // The summary request: the older history, no tools.
+    expect(requests[1]).toContain("较早的经过");
+    expect(requests[1]).toContain("探一下再核对");
+    // The next step: the summary, then the latest step kept whole.
+    expect(requests[2]).toContain("已经探过一次，还差核对。");
+    expect(requests[2]).toContain("探到的结果");
+    const record = (await manager.store.get(task.id))!;
+    expect(record.compaction).toMatchObject({ summary: "已经探过一次，还差核对。" });
+    // The next run builds its prompt afresh, with the lessons the summary rewrote.
+    expect(record.prefix).toBeUndefined();
+    expect(await readFile(join(root, "AGENTS.md"), "utf8")).toContain("探针要先登录才能用。");
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("saves what a worker learns as soon as it writes it, as the main bot's lessons for a task of no other bot", async () => {
+  const systems: string[] = [];
+  let step = 0;
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      systems.push(JSON.stringify((options.prompt as { role: string; content: unknown }[]).filter((message) => message.role === "system")));
+      step++;
+      if (step === 1) return toolStream("task_lessons", { text: "探针要先登录才能用。" }, "lessons-1");
+      return toolStream("task_report", { status: "succeeded", result: "核对完了。" }, "report-" + step);
+    },
+  });
+  const root = await mkdtemp(join(tmpdir(), "yib-task-lessons-"));
+  directories.push(root);
+  // The main bot without a character: its AGENTS.md in the data root.
+  const instructions = new Instructions({ path: () => join(root, "AGENTS.md") }, () => () => {});
+  await instructions.write("先查再改");
+  const manager = new Tasks(join(root, "tasks"), {
+    prepare: async () => ({ config: { model, tools: [] } }),
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    toolFailed: vi.fn(),
+    changed() {},
+    instructions,
+  });
+  await manager.start();
+  try {
+    const first = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "lessons");
     await vi.waitFor(async () => expect((await manager.store.get(first.id))?.status).toBe("succeeded"));
-    // Saved at the checkpoint, as the 经验 section of the main bot's AGENTS.md, and shown with the checkpoint over the stale prompt.
+    // On disk at once, as the 经验 section of the main bot's AGENTS.md; the prompt of the task that wrote it stays as it was.
     expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe("先查再改\n\n## 经验\n\n探针要先登录才能用。\n");
-    expect(requests[2]).toContain("你记下的经验（刚更新，以这份为准）：\\n探针要先登录才能用。");
+    expect(systems[1]).not.toContain("探针要先登录才能用。");
     // The next task of no bot starts with them.
     const second = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "再探一次", "again");
     await vi.waitFor(async () => expect((await manager.store.get(second.id))?.status).toBe("succeeded"));
@@ -361,11 +358,13 @@ it("keeps what a worker learned when it checkpoints, as the main bot's lessons f
   }
 });
 
-it("resumes a session that is already full from its last report instead of failing", async () => {
+it("keeps a session's prompt from run to run, and its delegation beside later work", async () => {
   const requests: string[] = [];
+  const systems: string[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       requests.push(requestText(options));
+      systems.push(JSON.stringify(options.prompt.filter((message) => message.role === "system")));
       return toolStream(
         "task_report",
         { status: "succeeded", result: requests.length === 1 ? "第一件事办完了。" : "第二件事也办完了。" },
@@ -373,22 +372,21 @@ it("resumes a session that is already full from its last report instead of faili
       );
     },
   });
-  const { manager } = await fixture(async () => ({ modelLimit: { context: 40000, output: 4000 }, config: { model } }));
+  const { manager } = await fixture(async () => ({ config: { model } }));
   try {
-    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", `第一件事${"甲".repeat(30000)}`, "full");
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "第一件事", "pinned");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    await manager.update(task.id, `第二件事${"乙".repeat(12000)}`, "channel");
+    const prefix = (await manager.store.get(task.id))!.prefix;
+    expect(prefix).toBeTruthy();
+    await manager.update(task.id, "第二件事", "channel");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.result).toBe("第二件事也办完了。"));
-    expect((await manager.store.get(task.id))?.status).toBe("succeeded");
-    // The delegation stays as it was; later work is kept beside it.
-    expect(await manager.store.get(task.id)).toMatchObject({ instruction: `第一件事${"甲".repeat(30000)}`, updates: [`后续：第二件事${"乙".repeat(12000)}`] });
-    // What the console shows as this run's delegation is the later work alone.
-    expect(taskDelegation((await manager.store.get(task.id))!)).toBe(`后续：第二件事${"乙".repeat(12000)}`);
+    expect((await manager.store.get(task.id))!.prefix).toBe(prefix);
+    expect(systems[1]).toBe(systems[0]);
+    expect(await manager.store.get(task.id)).toMatchObject({ instruction: "第一件事", updates: ["后续：第二件事"] });
+    expect(taskDelegation((await manager.store.get(task.id))!)).toBe("后续：第二件事");
     expect(taskDelegation({ instruction: "第一件事", updates: ["用户补充：带上图"] })).toBe("第一件事\n\n用户补充：带上图");
-    expect(requests).toHaveLength(2);
-    expect(requests[1]).toContain("这个会话上一次提交的报告：\\n第一件事办完了。");
+    expect(requests[1]).toContain("第一件事办完了。");
     expect(requests[1]).toContain("主对话的新要求：第二件事");
-    expect(requests[1]).not.toContain("甲甲");
   } finally {
     await manager.stop();
   }

@@ -55,7 +55,7 @@
       </div>
     </div>
     <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="SOUL.md"></textarea>
-    <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" maxlength="500" spellcheck="false" aria-label="AGENTS.md"></textarea>
+    <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
     <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" maxlength="4000" spellcheck="false" aria-label="MEMORY.md"></textarea>
   </BotFileWindow>
 </template>

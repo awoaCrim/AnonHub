@@ -35,12 +35,13 @@ export function readContextPolicy(file = CONTEXT_POLICY_FILE): Tree {
 
 /**
  * Only known keys, each a valid value, the way the account manager checks them. A section absent from the policy is an
- * empty one: a section added later never invalidates an older policy.
+ * empty one, and a whole section the definition no longer has is left out: neither adding nor removing a section
+ * invalidates a policy written by the other side's version. Unknown keys inside a known section are refused.
  */
-function conforms(shape: Tree, value: unknown): boolean {
-  if (!isObject(value) || Object.keys(value).some((key) => !Object.hasOwn(shape, key))) return false;
+function conforms(shape: Tree, value: unknown, top = true): boolean {
+  if (!isObject(value) || Object.keys(value).some((key) => !Object.hasOwn(shape, key) && !(top && isObject(value[key])))) return false;
   return Object.entries(shape).every(([key, rule]) => {
-    if (!Array.isArray(rule)) return conforms(rule as Tree, value[key] ?? {});
+    if (!Array.isArray(rule)) return conforms(rule as Tree, value[key] ?? {}, false);
     const item = value[key];
     if (item === undefined) return rule[1] === null;
     return typeof item === "number" && Number.isFinite(item) && item >= rule[2] && (rule[0] !== "integer" || Number.isSafeInteger(item));

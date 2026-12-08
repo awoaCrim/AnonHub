@@ -8,48 +8,50 @@
     <SettingsGroup v-if="core && !editor.state.config && editor.state.loading" :title="title ?? PART_TITLES[part]" aria-busy="true">
       <div class="grid gap-2 p-2"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
     </SettingsGroup>
-    <SettingsGroup v-else-if="editor.state.config && visibleSections.length" :title="title ?? PART_TITLES[part]">
-      <fieldset :disabled="busy || !writable" class="contents">
-        <template v-for="section in visibleSections" :key="section.title">
-          <Alert v-if="section.requires === 'session' && sharedSessions && policy.state.error" variant="destructive" as="p" role="alert" class="m-2 w-auto">
-            {{ policy.state.error }}
-            <Button variant="outline" size="sm" type="button" :disabled="busy" @click="retryPolicy">{{
-              policy.state.config ? "检查服务器状态" : "重试读取"
-            }}</Button>
-          </Alert>
-          <div v-if="section.requires === 'session' && sharedSessions && policy.state.loading" class="grid gap-2 p-2" aria-busy="true">
-            <Skeleton v-for="n in 2" :key="n" class="h-10" />
-          </div>
-          <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
-            <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
-              <GroupRow v-if="row.kind === 'follow'" :title="row.label" value="辅助模型" :to="{ name: 'settings-models' }" />
-              <GroupRow v-else-if="row.kind === 'unlimited'" :title="row.label"
-                ><Switch :aria-label="row.label" :model-value="value(row.path) === null" @update:model-value="setUnlimited(row, $event)"
-              /></GroupRow>
-              <GroupRow v-else-if="row.unit === undefined" :title="row.label"
-                ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
-              /></GroupRow>
-              <GroupRow v-else :title="row.label"
-                ><span class="flex w-40 max-w-full items-center gap-2 sm:w-52"
-                  ><Input
-                    class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
-                    :aria-label="row.label"
-                    type="number"
-                    :min="row.min"
-                    :max="row.max"
-                    step="any"
-                    :disabled="value(row.path) === null"
-                    :value="shown(row.path, row.scale)"
-                    :placeholder="value(row.path) === null ? '不限' : (row.empty ?? placeholder(row.path, row.scale))"
-                    @change="setNumber(row, $event)"
-                  /><span class="w-12 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{{ row.unit }}</span></span
-                ></GroupRow
-              >
+    <div v-else-if="editor.state.config && visibleSections.length" class="grid gap-10">
+      <SettingsGroup v-for="block in blocks" :key="block.title" :title="block.title">
+        <fieldset :disabled="busy || !writable" class="contents">
+          <template v-for="section in block.sections" :key="section.title">
+            <Alert v-if="section.requires === 'session' && sharedSessions && policy.state.error" variant="destructive" as="p" role="alert" class="m-2 w-auto">
+              {{ policy.state.error }}
+              <Button variant="outline" size="sm" type="button" :disabled="busy" @click="retryPolicy">{{
+                policy.state.config ? "检查服务器状态" : "重试读取"
+              }}</Button>
+            </Alert>
+            <div v-if="section.requires === 'session' && sharedSessions && policy.state.loading" class="grid gap-2 p-2" aria-busy="true">
+              <Skeleton v-for="n in 2" :key="n" class="h-10" />
+            </div>
+            <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
+              <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
+                <GroupRow v-if="row.kind === 'follow'" :title="row.label" value="辅助模型" :to="{ name: 'settings-models' }" />
+                <GroupRow v-else-if="row.kind === 'unlimited'" :title="row.label"
+                  ><Switch :aria-label="row.label" :model-value="value(row.path) === null" @update:model-value="setUnlimited(row, $event)"
+                /></GroupRow>
+                <GroupRow v-else-if="row.unit === undefined" :title="row.label"
+                  ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
+                /></GroupRow>
+                <GroupRow v-else :title="row.label"
+                  ><span class="flex w-40 max-w-full items-center gap-2 sm:w-52"
+                    ><Input
+                      class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
+                      :aria-label="row.label"
+                      type="number"
+                      :min="row.min"
+                      :max="row.max"
+                      step="any"
+                      :disabled="value(row.path) === null"
+                      :value="shown(row.path, row.scale)"
+                      :placeholder="value(row.path) === null ? '不限' : (row.empty ?? placeholder(row.path, row.scale))"
+                      @change="setNumber(row, $event)"
+                    /><span class="w-12 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{{ row.unit }}</span></span
+                  ></GroupRow
+                >
+              </template>
             </template>
           </template>
-        </template>
-      </fieldset>
-    </SettingsGroup>
+        </fieldset>
+      </SettingsGroup>
+    </div>
   </div>
 </template>
 <script setup lang="ts">
@@ -109,6 +111,8 @@ interface Section {
   title: string;
   /** Host-managed for members: hidden when the projected schema lacks it. */
   requires?: string;
+  /** A card of its own on the page, under this title; without it the section is in its part's card. */
+  heading?: string;
   rows: Row[];
 }
 const sections: Section[] = [
@@ -136,19 +140,25 @@ const sections: Section[] = [
     rows: [
       {
         path: ["session", "magicContext", "triggerTokens"],
-        label: "对话压缩阈值",
-        unit: "Token",
-        min: 8000,
-        empty: "100000",
-      },
-      {
-        path: ["session", "taskContext", "triggerTokens"],
-        label: "后台任务压缩阈值",
+        label: "主 bot 压缩阈值",
         unit: "Token",
         min: 8000,
         empty: "100000",
       },
       { path: ["auxiliaryModel"], kind: "follow", label: "压缩模型" },
+    ],
+  },
+  {
+    part: "memory",
+    title: "后台 bot 压缩",
+    heading: "后台 bot 上下文",
+    requires: "session",
+    rows: [
+      { path: ["session", "backgroundCompaction", "reserveTokens"], label: "距模型上限剩余时压缩", unit: "Token", min: 1, empty: "32768" },
+      { path: ["session", "backgroundCompaction", "recentPercent"], label: "压缩后保留最近消息", unit: "%", min: 0, max: 100, empty: "25" },
+      { path: ["session", "backgroundCompaction", "idleMinutes"], label: "闲置多久后压缩", unit: "分钟", min: 0, empty: "60" },
+      { path: ["session", "backgroundCompaction", "idlePercent"], label: "闲置压缩需已用窗口", unit: "%", min: 0, max: 100, empty: "50" },
+      { path: ["session", "backgroundCompaction", "lessonsMergeChars"], label: "经验超过多少字合并", unit: "字", min: 0, empty: "12000" },
     ],
   },
   {
@@ -242,6 +252,17 @@ const value = autosave.value;
 const has = (path: readonly string[]) =>
   shared(path) || (schema.value === undefined ? path[0] !== "session" || value(path) !== undefined : !!schemaAt(schema.value, path));
 const visibleSections = computed(() => sections.filter((section) => section.part === props.part && (!section.requires || has([section.requires]))));
+/** The cards the part shows: its own, and one for each section with a heading. One editor saves them all. */
+const blocks = computed(() => {
+  const cards: { title: string; sections: Section[] }[] = [];
+  for (const section of visibleSections.value) {
+    const title = section.heading ?? props.title ?? PART_TITLES[props.part];
+    const card = cards.find((item) => item.title === title);
+    if (card) card.sections.push(section);
+    else cards.push({ title, sections: [section] });
+  }
+  return cards;
+});
 
 /** Saves at once; a change made while another is saving goes out right after it, with any others made meanwhile. */
 function commit(label: string, changes: [readonly string[], unknown][]) {

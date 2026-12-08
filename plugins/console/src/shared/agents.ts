@@ -1,6 +1,3 @@
-/** How long a 普通 bot's AGENTS.md may be, its conventions and 经验 section together: Core's `AGENTS_FILE_MAX`. */
-export const AGENTS_FILE_MAX = 12100;
-
 /**
  * A bot as the console shows it: what the main bot or the account holder configured, and what it learned. With
  * `character` it is a 普通 bot, edited through the role card routes; without, a 子 bot.

@@ -43,6 +43,9 @@ export interface ChatModelConfig {
  */
 export const DEFAULT_OUTPUT_TOKENS = 32768;
 
+/** A chat model's window when neither its entry nor models.json gives one (user, 2026-12-08: 默认 200k). */
+export const DEFAULT_CONTEXT_WINDOW = 200_000;
+
 /** The call settings of a chat model entry, as the AI SDK names them. */
 export const CALL_SETTINGS = ["maxOutputTokens", "temperature", "topP", "topK", "frequencyPenalty", "presencePenalty"] as const;
 

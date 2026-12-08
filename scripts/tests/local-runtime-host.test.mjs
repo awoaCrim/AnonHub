@@ -66,10 +66,11 @@ test("policy validation, supervised start/stop and persisted pause work without 
   await host.applyPolicy(policy);
   assert.deepEqual(JSON.parse(await readFile(join(root, "policy", "context.json"), "utf8")), policy);
   const old = structuredClone(policy);
-  old.session.compact = { mode: "compartment" };
+  old.session.magicContext = { model: "x" };
   await assert.rejects(host.applyPolicy(old), /invalid_context_policy/);
-  // A policy from before a section existed stays valid.
-  const { taskContext: _added, ...older } = policy.session;
+  // A policy from before a section existed stays valid, and so does one carrying a section since removed.
+  await host.applyPolicy({ ...policy, session: { ...policy.session, taskContext: { triggerTokens: 60000 } } });
+  const { magicContext: _added, ...older } = policy.session;
   await host.applyPolicy({ version: 1, session: older });
   await host.applyPolicy(policy);
   await host.setDesired(true);

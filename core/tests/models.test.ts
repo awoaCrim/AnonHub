@@ -5,9 +5,10 @@ import { join } from "node:path";
 import type { ToolSet } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_CONTEXT_WINDOW } from "../src/models/config.js";
 import { ModelService } from "../src/models/index.js";
 import { resolvePrimaryImageInput, resolveReadImagePolicy, resolveReadVideoPolicy } from "../src/runtimes/index.js";
-import { DEFAULT_WORKER_CONTEXT_TOKENS, workerInputTokenLimit } from "../src/tasks/request-budget.js";
+import { workerWindow } from "../src/tasks/compaction.js";
 import { TestEvents } from "./helpers/index.js";
 
 type ModelProvider = Parameters<ModelService["register"]>[0];
@@ -122,12 +123,11 @@ describe("models.json modalities", () => {
     expect(service.contextLimit("openai:relay-1m")).toEqual({ context: 1_000_000, output: 16_000 });
     expect(service.contextLimit("openai:relay-capped")).toEqual({ context: 200_000, output: 4096 });
     expect(service.resolveChatModel("openai:relay-1m").entry.limit).toEqual({ context: 1_000_000, output: 16_000 });
-    expect(service.contextLimit("openai:gpt-4o")).toBeUndefined();
-    // A background task on the 1M model is no longer held under the 128K fallback.
-    expect(workerInputTokenLimit(service.contextLimit("openai:relay-1m"))).toBe(1_000_000 - 8192 - 100_000);
-    expect(workerInputTokenLimit(service.contextLimit("openai:gpt-4o"))).toBe(
-      DEFAULT_WORKER_CONTEXT_TOKENS - 8192 - Math.ceil(DEFAULT_WORKER_CONTEXT_TOKENS * 0.1),
-    );
+    // A model of unknown window has the default one (user, 2026-12-08: 200k).
+    expect(service.contextLimit("openai:gpt-4o")).toEqual({ context: 200_000, output: 32768 });
+    // A background task on the 1M model is no longer held under the default.
+    expect(workerWindow(service.contextLimit("openai:relay-1m"))).toBe(1_000_000);
+    expect(workerWindow(service.contextLimit("openai:gpt-4o"))).toBe(DEFAULT_CONTEXT_WINDOW);
   });
 
   it("preserves configured embedding defaults through provider registration, resolution, listing, and query", async () => {

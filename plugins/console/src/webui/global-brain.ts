@@ -18,7 +18,8 @@ const MAX_TEXT = 4000;
 /** How long the 全局大脑 waits for the other conversation's turn before reporting it as still running. */
 const RELAY_WAIT_MS = 10 * 60_000;
 
-const MAX_FILES = 8;
+/** Files one relay hands over (user, 2026-12-08). */
+const MAX_FILES = 20;
 
 const READ_DEFAULT = 30;
 
@@ -38,7 +39,6 @@ const RELAY_SCHEMA = z.strictObject({
   text: z.string().min(1).max(MAX_TEXT).describe("以主人的口吻完整转达的正文，包含事项、限制、执行时机和回复方式；要求原样传递时保留原文"),
   files: z
     .array(z.string())
-    .min(1)
     .max(MAX_FILES)
     .describe("随私话交给目标的文件：本会话能读的 asset://、artifact:// 等 URI。目标收到的是它自己的图片和文件，可以直接读和发")
     .optional(),

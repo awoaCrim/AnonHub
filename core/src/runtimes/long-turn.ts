@@ -38,7 +38,7 @@ export function createLongTurnPlugin(options: { readonly trigger: number; readon
       if (calls.length === 0) return undefined;
       const ids = new Set(calls.map((call) => call.id));
       if (current.inputTokens >= options.trigger) current.shortened = shortenedCount(current.shortened, calls.length);
-      let result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId), record: "对话记录" });
+      let result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId) });
       if (result !== messages && context.projection)
         result.forEach((message, index) => {
           if (message !== messages[index]) context.projection!.inherit(message, [messages[index]!]);

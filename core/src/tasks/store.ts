@@ -51,8 +51,14 @@ export interface TaskRecord {
   updates?: string[];
   /** Where in `updates` the latest run's work starts; unset while the first delegation is the work. */
   roundFrom?: number;
-  /** How full its session was at the end of its latest run: the last request against the compaction threshold. */
+  /** How full its session was at the end of its latest run: the last request's input against the model's window. */
   contextFill?: number;
+  /** When its latest run ended: an idle session is compacted before it carries on. */
+  ranAt?: number;
+  /** The session's system prompt, the same from run to run until its next compaction. */
+  prefix?: string;
+  /** The session's latest compaction: requests show its summary, then the session from `keepFrom` on. */
+  compaction?: { summary: string; keepFrom: string; at: number };
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
    * done since; cleared once that run ends.
@@ -146,6 +152,11 @@ export class TaskStore {
         if (row.heard !== undefined && typeof row.heard !== "number") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "heard" });
         if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });
+        if (row.ranAt !== undefined && !Number.isSafeInteger(row.ranAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "ranAt" });
+        if (row.prefix !== undefined && typeof row.prefix !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "prefix" });
+        const c = row.compaction;
+        if (c !== undefined && (typeof c.summary !== "string" || typeof c.keepFrom !== "string" || !Number.isSafeInteger(c.at)))
+          throw taskError(TASK_ERRORS.task_store_invalid, { detail: "compaction" });
         if (!withinBudget(row.timeLimitMinutes, TASK_MINUTES) || (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt)))
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "timeLimitMinutes" });
         const h = row.handoff;

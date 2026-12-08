@@ -12,7 +12,7 @@ import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
 import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
-import { AGENTS_FILE_MAX, type BotGroup, type BotGroupsActivity, type BotsSnapshot, type BotView } from "../shared/agents.js";
+import { type BotGroup, type BotGroupsActivity, type BotsSnapshot, type BotView } from "../shared/agents.js";
 import type { ChatMessage, ChatSendResponse, ChatSnapshot } from "../shared/chat.js";
 import { readRaw } from "./chat-uploads.js";
 import type { installChat } from "./chat.js";
@@ -21,7 +21,10 @@ import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const LIMITS = { name: 40, duty: 500, text: 4000, instructions: AGENTS_FILE_MAX, tools: 100, tool: 80, model: 512, messages: 200 };
+const LIMITS = { name: 40, text: 4000, tools: 100, tool: 80, model: 512, messages: 200 };
+
+/** A request that carries an AGENTS.md, which has no length limit: only the request itself is bounded. */
+const AGENTS_BODY_BYTES = 4 * 1024 * 1024;
 
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
 const ALWAYS = ["read", "read_tool_output"];
@@ -68,7 +71,7 @@ function parse(body: Record<string, unknown>) {
   const { name, duty, persona, tools, computer, model, lessons, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
-  if (duty !== undefined && (!text(duty, LIMITS.duty) || !(duty as string).trim())) return undefined;
+  if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
   if (persona !== undefined && !text(persona, LIMITS.text)) return undefined;
   if (lessons !== undefined && !text(lessons, LIMITS.text)) return undefined;
   if (tools !== undefined && (!Array.isArray(tools) || !tools.length || tools.length > LIMITS.tools || tools.some((tool) => !text(tool, LIMITS.tool) || !tool)))
@@ -196,7 +199,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!authorizeOwner(http, auth, true)) return;
     let input: ReturnType<typeof parse>;
     try {
-      input = parse((await readAdminLoginBody(http, 64 * 1024)) as Record<string, unknown>);
+      input = parse((await readAdminLoginBody(http, AGENTS_BODY_BYTES)) as Record<string, unknown>);
     } catch {
       input = undefined;
     }
@@ -228,7 +231,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!authorizeOwner(http, auth, true)) return;
     let body: Record<string, unknown>;
     try {
-      body = (await readAdminLoginBody(http, 64 * 1024)) as Record<string, unknown>;
+      body = (await readAdminLoginBody(http, AGENTS_BODY_BYTES)) as Record<string, unknown>;
     } catch {
       body = {};
     }
@@ -239,7 +242,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       Object.keys(rest).length ||
       !known ||
       (agents === undefined && model === undefined) ||
-      (agents !== undefined && !text(agents, LIMITS.instructions)) ||
+      (agents !== undefined && typeof agents !== "string") ||
       (model !== undefined &&
         (character === undefined ||
           !text(model, LIMITS.model) ||

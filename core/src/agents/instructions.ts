@@ -6,14 +6,7 @@ import { withPathLock, writeFileAtomic } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import type { ChannelContext } from "../channels/index.js";
-import { AGENT_MEMORY_MAX } from "../tasks/agents.js";
 import type { ChannelPlugin, ChannelPluginSetupContext } from "./index.js";
-
-/** How long a bot's conventions may be: the main bot's are in every conversation's prompt. */
-export const INSTRUCTIONS_MAX = 8000;
-
-/** The whole file, conventions and lessons, as the account holder edits it. */
-export const AGENTS_FILE_MAX = INSTRUCTIONS_MAX + AGENT_MEMORY_MAX + 100;
 
 /** The heading of the section its background work keeps; the rest of the file is the conventions. */
 export const LESSONS_HEADING = "## 经验";
@@ -96,7 +89,7 @@ export class Instructions implements ChannelPlugin {
           executionKind: "communication",
           description:
             "整份重写你的 AGENTS.md 里的做事约定（怎么分工、哪类事怎么做、哪些不做），所有会话共用，从下一条消息起生效。主人定了或改了做法时更新，保留仍然适用的部分。「经验」一节由后台任务维护，原样保留，不用写进来。关于人和事的了解用 remember，人设用 update_role_card，不写在这里。",
-          inputSchema: z.strictObject({ text: z.string().max(INSTRUCTIONS_MAX).describe("完整的新约定（Markdown），不含「经验」一节") }),
+          inputSchema: z.strictObject({ text: z.string().describe("完整的新约定（Markdown），不含「经验」一节") }),
           execute: async ({ text }: { text: string }) => {
             await this.change(path, (current) => joinInstructions(text, splitInstructions(current).lessons));
             rewritten = true;

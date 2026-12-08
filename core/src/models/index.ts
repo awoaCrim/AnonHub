@@ -9,7 +9,7 @@ import type { EmbeddingModel, EmbeddingModelMiddleware, LanguageModel, LanguageM
 import { deriveChannelKey } from "../channels/context.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { ChatModelConfig, ChatModelModality, EmbeddingModelConfig, ModelServiceConfig } from "./config.js";
-import { createEmptyModelsConfig, loadModelsConfig, CALL_SETTINGS, DEFAULT_OUTPUT_TOKENS } from "./config.js";
+import { createEmptyModelsConfig, loadModelsConfig, CALL_SETTINGS, DEFAULT_CONTEXT_WINDOW, DEFAULT_OUTPUT_TOKENS } from "./config.js";
 import { MODEL_ERRORS } from "./errors.js";
 import type { ImageModelAdapter, ImageModelConfig, ImageModelRef } from "./images.js";
 
@@ -467,13 +467,14 @@ export class ModelService {
       if (override.modalities?.input !== undefined) record.inputModalitiesSource = "metadata";
     }
 
-    // A window the operator set on the model is its window, whatever models.json knows.
+    // A window the operator set on the model is its window, whatever models.json knows; a model with neither has the default.
     for (const record of this.chatModels.values()) {
-      const context = record.config.contextWindow;
-      if (!Number.isSafeInteger(context) || context! <= 0) continue;
+      const set = record.config.contextWindow;
+      const context = Number.isSafeInteger(set) && set! > 0 ? set! : record.config.limit ? undefined : DEFAULT_CONTEXT_WINDOW;
+      if (context === undefined) continue;
       record.config = {
         ...record.config,
-        limit: { context: context!, output: record.config.limit?.output ?? record.config.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS },
+        limit: { context, output: record.config.limit?.output ?? record.config.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS },
       };
     }
 

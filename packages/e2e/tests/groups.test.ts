@@ -120,7 +120,7 @@ it("has the main bot in a group as it is in the private chat, live, handing work
     // Only the member's work is listed, named after what it was asked; it keeps to the tools it was given.
     expect(await tasks()).toEqual([["运维", "@运维 看一下磁盘"]]);
     const own = names(model.requests.find((item) => !main(item))!);
-    expect(own).toEqual(expect.arrayContaining(["bash", "task_report", "task_checkpoint", "group_say", "group_history"]));
+    expect(own).toEqual(expect.arrayContaining(["bash", "task_report", "task_lessons", "group_say", "group_history"]));
     expect(own).not.toContain("task_agent");
     // The private chat heard nothing of it.
     expect((await owner.call<{ messages: unknown[] }>("chat")).messages).toEqual([]);

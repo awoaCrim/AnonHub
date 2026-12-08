@@ -40,7 +40,7 @@ export class WorkerActivity {
   readonly plugin: AgentPlugin = {
     name: "core.task-activity",
     afterToolCall: (call) => {
-      if (["task_report", "task_checkpoint", "group_say", "group_history"].includes(call.toolName)) return;
+      if (["task_report", "task_lessons", "group_say", "group_history"].includes(call.toolName)) return;
       this.total++;
       this.counts.set(call.toolName, (this.counts.get(call.toolName) ?? 0) + 1);
       const entry = { tool: call.toolName, detail: callDetail(call.args), outcome: callOutcome(call.result, call.isError) };

@@ -27,6 +27,7 @@ import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
 import type { PromptPreview } from "./runtimes/prompt.js";
 import { createSkillsPlugin, Skills } from "./skills/index.js";
+import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
@@ -276,6 +277,10 @@ export class YesImBotCore implements CoreService {
       },
       handoffInProgress: (record) => !!record.handoff?.deviceId && this.devices.isUserControlled(record.handoff.deviceId),
       diagnostic: (error) => log.warn("task.failed", { ...errorFields(error) }),
+      readsAllWork: async (record) => {
+        const scope = await this.channels.storedContext(record.channel);
+        return scope?.type === "direct" && adminSource(scope, config.admins, record.source);
+      },
       toolFailed: (taskId, toolName, error) => log.warn("task.tool.failed", { taskId, toolName, ...errorFields(error) }),
       computers: async () =>
         (this.devices.available ? await this.devices.list() : [])
@@ -320,7 +325,7 @@ export class YesImBotCore implements CoreService {
           currentDeviceId: device,
           modelRef: chat.fullId,
           modelLimit: chat.entry.limit,
-          ...(config.session.taskContext.triggerTokens === undefined ? {} : { contextTrigger: config.session.taskContext.triggerTokens }),
+          compaction: compactionSettings(config.session.backgroundCompaction),
           config: {
             model: chat.model,
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),

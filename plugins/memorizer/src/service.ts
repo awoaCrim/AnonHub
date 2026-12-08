@@ -3,6 +3,7 @@ import { errorFields, logger, type Clock, type Logger } from "@yesimbot/foundati
 import { RESOURCE_ERRORS, protectPluginTools, resourceError, toolAllowed } from "koishi-plugin-yesimbot/kernel";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import type {
+  ChannelPluginSetupContext,
   ChannelContext,
   ChannelPlugin,
   ChannelResources,
@@ -146,7 +147,9 @@ export class MemorizerService implements ChannelPlugin {
     this.started = true;
   }
 
-  public async setup(context: ChannelContext, bot: ChatAccount): Promise<AgentPlugin> {
+  public async setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin | null> {
+    // The library is the main bot's alone: a background bot gets what it needs in its delegation (user, 2026-12-08).
+    if (runtime?.executionRole && runtime.executionRole !== "main") return null;
     const { host, clock } = this.deps;
     context = { ...context, selfId: context.selfId ?? bot.selfId };
     const conversation = await host.identity.conversation(context);

@@ -101,8 +101,8 @@ function onlyFor(plugin: string, names: readonly string[], workers: readonly Tas
 // built-in merely by using its name because every lookup also requires its owning plugin ID.
 register("core", ["send_message", "finish", "reply_owner", "task_create", "task_status", "task_control"], "communication");
 // What a worker keeps whatever its kind of work (Core's WORKER_TOOLS): undeclared, the host's boundary took all but
-// task_report away, and a session nearly full had no tool left to write its checkpoint with (preview, 2026-12-07).
-register("core", ["task_report", "task_checkpoint", "group_say"], "communication");
+// task_report away (preview, 2026-12-07).
+register("core", ["task_report", "task_lessons", "group_say"], "communication");
 register("core", ["task_history", "group_history"], "read");
 // A 子 bot's persona, tools and computer shape what later tasks do for anyone: only admins configure them.
 register("core", ["task_agent"], "communication", true);

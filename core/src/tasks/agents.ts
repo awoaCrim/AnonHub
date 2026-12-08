@@ -6,9 +6,6 @@ import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonA
 
 import { splitLists, type ResultList } from "./changes.js";
 
-/** What one 子 bot learned, rewritten whole by a worker in its report; longer rewrites are refused. */
-export const AGENT_MEMORY_MAX = 4000;
-
 /** How long a 子 bot's persona may be. */
 export const AGENT_PERSONA_MAX = 4000;
 

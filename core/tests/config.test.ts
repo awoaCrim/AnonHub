@@ -32,14 +32,6 @@ describe("Core config", () => {
     expect(field("session", "magicContext", "triggerTokens")?.minimum).toBe(MIN_CONTEXT_TRIGGER_TOKENS);
   });
 
-  it("has a task compaction threshold of its own, optional, with the same smallest value", () => {
-    const task = (taskContext: Record<string, unknown>) => ({ chatModel: "test:model", session: { magicContext: { triggerTokens: 50000 }, taskContext } });
-    expect(parse(task({})).session.taskContext.triggerTokens).toBeUndefined();
-    expect(parse(task({ triggerTokens: 60000 })).session).toMatchObject({ magicContext: { triggerTokens: 50000 }, taskContext: { triggerTokens: 60000 } });
-    expect(accepts(task({ triggerTokens: MIN_CONTEXT_TRIGGER_TOKENS - 1 }))).toBe(false);
-    expect(field("session", "taskContext", "triggerTokens")?.minimum).toBe(MIN_CONTEXT_TRIGGER_TOKENS);
-  });
-
   it("keeps video input opt-in and preserves independent image configuration", () => {
     const old = parse({ chatModel: "test:model", imageInput: true });
     expect(old.videoInput).toBe(false);
@@ -51,7 +43,7 @@ describe("Core config", () => {
 
   it("keeps session management fields under the 会话管理 field", () => {
     expect(field("session")?.title).toBe("会话管理");
-    expect(Object.keys(field("session")?.properties ?? {})).toEqual(["archive", "magicContext", "taskContext"]);
+    expect(Object.keys(field("session")?.properties ?? {})).toEqual(["archive", "magicContext", "backgroundCompaction"]);
   });
 
   it("splits the form into the 基础配置 and 模型输入与资源读取 sections", () => {

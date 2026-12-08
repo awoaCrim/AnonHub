@@ -81,8 +81,9 @@ it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule 
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       prompts.push(JSON.stringify(options.prompt));
-      const memory = prompts.at(-1)!.includes("你是子 bot") ? { memory: "先看面板。" } : {};
-      return toolStream("task_report", { status: "succeeded", result: "节点都在线。", notify: false, ...memory }, `r${prompts.length}`);
+      if (prompts.at(-1)!.includes("你是子 bot") && !prompts.at(-1)!.includes("task_lessons"))
+        return toolStream("task_lessons", { text: "先看面板。" }, `l${prompts.length}`);
+      return toolStream("task_report", { status: "succeeded", result: "节点都在线。", notify: false }, `r${prompts.length}`);
     },
   });
   const { manager } = await fixture(model);

@@ -204,7 +204,8 @@ it("lists a task's steps from a given one on, for the owner only", async () => {
 });
 
 // User, 2026-12-02: a heartbeat is the bot's own routine and does not belong in 后台活动.
-it("leaves a heartbeat's runs out of the list, except one that waits for the user", async () => {
+// User, 2026-12-08: a schedule's run is a temporary agent, not activity to follow.
+it("leaves every schedule's runs out of the list, a heartbeat's too, except one that waits for the user", async () => {
   const h = await fixture("succeeded");
   h.current.schedules = [
     { id: "beat", purpose: "heartbeat" },
@@ -214,9 +215,10 @@ it("leaves a heartbeat's runs out of the list, except one that waits for the use
   const run = (await add("schedule:beat:2026-12-02T08:30:00Z")).record;
   const daily = (await add("schedule:daily:2026-12-02T08:00:00Z")).record;
   const listed = async () => ((await h.call("GET", "/yesimbot/api/v1/tasks")).body as { items: { id: string }[] }).items.map((task) => task.id);
-  expect((await listed()).sort()).toEqual([h.original.id, daily.id].sort());
+  expect(await listed()).toEqual([h.original.id]);
   await h.tasks.store.update(run.id, (task) => (task.status = "waiting"));
-  expect(await listed()).toContain(run.id);
+  await h.tasks.store.update(daily.id, (task) => (task.status = "waiting"));
+  expect((await listed()).sort()).toEqual([h.original.id, run.id, daily.id].sort());
 });
 
 it("lists a run in a group once it used a tool or waits for the user, not what a bot only said there", async () => {
@@ -229,6 +231,7 @@ it("lists a run in a group once it used a tool or waits for the user, not what a
   await h.tasks.store.update(work, (task) => (task.workedAt = 1));
   await h.tasks.store.update(handoff, (task) => (task.handoff = { id: "h", state: "pending" } as never));
   const listed = ((await h.call("GET", "/yesimbot/api/v1/tasks")).body as { items: { id: string }[] }).items.map((task) => task.id);
-  expect(listed.sort()).toEqual([h.original.id, work, handoff, scheduled].sort());
+  expect(listed.sort()).toEqual([h.original.id, work, handoff].sort());
   expect(listed).not.toContain(talk);
+  expect(listed).not.toContain(scheduled);
 });

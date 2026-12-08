@@ -6,7 +6,6 @@ import type { BotGroup } from "../shared/agents.js";
 import type { TaskStepsResponse } from "../shared/work.js";
 import { groupStorage } from "./group-chat.js";
 import { authorizeOwner } from "./plugins.js";
-import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 /** The authenticated tenant relay selects the instance; no tenant argument is accepted. */
@@ -32,24 +31,19 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
   /** Archived tasks stay out of the console; the bot's task tools still read them. */
   const listed = async () => {
     const rows = await tasks().store.list();
-    const heartbeats = await heartbeatKeys();
     // What a bot only said in a group is in the group; a run that did something there is work to follow.
     const talk = (task: (typeof rows)[number]) => !!task.group && task.kind !== "schedule" && !task.workedAt && task.handoff?.state !== "pending";
-    // A heartbeat's run is the bot's own routine, not work to follow; one that waits for the user still shows.
+    // A schedule's run (a heartbeat's too) is a temporary agent, thrown away once it reports: no activity to follow
+    // (user, 2026-12-08). One that waits for the user still shows.
     // What the main bot hands over from its conversation in a group is that group's work too.
     const channels = new Map((await groups()).map((group) => [groupStorage(group.id), group.id]));
     return rows
-      .filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || !heartbeats.some((key) => task.key.startsWith(key))))
+      .filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || task.kind !== "schedule"))
       .map((task) => {
         const group = task.group ?? channels.get(task.channel);
         return { ...task, delegation: taskDelegation(task), ...(group ? { group } : {}) };
       });
   };
-  /** How the keys of heartbeat runs start (`schedule:<id>:<occurrence>`, from the schedule plugin). */
-  const heartbeatKeys = async () =>
-    ((await (ctx.get("yesimbotSchedule") as ScheduleManager | undefined)?.list()) ?? [])
-      .filter((schedule) => schedule.purpose === "heartbeat")
-      .map((schedule) => `schedule:${schedule.id}:`);
   const unregister = topics.register({
     name: "tasks",
     authorize: (session) => session.role === "owner",

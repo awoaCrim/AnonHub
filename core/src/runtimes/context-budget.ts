@@ -73,14 +73,17 @@ export interface RequestUnit {
   readonly sourceEntryIds: Set<string>;
 }
 
-/** `maxOutput` is the model entry's own setting; it comes before the model's known limit and the default. */
-export function resolveContextBudget(config: ContextBudgetOptions, limit?: { context: number; output: number }, maxOutput?: number): ContextBudget {
+/**
+ * `maxOutput` is the model entry's own setting; it comes before the model's known limit and the default. A configured
+ * trigger is the only length: capacity is derived from it whatever the model's window. Without one, a known model
+ * window is the capacity, else the default trigger's.
+ */
+export function resolveContextBudget(config: ContextBudgetOptions, modelLimit?: { context: number; output: number }, maxOutput?: number): ContextBudget {
+  const limit = config.triggerTokens === undefined ? modelLimit : undefined;
   if (limit) {
     positiveInteger(limit.context);
     positiveInteger(limit.output);
   }
-  // A known model limit is authoritative. Otherwise the only configured length is the trigger,
-  // and capacity is derived from it.
   if (maxOutput !== undefined) positiveInteger(maxOutput);
   const wanted = maxOutput ?? limit?.output ?? DEFAULT_OUTPUT_TOKENS;
   const contextWindow = limit ? limit.context : derivedContextWindow(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS, wanted);

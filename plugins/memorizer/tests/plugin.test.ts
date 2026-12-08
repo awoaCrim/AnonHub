@@ -183,6 +183,10 @@ describe("MemoryAgentPlugin", () => {
       ),
     ).toEqual(["remember", "recall"]);
     expect(await (await factory.setup({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, { selfId: "bot" })).tools({})).toEqual([]);
+    // The library is the main bot's alone: a background bot gets neither its prompt nor its tools.
+    expect(
+      await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" }, { executionRole: "computer" }),
+    ).toBeNull();
     await plugin.stop();
   });
 

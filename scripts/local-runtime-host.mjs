@@ -136,14 +136,14 @@ export class LocalRuntimeHost {
   }
   async applyPolicy(body) {
     const definition = JSON.parse(await readFile(join(dirname(this.config.entry), "context-policy.json"), "utf8"));
-    const validate = (shape, value) =>
-      value &&
-      typeof value === "object" &&
-      !Array.isArray(value) &&
-      Object.keys(value).every((key) => Object.hasOwn(shape, key)) &&
+    const object = (value) => value && typeof value === "object" && !Array.isArray(value);
+    const validate = (shape, value, top = true) =>
+      object(value) &&
+      // A whole section the definition no longer has is accepted; the console leaves it out when it reads the policy.
+      Object.keys(value).every((key) => Object.hasOwn(shape, key) || (top && object(value[key]))) &&
       Object.entries(shape).every(([key, rule]) => {
         // A section absent from the policy is an empty one: a section added later never invalidates an older policy.
-        if (!Array.isArray(rule)) return validate(rule, value[key] ?? {});
+        if (!Array.isArray(rule)) return validate(rule, value[key] ?? {}, false);
         const item = value[key];
         if (item === undefined) return rule[1] === null;
         return typeof item === "number" && Number.isFinite(item) && item >= rule[2] && (rule[0] !== "integer" || Number.isSafeInteger(item));

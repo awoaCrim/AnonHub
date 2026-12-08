@@ -88,10 +88,12 @@ test("owner context policy reaches existing and future members and invalid updat
     );
   const policy = { version: 1, session: defaults(shape) };
   assert.equal(validateContextPolicy(policy), policy);
-  // A policy from before a section existed stays valid; an unknown section does not.
-  const { taskContext: _added, ...older } = policy.session;
+  // A policy from before a section existed stays valid, and so does one carrying a section since removed; an unknown key in a section does not.
+  const { magicContext: _added, ...older } = policy.session;
   assert.doesNotThrow(() => validateContextPolicy({ version: 1, session: older }));
-  assert.throws(() => validateContextPolicy({ version: 1, session: { ...policy.session, retired: {} } }));
+  assert.doesNotThrow(() => validateContextPolicy({ version: 1, session: { ...policy.session, taskContext: { triggerTokens: 60000 } } }));
+  assert.throws(() => validateContextPolicy({ version: 1, session: { ...policy.session, retired: 4 } }));
+  assert.throws(() => validateContextPolicy({ version: 1, session: { ...policy.session, magicContext: { model: "x" } } }));
   const source = root + "/owner-policy.json";
   fs.writeFileSync(source, JSON.stringify(policy), { mode: 0o600 });
   manager.config.contextPolicyFile = source;
@@ -114,7 +116,8 @@ test("owner context policy reaches existing and future members and invalid updat
   const old = structuredClone(policy);
   old.session.magicContext.contextWindow = 147200;
   assert.throws(() => validateContextPolicy(old));
-  assert.throws(() => validateContextPolicy({ ...policy, session: { ...policy.session, compact: { mode: "compartment" } } }));
+  // The old compaction section is a removed section: accepted, and left out where it is read.
+  assert.doesNotThrow(() => validateContextPolicy({ ...policy, session: { ...policy.session, compact: { mode: "compartment" } } }));
   assert.throws(() => validateContextPolicy({ ...policy, session: { ...policy.session, magicContext: { ...policy.session.magicContext, enabled: true } } }));
   assert.throws(() => validateContextPolicy({ ...policy, session: { ...policy.session, magicContext: { ...policy.session.magicContext, model: "" } } }));
 });

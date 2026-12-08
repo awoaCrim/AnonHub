@@ -5,7 +5,11 @@
   "magicContext": {
     "triggerTokens": ["integer", null, 8000]
   },
-  "taskContext": {
-    "triggerTokens": ["integer", null, 8000]
+  "backgroundCompaction": {
+    "reserveTokens": ["integer", null, 1],
+    "recentPercent": ["integer", null, 0],
+    "idleMinutes": ["integer", null, 0],
+    "idlePercent": ["integer", null, 0],
+    "lessonsMergeChars": ["integer", null, 0]
   }
 }

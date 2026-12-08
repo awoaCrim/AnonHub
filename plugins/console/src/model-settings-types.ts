@@ -48,7 +48,7 @@ export const MODEL_PARAMETERS = [
     max: 100000000,
     integer: true,
     unit: "token",
-    unset: "131072",
+    unset: "200000",
     meaning: "模型一次最多能读多少，对话和后台任务按它安排上下文",
   },
   {

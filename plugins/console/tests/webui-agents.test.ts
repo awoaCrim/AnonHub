@@ -8,9 +8,8 @@ import { createRoleCard } from "@yesimbot/character-cards";
 import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { AGENTS_FILE_MAX as CORE_AGENTS_FILE_MAX, Instructions } from "../../../core/src/agents/instructions.js";
+import { Instructions } from "../../../core/src/agents/instructions.js";
 import { Tasks } from "../../../core/src/tasks/manager.js";
-import { AGENTS_FILE_MAX } from "../src/shared/agents.js";
 import { answering, installAgents } from "../src/webui/agents.js";
 import { TopicRegistry } from "../src/webui/topics.js";
 
@@ -113,6 +112,9 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
   // Only the named fields change; the lessons are the bot's own file, which the holder may correct.
   expect((await h.post({ name: "运维", lessons: "改配置前先备份。" })).body).toMatchObject({ persona: "谨慎", lessons: "改配置前先备份。" });
   expect((await h.post({ name: "运维", computer: null })).body).not.toHaveProperty("computer");
+  // A duty has no length limit: a whole handover goes in.
+  const handover = "服务器上的运维\n" + "- 交接：这一步照原样做\n".repeat(5_000);
+  expect((await h.post({ name: "运维", duty: handover })).body).toMatchObject({ duty: handover.trim() });
   expect(await h.tasks.memory.read("运维")).toBe("改配置前先备份。");
   expect((await h.post({ name: "运维", remove: true })).body).toEqual({ removed: true });
   expect(await h.tasks.agents.list()).toEqual([]);
@@ -251,9 +253,11 @@ it("keeps the main bot's AGENTS.md and shows the bot's own rewrite", async () =>
   expect(await shown()).toBe("");
   expect((await f.post({ agents: "# 分工\n- 运维的事交给运维 Bot" }, route)).status).toBe(200);
   expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
-  // The conventions and the 经验 section together, as long as Core takes them.
-  expect(AGENTS_FILE_MAX).toBe(CORE_AGENTS_FILE_MAX);
-  expect((await f.post({ agents: "x".repeat(AGENTS_FILE_MAX + 1) }, route)).status).toBe(400);
+  // AGENTS.md has no length limit: a whole handover goes in.
+  const handover = "# 交接\n" + "- 这一步照原样做\n".repeat(20_000);
+  expect((await f.post({ agents: handover }, route)).status).toBe(200);
+  expect(await shown()).toBe(handover.trim());
+  expect((await f.post({ agents: "# 分工\n- 运维的事交给运维 Bot" }, route)).status).toBe(200);
   expect((await f.post({ agents: "a", extra: 1 }, route)).status).toBe(400);
   f.current.session = { role: "member" };
   expect((await f.post({ agents: "member" }, route)).status).not.toBe(200);

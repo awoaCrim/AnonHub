@@ -200,17 +200,17 @@ describe("asynchronous Magic workspace", () => {
     const reviews: { messages: string; sourceEntryIds: readonly string[] }[] = [];
     const f = await fixture(many(), {
       historianModel: aux.model,
-      config: { triggerTokens: 14000 },
+      config: { triggerTokens: 110000 },
       reviewBeforeRegion: async ({ request, sourceEntryIds }) => {
         reviews.push({ messages: JSON.stringify(request.messages), sourceEntryIds });
         await gate.promise;
       },
     });
     await f.workspace.guard(context(f));
-    f.workspace.observeUsage("turn", 0, 13999);
+    f.workspace.observeUsage("turn", 0, 109999);
     expect(aux.generate).not.toHaveBeenCalled();
     await f.workspace.guard(context(f, "turn", 1, [{ role: "assistant", content: "STEP ONE REPLY" }]));
-    f.workspace.observeUsage("turn", 1, 14000);
+    f.workspace.observeUsage("turn", 1, 110000);
     await aux.entered.promise;
     // The summary is ready but waits for the review, which reuses the request that just returned.
     await vi.waitFor(() => expect(reviews).toHaveLength(1));
@@ -224,22 +224,22 @@ describe("asynchronous Magic workspace", () => {
     const regions = await f.conversation.contextRegions();
     expect(regions.length).toBeGreaterThan(0);
     expect(regions.flatMap((region) => region.data.sourceEntryIds).every((id) => reviews[0]!.sourceEntryIds.includes(id))).toBe(true);
-    expect(f.workspace.status().historyBudget).toBeCloseTo(11200 * 0.2);
+    expect(f.workspace.status().historyBudget).toBeCloseTo(88000 * 0.2);
   });
   it("commits even when the review fails and never reviews the same sources twice", async () => {
     const aux = historian();
     const review = vi.fn(async () => {
       throw new Error("review failure");
     });
-    const f = await fixture(many(), { historianModel: aux.model, config: { triggerTokens: 14000 }, reviewBeforeRegion: review });
+    const f = await fixture(many(), { historianModel: aux.model, config: { triggerTokens: 110000 }, reviewBeforeRegion: review });
     await f.workspace.guard(context(f));
-    f.workspace.observeUsage("turn", 0, 14000);
+    f.workspace.observeUsage("turn", 0, 110000);
     await settled(f);
     expect(review).toHaveBeenCalledTimes(1);
     expect((await f.conversation.contextRegions()).length).toBeGreaterThan(0);
     const reviewed = new Set((review.mock.calls[0] as unknown as [{ sourceEntryIds: string[] }])[0].sourceEntryIds);
     await f.workspace.guard(context(f, "turn", 1));
-    f.workspace.observeUsage("turn", 1, 14000);
+    f.workspace.observeUsage("turn", 1, 110000);
     await settled(f);
     for (const call of review.mock.calls.slice(1) as unknown as [{ sourceEntryIds: string[] }][])
       expect(call[0].sourceEntryIds.some((id) => reviewed.has(id))).toBe(false);
@@ -247,9 +247,9 @@ describe("asynchronous Magic workspace", () => {
   it("does not review event-only requests", async () => {
     const aux = historian();
     const review = vi.fn(async () => {});
-    const f = await fixture(many(), { historianModel: aux.model, config: { triggerTokens: 14000 }, reviewBeforeRegion: review });
+    const f = await fixture(many(), { historianModel: aux.model, config: { triggerTokens: 110000 }, reviewBeforeRegion: review });
     await f.workspace.guard(context(f, "event-turn", 0, [], "event"));
-    f.workspace.observeUsage("event-turn", 0, 14000);
+    f.workspace.observeUsage("event-turn", 0, 110000);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(review).not.toHaveBeenCalled();
   });
@@ -482,6 +482,11 @@ describe("asynchronous Magic workspace", () => {
     await f.workspace.guard(context(f));
     expect(f.workspace.status()).toMatchObject({ inputBudget, outputReserveTokens: 32768 });
     expect(f.workspace.status().inputBudget).toBeGreaterThan(trigger ?? 100_000);
+  });
+  it("takes a configured trigger as the only length, whatever the model's window", async () => {
+    const f = await fixture([], { modelLimit: { context: 1_000_000, output: 8192 }, config: { triggerTokens: 14_000 } });
+    await f.workspace.guard(context(f));
+    expect(f.workspace.status()).toMatchObject({ inputBudget: 17_500 });
   });
   it("ignores a retired contextWindow left in an old config", async () => {
     const f = await fixture([], { modelLimit: undefined, config: { contextWindow: 20000 } as never });

@@ -34,11 +34,9 @@ describe("request budget", () => {
       inputTokens: 176_000,
       historyTokens: 20_000,
     });
-    // A known limit wins over the trigger-derived capacity.
-    expect(resolveContextBudget({ triggerTokens: 8000, pageTokenBudget: 1024 }, { context: 40_000, output: 2000 })).toMatchObject({
-      contextWindow: 40_000,
-      outputTokens: 2000,
-    });
+    // A configured trigger is the only length: the model's window no longer counts.
+    expect(resolveContextBudget({ triggerTokens: 200_000 }, { context: 131_072, output: 8192 })).toEqual(resolveContextBudget({ triggerTokens: 200_000 }));
+    expect(resolveContextBudget({ triggerTokens: 200_000 }, { context: 1_000_000, output: 8192 }).inputTokens).toBe(250_000);
   });
   it("derives capacity from the trigger when no model limit is known", () => {
     // Default trigger 100000: input capacity is ceil(1.25 * trigger), with room for a thinking model's answer on top.

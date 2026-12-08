@@ -31,7 +31,7 @@ it("shares only explicit context fields, and both validators agree", () => {
     secret: "hidden",
   };
   const policy = contextPolicy(input);
-  expect(policy.session).toEqual({ archive: { maxKB: 1024 }, magicContext: { triggerTokens: 120000 }, taskContext: {} });
+  expect(policy.session).toEqual({ archive: { maxKB: 1024 }, magicContext: { triggerTokens: 120000 }, backgroundCompaction: {} });
   expect(JSON.stringify(policy)).not.toMatch(/owner:|hidden/);
   expect(validateContextPolicy(policy)).toEqual(policy);
   expect(() => contextPolicy({ magicContext: { triggerTokens: NaN } })).toThrow();
@@ -39,10 +39,19 @@ it("shares only explicit context fields, and both validators agree", () => {
   expect(() => validateContextPolicy({ ...policy, session: { ...policy.session, magicContext: { triggerTokens: 120000, model: "owner:key" } } })).toThrow();
 });
 
-it("refuses a policy file that carries a key Core no longer reads", () => {
+it("refuses a policy file that carries a key Core no longer reads, and leaves out a whole section it no longer has", () => {
   const h = fixture();
-  const keys = [
+  // A removed section (the background tasks' threshold, the old compaction) is dropped, so either side's version can read it.
+  for (const [key, value] of [
+    ["taskContext", { triggerTokens: 60000 }],
     ["compact", { mode: "compartment" }],
+  ] as const) {
+    const old = { ...h.policy, session: { ...h.policy.session, [key]: value } };
+    writeFileSync(h.file, JSON.stringify(old));
+    expect(readContextPolicy(h.file)).toEqual(h.policy.session);
+    expect(validateContextPolicy(old)).toEqual(old);
+  }
+  const keys = [
     ["magicContext", { enabled: true, triggerTokens: 120000 }],
     ["magicContext", { model: "", triggerTokens: 120000 }],
     ["magicContext", { contextWindow: 147200, triggerTokens: 120000 }],
@@ -58,9 +67,9 @@ it("refuses a policy file that carries a key Core no longer reads", () => {
 
 it("reads a policy file from before a section existed, as that section empty", () => {
   const h = fixture();
-  const { taskContext: _added, ...older } = h.policy.session;
+  const { magicContext: _added, ...older } = h.policy.session;
   writeFileSync(h.file, JSON.stringify({ version: 1, session: older }));
-  expect(readContextPolicy(h.file)).toEqual({ ...older, taskContext: {} });
+  expect(readContextPolicy(h.file)).toEqual({ ...older, magicContext: {} });
   writeFileSync(h.file, JSON.stringify({ version: 1, session: older, extra: 1 }));
   expect(() => readContextPolicy(h.file)).toThrow("invalid_context_policy");
 });
@@ -73,18 +82,18 @@ it("rejects an invalid policy file", () => {
   expect(() => readContextPolicy(h.file)).toThrow();
 });
 
-it("shares the Magic Context and task compaction thresholds only when set", () => {
+it("shares only the main bot's Magic Context threshold, and only when set", () => {
   const unset = contextPolicy({});
   expect(unset.session.magicContext).toEqual({});
-  expect(unset.session.taskContext).toEqual({});
   const definition = JSON.parse(readFileSync(join(__dirname, "../src/shared/context-policy.json"), "utf8"));
-  expect(Object.keys(definition)).toEqual(["archive", "magicContext", "taskContext"]);
+  expect(Object.keys(definition)).toEqual(["archive", "magicContext", "backgroundCompaction"]);
   expect(Object.keys(definition.magicContext)).toEqual(["triggerTokens"]);
-  expect(Object.keys(definition.taskContext)).toEqual(["triggerTokens"]);
-  const task = contextPolicy({ taskContext: { triggerTokens: 60000 } });
-  expect(task.session.taskContext).toEqual({ triggerTokens: 60000 });
-  expect(validateContextPolicy(task)).toEqual(task);
-  expect(() => contextPolicy({ taskContext: { triggerTokens: 7999 } })).toThrow("invalid_context_policy");
+  // Background bots compact by their model's window, by one set of settings for all of them (user, 2026-12-08).
+  expect(Object.keys(definition.backgroundCompaction)).toEqual(["reserveTokens", "recentPercent", "idleMinutes", "idlePercent", "lessonsMergeChars"]);
+  expect(contextPolicy({ backgroundCompaction: { reserveTokens: 20000 } }).session.backgroundCompaction).toEqual({ reserveTokens: 20000 });
+  // A policy from before the section existed stays valid.
+  expect(validateContextPolicy({ version: 1, session: { archive: { maxKB: 5120 }, magicContext: {} } })).toBeTruthy();
+  expect(contextPolicy({ taskContext: { triggerTokens: 60000 } }).session).not.toHaveProperty("taskContext");
   const set = contextPolicy({ magicContext: { triggerTokens: 14000 } });
   expect(set.session.magicContext).toEqual({ triggerTokens: 14000 });
   expect(validateContextPolicy(set)).toEqual(set);

@@ -111,20 +111,23 @@ const moduleConfig = defineModuleConfig(
           .looseObject({
             // The minimum equals MIN_CONTEXT_TRIGGER_TOKENS (runtimes/context-policy.ts); a test keeps them equal.
             triggerTokens: z.number().int().min(8000).optional().meta({
-              title: "开始整理的长度（Token）；留空为 100000。主模型实际输入达到它时后台整理，整理目标为它的 80%；这是唯一的长度设置，模型容量据此推算",
+              title:
+                "开始整理的长度（Token）；主 bot 实际输入达到它时后台整理，整理目标为它的 80%。设了就只按它，不看模型的上下文窗口；留空为 100000，并受模型窗口限制",
             }),
           })
           .prefault({})
           .meta({ title: "Magic Context" }),
-        taskContext: z
+        // Every background bot's session, by its model's window (user, 2026-12-08: configurable, with defaults).
+        backgroundCompaction: z
           .looseObject({
-            // The minimum equals MIN_CONTEXT_TRIGGER_TOKENS, like the conversation's.
-            triggerTokens: z.number().int().min(8000).optional().meta({
-              title: "后台任务压缩阈值（Token）；留空为 100000。后台任务实际输入达到它时，先省略较早的工具结果，仍不低于它就写下进展、换新上下文接着做",
-            }),
+            reserveTokens: z.number().int().min(1).optional().meta({ title: "距离模型上限还剩多少时压缩（Token）；留空为 32768" }),
+            recentPercent: z.number().int().min(0).max(100).optional().meta({ title: "压缩后保留的最近消息，占模型窗口（%）；留空为 25" }),
+            idleMinutes: z.number().int().min(0).optional().meta({ title: "闲置多久后续做前先压缩（分钟）；0 不做；留空为 60" }),
+            idlePercent: z.number().int().min(0).max(100).optional().meta({ title: "闲置压缩要求已用模型窗口（%）；留空为 50" }),
+            lessonsMergeChars: z.number().int().min(0).optional().meta({ title: "经验超过多少字时压缩顺带合并；0 不合并；留空为 12000" }),
           })
           .prefault({})
-          .meta({ title: "后台任务上下文" }),
+          .meta({ title: "后台 bot 压缩" }),
       })
       .prefault({})
       .meta({ title: "会话管理" }),

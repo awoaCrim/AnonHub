@@ -122,7 +122,7 @@ it("lets the main bot configure a 子 bot, and delegates only to one that exists
       "你是子 bot「agy 管家」，负责：照看 agy 账号的激活和额度\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n话少，只报结论。",
     );
     // Of what a computer task offers it gets the tools it was given, its report, and the readers of its own long outputs and earlier tasks.
-    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_checkpoint", "task_history", "task_report"]);
+    expect(requests[0]!.tools.sort()).toEqual(["computer_exec", "read_tool_output", "task_history", "task_lessons", "task_report"]);
     // The same 子 bot serves every conversation, each with its own session.
     const elsewhere = manager.plugin({ channel: "channel-b", session: "first.jsonl" }).tools as AgentTool[];
     expect(await elsewhere.find((tool) => tool.name === "task_status")!.execute({}, execution("t"))).toMatchObject({ agents: [{ name: "agy 管家" }] });
@@ -132,14 +132,16 @@ it("lets the main bot configure a 子 bot, and delegates only to one that exists
   }
 });
 
-// User, 2026-12-04: a 子 bot keeps a record of its earlier work, not only of the session it resumes.
-it("lists a bot's earlier tasks in a new session of it, and lets it read one of its own in full", async () => {
+// User, 2026-12-08: a bot searches its earlier work instead of a list in its prompt, and sees it by conversation.
+it("lets a bot search and read its earlier work of this conversation, and none of another's", async () => {
   const script: Record<string, unknown>[] = [
     { status: "succeeded", result: "面板改好了，到期时间要用 RFC3339。", artifacts: ["workspace:///panel.png"] },
-    { call: { name: "task_history", input: { id: "someone-else" } } },
+    { call: { name: "task_history", input: { query: "komari 到期" } } },
     // Filled in once the first task has its id.
     {},
     { status: "succeeded", result: "照上次的做法改完了" },
+    {},
+    { status: "succeeded", result: "看不到" },
   ];
   const { manager, requests, create, configure, settled } = await harness(script);
   try {
@@ -147,27 +149,27 @@ it("lists a bot's earlier tasks in a new session of it, and lets it read one of 
     const first = (await create.execute(
       { agent: "运维", kind: "computer", instruction: "改 Komari 面板的到期时间", timeLimitMinutes: 10 },
       execution("a"),
-    )) as {
-      id: string;
-    };
+    )) as { id: string };
     await settled(first.id);
     script[2] = { call: { name: "task_history", input: { id: first.id } } };
-    expect(requests[0]!.system).not.toContain("你之前做过的工作");
-    expect(requests[0]!.tools).toContain("task_history");
-    // Another conversation: a new session, which does not carry the first one.
-    const tools = manager.plugin({ channel: "channel-b", session: "b.jsonl" }).tools as AgentTool[];
-    const second = (await tools
-      .find((tool) => tool.name === "task_create")!
-      .execute({ agent: "运维", kind: "computer", instruction: "再改一台", timeLimitMinutes: 10 }, execution("b"))) as { id: string };
+    script[4] = { call: { name: "task_history", input: { id: first.id } } };
+    expect(requests[0]!.system).toContain("你之前做过的工作用 task_history 查。");
+    // A fresh session of this conversation finds it by keywords and reads it in full.
+    const second = (await create.execute({ agent: "运维", kind: "computer", instruction: "再改一台", timeLimitMinutes: 10, fresh: true }, execution("b"))) as {
+      id: string;
+    };
     expect(second.id).not.toBe(first.id);
     await settled(second.id);
-    expect(requests[1]!.system).toContain(
-      `你之前做过的工作（最近的在前，只取开头；和这次相关时用 task_history 带上 id 读完整的）：\n- ${new Date().toISOString().slice(0, 10)} succeeded：改 Komari 面板的到期时间 → 面板改好了，到期时间要用 RFC3339。（id ${first.id}）`,
-    );
-    // Only its own tasks; its own one in full.
-    expect(requests[2]!.messages).toContain("task_not_found");
+    expect(requests[1]!.system).not.toContain("改 Komari 面板");
+    expect(requests[2]!.messages).toContain(`succeeded：改 Komari 面板的到期时间 → 面板改好了，到期时间要用 RFC3339。（id ${first.id}）`);
     expect(requests[3]!.messages).toContain("workspace:///panel.png");
-    expect(requests[3]!.messages).toContain("面板改好了，到期时间要用 RFC3339。");
+    // Another conversation does not see this one's work.
+    const tools = manager.plugin({ channel: "channel-b", session: "b.jsonl" }).tools as AgentTool[];
+    const third = (await tools
+      .find((tool) => tool.name === "task_create")!
+      .execute({ agent: "运维", kind: "computer", instruction: "看看", timeLimitMinutes: 10 }, execution("c"))) as { id: string };
+    await settled(third.id);
+    expect(requests[5]!.messages).toContain("task_not_found");
   } finally {
     await manager.stop();
   }
@@ -188,7 +190,7 @@ it("gives a 子 bot that edits or writes files readFile too, which a computer's 
   }
 });
 
-it("opens a new session for a bot when asked, or when its session there is already well filled", async () => {
+it("opens a new session for a bot only when asked, however full its session there is", async () => {
   const { manager, create, configure, settled } = await harness([
     { status: "succeeded", result: "一" },
     { status: "succeeded", result: "二" },
@@ -214,7 +216,8 @@ it("opens a new session for a bot when asked, or when its session there is alrea
     await manager.store.update(third, (row) => {
       row.contextFill = 0.8;
     });
-    expect(await work("再查 C", "e")).not.toBe(third);
+    // Compaction keeps a session within its model's window: a full one carries on.
+    expect(await work("再查 C", "e")).toBe(third);
   } finally {
     await manager.stop();
   }
@@ -250,7 +253,8 @@ it("refuses computer work for a 子 bot without a computer, and removes one with
 
 it("resumes an idle 子 bot's session with only the new work, and keeps its lessons", async () => {
   const { path, manager, requests, create, configure, settled } = await harness([
-    { status: "succeeded", result: "已激活", artifacts: ["workspace:///before.png"], memory: "激活入口在设置页；重置后额度栏显示 0。" },
+    { call: { name: "task_lessons", input: { text: "激活入口在设置页；重置后额度栏显示 0。" } } },
+    { status: "succeeded", result: "已激活", artifacts: ["workspace:///before.png"] },
     { status: "succeeded", result: "重置后又激活了", artifacts: ["workspace:///after.png"] },
   ]);
   try {
@@ -270,11 +274,13 @@ it("resumes an idle 子 bot's session with only the new work, and keeps its less
     };
     expect(second.id).toBe(first.id);
     await settled(first.id);
-    expect(requests[1]!.system).toContain("你之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n激活入口在设置页；重置后额度栏显示 0。");
+    // Written mid-task: on disk at once; the session keeps the prompt it started with until its next compaction.
+    expect(requests[1]!.system).not.toContain("激活入口在设置页");
+    expect(requests[2]!.system).toBe(requests[0]!.system);
     // The earlier run is in the transcript; the resumed run adds the new work, not the first delegation again.
-    expect(requests[1]!.messages).toContain("已激活");
-    expect(requests[1]!.messages.match(/激活 agy/g)).toHaveLength(1);
-    expect(requests[1]!.messages).toContain("主对话的新要求：它被重置了，再激活一次");
+    expect(requests[2]!.messages).toContain("已激活");
+    expect(requests[2]!.messages.match(/激活 agy/g)).toHaveLength(1);
+    expect(requests[2]!.messages).toContain("主对话的新要求：它被重置了，再激活一次");
     const record = (await manager.store.get(first.id))!;
     expect(record).toMatchObject({ result: "重置后又激活了", timeLimitMinutes: 15, artifacts: ["workspace:///before.png", "workspace:///after.png"] });
     expect(record.followUp).toBeUndefined();
@@ -781,19 +787,15 @@ const call = (toolName: string, input: unknown, inputTokens = 1) => [
   },
 ];
 
-it("keeps a member's own tools behind the host's boundary, so a session nearly full writes its checkpoint", async () => {
-  const { manager, offered, ended } = await boundGroup((request, tools) =>
-    request === 1
-      ? call("group_history", {}, 100_000)
-      : tools.length === 1
-        ? call("task_checkpoint", { progress: "看过磁盘" })
-        : call("task_report", { status: "succeeded", result: "磁盘够用", notify: true }),
+it("keeps a member's own tools behind the host's boundary", async () => {
+  const { manager, offered, ended } = await boundGroup((request) =>
+    request === 1 ? call("group_history", {}) : call("task_report", { status: "succeeded", result: "磁盘够用", notify: true }),
   );
   try {
     await manager.say("g1", "@运维 看下磁盘", "group:1");
     await ended();
-    expect(offered[0]).toEqual(expect.arrayContaining(["task_report", "task_checkpoint", "task_history", "group_say", "group_history"]));
-    expect(offered[1]).toEqual(["task_checkpoint"]);
+    expect(offered[0]).toEqual(expect.arrayContaining(["task_report", "task_lessons", "task_history", "group_say", "group_history"]));
+    expect(offered[0]).not.toContain("task_checkpoint");
     expect((await manager.store.list())[0]).toMatchObject({ status: "succeeded", result: "磁盘够用" });
   } finally {
     await manager.stop();
@@ -950,7 +952,8 @@ it("sets a bot's avatar from a picture of the conversation, and saves nothing wh
 // User, 2026-12-02: a 普通 bot has the main bot's files and can become it; the main bot makes them and hands them work too.
 it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGENTS, lessons there, and every tool of the task", async () => {
   const { path, manager, requests, instructions, create, configure, status, settled } = await harness([
-    { status: "succeeded", result: "写好了", memory: "周报模板在共享盘。" },
+    { call: { name: "task_lessons", input: { text: "周报模板在共享盘。" } } },
+    { status: "succeeded", result: "写好了" },
     { status: "succeeded", result: "又写好了" },
   ]);
   try {
@@ -983,9 +986,8 @@ it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGEN
     const again = (await create.execute({ agent: "小编", kind: "computer", instruction: "再写一份", timeLimitMinutes: 10 }, execution("g"))) as { id: string };
     expect(again.id).toBe(task.id);
     await settled(task.id);
-    expect(requests[1]!.system).toContain(
-      "你做事的约定（AGENTS.md）：\n先列提纲\n你之前的任务记下的经验（照着用，和实际不符时以实际为准）：\n周报模板在共享盘。",
-    );
+    // Its session keeps the prompt it started with; the lessons are there from its next session or compaction on.
+    expect(requests[2]!.system).toBe(requests[0]!.system);
     expect(await configure.execute({ name: "小编", persona: "# 身份\n主编" }, execution("h"))).toEqual({ name: "小编", type: "bot" });
     expect(bots.find((bot) => bot.name === "小编")!.soul).toBe("# 身份\n主编");
     // It can be removed too, which takes it out of its groups; the main bot cannot.

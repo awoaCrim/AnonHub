@@ -213,7 +213,7 @@ it("sets how often bots wake each other in a group, or no limit, and back to the
 
 it("saves the owner's long-conversation settings to the shared policy, never to the bot", async () => {
   const h = await harness("owner", "memory");
-  expect(h.state.visibleSections.value.filter((s) => s.requires === "session")).toHaveLength(1);
+  expect(h.state.visibleSections.value.filter((s) => s.requires === "session")).toHaveLength(2);
   h.state.setNumber(h.row("session.magicContext.triggerTokens"), { target: { value: "50000", checkValidity: () => true } } as never);
   await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
   expect(h.writes()[0][0]).toBe("/yesimbot/admin/context-policy");
@@ -235,7 +235,16 @@ it("shows each part where it belongs: 对话 says and remembers, 模型 takes in
   expect(speaking.request.mock.calls.some(([path]) => path === "/yesimbot/admin/context-policy")).toBe(false);
   speaking.dispose();
   const memory = await harness("owner", "memory");
-  expect(titles(memory)).toEqual(["长对话"]);
+  expect(titles(memory)).toEqual(["长对话", "后台 bot 压缩"]);
+  // Background bots compact by settings of their own, a card of their own saved by the same editor.
+  expect(memory.state.blocks.value.map((block) => block.title)).toEqual(["上下文管理", "后台 bot 上下文"]);
+  expect(memory.state.blocks.value[1].sections[0].rows.map((row) => row.path.at(-1))).toEqual([
+    "reserveTokens",
+    "recentPercent",
+    "idleMinutes",
+    "idlePercent",
+    "lessonsMergeChars",
+  ]);
   // Session files still split in the background, but the size is no longer a setting on the page; the stored value is kept.
   const rows = memory.state.visibleSections.value[0].rows.map((row) => row.path.join("."));
   expect(rows).not.toContain("session.archive.maxKB");
