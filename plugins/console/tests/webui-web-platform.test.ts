@@ -4,6 +4,7 @@ import type { PanelPayload } from "../src/shared/panel";
 import { isCapability } from "../web/src/lib/capabilities";
 import { conversationName } from "../web/src/lib/conversation-names";
 import { isPlatformPackage } from "../web/src/lib/plugin-actions";
+import { platformName, useLocalTerms } from "../web/src/lib/terms";
 import { connectablePlatforms, platformOfPackage, replyPlatforms } from "../web/src/lib/web-platform";
 import { platformSummary, presentPlatforms } from "../web/src/pages/platforms-model";
 import type { ConversationChannelSummary } from "../web/src/state/history-types";
@@ -31,4 +32,13 @@ it("keeps the built-in web chat out of connectable platforms, reply rules and pl
 it("names the web conversation for people", () => {
   const channel = { key: "web:bot:owner", platform: "web", channelId: "owner", userId: "owner", type: "direct" } as unknown as ConversationChannelSummary;
   expect(conversationName(channel)).toBe("网页对话");
+  // User, 2026-12-08: the desktop app's own console says nothing of a website.
+  useLocalTerms(true);
+  try {
+    expect(conversationName(channel)).toBe("对话");
+    expect(platformName("web")).toBe("对话");
+    expect(platformName("onebot")).toBe("QQ");
+  } finally {
+    useLocalTerms(false);
+  }
 });

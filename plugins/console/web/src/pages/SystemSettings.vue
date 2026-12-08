@@ -47,7 +47,9 @@ const tabs = computed(
   () =>
     [
       { id: "status", label: "运行状态" },
-      ...(session.state.features.usage || (session.state.role === "owner" && session.state.features.accounts) ? [{ id: "usage", label: "用量" }] : []),
+      ...(!session.state.features.local && (session.state.features.usage || (session.state.role === "owner" && session.state.features.accounts))
+        ? [{ id: "usage", label: "用量" }]
+        : []),
       ...(session.state.role === "owner" ? [{ id: "server", label: "诊断" }] : [{ id: "advanced", label: "提示词" }]),
     ] as { id: Tab; label: string }[],
 );

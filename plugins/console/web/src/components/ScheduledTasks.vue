@@ -100,7 +100,7 @@
                 <dt>所属会话</dt>
                 <dd v-if="groupTitle(selected)"># {{ groupTitle(selected) }}</dd>
                 <dd v-else>
-                  {{ platformLabel(selected.platform) }} · {{ selected.type === "direct" ? "私聊" : selected.type === "shared" ? "共享会话" : "群聊" }}
+                  {{ platformName(selected.platform) }} · {{ selected.type === "direct" ? "私聊" : selected.type === "shared" ? "共享会话" : "群聊" }}
                   {{ displayChannelId(selected.platform, selected.channelId) }}
                 </dd>
               </div>
@@ -149,7 +149,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { displayChannelId, platformLabel } from "@yesimbot/contracts/platforms";
+import { displayChannelId } from "@yesimbot/contracts/platforms";
 import { History, Pen as Pencil, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
@@ -158,6 +158,7 @@ import type { ScheduledTask, SchedulesSnapshot } from "../../../src/shared/sched
 import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
+import { platformName, terms } from "../lib/terms";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import LimitedList from "./LimitedList.vue";
@@ -294,9 +295,9 @@ function rule(task: ScheduledTask): string {
 const agents = useTopic<BotsSnapshot>("agents");
 const groupTitle = (task: ScheduledTask) => groupOf(task)?.title;
 function destination(task: ScheduledTask): string {
-  if (task.platform === "web") return "网页对话";
+  if (task.platform === "web") return terms.chat;
   const kind = task.type === "direct" ? "私聊" : task.type === "shared" ? "共享会话" : "群聊";
-  return `${platformLabel(task.platform)} · ${kind} ${displayChannelId(task.platform, task.channelId)}`;
+  return `${platformName(task.platform)} · ${kind} ${displayChannelId(task.platform, task.channelId)}`;
 }
 
 async function load() {

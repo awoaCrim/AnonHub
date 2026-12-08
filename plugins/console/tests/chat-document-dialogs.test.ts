@@ -66,6 +66,7 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         vue: { ...vue, onBeforeUnmount: (fn: () => void) => unmount.push(fn) },
         "reicon-vue": icons,
         "@yesimbot/contracts/platforms": { platformLabel: (platform: string) => platform, displayChannelId: (_platform: string, channel: string) => channel },
+        "../lib/terms": { terms: { chat: "网页对话" }, platformName: (platform: string) => platform },
         "../lib/document-summary": summaries,
         "../lib/editor-guard": { trackEditor() {} },
         "../lib/format": { formatTime: () => "刚刚" },

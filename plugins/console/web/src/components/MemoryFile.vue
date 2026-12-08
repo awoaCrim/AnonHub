@@ -26,7 +26,6 @@
   </div>
 </template>
 <script setup lang="ts">
-import { platformLabel } from "@yesimbot/contracts/platforms";
 import { Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
@@ -35,6 +34,7 @@ import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { documentTitle } from "../lib/document-summary";
 import { formatTime } from "../lib/format";
+import { platformName } from "../lib/terms";
 import { toast } from "../lib/toast";
 import AttachmentViewer from "./AttachmentViewer.vue";
 import ChatAttachments from "./ChatAttachments.vue";
@@ -195,7 +195,7 @@ function attachmentsOf(item: Memory): ChatAttachment[] {
 }
 
 function sourceOf(item: Memory) {
-  return item.source?.platform ? `${platformLabel(item.source.platform)}${item.source.channelId ? ` ${item.source.channelId}` : ""}` : "原有记忆";
+  return item.source?.platform ? `${platformName(item.source.platform)}${item.source.channelId ? ` ${item.source.channelId}` : ""}` : "原有记忆";
 }
 void load();
 defineExpose({ save, reset });

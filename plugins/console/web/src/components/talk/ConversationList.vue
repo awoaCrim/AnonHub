@@ -15,8 +15,8 @@
         variant="ghost"
         size="icon-sm"
         type="button"
-        title="新的网页对话"
-        aria-label="新的网页对话"
+        :title="`新的${terms.chat}`"
+        :aria-label="`新的${terms.chat}`"
         :disabled="creating"
         @click="emit('create')"
         >＋</Button
@@ -83,6 +83,7 @@ import { computed, ref, watch } from "vue";
 import type { ChatConversation } from "../../../../src/shared/chat";
 import { formatTime } from "../../lib/format";
 import { readSeen, talkGroups, WEB_PREFIX, writeSeen, type TalkItem, webHistoryGroups } from "../../lib/talk";
+import { terms } from "../../lib/terms";
 import Icon from "../../shell/Icon.vue";
 import type { ConversationChannelSummary } from "../../state/history-types";
 import GroupRow from "../group/GroupRow.vue";

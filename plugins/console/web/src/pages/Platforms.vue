@@ -5,7 +5,7 @@
 
     <template v-if="current">
       <template v-if="known">
-        <template v-if="known.login === 'napcat' && session.state.features.napcat">
+        <template v-if="known.login === 'napcat' && (session.state.features.napcat || session.state.features.local)">
           <!-- A member's QQ stays built in: an external client could not reach it through this site. -->
           <QQAccount v-if="session.state.features.tenant" />
           <QQConnection v-else :adapters="adapters" />
@@ -38,7 +38,7 @@
       <PlatformAdmins v-if="adminPlatform" :key="adminPlatform" :platform="adminPlatform" />
 
       <!-- What the bot said here is read on the 对话 page, which lists every conversation. -->
-      <SettingsGroup title="外部通知">
+      <SettingsGroup v-if="!session.state.features.local" title="外部通知">
         <GroupRow title="通知链接" :icon="Webhook" clickable @open="setNotificationsOpen(true)" />
       </SettingsGroup>
       <SettingsSubpage :open="section === 'notifications'" title="通知" dialog-class="sm:max-w-2xl" @update:open="setNotificationsOpen">

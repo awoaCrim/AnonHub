@@ -47,7 +47,7 @@
                 我的电脑 <span v-if="computers.length > 1" class="muted count">{{ computers.length }}</span>
               </h2>
             </div>
-            <Button variant="default" size="sm" :disabled="available !== true" @click="openBinding">接入新电脑</Button>
+            <Button v-if="!session.state.features.local" variant="default" size="sm" :disabled="available !== true" @click="openBinding">接入新电脑</Button>
           </CardHeader>
           <div v-if="available === undefined && !error" class="loading">
             <Skeleton v-for="n in 2" :key="n" class="skeleton" style="height: 44px"></Skeleton>
@@ -78,7 +78,7 @@
                     >{{ CAPABILITY_NAMES[capability] }}{{ device.online && device.health?.[capability] === false ? " · 未就绪" : "" }}</span
                   >
                 </div>
-                <Alert v-if="updateNeeded(device)" variant="warn" class="update">
+                <Alert v-if="!session.state.features.local && updateNeeded(device)" variant="warn" class="update">
                   <p v-if="updateNeeded(device) === 'screen'">
                     <strong>客户端需要更新</strong>，更新后可在「<RouterLink :to="{ path: pages.home.path, query: { panel: 'computer' } }">对话</RouterLink
                     >」旁查看屏幕，之后将自动更新。{{ installHint(device) }}
@@ -150,6 +150,7 @@ import { Button, buttonVariants } from "../components/ui/button";
 import { CardHeader } from "../components/ui/card";
 import { Card } from "../components/ui/card";
 import { Skeleton } from "../components/ui/skeleton";
+import { useSession } from "../context";
 import { api } from "../lib/api";
 import { loadClientDownloads, releaseLabel, type ClientDownloads } from "../lib/client-downloads";
 import { hasDesktop } from "../lib/computer-screen";
@@ -164,6 +165,8 @@ import { useTopic } from "../lib/use-topic";
 import { pages } from "../nav";
 import Icon from "../shell/Icon.vue";
 import { createConfigFieldsEditor } from "../state/config-fields";
+
+const session = useSession();
 
 /**
  * 设置 → 电脑: one list of the bound computers (the default one marked and chosen right there), how to bind

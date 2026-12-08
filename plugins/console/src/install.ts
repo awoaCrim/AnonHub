@@ -101,6 +101,7 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
         wechat: wechat.enabled,
         accounts: !!config.accounts?.enabled,
         tenant: memberId.test(process.env.YESIMBOT_TENANT_ID ?? ""),
+        local: !!config.webui.local,
       },
       excludedPrefixes: [config.webui.koishiPath ?? "/koishi", ...(process.env.YESIMBOT_LOCAL_INSTANCE_ID ? ["/yesimbot/local/"] : [])],
     });
@@ -110,10 +111,11 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
   installNapCatGateway(host, napcat, auth, qqPresence, () => !qqExternal(host));
   // A member's QQ stays built in: an external client could not reach it through the parent's site (the page offers the
   // switch on the same terms: \`napcat && !tenant\`).
-  if (napcat.enabled && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installQQConnection(host, auth, qqPresence);
+  const local = !!config.webui?.local;
+  if ((napcat.enabled || local) && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installQQConnection(host, auth, qqPresence, local);
   installWechatLogin(host, wechat, auth);
   // Like QQ, a member's WeChat stays built in: its runtime should not reach out to an address its owner gave.
-  if (wechat.enabled && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installWechatConnection(host, auth);
+  if (wechat.enabled && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installWechatConnection(host, auth, local);
   installModelSettings(host, auth);
   host.inject(["yesimbot"], (scope) => {
     if (process.env.YESIMBOT_LOCAL_INSTANCE_ID)

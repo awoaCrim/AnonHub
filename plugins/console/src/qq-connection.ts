@@ -19,8 +19,9 @@ export function qqExternal(ctx: Host): boolean {
  * Switches QQ between the built-in NapCat and an external OneBot implementation, which dials this site's reverse
  * WebSocket. Left running, the built-in NapCat would sign the same QQ in and the two would push each other out. The
  * token is made the first time and kept, so switching back and forth leaves the external client's settings working.
+ * `externalOnly`: the desktop app, which has no NapCat of its own.
  */
-export function installQQConnection(ctx: Host, auth: AdminAuth, presence: QQPresence): void {
+export function installQQConnection(ctx: Host, auth: AdminAuth, presence: QQPresence, externalOnly = false): void {
   const store = new ConfigStore(ctx);
   const view = (): QQConnection => {
     const config = connectorEntry(ctx, MODULE)?.config;
@@ -37,7 +38,8 @@ export function installQQConnection(ctx: Host, auth: AdminAuth, presence: QQPres
       return;
     }
     const { mode } = (await readAdminLoginBody(http, 1024).catch(() => ({}))) as { mode?: unknown };
-    if (mode !== "builtin" && mode !== "external") {
+    // The desktop app has no NapCat of its own.
+    if (mode !== "external" && (mode !== "builtin" || externalOnly)) {
       http.status = 400;
       return;
     }

@@ -1,8 +1,9 @@
-import { PLATFORMS, platformLabel } from "@yesimbot/contracts/platforms";
+import { PLATFORMS } from "@yesimbot/contracts/platforms";
 
 import type { ChatConversation } from "../../../src/shared/chat";
 import type { ConversationChannelSummary } from "../state/history-types";
 import { formatSessionName } from "./format";
+import { platformName, terms } from "./terms";
 import { isWebPlatform } from "./web-platform";
 
 /**
@@ -70,12 +71,12 @@ export function talkGroups(options: {
     .map<TalkItem>((item) => ({
       value: `${WEB_PREFIX}${item.id}`,
       label: webTitle(item),
-      note: item.typing ? "正在回复…" : item.id ? "网页对话" : "能看所有会话，能找任意会话的 bot",
+      note: item.typing ? "正在回复…" : item.id ? terms.chat : "能看所有会话，能找任意会话的 bot",
       lastActivityAt: item.updatedAt,
       typing: item.typing,
     }))
     .filter(matches);
-  if (web.length || !keyword) groups.push({ id: "web", label: "网页", items: web });
+  if (web.length || !keyword) groups.push({ id: "web", label: terms.group, items: web });
 
   const chats = options.channels.filter((channel) => !isWebPlatform(channel.platform));
   const known = PLATFORMS.map((platform) => platform.id);
@@ -94,7 +95,7 @@ export function talkGroups(options: {
         channel,
       }))
       .filter(matches);
-    if (items.length) groups.push({ id: platform, label: platformLabel(platform), items });
+    if (items.length) groups.push({ id: platform, label: platformName(platform), items });
   }
   return groups;
 }
@@ -143,12 +144,12 @@ export function webHistoryGroups(
   name: (channel: ConversationChannelSummary) => string,
   query = "",
 ): TalkGroup[] {
-  const current: TalkGroup = { id: "web", label: "网页会话", items: [] };
-  const archived: TalkGroup = { id: "web-archive", label: "已归档网页会话", items: [] };
+  const current: TalkGroup = { id: "web", label: terms.sessions, items: [] };
+  const archived: TalkGroup = { id: "web-archive", label: `已归档${terms.sessions}`, items: [] };
   const keyword = query.trim().toLowerCase();
   for (const channel of channels.filter((channel) => channel.platform === "web")) {
     const conversation = name(channel);
-    const fallback = conversation.replace(/^网页对话 · /, "");
+    const fallback = conversation.replace(`${terms.chat} · `, "");
     for (const session of channel.sessions) {
       const label = session.preview?.text || fallback;
       if (!session.size || (keyword && !`${label} ${conversation}`.toLowerCase().includes(keyword))) continue;

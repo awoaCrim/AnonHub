@@ -1,8 +1,9 @@
-import { reactive } from "vue";
+import { reactive, watch } from "vue";
 
 import type { BootstrapResponse, WebUIFeatures } from "../../../src/shared/webui";
 import { api, ApiError } from "./api";
 import { clearCaches, setCacheOwner } from "./cache";
+import { useLocalTerms } from "./terms";
 
 const BOOT_KEY = "yesimbot:boot:v1";
 
@@ -50,9 +51,14 @@ export function createSession(fetcher: Fetcher = (...args) => fetch(...args), no
     username: "",
     role: "owner",
     expiresAt: 0,
-    features: { napcat: false, wechat: false, accounts: false, tenant: false, usage: false },
+    features: { napcat: false, wechat: false, accounts: false, tenant: false, usage: false, local: false },
     memberRuntime: "",
   });
+  watch(
+    () => state.features.local,
+    (local) => useLocalTerms(local === true),
+    { immediate: true },
+  );
   let pending: Promise<boolean> | undefined;
   let generation = 0;
   /** Shown from the last verified bootstrap; `verify()` confirms it in the background. */
@@ -142,7 +148,7 @@ export function createSession(fetcher: Fetcher = (...args) => fetch(...args), no
     state.username = "";
     state.expiresAt = 0;
     state.role = "owner";
-    state.features = { napcat: false, wechat: false, accounts: false, tenant: false, usage: false };
+    state.features = { napcat: false, wechat: false, accounts: false, tenant: false, usage: false, local: false };
     state.memberRuntime = "";
   }
 

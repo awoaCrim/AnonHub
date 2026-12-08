@@ -14,7 +14,7 @@ const record = Symbol.for("koishi.loader.record");
 type Route = (http: Record<string, unknown>) => Promise<void> | void;
 
 // User, 2026-12-01: QQ and WeChat each take a built-in or an external backend.
-function fixture() {
+function fixture(externalOnly = false) {
   const config = { plugins: { "adapter-onebot": { selfId: "10001", protocol: "ws-reverse", path: "/onebot/secret-path" } as Record<string, unknown> } };
   const routes = new Map<string, Route>();
   const reload = vi.fn(async () => ({ isActive: true }));
@@ -39,7 +39,7 @@ function fixture() {
     },
   };
   const presence = new QQPresence();
-  installQQConnection(ctx as never, { requireOwner: () => true, sameOrigin: () => true } as never, presence);
+  installQQConnection(ctx as never, { requireOwner: () => true, sameOrigin: () => true } as never, presence, externalOnly);
   const call = async (method: "GET" | "POST", body?: unknown) => {
     const http: Record<string, unknown> = { status: 200, request: { body }, get: (name: string) => (name === "content-type" ? "application/json" : "") };
     await routes.get(`${method} /yesimbot/qq/connection`)!(http);
@@ -80,4 +80,12 @@ it("keeps QQ on the built-in NapCat when the switch cannot be saved, and refuses
   ]);
   expect(config.plugins["adapter-onebot"].mode).not.toBe("external");
   expect((await call("POST", { mode: "napcat" })).status).toBe(400);
+});
+
+// User, 2026-12-08: the desktop app has no NapCat of its own, so its QQ is only ever external.
+it("keeps the desktop app's QQ external", async () => {
+  const { config, call } = fixture(true);
+  expect((await call("POST", { mode: "external" })).status).toBe(200);
+  expect((await call("POST", { mode: "builtin" })).status).toBe(400);
+  expect(config.plugins["adapter-onebot"].mode).toBe("external");
 });

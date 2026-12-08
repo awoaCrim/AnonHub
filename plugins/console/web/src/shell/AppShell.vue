@@ -52,7 +52,15 @@
             <strong class="truncate">{{ session.state.username || "管理员" }}</strong>
             <span>{{ session.state.role === "member" ? "成员" : "所有者" }}</span>
           </div>
-          <Button v-if="installPlace" variant="ghost" size="icon-sm" aria-label="安装 App" title="安装 App" @click="openInstall"><Icon name="app" /></Button>
+          <Button
+            v-if="installPlace && !session.state.features.local"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="安装 App"
+            title="安装 App"
+            @click="openInstall"
+            ><Icon name="app"
+          /></Button>
           <Button variant="ghost" size="icon-sm" :aria-label="themeLabel" :title="themeLabel" @click="cycleTheme">
             <Icon :name="theme === 'dark' ? 'moon' : 'sun'" />
           </Button>
@@ -110,7 +118,7 @@
     </div>
     <Toasts />
     <ConfirmDialog />
-    <InstallApp v-if="installPlace" v-model:open="installOpen" :place="installPlace" />
+    <InstallApp v-if="installPlace && !session.state.features.local" v-model:open="installOpen" :place="installPlace" />
     <ReconnectOverlay :reconnecting="reconnecting" />
   </div>
 </template>

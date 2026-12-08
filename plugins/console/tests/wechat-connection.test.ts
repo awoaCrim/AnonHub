@@ -22,7 +22,7 @@ const schema = z.looseObject({
 });
 
 // User, 2026-12-01: QQ and WeChat each take a built-in or an external backend.
-function fixture() {
+function fixture(externalOnly = false) {
   const config = { plugins: { "adapter-wechat-bridge": { allowedRooms: ["1@chatroom"] } as Record<string, unknown> } };
   const routes = new Map<string, Route>();
   const reload = vi.fn(async () => ({ isActive: true }));
@@ -44,7 +44,7 @@ function fixture() {
       writeConfig: vi.fn(async () => {}),
     },
   };
-  installWechatConnection(ctx as never, { requireOwner: () => true, sameOrigin: () => true } as never);
+  installWechatConnection(ctx as never, { requireOwner: () => true, sameOrigin: () => true } as never, externalOnly);
   const call = async (method: "GET" | "POST", body?: unknown) => {
     const http: Record<string, unknown> = { status: 200, request: { body }, get: (name: string) => (name === "content-type" ? "application/json" : "") };
     await routes.get(`${method} /yesimbot/wechat/connection`)!(http);
@@ -87,4 +87,12 @@ it("refuses an address that would send the token in the clear, and a short or mi
   expect(program).not.toHaveBeenCalled();
   // Through a tunnel on this machine, plain http is fine.
   expect((await call("POST", { mode: "external", endpoint: "http://127.0.0.1:16174", token: TOKEN })).body).toMatchObject({ mode: "external" });
+});
+
+// User, 2026-12-08: the desktop app has no agent-wechat of its own, so its WeChat is only ever external.
+it("keeps the desktop app's WeChat external", async () => {
+  const { config, call } = fixture(true);
+  expect((await call("POST", { mode: "external", endpoint: "https://wx.example.test", token: TOKEN })).status).toBe(200);
+  expect((await call("POST", { mode: "builtin" })).body).toEqual({ message: "wechat_connection_invalid" });
+  expect(config.plugins["adapter-wechat-bridge"].mode).toBe("external");
 });

@@ -1,7 +1,7 @@
 <template>
   <div class="grid min-w-0 gap-7">
     <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
-    <SettingsGroup v-if="connection" label="接入方式">
+    <SettingsGroup v-if="connection && !session.state.features.local" label="接入方式">
       <GroupRow title="接入方式" :icon="Plug">
         <Segmented :model-value="connection.mode" :options="MODES" label="接入方式" :disabled="busy" @update:model-value="change" />
       </GroupRow>
@@ -29,6 +29,7 @@ import { computed, onMounted, ref } from "vue";
 
 import type { PanelAdapter } from "../../../src/shared/panel";
 import type { QQConnection } from "../../../src/shared/qq";
+import { useSession } from "../context";
 import { api } from "../lib/api";
 import { toast } from "../lib/toast";
 import { ADAPTER_STATE, platformTone } from "../pages/platforms-model";
@@ -40,9 +41,11 @@ import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
+const session = useSession();
+
 /**
  * QQ through the built-in NapCat (its login page) or an external OneBot 11 implementation, which dials this site's
- * reverse WebSocket with the token (user, 2026-12-01).
+ * reverse WebSocket with the token (user, 2026-12-01). The desktop app has only the external one (user, 2026-12-08).
  */
 const props = defineProps<{ adapters: PanelAdapter[] }>();
 const MODES = [
@@ -70,6 +73,8 @@ const fields = computed((): { title: string; icon: IconComponent; value: string 
 onMounted(async () => {
   try {
     connection.value = await api<QQConnection>(PATH, undefined, { fresh: true });
+    // The desktop app has no NapCat of its own: its QQ is always an external client.
+    if (session.state.features.local && connection.value.mode !== "external") await change("external");
   } catch {
     error.value = "无法读取 QQ 的接入方式，请刷新页面。";
   }

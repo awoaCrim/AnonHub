@@ -16,9 +16,10 @@ const TOKEN = /^[\x21-\x7e]{32,1024}$/;
 /**
  * Switches WeChat between the built-in agent-wechat and one the owner runs elsewhere. External stops the built-in
  * daemon first, so the connector and the console's login both reach only the external one. Its address and token stay
- * in the connector's settings when switching back, ready for the next switch.
+ * in the connector's settings when switching back, ready for the next switch. `externalOnly`: the desktop app, which
+ * has no agent-wechat of its own.
  */
-export function installWechatConnection(ctx: Host, auth: AdminAuth): void {
+export function installWechatConnection(ctx: Host, auth: AdminAuth, externalOnly = false): void {
   const store = new ConfigStore(ctx);
   const view = (): WechatConnection => {
     const config = connectorEntry(ctx, MODULE)?.config;
@@ -45,7 +46,7 @@ export function installWechatConnection(ctx: Host, auth: AdminAuth): void {
     const stored = view();
     const address = endpoint || stored.endpoint;
     const refused =
-      body.mode !== "builtin" && !external
+      (body.mode !== "builtin" || externalOnly) && !external
         ? "wechat_connection_invalid"
         : !external
           ? undefined

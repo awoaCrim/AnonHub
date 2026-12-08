@@ -45,7 +45,7 @@ export interface WebUIOptions {
   assetsDir: string;
   /** Named on the public pages; empty says 本实例管理员. */
   contactEmail?: string;
-  features: Pick<WebUIFeatures, "napcat" | "wechat" | "accounts" | "tenant">;
+  features: Omit<WebUIFeatures, "usage">;
   /** Extra path prefixes still owned by another UI, e.g. the Koishi console while both coexist. */
   excludedPrefixes?: readonly string[];
   events?: EventsOptions;

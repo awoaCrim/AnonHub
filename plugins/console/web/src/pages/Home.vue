@@ -103,6 +103,7 @@ import { api } from "../lib/api";
 import { isWorkspaceDevice, loadDevices } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
 import { editorRegistry } from "../lib/editor-guard";
+import { terms } from "../lib/terms";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { injectBotIdentity } from "../shell/bot-identity";
@@ -244,7 +245,7 @@ async function newSession() {
     if (!(await editorRegistry.leave())) return;
     if (
       !(await confirmDialog({
-        title: "开始新的网页对话？",
+        title: `开始新的${terms.chat}？`,
         message: "聊天记录会保留。新对话不带入旧聊天和摘要，未完成任务会取消。",
         confirmLabel: "开始新对话",
       }))

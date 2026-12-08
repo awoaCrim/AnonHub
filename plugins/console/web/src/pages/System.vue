@@ -5,6 +5,7 @@
       <!-- The owner's own runtime (the one friends' bots run beside). -->
       <RuntimeStatus v-if="session.state.features.accounts" />
       <GroupRow
+        v-if="!session.state.features.local"
         title="运行环境"
         :detail="system ? `Node.js ${system.nodeVersion} · 已运行 ${formatUptime(system.uptime)}` : '正在读取环境信息…'"
         :icon="Server"

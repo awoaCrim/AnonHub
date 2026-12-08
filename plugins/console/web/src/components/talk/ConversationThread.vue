@@ -178,7 +178,6 @@
   </section>
 </template>
 <script setup lang="ts">
-import { platformLabel } from "@yesimbot/contracts/platforms";
 import { More as Ellipsis } from "reicon-vue";
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType } from "vue";
 
@@ -190,6 +189,7 @@ import { conversationRecord, type ConversationRecordDetail } from "../../lib/con
 import { readableReplies, readableTimeline, withoutDeliveredSends } from "../../lib/conversation-replies";
 import { formatSessionName, formatTime } from "../../lib/format";
 import { senderName } from "../../lib/talk";
+import { platformName } from "../../lib/terms";
 import { isWebPlatform } from "../../lib/web-platform";
 import { buildTurnGroups, decisionLabel, eventTitle, foldToolResults, mergeEntries, visibleNodes, type MainNode } from "../../pages/conversation-detail-model";
 import BotAvatar from "../../shell/BotAvatar.vue";
@@ -267,7 +267,7 @@ const traces = ref(false);
 const avatar = computed(() => channelAvatar(props.channel));
 const avatarFailed = ref(false);
 watch(avatar, () => (avatarFailed.value = false));
-const subtitle = computed(() => `${platformLabel(props.channel.platform)} · ${props.channel.type === "direct" ? "私聊" : "群聊"}`);
+const subtitle = computed(() => `${platformName(props.channel.platform)} · ${props.channel.type === "direct" ? "私聊" : "群聊"}`);
 
 // ---------- Records: newest file first, then back through older files ----------
 const entries = ref<ConversationEntryView[]>([]);

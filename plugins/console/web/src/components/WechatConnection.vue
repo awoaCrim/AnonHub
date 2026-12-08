@@ -1,6 +1,6 @@
 <template>
-  <SettingsGroup v-if="stored" label="接入方式">
-    <GroupRow title="接入方式" :icon="Plug">
+  <SettingsGroup v-if="stored" :title="session.state.features.local ? '外部服务' : undefined" label="接入方式">
+    <GroupRow v-if="!session.state.features.local" title="接入方式" :icon="Plug">
       <Segmented :model-value="mode" :options="MODES" label="接入方式" :disabled="busy || !writable" @update:model-value="choose" />
     </GroupRow>
     <template v-if="mode === 'external'">
@@ -45,6 +45,7 @@ import { Key, Link, Plug } from "reicon-vue";
 import { computed, onMounted, ref, watch } from "vue";
 
 import type { WechatConnection } from "../../../src/shared/wechat";
+import { useSession } from "../context";
 import { api, ApiError } from "../lib/api";
 import { toast } from "../lib/toast";
 import GroupRow from "./group/GroupRow.vue";
@@ -53,9 +54,12 @@ import SettingsGroup from "./group/SettingsGroup.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
+const session = useSession();
+
 /**
  * WeChat through the agent-wechat built into this instance, or one the owner runs elsewhere at an https address with
- * its token (user, 2026-12-01). The login below works on whichever is in use.
+ * its token (user, 2026-12-01). The login below works on whichever is in use. The desktop app has only the external one
+ * (user, 2026-12-08).
  */
 defineProps<{ writable: boolean }>();
 const emit = defineEmits<{ mode: [WechatConnection["mode"]] }>();
@@ -94,7 +98,8 @@ onMounted(async () => {
 
 function show(connection: WechatConnection) {
   stored.value = connection;
-  mode.value = connection.mode;
+  // The desktop app has no agent-wechat of its own: only the external one is offered.
+  mode.value = session.state.features.local ? "external" : connection.mode;
   endpoint.value = connection.endpoint ?? "";
   token.value = "";
 }
