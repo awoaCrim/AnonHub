@@ -1578,23 +1578,19 @@ export class Tasks {
             ...tool,
             async execute(input, context) {
               const observation = computerObservationAllowed(tool.name, input);
-              const kind = executionKind(tool);
               const danger = tool.name === "computer_exec" ? dangerousCommand((input as { command?: unknown } | undefined)?.command) : undefined;
               if (danger)
                 return {
                   error: "dangerous_command",
                   message: `这条命令${danger}，后台任务不直接执行。确实需要就调用 task_report（status 用 waiting），在 result 里写清要执行的命令和理由，由主对话决定。`,
                 };
-              if (unknownEffect && tool.name !== "task_report" && kind !== "read" && !observation)
-                return {
-                  error: "execution_unknown",
-                  message:
-                    "此前操作结果未知，只能核实已有状态并报告；不能继续写入或重做。可以用观察工具和只读命令（ls、cat、stat、ps、systemctl status 这类，不带写文件的重定向）核实。",
-                };
               await work(tool.name, input);
               const output = await tool.execute(input, context);
-              if (!observation && computerOperationUnknown(tool.name, output)) unknownEffect = true;
-              return output;
+              if (observation || !computerOperationUnknown(tool.name, output)) return output;
+              // Only a run that ends without its report is left unknown.
+              unknownEffect = true;
+              // Nothing is locked after it: the worker verifies, then redoes or goes on.
+              return { ...(output as object), message: "这次操作有没有执行不确定。先核实实际状态，再决定重做还是继续；不要直接原样重复。" };
             },
           })),
       };
@@ -1723,7 +1719,7 @@ export class Tasks {
           if (event.type === "turn.failed") {
             // A request that does not fit the window even after compaction ends the run. A passing outage of the model
             // service with nothing of unknown effect carries on once, after a wait.
-            if (!requestBudgetFailure && !unknownEffect && !outageResumed && PASSING_MODEL_FAILURES.has(event.error.modelFailure ?? "")) outage = true;
+            if (!requestBudgetFailure && !outageResumed && PASSING_MODEL_FAILURES.has(event.error.modelFailure ?? "")) outage = true;
             else throw requestBudgetFailure ?? workerTurnFailed(event.error, event.id);
           }
         }
@@ -1758,11 +1754,7 @@ export class Tasks {
           delete row.followUp;
           row.result = `${report.result}${activity.changes()}`;
           row.pauseReason = undefined;
-          if (unknownEffect) {
-            row.status = "unknown";
-            row.result = `存在结果未确认的工具操作，未自动重做。\n${row.result}`;
-          }
-          if (handoff && result.status === "waiting" && !unknownEffect)
+          if (handoff && result.status === "waiting")
             row.handoff = {
               id: newId(),
               state: "pending",

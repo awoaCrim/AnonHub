@@ -14,7 +14,7 @@ afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
-it("blocks new write call IDs after a device unknown result while permitting strictly read-only computer observation", async () => {
+it("asks the worker to check after a device unknown result without blocking what it does next", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-recovery-"));
   directories.push(path);
   const calls = [
@@ -31,7 +31,7 @@ it("blocks new write call IDs after a device unknown result while permitting str
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       const step = calls[requests++]!;
-      if (requests === 3) expect(JSON.stringify(options.prompt)).toContain("execution_unknown");
+      if (requests === 2) expect(JSON.stringify(options.prompt)).toContain("先核实实际状态");
       return {
         stream: convertArrayToReadableStream([
           { type: "stream-start", warnings: [] },
@@ -64,11 +64,9 @@ it("blocks new write call IDs after a device unknown result while permitting str
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "submit once, then verify", "unknown-result");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"), { timeout: 30000 });
-    expect((await manager.store.get(task.id))?.status).toBe("unknown");
-    expect((await manager.store.get(task.id))?.result).toContain("结果未确认");
-    expect((await manager.store.get(task.id))?.handoff).toBeUndefined();
-    expect(write).toHaveBeenCalledTimes(1);
-    expect(observe).toHaveBeenCalledTimes(1);
+    expect((await manager.store.get(task.id))?.status).toBe("succeeded");
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(observe).toHaveBeenCalledTimes(3);
     expect(observe.mock.calls[0]?.[0]).toEqual({ tool: "screenshot", args: {} });
     expect(requests).toBe(calls.length);
     expect(diagnostic).not.toHaveBeenCalled();

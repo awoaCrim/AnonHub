@@ -168,29 +168,19 @@ async function run(steps: { tool: string; input: unknown }[], options: { outcome
 
 const report = { tool: "task_report", input: { status: "succeeded", result: "已核实" } };
 
-it("does not lock a task whose read-only look came back unknown", async () => {
-  const { record, executed } = await run([
-    { tool: "computer_exec", input: { command: "ls -la /opt/komari" } },
-    { tool: "computer_exec", input: { command: "systemctl restart komari-agent" } },
-    report,
-  ]);
-  expect(executed).toEqual(["ls -la /opt/komari", "systemctl restart komari-agent"]);
-  // The restart itself came back unknown, so the result still is.
-  expect(record.status).toBe("unknown");
-});
-
-it("lets a task check with read-only commands after a write of unknown outcome, but not write again", async () => {
+it("does not lock a task after a write of unknown outcome: it checks, then goes on, and its report stands", async () => {
   const { record, executed, prompts } = await run([
     { tool: "computer_exec", input: { command: "touch /tmp/marker" } },
-    { tool: "computer_exec", input: { command: "rm -f /tmp/marker" } },
     { tool: "computer_exec", input: { command: "stat /tmp/marker 2>/dev/null || echo missing" } },
+    { tool: "computer_exec", input: { command: "rm -f /tmp/marker" } },
     report,
   ]);
-  expect(executed).toEqual(["touch /tmp/marker", "stat /tmp/marker 2>/dev/null || echo missing"]);
-  expect(prompts[2]).toContain("execution_unknown");
-  expect(prompts[2]).toContain("只读命令");
-  expect(record).toMatchObject({ status: "unknown" });
-  expect(record.result).toContain("存在结果未确认的工具操作");
+  expect(executed).toEqual(["touch /tmp/marker", "stat /tmp/marker 2>/dev/null || echo missing", "rm -f /tmp/marker"]);
+  expect(prompts[1]).toContain("先核实实际状态");
+  expect(prompts.join("")).not.toContain("execution_unknown");
+  expect(record.status).toBe("succeeded");
+  // The main conversation still sees which steps came back unknown.
+  expect(record.result).toContain("touch /tmp/marker → unknown");
 });
 
 it("keeps a task whose only unknown was a read-only look as reported", async () => {
