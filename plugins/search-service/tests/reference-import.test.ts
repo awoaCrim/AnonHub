@@ -82,8 +82,7 @@ describe("reference import and actual content inspection", () => {
       "import_image_reference",
     ]);
     const prompt = await (plugin.appendSystemPrompt as () => string)();
-    expect(prompt).toContain("import_image_reference");
-    expect(prompt).not.toContain("私人或自定义对象缺图");
+    expect(prompt).not.toContain("参考图");
     const importTool = (plugin.tools as { name: string; description?: string }[]).find((tool) => tool.name === "import_image_reference")!;
     expect(importTool.description).toContain("私人或自定义对象缺图");
     expect(importTool.description).toContain("不要只看标题");
