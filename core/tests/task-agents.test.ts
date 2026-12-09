@@ -508,7 +508,7 @@ it("gives a woken member the newest 20 it has not heard, and the rest a page at 
     expect(await manager.groupHistory("g1", "运维", oldest.id)).toEqual({ messages: [0, 1, 2, 3, 4].map((index) => `主人：第 ${index} 条`) });
     const first = (await manager.groupLog.read("g1"))[0]!;
     expect(await manager.groupHistory("g1", "运维", first.id)).toEqual({ messages: ["（没有更早的消息了）"] });
-    await expect(manager.groupHistory("g1", "运维", "nope")).rejects.toMatchObject({ code: "task_not_found" });
+    expect(await manager.groupHistory("g1", "运维", "nope")).toMatchObject({ status: "rejected", code: "unknown_message" });
   } finally {
     await manager.stop();
   }
@@ -810,6 +810,22 @@ it("pages a group's history with every message whole", () => {
   const long = "长".repeat(5000);
   const page = historyPage([{ id: "m1", at: 1, agent: "", from: "owner", text: long }], "运维");
   expect(page?.messages).toEqual([`主人：${long}`]);
+});
+
+it("pages long messages so a page stays under a tool result's limit, its paging line first", () => {
+  const log = Array.from({ length: 30 }, (_, index) => ({ id: `m${index}`, at: index, agent: "", from: "owner" as const, text: "长".repeat(3000) }));
+  const page = historyPage(log, "运维")!;
+  const shown = page.messages.length - 1;
+  expect(shown).toBeGreaterThan(0);
+  expect(shown).toBeLessThan(20);
+  expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThan(24 * 1024);
+  const first = `m${30 - shown}`;
+  expect(page.messages[0]).toBe(`（更早还有 ${30 - shown} 条，要看就用 group_history，before 填 "${first}"）`);
+  // That ID pages on; a message longer than a page still comes whole, alone.
+  expect(historyPage(log, "运维", first)!.messages[0]).toContain(`before 填 "m${30 - 2 * shown}"`);
+  const huge = [...log, { id: "big", at: 99, agent: "", from: "owner" as const, text: "长".repeat(16000) }];
+  expect(historyPage(huge, "运维")!.messages.at(-1)).toBe(`主人：${"长".repeat(16000)}`);
+  expect(historyPage(log, "运维", "4d1f7b2e-0000-4000-8000-000000000000")).toBeUndefined();
 });
 
 it("keeps a member's own tools behind the host's boundary", async () => {

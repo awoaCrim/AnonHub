@@ -927,11 +927,16 @@ export class Tasks {
     this.changed();
     return true;
   }
-  /** A page further back of what `name` may read in a group (`group_history`); an unknown `before` is refused. */
-  async groupHistory(group: string, name: string, before?: string): Promise<{ messages: string[] }> {
+  /** A page further back of what `name` may read in a group (`group_history`); an unknown `before` is refused with what to pass. */
+  async groupHistory(group: string, name: string, before?: string): Promise<{ messages: string[] } | { status: "rejected"; code: string; message: string }> {
     const page = historyPage(await this.groupLog.read(group), name, before);
-    if (!page) throw taskError(TASK_ERRORS.task_not_found);
-    return page;
+    return (
+      page ?? {
+        status: "rejected",
+        code: "unknown_message",
+        message: '没有这个编号的群消息。before 填提示或上一页第一行「before 填 "…"」里的消息编号，不是 outputId；不填就是最新的一页。',
+      }
+    );
   }
   /** The main bot's name, which it also has in the groups. */
   async mainName(): Promise<string> {
@@ -1508,7 +1513,7 @@ export class Tasks {
       };
       const groupHistory: AgentTool<{ before?: string }> = {
         name: "group_history",
-        description: "往上翻群聊记录，一次 20 条。before 填提示里给的编号，或者上一页第一行提示里的编号。",
+        description: "往上翻群聊记录，一次最多 20 条。before 填提示里给的消息编号，或者上一页第一行「before 填」后面的编号；不填看最新的一页。",
         inputSchema: jsonSchema({
           type: "object",
           properties: { before: { type: "string", minLength: 1, maxLength: 100 } },

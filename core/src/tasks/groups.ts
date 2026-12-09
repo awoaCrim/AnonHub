@@ -4,6 +4,12 @@ import type { TaskOrigin } from "./manager.js";
 /** How many messages of a group a bot is given at once, those it has not heard or a page further back (`group_history`). */
 const HEARD_MESSAGES = 20;
 
+/**
+ * At most this much of whole messages at once (serialized), so a page of `group_history` stays under a tool result's
+ * limit: cut to a preview, its paging line got lost and a bot passed the preview's outputId as `before`.
+ */
+const PAGE_BYTES = 16 * 1024;
+
 /** A group of the console as tasks need it: the account holder and these bots. */
 export interface TaskGroup {
   readonly title: string;
@@ -82,15 +88,26 @@ export function unheard(log: readonly GroupMessage[], name: string, word: GroupM
   return pagedLines(missed);
 }
 
-/** The newest 20 of these messages as lines, after a line saying how many earlier ones `group_history` reads from where. */
+/**
+ * The newest of these messages as lines, up to 20 and `PAGE_BYTES` (always at least one, whole), after a line saying
+ * how many earlier ones `group_history` reads from where.
+ */
 export function pagedLines(messages: readonly GroupMessage[]): string[] {
-  const shown = messages.slice(-HEARD_MESSAGES);
+  let start = messages.length;
+  let bytes = 0;
+  while (start > 0 && messages.length - start < HEARD_MESSAGES) {
+    const size = Buffer.byteLength(JSON.stringify(groupLine(messages[start - 1]!)));
+    if (start < messages.length && bytes + size > PAGE_BYTES) break;
+    bytes += size;
+    start--;
+  }
+  const shown = messages.slice(start);
   const earlier = messages.length - shown.length;
   const more = earlier && shown[0]?.id ? [`（更早还有 ${earlier} 条，要看就用 group_history，before 填 "${shown[0].id}"）`] : [];
   return [...more, ...shown.map(groupLine)];
 }
 
-/** A page of what `name` may read in a group: the 20 messages before `before` (the newest when absent), oldest first. */
+/** A page of what `name` may read in a group: the messages before `before` (the newest when absent), oldest first. */
 export function historyPage(log: readonly GroupMessage[], name: string, before?: string): { messages: string[] } | undefined {
   const readable = log.filter((message) => readableBy(message, name));
   const end = before === undefined ? readable.length : readable.findIndex((message) => message.id === before);

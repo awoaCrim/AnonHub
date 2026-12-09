@@ -92,7 +92,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
   const history = (id: string): AgentTool<{ before?: string }> => ({
     name: "group_history",
     capability,
-    description: "往上翻这个群的聊天记录，一次 20 条。before 填提示里给的编号，或者上一页第一行提示里的编号；不填从最新的开始。",
+    description: "往上翻这个群的聊天记录，一次最多 20 条。before 填提示里给的消息编号，或者上一页第一行「before 填」后面的编号；不填从最新的开始。",
     inputSchema: z.strictObject({ before: z.string().min(1).max(100).optional() }),
     execute: async ({ before }) => runtime().tasks.groupHistory(id, await runtime().tasks.mainName(), before),
   });
