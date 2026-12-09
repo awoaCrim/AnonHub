@@ -7,6 +7,8 @@ export interface ReplyRule {
   platform: string;
   channelId: string;
   isDirect?: boolean;
+  /** Whoever speaks in this chat may have the bot use sensitive tools. */
+  skipSensitiveCheck?: boolean;
   [key: string]: unknown;
 }
 
@@ -45,6 +47,15 @@ export function withRule(list: unknown[], rule: ReplyRule, index = list.length):
   const next = [...list];
   next.splice(Math.min(index, next.length), 0, rule);
   return next;
+}
+
+/** Turns 不校验敏感工具 on or off for the saved rule that is `rule`; every other entry is kept as it is. */
+export function withSensitiveCheck(list: unknown[], rule: ReplyRule, skip: boolean): unknown[] {
+  return list.map((item) => {
+    if (!isRule(item) || !sameRule(item, rule)) return item;
+    const { skipSensitiveCheck: _, ...rest } = item;
+    return skip ? { ...rest, skipSensitiveCheck: true } : rest;
+  });
 }
 
 export function withoutRule(list: unknown[], rule: ReplyRule): unknown[] {

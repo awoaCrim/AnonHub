@@ -245,7 +245,7 @@ export class ChannelRuntime {
         { platform: this.context.platform, kind: this.context.type === "direct" ? "direct" : "group" },
         "main",
         [],
-        (messages) => adminTurn(this.context, options.config.admins, messages),
+        (messages) => adminTurn(this.context, options.config.admins, messages, options.config.allowedChannels),
       ),
       plugins: [
         createReplyJournalHistoryPlugin(),

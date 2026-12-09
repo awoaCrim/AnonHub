@@ -334,7 +334,7 @@ export class YesImBotCore implements CoreService {
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
             // A task acts for the request that created it: its sensitive tools need that request to come from admins.
             toolBoundary: runtimeToolBoundary({ platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" }, role, WORKER_TOOLS, () =>
-              adminSource(scope, config.admins, taskSource),
+              adminSource(scope, config.admins, taskSource, config.allowedChannels),
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
             plugins: [createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"), ...plugins, createSkillsPlugin(skills)],

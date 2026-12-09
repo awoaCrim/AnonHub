@@ -38,6 +38,7 @@ const moduleConfig = defineModuleConfig(
           platform: z.string().optional().meta({ title: "平台名称；* 匹配任意平台" }),
           channelId: z.string().optional().meta({ title: "频道 ID；* 匹配任意频道" }),
           isDirect: z.boolean().optional().meta({ title: "是否仅匹配私聊；留空则不限制" }),
+          skipSensitiveCheck: z.boolean().optional().meta({ title: "不校验敏感工具：这里每个人都能让 bot 调用敏感工具" }),
         }),
       )
       .default([])

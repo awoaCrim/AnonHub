@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime
 import type { GoogleConnector } from "@yesimbot/contracts";
 import { AppError, errorEntry, newId } from "@yesimbot/foundation";
 import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
-import { toolActors, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
+import { PLATFORMS, sensitiveCheckSkipped, toolActors, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { BotGroups } from "./bot-groups.js";
@@ -77,7 +77,10 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   const { scope, bot, role, logSecrets, groups } = context;
   const core = ctx.yesimbot;
   const identity = core.identity;
-  const trusted = () => isWebChatTransport(bot) && bot.belongsToRuntime(core) && ctx.yesimbot.identity === identity && bot.isAuthenticatedContext(scope);
+  const web = () => isWebChatTransport(bot) && bot.belongsToRuntime(core) && ctx.yesimbot.identity === identity && bot.isAuthenticatedContext(scope);
+  // A chat whose 回复范围 rule is marked 不校验敏感工具: everyone there manages the instance, as the web chat's login does.
+  const unchecked = () => ctx.yesimbot.identity === identity && sensitiveCheckSkipped(scope, core.config.allowedChannels);
+  const trusted = () => web() || unchecked();
   if (!trusted()) return [];
   const ensure = () => {
     if (!trusted()) throw Error("instance_authentication_required");
@@ -103,12 +106,17 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   ): AgentTool => ({
     name,
     description,
-    capability: { platforms: ["web"], contexts: ["direct"], sensitive: true, executionKind: write ? "service" : "read" },
+    capability: {
+      platforms: PLATFORMS.map((platform) => platform.id),
+      contexts: ["direct", "group"],
+      sensitive: true,
+      executionKind: write ? "service" : "read",
+    },
     inputSchema: z.strictObject(shape),
     execute: async (value, execution) => {
       try {
         ensure();
-        const authenticated = (bot as unknown as WebChatTransport).captureAuthentication(scope);
+        const authenticated = web() ? (bot as unknown as WebChatTransport).captureAuthentication(scope) : unchecked;
         const authorize = () => {
           ensure();
           if (!authenticated()) throw Error("instance_authentication_required");

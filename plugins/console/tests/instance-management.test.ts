@@ -79,7 +79,7 @@ async function fixture() {
   Object.assign(ctx, { loader });
   const use = vi.fn(() => vi.fn());
   // The owner's message reaches a stub messenger: only the authentication it carries matters here.
-  const core = { agent: { use }, identity: {}, messenger: { accept: vi.fn(async () => {}) } };
+  const core = { agent: { use }, identity: {}, config: { allowedChannels: [] }, messenger: { accept: vi.fn(async () => {}) } };
   Object.assign(ctx, { yesimbot: core });
   const bot = ctx.openWebChat(() => {});
   let authenticated = true;
@@ -144,7 +144,7 @@ it("registers the same instance service for every role, with writes for the main
   );
   expect(computer.tools.every((tool) => tool.capability.executionKind === "read")).toBe(true);
   expect(computer.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_tasks", "instance_schedules"]));
-  expect(worker.tools.every((tool) => tool.capability.platforms[0] === "web" && tool.capability.sensitive)).toBe(true);
+  expect(worker.tools.every((tool) => tool.capability.platforms.includes("web") && tool.capability.sensitive)).toBe(true);
   // Its rules are a skill, read when instance work comes up; the tools come with it.
   expect(main.appendSystemPrompt).toBeUndefined();
   expect(main.skills).toEqual([

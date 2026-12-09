@@ -122,6 +122,7 @@ export type { ChannelOverride } from "./overrides.js";
 
 export { isAssetId, partElement, partsFromElements, partsMarkup, partsPlainText, textPart } from "@yesimbot/contracts/parts";
 export { PLATFORMS, type PlatformDefinition } from "@yesimbot/contracts/platforms";
+export { sensitiveCheckSkipped } from "./tools/admins.js";
 
 export type {
   ChoicesPart,

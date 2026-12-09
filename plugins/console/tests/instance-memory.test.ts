@@ -40,7 +40,7 @@ async function fixture() {
   cleanup.push(() => closeStateDb());
   Object.assign(ctx, { loader: { config: { plugins: {} } } });
   // The owner's message reaches a stub messenger: only the authentication it carries matters here.
-  Object.assign(ctx, { yesimbot: { identity: {}, messenger: { accept: async () => {} } } });
+  Object.assign(ctx, { yesimbot: { identity: {}, config: { allowedChannels: [] }, messenger: { accept: async () => {} } } });
   const bot = ctx.openWebChat(() => {});
   let now = 0;
   const credential = join(root, "owner.json");
@@ -187,15 +187,21 @@ it("permits only the current authenticated WebChat runtime, with mutations on ma
   ).toEqual(["instance_memory_read"]);
   for (const tool of f.tools().filter((entry) => entry.name.startsWith("instance_memory_"))) {
     expect(tool.capability).toEqual({
-      platforms: ["web"],
-      contexts: ["direct"],
+      platforms: ["onebot", "wechat-bridge", "web"],
+      contexts: ["direct", "group"],
       sensitive: true,
       executionKind: /write/.test(tool.name) ? "service" : "read",
     });
   }
-  const other = fakeHost({ yesimbot: { identity: {} } });
+  const other = fakeHost({ yesimbot: { identity: {}, config: { allowedChannels: [] } } });
   expect(f.tools("service", webChatContext, f.bot, other)).toEqual([]);
   expect(f.tools("service", { ...webChatContext, platform: "onebot" })).toEqual([]);
+  // A chat whose 回复范围 rule is marked 不校验敏感工具 manages the instance like the web chat's login, whoever speaks.
+  const qqGroup = { type: "guild", platform: "onebot", guildId: "room", channelId: "room", selfId: "bot" } as never;
+  const qq = { platform: "onebot", selfId: "bot" } as never;
+  const rules = fakeHost({ yesimbot: { identity: {}, config: { allowedChannels: [{ platform: "onebot", channelId: "room", skipSensitiveCheck: true }] } } });
+  expect(f.tools("main", qqGroup, qq, rules).map((tool) => tool.name)).toContain("instance_config_write");
+  expect(f.tools("main", { ...(qqGroup as object), channelId: "other", guildId: "other" } as never, qq, rules)).toEqual([]);
   expect(f.tools("service", webChatContext, { platform: "web", selfId: "bot" } as never)).toEqual([]);
   const read = f.tools("main").find((tool) => tool.name === "instance_memory_read")!;
   f.auth.logout(f.cookie);

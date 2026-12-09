@@ -83,3 +83,23 @@ describe("adminSource", () => {
     expect(adminSource(privateWith("stranger"), admins, undefined)).toBe(false);
   });
 });
+
+describe("a 回复范围 rule marked 不校验敏感工具", () => {
+  const rules = [
+    { platform: "onebot", channelId: "room", skipSensitiveCheck: true },
+    { platform: "onebot", channelId: "other-room" },
+  ];
+
+  it("lets anyone in that chat have sensitive tools run, and only there", () => {
+    expect(adminTurn(group, admins, [chat("stranger")], rules)).toBe(true);
+    expect(adminTurn({ ...group, channelId: "other-room", guildId: "other-room" }, admins, [chat("stranger")], rules)).toBe(false);
+    expect(adminTurn({ ...group, platform: "wechat-bridge" }, admins, [chat("stranger")], rules)).toBe(false);
+    expect(adminSource(group, admins, { actorIds: ["stranger"] }, rules)).toBe(true);
+  });
+
+  it("follows the rule's side: a group-only rule does not cover the private chat", () => {
+    const groupOnly = [{ platform: "onebot", channelId: "*", isDirect: false, skipSensitiveCheck: true }];
+    expect(adminTurn(group, admins, [chat("stranger")], groupOnly)).toBe(true);
+    expect(adminTurn(privateWith("stranger"), admins, [chat("stranger")], groupOnly)).toBe(false);
+  });
+});

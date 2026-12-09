@@ -17,8 +17,11 @@
           :key="ruleKey(rule)"
           :title="nameOf(rule) || readableRule(rule)"
           :detail="[nameOf(rule) ? readableRule(rule) : '', rule.platform === '*' ? '全部平台' : ''].filter(Boolean).join(' · ') || undefined"
-          :value="typeLabel(rule)"
+          :value="[typeLabel(rule), rule.skipSensitiveCheck ? '不校验敏感工具' : ''].filter(Boolean).join(' · ')"
           :icon="ruleIcon(rule)"
+          clickable
+          :chevron="false"
+          @open="editingKey = ruleKey(rule)"
         >
           <Button
             variant="ghost"
@@ -43,6 +46,9 @@
           <GroupRow title="群或联系人" :icon="Users">
             <SuggestInput v-model="draft" class="control mono-input target" label="机器人所在的群和好友" :options="contactOptions" :placeholder="placeholder" />
           </GroupRow>
+          <GroupRow title="不校验敏感工具" :icon="ShieldOff">
+            <Switch v-model="draftSkip" aria-label="不校验敏感工具" />
+          </GroupRow>
         </SettingsGroup>
         <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
       </form>
@@ -51,11 +57,23 @@
         <Button type="submit" :form="formId" :disabled="busy || !writable || !draft.trim()">添加</Button>
       </template>
     </SettingsSubpage>
+    <SettingsSubpage :open="!!editing" :title="editing ? nameOf(editing) || readableRule(editing) : ''" dialog-class="sm:max-w-md" @update:open="setEditing">
+      <SettingsGroup v-if="editing">
+        <GroupRow title="不校验敏感工具" :icon="ShieldOff">
+          <Switch
+            :model-value="!!editing.skipSensitiveCheck"
+            :disabled="busy || !writable"
+            aria-label="不校验敏感工具"
+            @update:model-value="setSensitiveCheck(editing, $event === true)"
+          />
+        </GroupRow>
+      </SettingsGroup>
+    </SettingsSubpage>
   </div>
 </template>
 <script setup lang="ts">
 import { platformDefinition } from "@yesimbot/contracts/platforms";
-import { Globe, Checklist as ListChecks, User, Users, X } from "reicon-vue";
+import { Globe, Checklist as ListChecks, ShieldOff, User, Users, X } from "reicon-vue";
 import { computed, onUnmounted, ref, toRaw, watch } from "vue";
 
 import type { ContactEntry, ContactsResponse } from "../../../src/shared/contacts";
@@ -65,7 +83,18 @@ import { api, ApiError } from "../lib/api";
 import { onCacheRefresh } from "../lib/cache";
 import type { PickerOption } from "../lib/picker";
 import { flattenPlugins, pluginError, pluginIdentity } from "../lib/plugin-config";
-import { checkRule, platformRules, readableRule, readRules, ruleType, withoutRule, withRule, type ReplyRule, type RuleType } from "../lib/reply-rules";
+import {
+  checkRule,
+  platformRules,
+  readableRule,
+  readRules,
+  ruleType,
+  withoutRule,
+  withRule,
+  withSensitiveCheck,
+  type ReplyRule,
+  type RuleType,
+} from "../lib/reply-rules";
 import { toast, toastErrors } from "../lib/toast";
 import TopicFeedback from "../shell/TopicFeedback.vue";
 import GroupRow from "./group/GroupRow.vue";
@@ -76,6 +105,7 @@ import SuggestInput from "./SuggestInput.vue";
 import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
+import { Switch } from "./ui/switch";
 
 const TYPE_OPTIONS: PickerOption[] = [
   { value: "", label: "群聊和私聊" },
@@ -99,6 +129,8 @@ const config = ref<PluginConfigSnapshot>(),
   saved = ref<unknown[]>([]),
   draft = ref(""),
   draftType = ref<RuleType>(""),
+  draftSkip = ref(false),
+  editingKey = ref<string>(),
   problem = ref(""),
   error = ref(""),
   busy = ref(false),
@@ -111,6 +143,8 @@ toastErrors(
 );
 const rules = computed(() => platformRules(saved.value, props.platform));
 const ruleKey = (rule: ReplyRule) => JSON.stringify([rule.platform, rule.channelId, ruleType(rule)]);
+// By key: the saved list is replaced on every save, and the open rule follows it.
+const editing = computed(() => rules.value.find((rule) => ruleKey(rule) === editingKey.value));
 const typeLabel = (rule: ReplyRule) => TYPE_OPTIONS.find((option) => option.value === ruleType(rule))?.label ?? "";
 function ruleIcon(rule: ReplyRule) {
   if (rule.channelId === "*") return Globe;
@@ -229,7 +263,7 @@ async function add() {
     return;
   }
   problem.value = "";
-  const { rule } = checked;
+  const rule = draftSkip.value ? { ...checked.rule, skipSensitiveCheck: true } : checked.rule;
   if (
     await commit(
       (list) => withRule(list, rule),
@@ -244,11 +278,23 @@ async function add() {
 function openAdd() {
   draft.value = problem.value = "";
   draftType.value = "";
+  draftSkip.value = false;
   adding.value = true;
 }
 function setAdding(open: boolean) {
   if (!open && busy.value) return;
   adding.value = open;
+}
+function setEditing(open: boolean) {
+  if (!open) editingKey.value = undefined;
+}
+function setSensitiveCheck(shown: ReplyRule, skip: boolean) {
+  const rule = { ...toRaw(shown) };
+  void commit(
+    (list) => withSensitiveCheck(list, rule, skip),
+    `已保存：${readableRule(rule)} ${skip ? "不校验" : "校验"}敏感工具`,
+    (list) => withSensitiveCheck(list, rule, !skip),
+  );
 }
 function remove(shown: ReplyRule) {
   const index = saved.value.indexOf(shown);

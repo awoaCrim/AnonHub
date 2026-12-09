@@ -19,6 +19,8 @@ type Bindings = {
   busy: vue.Ref<boolean>;
   draft: vue.Ref<string>;
   draftType: vue.Ref<replyRules.RuleType>;
+  draftSkip: vue.Ref<boolean>;
+  setSensitiveCheck(rule: Rule, skip: boolean): void;
   problem: vue.Ref<string>;
   adding: vue.Ref<boolean>;
   add(): Promise<void>;
@@ -192,6 +194,23 @@ it("stops after three changed revisions and reports it", async () => {
     expect(h.request.mock.calls.filter((call) => call[1])).toHaveLength(3);
     expect(h.view.rules.value).toEqual([group("1")]);
     expect(h.toast).not.toHaveBeenCalled();
+  } finally {
+    h.dispose();
+  }
+});
+
+it("marks a rule 不校验敏感工具 when it is added, and turns it off again on that rule alone", async () => {
+  const h = page([group("1")]);
+  try {
+    await h.ready();
+    h.view.draft.value = "2";
+    h.view.draftType.value = "group";
+    h.view.draftSkip.value = true;
+    await h.view.add();
+    expect(h.remote.latest.config.allowedChannels).toEqual([group("1"), { ...group("2"), skipSensitiveCheck: true }]);
+    h.view.setSensitiveCheck(h.view.rules.value[1]!, false);
+    await vi.waitFor(() => expect(h.remote.latest.config.allowedChannels).toEqual([group("1"), group("2")]));
+    expect(h.toast.mock.calls.at(-1)![0]).toBe("已保存：群 2 校验敏感工具");
   } finally {
     h.dispose();
   }
