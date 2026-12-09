@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { Instructions } from "../src/agents/instructions.js";
 import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
-import { askedLine, mentioned, type GroupWord } from "../src/tasks/groups.js";
+import { askedLine, historyPage, mentioned, type GroupWord } from "../src/tasks/groups.js";
 import { Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
 import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
 
@@ -805,6 +805,12 @@ const call = (toolName: string, input: unknown, inputTokens = 1) => [
     usage: { ...usage, inputTokens: { ...usage.inputTokens, total: inputTokens } },
   },
 ];
+
+it("pages a group's history with every message whole", () => {
+  const long = "长".repeat(5000);
+  const page = historyPage([{ id: "m1", at: 1, agent: "", from: "owner", text: long }], "运维");
+  expect(page?.messages).toEqual([`主人：${long}`]);
+});
 
 it("keeps a member's own tools behind the host's boundary", async () => {
   const { manager, offered, ended } = await boundGroup((request) =>

@@ -3,8 +3,6 @@ import type { TaskOrigin } from "./manager.js";
 
 /** How many messages of a group a bot is given at once, those it has not heard or a page further back (`group_history`). */
 const HEARD_MESSAGES = 20;
-/** How long a message of the group a bot is given may be. */
-const HEARD_CHARACTERS = 1000;
 
 /** A group of the console as tasks need it: the account holder and these bots. */
 export interface TaskGroup {
@@ -62,8 +60,7 @@ export function mentioned(text: string, members: readonly string[]): string[] {
 export function groupLine(message: Pick<GroupMessage, "agent" | "from" | "to" | "text">): string {
   const speaker =
     message.from === "agent" ? (message.to ? `${message.agent}（私聊${message.to}）` : message.agent) : message.agent ? `主人（对${message.agent}）` : "主人";
-  const text = message.text.length > HEARD_CHARACTERS ? `${message.text.slice(0, HEARD_CHARACTERS)}…` : message.text;
-  return `${speaker}：${text}`;
+  return `${speaker}：${message.text}`;
 }
 
 /** Whether `name` may read a message: what was said privately to another member is not for it. */
