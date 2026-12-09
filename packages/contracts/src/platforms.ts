@@ -33,6 +33,13 @@ export function webChatUser(conversation: string): string {
   return conversation ? `${WEB_CHAT.userId}.${conversation}` : WEB_CHAT.userId;
 }
 /** The app the account holder writes to the web chat from, as the bot is told it. */
+/**
+ * What the desktop app and a website it connects to must agree on: the routes the app calls on the site (session,
+ * pairing, download manifest) and the device protocol. Raised by one with any change that leaves one side unable to
+ * work with the other; the app connects only to a site whose \`/yesimbot/admin/session\` reports the same number.
+ */
+export const DESKTOP_COMPATIBILITY = 1;
+
 export const WEB_CHAT_CLIENTS = Object.freeze({ desktop: "桌面客户端", android: "安卓 App", browser: "浏览器" } as const);
 
 export type WebChatClient = keyof typeof WEB_CHAT_CLIENTS;

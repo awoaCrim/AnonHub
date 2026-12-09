@@ -2950,6 +2950,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yesimbot/desktop@workspace:apps/desktop"
   dependencies:
+    "@yesimbot/contracts": "workspace:^"
     "@yesimbot/device-client": "workspace:^"
     "@yesimbot/foundation": "workspace:^"
     electron: "npm:45.4.1"

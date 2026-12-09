@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { DESKTOP_COMPATIBILITY } from "@yesimbot/contracts/platforms";
 import { afterEach, expect, it } from "vitest";
 
 import { AccountStore } from "../src/accounts.js";
@@ -84,6 +85,8 @@ it("public session excludes credential version", async () => {
     role: "member",
     accountId: store.list()[0].id,
     expiresAt: expect.any(Number),
+    // What the desktop app checks before it connects to this site.
+    desktop: DESKTOP_COMPATIBILITY,
   });
 });
 

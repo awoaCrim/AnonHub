@@ -4,6 +4,7 @@ import type { IncomingMessage } from "node:http";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { DESKTOP_COMPATIBILITY } from "@yesimbot/contracts/platforms";
 import { newSecret, safeEqual, systemClock, type Clock } from "@yesimbot/foundation";
 
 import type { AccountStore } from "./accounts.js";
@@ -198,14 +199,14 @@ export function installAdminAuth(ctx: Host, config: AdminAuthConfig, options: { 
   if (!config.enabled) {
     ctx.server.get("/yesimbot/admin/session", (http) => {
       http.set("Cache-Control", "no-store");
-      http.body = { enabled: false, authenticated: false };
+      http.body = { enabled: false, authenticated: false, desktop: DESKTOP_COMPATIBILITY };
     });
     return auth;
   }
   const status = (http: AdminHttpContext) => {
     http.set("Cache-Control", "no-store");
     const session = auth.sessionFromCookie(http.get("cookie"));
-    return { enabled: true, authenticated: !!session, ...publicSession(session) };
+    return { enabled: true, authenticated: !!session, ...publicSession(session), desktop: DESKTOP_COMPATIBILITY };
   };
   ctx.server.get("/yesimbot/admin/session", (http) => {
     http.body = status(http);

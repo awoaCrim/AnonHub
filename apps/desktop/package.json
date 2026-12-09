@@ -12,6 +12,7 @@
     "start": "node build.mjs && electron ."
   },
   "devDependencies": {
+    "@yesimbot/contracts": "workspace:^",
     "@yesimbot/device-client": "workspace:^",
     "@yesimbot/foundation": "workspace:^",
     "electron": "45.4.1",

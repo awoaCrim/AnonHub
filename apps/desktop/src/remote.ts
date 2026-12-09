@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
 
-import { systemClock } from "@yesimbot/foundation";
+import { DESKTOP_COMPATIBILITY } from "@yesimbot/contracts/platforms";
+import { httpFetch, systemClock } from "@yesimbot/foundation";
 import { utilityProcess, type UtilityProcess, type WebContents } from "electron";
 
 import type { DeviceReply, DeviceRequest } from "./device.js";
@@ -80,6 +81,29 @@ export function siteOrigin(input: string): string | undefined {
   } catch {
     return;
   }
+}
+
+/**
+ * Whether the website and this app can work together (`DESKTOP_COMPATIBILITY`): `client` when the app must update,
+ * `site` when the website is the older one (a site from before the number reports none). An unreachable or foreign
+ * site is no mismatch: the connection itself then fails or retries.
+ */
+export async function siteMismatch(origin: string): Promise<"client" | "site" | undefined> {
+  let body: unknown;
+  try {
+    const response = await httpFetch(`${origin}/yesimbot/admin/session`, { purpose: "public", timeoutMs: 15_000, maxBytes: 64 * 1024 });
+    if (!response.ok) {
+      await response.cancel();
+      return undefined;
+    }
+    body = await response.json();
+  } catch {
+    return undefined;
+  }
+  if (!body || typeof body !== "object" || !("authenticated" in body)) return undefined;
+  const site = (body as { desktop?: unknown }).desktop;
+  if (site === DESKTOP_COMPATIBILITY) return undefined;
+  return typeof site === "number" && site > DESKTOP_COMPATIBILITY ? "client" : "site";
 }
 
 /** Whether the page, on the website, is signed in there. */

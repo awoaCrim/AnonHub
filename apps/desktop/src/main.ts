@@ -21,10 +21,10 @@ import {
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
 import { BotBrowser } from "./browser.js";
-import { CANCEL_URL, CONNECT_URL, connectPage } from "./connect-page.js";
+import { CANCEL_URL, CONNECT_URL, connectPage, DISCONNECT_URL, mismatchPage, RETRY_URL, UPDATE_URL } from "./connect-page.js";
 import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, USERNAME } from "./local.js";
 import { keepOutput, logPath } from "./log.js";
-import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
+import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteMismatch, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
 import { Updates } from "./updates.js";
 
 /** How long the host may take to answer after it starts. */
@@ -67,7 +67,12 @@ let tray: Tray | undefined;
 let browser: BotBrowser | undefined;
 let quitting = false;
 let busy = false;
-const updates = new Updates(() => refreshTray());
+/** The website does not match this app (`siteMismatch`): its page is replaced by the mismatch page and the device stays off. */
+let blocked: "client" | "site" | undefined;
+const updates = new Updates(() => {
+  refreshTray();
+  showBlocked();
+});
 
 /**
  * local: the bot runs here with this computer's data. connecting: the window is on a website until the person signs
@@ -105,10 +110,12 @@ async function start(): Promise<void> {
   createTray();
   if (app.isPackaged) updates.start();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
-  setInterval(() => void (mode === "local" ? signIn() : Promise.resolve()).catch(() => undefined), RENEW_MS).unref();
+  setInterval(() => void (mode === "local" ? signIn() : recheck()).catch(() => undefined), RENEW_MS).unref();
   if (mode === "remote") {
     createWindow(!process.argv.includes(HIDDEN), site);
-    await startDevice().catch((error: unknown) => report("这台电脑没能连上网站", error));
+    blocked = await siteMismatch(site);
+    if (blocked) showBlocked();
+    else await startDevice().catch((error: unknown) => report("这台电脑没能连上网站", error));
     return;
   }
   startHost();
@@ -222,10 +229,15 @@ function createWindow(visible: boolean, url: string): void {
     return { action: "deny" };
   });
   page.on("will-navigate", (event, url) => {
-    if (url.startsWith(CONNECT_URL) || url.startsWith(CANCEL_URL)) {
+    if (url.startsWith("anonhub://")) {
       event.preventDefault();
-      if (url.startsWith(CANCEL_URL)) void window?.loadURL(consoleOrigin(instance));
-      else void connect(new URL(url).searchParams.get("site") ?? "");
+      if (url.startsWith(CONNECT_URL)) void connect(new URL(url).searchParams.get("site") ?? "");
+      else if (url.startsWith(CANCEL_URL)) {
+        blocked = undefined;
+        void window?.loadURL(consoleOrigin(instance));
+      } else if (url.startsWith(UPDATE_URL)) updateClient();
+      else if (url.startsWith(RETRY_URL)) void (mode === "remote" ? recheck() : connect(site));
+      else if (url.startsWith(DISCONNECT_URL)) void disconnect();
       return;
     }
     if (new URL(url).origin === allowedOrigin()) return;
@@ -273,9 +285,53 @@ async function connect(typed: string): Promise<void> {
     return;
   }
   site = origin;
+  blocked = await siteMismatch(origin);
+  if (blocked) {
+    showBlocked();
+    return;
+  }
   mode = "connecting";
   refreshTray();
   void window?.loadURL(origin);
+}
+
+/** Connected: a website that no longer matches (it was updated) stops this computer's device until both match again. */
+async function recheck(): Promise<void> {
+  if (mode !== "remote" || busy) return;
+  const mismatch = await siteMismatch(site);
+  if (mismatch === blocked) return showBlocked();
+  blocked = mismatch;
+  if (blocked) {
+    await device?.stop();
+    device = undefined;
+    showBlocked();
+    return;
+  }
+  void window?.loadURL(site);
+  await startDevice().catch((error: unknown) => report("这台电脑没能连上网站", error));
+}
+
+function showBlocked(): void {
+  if (!blocked) return;
+  const leave = mode === "remote" ? { label: "断开网页", url: DISCONNECT_URL } : { label: "取消", url: CANCEL_URL };
+  void window?.loadURL(mismatchPage(blocked, leave, updateAction()));
+}
+
+/** The update step on the mismatch page, as the tray shows it. */
+function updateAction(): { label: string; url?: string } {
+  const state = updates.state;
+  if (state.step === "checking") return { label: "正在检查更新…" };
+  if (state.step === "downloading") return { label: `正在下载 v${state.version}…` };
+  if (state.step === "ready") return { label: `重启以更新到 v${state.version}`, url: UPDATE_URL };
+  if (state.step === "available") return { label: `下载 v${state.version}`, url: UPDATE_URL };
+  return { label: "检查更新", url: UPDATE_URL };
+}
+
+function updateClient(): void {
+  const state = updates.state;
+  if (state.step === "ready") void restartToUpdate();
+  else if (state.step === "available") updates.openRelease();
+  else void updates.checkNow();
 }
 
 /** Signed in on the website: pair this computer to the account, then leave the local data for the website's. */
@@ -317,6 +373,7 @@ async function startDevice(): Promise<void> {
 /** 断开网页: the website forgets this computer, and the window goes back to the local bot and its data. */
 async function disconnect(): Promise<void> {
   if (busy) return;
+  blocked = undefined;
   if (mode === "connecting") {
     // Not joined yet: the local bot never stopped.
     mode = "local";
