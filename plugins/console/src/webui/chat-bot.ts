@@ -1,5 +1,5 @@
 import type { Part } from "@yesimbot/contracts/parts";
-import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
+import { WEB_CHAT, webChatUser, type WebChatClient } from "@yesimbot/contracts/platforms";
 import type { ChannelContext, CoreService } from "koishi-plugin-yesimbot/kernel";
 
 import type { ChatAttachment } from "../shared/chat.js";
@@ -43,6 +43,7 @@ export interface WebChatTransport {
     conversation?: string,
     files?: readonly { uri?: string; asset?: string; name: string; kind: string }[],
     authenticated?: () => boolean,
+    client?: WebChatClient,
   ): Promise<void>;
   /** The account holder's login behind their latest word, in the conversation or in a group worked from it. */
   authenticate(conversation: string, authenticated: () => boolean): void;

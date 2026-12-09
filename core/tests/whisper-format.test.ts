@@ -24,6 +24,12 @@ describe("private word rendering", () => {
     expect(formatCurrentInput(whisper).content as string).toContain(WHISPER_SENDER);
   });
 
+  it("names the app a web chat message was written from", () => {
+    const desktop = createMessage(record({ platform: "web", client: "desktop" }));
+    expect(formatInput(desktop).content as string).toContain(`sender=${JSON.stringify("主人 (owner)")} client="桌面客户端" id=`);
+    expect(formatInput(createMessage(record())).content as string).not.toContain("client=");
+  });
+
   it("leaves an ordinary message with the same user untouched", () => {
     const ordinary = createMessage(record());
     expect(formatInput(ordinary).content as string).toContain(`sender=${JSON.stringify("主人 (owner)")}`);

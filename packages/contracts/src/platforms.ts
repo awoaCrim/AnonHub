@@ -32,6 +32,18 @@ export function webChatUser(conversation: string): string {
   if (conversation && !WEB_CONVERSATION_ID.test(conversation)) throw new Error("invalid_web_conversation");
   return conversation ? `${WEB_CHAT.userId}.${conversation}` : WEB_CHAT.userId;
 }
+/** The app the account holder writes to the web chat from, as the bot is told it. */
+export const WEB_CHAT_CLIENTS = Object.freeze({ desktop: "桌面客户端", android: "安卓 App", browser: "浏览器" } as const);
+
+export type WebChatClient = keyof typeof WEB_CHAT_CLIENTS;
+
+/** Which app sent a web chat request: the Android app marks its user agent `YesImBotApp/`, the desktop app is Electron. */
+export function webChatClient(userAgent: string | undefined): WebChatClient {
+  if (userAgent?.includes("YesImBotApp/")) return "android";
+  if (userAgent?.includes("Electron/")) return "desktop";
+  return "browser";
+}
+
 /** The conversation a web chat user/channel ID belongs to, or undefined for anything else. */
 export function webChatConversation(userId: string | undefined): string | undefined {
   if (userId === WEB_CHAT.userId) return "";

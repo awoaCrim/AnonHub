@@ -1,5 +1,5 @@
 import { partElement, partsFromElements, type Part } from "@yesimbot/contracts/parts";
-import { WEB_CHAT, webChatConversation, webChatUser } from "@yesimbot/contracts/platforms";
+import { WEB_CHAT, webChatConversation, webChatUser, type WebChatClient } from "@yesimbot/contracts/platforms";
 import { AppError, detectImageType, newId, type Clock } from "@yesimbot/foundation";
 import { CHANNEL_TYPE, parseMarkupParts, type ChannelContext, type CoreService, type WebChatAccount } from "koishi-plugin-yesimbot/kernel";
 
@@ -55,6 +55,7 @@ export class WebChat implements WebChatTransport, WebChatAccount {
     conversation = "",
     files: readonly { uri?: string; asset?: string; name: string; kind: string }[] = [],
     authenticated?: () => boolean,
+    client?: WebChatClient,
   ): Promise<void> {
     if (authenticated) this.authenticate(conversation, authenticated);
     const id = webChatUser(conversation);
@@ -79,6 +80,7 @@ export class WebChat implements WebChatTransport, WebChatAccount {
           channel: { id, type: CHANNEL_TYPE.direct },
           user: { id, name: username },
           messageId,
+          ...(client ? { client } : {}),
           // Uploads are already the conversation's assets or workspace files: nothing is downloaded.
           parts: await resources.persistParts(partsFromElements(elements, { sources: true }), async () => {
             throw new AppError("media_download_failed", { effect: "none" });

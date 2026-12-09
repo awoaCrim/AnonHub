@@ -11,7 +11,17 @@ import {
   PLATFORMS,
   replyChannelId,
   supportsHeartbeat,
+  webChatClient,
 } from "../src/platforms.js";
+
+describe("web chat client", () => {
+  it("tells the Android app, the desktop app and a browser apart by user agent", () => {
+    expect(webChatClient("Mozilla/5.0 (Linux; Android 15; wv) Chrome/140.0 Mobile Safari/537.36 YesImBotApp/1.3")).toBe("android");
+    expect(webChatClient("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AnonHub/0.1.14 Chrome/140.0 Electron/45.4.1 Safari/537.36")).toBe("desktop");
+    expect(webChatClient("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1")).toBe("browser");
+    expect(webChatClient(undefined)).toBe("browser");
+  });
+});
 
 describe("platform registry", () => {
   it("lists each platform once with its adapter", () => {

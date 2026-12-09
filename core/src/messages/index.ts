@@ -1,5 +1,6 @@
 import { createCustomMessage, type AgentMessage, type CustomMessageBase } from "@yesimbot/agent-runtime";
 import { partsFromElements, type Part } from "@yesimbot/contracts/parts";
+import { WEB_CHAT_CLIENTS, type WebChatClient } from "@yesimbot/contracts/platforms";
 import { formatForModel } from "@yesimbot/foundation";
 import type { UserContent, UserModelMessage } from "ai";
 
@@ -31,6 +32,8 @@ export type MessageRecord = Readonly<
      * conversation's context like any message, but nobody else in the chat sent or saw it.
      */
     readonly whisper?: true;
+    /** The app the account holder wrote a web chat message from. */
+    readonly client?: WebChatClient;
   }
 >;
 
@@ -325,7 +328,8 @@ function formatInputText(input: Message | Event, formatter: PartFormatter = form
     const quote = normalizedQuote ? `${formatQuote(normalizedQuote, formatter, quoted)}\n` : "";
     const current = input.data.parts.map((part) => formatter(part, quotedMessageId)).join("");
     const time = formatObservedTime(input.timestamp) ?? "未知";
-    return `[time=${JSON.stringify(time)} sender=${JSON.stringify(sender)} id=${JSON.stringify(input.data.messageId)}]\n${quote}${current}`;
+    const client = input.data.client ? ` client=${JSON.stringify(WEB_CHAT_CLIENTS[input.data.client])}` : "";
+    return `[time=${JSON.stringify(time)} sender=${JSON.stringify(sender)}${client} id=${JSON.stringify(input.data.messageId)}]\n${quote}${current}`;
   }
   return [
     "[SYSTEM_NOTIFICATION]",

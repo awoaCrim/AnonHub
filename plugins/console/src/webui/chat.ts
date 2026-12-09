@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { WEB_CHAT, WEB_CONVERSATION_ID, webChatConversation } from "@yesimbot/contracts/platforms";
+import { WEB_CHAT, WEB_CONVERSATION_ID, webChatClient, webChatConversation } from "@yesimbot/contracts/platforms";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
@@ -352,7 +352,16 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       const received = (async () => {
         try {
           if (binding !== current) throw new Error("runtime_not_ready");
-          await current.bot.receive(username, message.text, message.id, message.at, conversation, files, () => auth.sessionFromCookie(cookie) === session);
+          await current.bot.receive(
+            username,
+            message.text,
+            message.id,
+            message.at,
+            conversation,
+            files,
+            () => auth.sessionFromCookie(cookie) === session,
+            webChatClient(http.get("user-agent")),
+          );
           message.status = "sent";
         } catch {
           // A failure after Core persisted the input (observed as `yesimbot/message`) is not a failed

@@ -744,6 +744,14 @@ it("hands Core one literal private input as the runtime owner and deduplicates r
   await vi.waitFor(async () => expect((await f.chat.snapshot()).typing).toBe(false));
 });
 
+it("records which app the account holder wrote from", async () => {
+  const f = await fixture();
+  await f.call(undefined, { text: "从客户端发的", clientId: randomUUID() }, { "user-agent": "Mozilla/5.0 AnonHub/0.1.14 Chrome/140.0 Electron/45.4.1" });
+  await vi.waitFor(() => expect(f.handle).toHaveBeenCalledOnce());
+  expect(f.handle.mock.calls[0][0]).toMatchObject({ platform: "web", client: "desktop" });
+  f.finish();
+});
+
 it("captures actual normal sends, attachments and SSE updates, retaining web history after a fresh reader", async () => {
   const f = await fixture();
   const events = await f.call("/yesimbot/api/v1/events", undefined, {}, "GET");
