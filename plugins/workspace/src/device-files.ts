@@ -120,7 +120,7 @@ export function createDeviceFileTools(
         };
       }
       state.remember(deviceId, input.path, bytes);
-      return { status: "succeeded", ...uri, ...numberedLines(text, input.offset, input.limit) };
+      return { status: "succeeded", ...uri, ...placeOnComputer(result.output), ...numberedLines(text, input.offset, input.limit) };
     },
   };
   const writeFile: AgentTool<{ path: string; content: string }> = {
@@ -142,6 +142,7 @@ export function createDeviceFileTools(
       return {
         status: "succeeded",
         ...(isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` }),
+        ...placeOnComputer(result.output),
         bytes: bytes.length,
         lines: lineCount(input.content ?? ""),
       };
@@ -241,6 +242,7 @@ export function createDeviceEditTool(
         status: "succeeded",
         replacements: edit.replacements,
         ...(isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` }),
+        ...placeOnComputer(written.output),
         diff: editDiff(input.path, text, edit.text, edit.spans),
       };
     },
@@ -452,6 +454,12 @@ async function readOnDevice(
         ? "workspace_device_file_not_found"
         : "workspace_device_file_unavailable";
   throw new AppError(code, { effect: "none", detail: result.code });
+}
+
+/** Where a conversation file is on the computer (newer clients report it): the path to use in commands. */
+function placeOnComputer(output: unknown): { path?: string } {
+  const path = (output as { path?: unknown } | undefined)?.path;
+  return typeof path === "string" ? { path } : {};
 }
 
 function decodeFile(output: unknown): Buffer {

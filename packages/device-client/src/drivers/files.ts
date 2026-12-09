@@ -114,13 +114,13 @@ export class LocalFilesDriver implements DeviceDriver {
     await prepareConversationWorkspace(this.root, invocation.conversation);
     const target = await insideConversation(root, input.path, method === "write" || method === "mkdir");
     if (method === "list") return listDirectory(target, false);
-    if (method === "read") return readTarget(target, input, signal);
+    if (method === "read") return withPath(await readTarget(target, input, signal), target);
     if (!input.path) return { status: "rejected", code: "workspace_root_immutable" };
     if (method === "mkdir") {
       await mkdir(target, { mode: 0o700 });
       return { status: "succeeded", output: {} };
     }
-    return writeTarget(target, input, 0o600, signal);
+    return withPath(await writeTarget(target, input, 0o600, signal), target);
   }
 
   private async project(method: FileMethod, input: FileInput, signal: AbortSignal): Promise<OperationResult> {
@@ -186,6 +186,11 @@ export async function prepareConversationWorkspace(root: string, conversation: C
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
   return directory;
+}
+
+/** A conversation file's place on this computer, so the bot can find it from the command line. */
+function withPath(result: OperationResult, path: string): OperationResult {
+  return result.status === "succeeded" ? { ...result, output: { ...(result.output as object), path } } : result;
 }
 
 /**

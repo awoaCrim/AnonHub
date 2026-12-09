@@ -36,7 +36,7 @@ function fakeDevice(initial: Record<string, string>, view: { features?: string[]
         if (expected === null && current !== undefined) return { status: "rejected", code: "file_exists" };
         if (typeof expected === "string" && (current === undefined || hash(current) !== expected)) return { status: "rejected", code: "file_changed" };
         files.set(path, Buffer.from(invocation.input.data!, "base64").toString("utf8"));
-        return { status: "succeeded", output: {} };
+        return { status: "succeeded", output: { path: `C:\\ws\\${path}` } };
       }
       if (invocation.method === "list") return { status: "rejected", code: path.includes("..") ? "invalid_file_input" : "path_outside_roots" };
       return { status: "succeeded", output: {} };
@@ -53,6 +53,14 @@ let call = 0;
 function execution(): AgentToolExecuteContext {
   return { runtime: { id: "r" }, turnId: "t", toolCallId: `c${++call}`, messages: [] } as unknown as AgentToolExecuteContext;
 }
+
+describe("device writeFile", () => {
+  it("says where the file is on the computer, for the command line", async () => {
+    const device = fakeDevice({});
+    const written = await device.tool("writeFile").execute!({ path: "probe.ps1", content: "Get-Process\n" }, execution());
+    expect(written).toMatchObject({ status: "succeeded", uri: "workspace:///probe.ps1", path: "C:\\ws\\probe.ps1" });
+  });
+});
 
 describe("device readFile", () => {
   it("returns numbered lines and pages through a long file", async () => {

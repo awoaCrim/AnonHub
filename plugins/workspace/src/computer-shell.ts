@@ -110,12 +110,12 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
       concurrent: true,
       description:
         "在当前工作区明确绑定的用户电脑上执行命令。文件工作区也在这台电脑上；执行后检查返回的 cwd、退出码和输出。" +
-        "电脑客户端支持时，命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE 是会话的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
+        "电脑客户端支持时，命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE（Windows 上 $env:WORKSPACE）是会话的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
         "互不依赖的命令（读几个文件、查几台主机、几项检查）在同一步里一起调用，它们同时执行；后一条要用前一条的结果时再分步。同时执行的命令都从此前的目录和变量出发，看不到彼此的 cd 和 export：用到的目录写进命令（cd /path && …）或用 cwd。" +
         "timeoutMs 是前台最多等待的时间（默认 60000，最多 300000）。电脑客户端支持后台命令时，到时还没结束的命令转到后台继续运行并返回 jobId，之后用 computer_job 查看输出、等它结束或停止它；" +
         "预计要跑很久的命令（安装依赖、构建、完整测试、部署、下载大文件）直接设 background: true 在后台启动。" +
         "较旧的客户端不支持后台命令（background 和 computer_job 返回 client_update_required），到时命令会被终止：这时下载、安装这类长命令要自己限时（curl --max-time、pip --timeout）或拆成几段。" +
-        "timedOut 表示命令到时被终止，可能已经部分执行：先检查状态再决定是否重跑。结果 unknown 时只查询状态，不能重新执行。" +
+        "timedOut 表示命令到时被终止，可能已经部分执行；结果 unknown 表示不确定有没有执行：都先核实实际状态，再决定重做还是继续，不要原样重复。" +
         "连接远程主机的命令（ssh、scp、sftp、rsync、curl、wget）要设连接超时（ssh、scp、sftp 加 -o ConnectTimeout=15，curl 加 --connect-timeout 15），也不要让命令停在等待输入的提示上：这样的命令只会一直等到超时，结果还可能变成未知。",
       inputSchema: z.strictObject({
         description: COMMAND_DESCRIPTION,

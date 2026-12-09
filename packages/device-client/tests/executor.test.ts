@@ -269,7 +269,10 @@ it("appends an upload's later parts to the file its first part created, up to 50
       signal,
     );
   expect(await write("upload.bin", "one,")).toMatchObject({ status: "succeeded" });
-  expect(await write("upload.bin", "two", { append: true })).toEqual({ status: "succeeded", output: { bytes: 3 } });
+  expect(await write("upload.bin", "two", { append: true })).toEqual({
+    status: "succeeded",
+    output: { bytes: 3, path: expect.stringMatching(/upload\.bin$/) },
+  });
   const directory = createHash("sha256")
     .update(workspaceOwnerKey({ kind: "conversation", conversation: invocation().conversation }))
     .digest("hex");
@@ -280,7 +283,7 @@ it("appends an upload's later parts to the file its first part created, up to 50
   // A file already at the limit takes no more.
   await truncate(join(root, directory, "upload.bin"), 500 * 1024 * 1024 - 1);
   expect(await write("upload.bin", "xy", { append: true })).toEqual({ status: "rejected", code: "file_too_large" });
-  expect(await write("upload.bin", "x", { append: true })).toEqual({ status: "succeeded", output: { bytes: 1 } });
+  expect(await write("upload.bin", "x", { append: true })).toEqual({ status: "succeeded", output: { bytes: 1, path: expect.stringMatching(/upload\.bin$/) } });
   // A second name for the file is refused, like a replace.
   await writeFile(join(root, directory, "shared.bin"), "a");
   await link(join(root, directory, "shared.bin"), join(root, "elsewhere.bin"));
@@ -302,10 +305,18 @@ it("reads a file of up to 500 MiB in parts with its size, and refuses a whole re
   await writeFile(join(root, directory, "big.pdf"), content);
   const part = (offset: number, length: number) => ({
     status: "succeeded",
-    output: { data: content.subarray(offset, offset + length).toString("base64"), bytes: length, size: content.length },
+    output: {
+      data: content.subarray(offset, offset + length).toString("base64"),
+      bytes: length,
+      size: content.length,
+      path: expect.stringMatching(/big\.pdf$/),
+    },
   });
   expect(await read({ path: "big.pdf" })).toEqual({ status: "failed", code: "file_too_large" });
-  expect(await read({ path: "big.pdf", offset: 0, length: 0 })).toEqual({ status: "succeeded", output: { data: "", bytes: 0, size: content.length } });
+  expect(await read({ path: "big.pdf", offset: 0, length: 0 })).toEqual({
+    status: "succeeded",
+    output: { data: "", bytes: 0, size: content.length, path: expect.stringMatching(/big\.pdf$/) },
+  });
   expect(await read({ path: "big.pdf", offset: 0 })).toEqual(part(0, 8 * 1024 * 1024));
   expect(await read({ path: "big.pdf", offset: 8 * 1024 * 1024 })).toEqual(part(8 * 1024 * 1024, 1024 * 1024));
   expect(await read({ path: "big.pdf", offset: 4096, length: 10 })).toEqual(part(4096, 10));
