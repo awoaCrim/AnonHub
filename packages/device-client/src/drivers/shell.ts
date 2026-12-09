@@ -35,6 +35,11 @@ const JOB_RETAINED_LIMIT = 16;
 const STOP_GRACE_MS = 3_000;
 /** After the shell exits, output still in the pipes gets this long; a grandchild holding them open is not waited for. */
 const DRAIN_GRACE_MS = 1_000;
+/**
+ * Progress records reach a redirected stderr as CLIXML, and a Chinese Windows writes native output in GBK: the
+ * command runs with progress off and the console on UTF-8 (no BOM), which is how the output is read.
+ */
+const WINDOWS_PRELUDE = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=$OutputEncoding=New-Object System.Text.UTF8Encoding $false;";
 
 const commandField = z
   .string()
@@ -202,7 +207,15 @@ export class LocalShellDriver implements DeviceDriver {
     const shell = process.platform === "win32" ? "powershell.exe" : "/bin/sh";
     const args =
       process.platform === "win32"
-        ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")]
+        ? [
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-OutputFormat",
+            "Text",
+            "-EncodedCommand",
+            Buffer.from(WINDOWS_PRELUDE + command, "utf16le").toString("base64"),
+          ]
         : ["-c", command];
     const running = new ShellProcess(
       this.clock,
