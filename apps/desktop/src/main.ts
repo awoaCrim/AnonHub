@@ -21,7 +21,18 @@ import {
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
 import { BotBrowser } from "./browser.js";
-import { CANCEL_URL, CONNECT_URL, connectPage, DISCONNECT_URL, mismatchPage, RETRY_URL, UPDATE_URL } from "./connect-page.js";
+import {
+  CANCEL_URL,
+  CONNECT_URL,
+  connectPage,
+  DISCONNECT_URL,
+  failurePage,
+  mismatchPage,
+  RETRY_URL,
+  TRUST_URL,
+  trustPage,
+  UPDATE_URL,
+} from "./connect-page.js";
 import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, setWorkspace, USERNAME, workspaceDirectory } from "./local.js";
 import { keepOutput, logPath } from "./log.js";
 import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteMismatch, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
@@ -60,6 +71,10 @@ let tools: LocalTools;
 let mode: Mode = "local";
 /** The website's origin while connecting or connected, else the last one typed. */
 let site = "";
+/** The certificate the person trusted for `site` although nothing vouches for it (`RemoteLink.certificate`). */
+let trusted: string | undefined;
+/** The untrusted certificate the site presented last, which 信任这个证书 trusts. */
+let offered: string | undefined;
 let host: UtilityProcess | undefined;
 let device: Device | undefined;
 let window: BrowserWindow | undefined;
@@ -106,6 +121,8 @@ async function start(): Promise<void> {
   browser.start();
   const link = await readRemote(root);
   site = link?.origin ?? "";
+  trusted = link?.certificate;
+  trustSiteCertificate();
   if (link?.connected) mode = "remote";
   createTray();
   if (app.isPackaged) updates.start();
@@ -234,10 +251,16 @@ function createWindow(visible: boolean, url: string): void {
       if (url.startsWith(CONNECT_URL)) void connect(new URL(url).searchParams.get("site") ?? "");
       else if (url.startsWith(CANCEL_URL)) {
         blocked = undefined;
+        // The local bot kept running while connecting; the window goes back to it.
+        if (mode === "connecting") {
+          mode = "local";
+          refreshTray();
+        }
         void window?.loadURL(consoleOrigin(instance));
       } else if (url.startsWith(UPDATE_URL)) updateClient();
-      else if (url.startsWith(RETRY_URL)) void (mode === "remote" ? recheck() : connect(site));
+      else if (url.startsWith(RETRY_URL)) void (mode !== "remote" ? connect(site) : blocked ? recheck() : window?.loadURL(site));
       else if (url.startsWith(DISCONNECT_URL)) void disconnect();
+      else if (url.startsWith(TRUST_URL)) void trustOffered();
       return;
     }
     if (new URL(url).origin === allowedOrigin()) return;
@@ -254,6 +277,16 @@ function createWindow(visible: boolean, url: string): void {
         if (yes) void finishConnect();
       });
   };
+  // A website that does not load (a certificate this computer does not trust, no answer) says why instead of
+  // leaving the window blank. An aborted load (-3) is only a newer navigation.
+  page.on("did-fail-load", (_event, code, description, url, mainFrame) => {
+    if (!mainFrame || code === -3 || mode === "local" || !url.startsWith("http") || new URL(url).origin !== site) return;
+    const leave = mode === "remote" ? { label: "断开网页", url: DISCONNECT_URL } : { label: "取消", url: CANCEL_URL };
+    const certificate = code <= -200 && code > -300;
+    if (certificate && offered) return void window?.loadURL(trustPage(offered, !!trusted, leave));
+    const reason = certificate ? "这个网站的证书无效，不能安全连接。" : `连不上这个网站（${description}）`;
+    void window?.loadURL(failurePage(reason, leave));
+  });
   page.on("did-navigate", (_event, url) => navigated(url));
   page.on("did-navigate-in-page", (_event, url) => navigated(url));
   window.on("close", (event) => {
@@ -284,6 +317,10 @@ async function connect(typed: string): Promise<void> {
     void window?.loadURL(connectPage(typed, "只能连接 https 网站"));
     return;
   }
+  if (origin !== site) {
+    trusted = undefined;
+    offered = undefined;
+  }
   site = origin;
   blocked = await siteMismatch(origin);
   if (blocked) {
@@ -293,6 +330,37 @@ async function connect(typed: string): Promise<void> {
   mode = "connecting";
   refreshTray();
   void window?.loadURL(origin);
+}
+
+/**
+ * A certificate nothing vouches for (self-signed) is accepted for the website only when it is the one the person
+ * trusted. The verifier serves the version check and loads after a restart; the window's certificate error serves
+ * the moment of trusting, when Chromium still holds its earlier refusal.
+ */
+function trustSiteCertificate(): void {
+  const ours = (hostname: string, fingerprint: string) => !!site && !!trusted && new URL(site).hostname === hostname && fingerprint === trusted;
+  session.defaultSession.setCertificateVerifyProc((request, callback) =>
+    callback(request.errorCode !== 0 && ours(request.hostname, request.certificate.fingerprint) ? 0 : -3),
+  );
+  app.on("certificate-error", (event, _contents, url, _error, certificate, callback) => {
+    const parsed = new URL(url);
+    if (!site || parsed.origin !== site) return callback(false);
+    offered = certificate.fingerprint;
+    if (!ours(parsed.hostname, certificate.fingerprint)) return callback(false);
+    event.preventDefault();
+    callback(true);
+  });
+}
+
+/** 信任这个证书: the site's certificate is trusted from now on, and the site opened again. */
+async function trustOffered(): Promise<void> {
+  if (!offered || !site) return;
+  trusted = offered;
+  await writeRemote(root, { version: 1, origin: site, connected: mode === "remote", certificate: trusted }).catch((error: unknown) =>
+    report("没能记住这个证书", error),
+  );
+  if (mode === "remote") void window?.loadURL(site);
+  else void connect(site);
 }
 
 /** Connected: a website that no longer matches (it was updated) stops this computer's device until both match again. */
@@ -345,7 +413,7 @@ async function finishConnect(): Promise<void> {
     device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
     await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
     await device.request({ type: "start" });
-    await writeRemote(root, { version: 1, origin: site, connected: true });
+    await writeRemote(root, { version: 1, origin: site, connected: true, ...(trusted ? { certificate: trusted } : {}) });
     mode = "remote";
     refreshTray();
     await stopHost();
@@ -403,7 +471,7 @@ async function disconnect(): Promise<void> {
       device = undefined;
     }
     await retireDevice(root);
-    await writeRemote(root, { version: 1, origin: site, connected: false });
+    await writeRemote(root, { version: 1, origin: site, connected: false, ...(trusted ? { certificate: trusted } : {}) });
     mode = "local";
     refreshTray();
     show();

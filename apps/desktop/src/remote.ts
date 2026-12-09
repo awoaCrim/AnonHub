@@ -4,8 +4,8 @@ import { rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import { DESKTOP_COMPATIBILITY } from "@yesimbot/contracts/platforms";
-import { httpFetch, systemClock } from "@yesimbot/foundation";
-import { utilityProcess, type UtilityProcess, type WebContents } from "electron";
+import { systemClock } from "@yesimbot/foundation";
+import { net, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 
 import type { DeviceReply, DeviceRequest } from "./device.js";
 import { DEVICE_POLICY, deviceCapabilities, type LocalTools, writePrivate } from "./local.js";
@@ -24,6 +24,11 @@ export interface RemoteLink {
   readonly version: 1;
   readonly origin: string;
   readonly connected: boolean;
+  /**
+   * The certificate the person chose to trust for this site although nothing vouches for it (self-signed), as
+   * Electron's `sha256/<base64>` fingerprint: that one only, so another certificate in its place is refused again.
+   */
+  readonly certificate?: string;
 }
 
 /** The device process: each request is answered once. */
@@ -91,12 +96,11 @@ export function siteOrigin(input: string): string | undefined {
 export async function siteMismatch(origin: string): Promise<"client" | "site" | undefined> {
   let body: unknown;
   try {
-    const response = await httpFetch(`${origin}/yesimbot/admin/session`, { purpose: "public", timeoutMs: 15_000, maxBytes: 64 * 1024 });
-    if (!response.ok) {
-      await response.cancel();
-      return undefined;
-    }
-    body = await response.json();
+    // Through the app's own network stack, which knows the certificate the person trusted for the site.
+    const response = await net.fetch(`${origin}/yesimbot/admin/session`, { signal: AbortSignal.timeout(15_000) });
+    const text = await response.text();
+    if (!response.ok || text.length > 64 * 1024) return undefined;
+    body = JSON.parse(text);
   } catch {
     return undefined;
   }

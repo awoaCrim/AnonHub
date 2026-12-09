@@ -4,6 +4,7 @@ export const CANCEL_URL = "anonhub://cancel";
 export const UPDATE_URL = "anonhub://update";
 export const RETRY_URL = "anonhub://retry";
 export const DISCONNECT_URL = "anonhub://disconnect";
+export const TRUST_URL = "anonhub://trust";
 
 const STYLE = `:root{color-scheme:light dark;--bg:#fff;--fg:#181818;--muted:#6a6a6a;--field:#f2f2f2;--accent:#181818;--on-accent:#fff;--danger:#c4352b}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f5;--muted:#a0a0a0;--field:#1c1c1c;--accent:#f5f5f5;--on-accent:#000;--danger:#ff6b5e}}
@@ -19,9 +20,33 @@ button,a{display:inline-flex;align-items:center;height:40px;padding:0 20px;borde
 a{color:var(--muted);background:transparent}
 a:hover{color:var(--fg)}
 button,a.primary{background:var(--accent);color:var(--on-accent)}
-span.primary{display:inline-flex;align-items:center;height:40px;padding:0 20px;font-size:14px;color:var(--muted)}`;
+span.primary{display:inline-flex;align-items:center;height:40px;padding:0 20px;font-size:14px;color:var(--muted)}
+code{font:400 14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted)}`;
 
 /** The page where the website's address is typed, shown in the app's window. */
+/**
+ * The website's certificate is not one this computer trusts (self-signed): its SHA-256 fingerprint, in the form
+ * `openssl x509 -fingerprint -sha256` prints, to check against the server's before trusting it. `changed`: another
+ * certificate was trusted for this site before.
+ */
+export function trustPage(fingerprint: string, changed: boolean, leave: { label: string; url: string }): string {
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>证书</title><style>${STYLE}</style></head><body><main>
+<h1>${changed ? "这个网站的证书和上次信任的不同" : "这个网站用的是自签名证书"}</h1>
+<code>SHA-256 ${escape(fingerprintHex(fingerprint)).replaceAll(":", ":<wbr>")}</code>
+<div class="actions"><a href="${leave.url}">${escape(leave.label)}</a><a class="primary" href="${TRUST_URL}">信任这个证书</a></div>
+</main></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+/** The website did not load: why, and the way back or to try again. */
+export function failurePage(reason: string, leave: { label: string; url: string }): string {
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>连不上网站</title><style>${STYLE}</style></head><body><main>
+<h1>${escape(reason)}</h1>
+<div class="actions"><a href="${leave.url}">${escape(leave.label)}</a><a class="primary" href="${RETRY_URL}">重试</a></div>
+</main></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
 export function connectPage(value: string, error?: string): string {
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>连接网页</title><style>${STYLE}</style></head><body><form action="${CONNECT_URL}" method="get" autocomplete="off">
 <h1>连接网页</h1>
@@ -53,4 +78,12 @@ export function mismatchPage(kind: "client" | "site", leave: { label: string; ur
 
 function escape(text: string): string {
   return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** Electron's `sha256/<base64>` as colon-separated hex. */
+function fingerprintHex(fingerprint: string): string {
+  const hex = Buffer.from(fingerprint.replace(/^sha256\//, ""), "base64")
+    .toString("hex")
+    .toUpperCase();
+  return hex.match(/../g)?.join(":") ?? hex;
 }
