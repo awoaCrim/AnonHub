@@ -220,7 +220,7 @@ it("transports an 8 MiB file over authenticated HTTP and WebSocket while retaini
     body: JSON.stringify({ deviceId: credential.deviceId, invocation: request }),
   });
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ status: "succeeded", output: { bytes: 8 * 1024 * 1024 } });
+  expect(await response.json()).toEqual({ status: "succeeded", output: { bytes: 8 * 1024 * 1024, path: expect.stringMatching(/upload\.bin$/) } });
   const read = await f.gateway.invoke(
     tenant,
     credential.deviceId,
