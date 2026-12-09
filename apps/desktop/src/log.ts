@@ -10,15 +10,20 @@ export function logPath(name: string): string {
   return join(app.getPath("logs"), `${name}.log`);
 }
 
-/** Keeps a child's output: a packaged app has no console, so without this a failing bot leaves nothing to read. */
-export function keepOutput(child: UtilityProcess, name: string): void {
+/** One log of this launch, opened once. */
+export function logFile(name: string): WriteStream {
   let stream = streams.get(name);
   if (!stream) {
     mkdirSync(app.getPath("logs"), { recursive: true });
     stream = createWriteStream(logPath(name), { flags: "w" });
     streams.set(name, stream);
   }
-  const log = stream;
+  return stream;
+}
+
+/** Keeps a child's output: a packaged app has no console, so without this a failing bot leaves nothing to read. */
+export function keepOutput(child: UtilityProcess, name: string): void {
+  const log = logFile(name);
   for (const output of [child.stdout, child.stderr])
     output?.on("data", (chunk: Buffer) => {
       log.write(chunk);

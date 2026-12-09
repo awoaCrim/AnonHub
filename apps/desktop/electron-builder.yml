@@ -1,8 +1,12 @@
 appId: io.github.awoacrim.anonhub.desktop
 productName: AnonHub
 copyright: AnonHub
-# The release workflow attaches the installers itself; the app has no update feed of its own.
-publish: null
+# The app updates from the GitHub releases: the build writes the update files (latest*.yml, blockmaps) and the app's
+# app-update.yml from this, and the release workflow uploads them beside the installers.
+publish:
+  provider: github
+  owner: awoaCrim
+  repo: AnonHub
 files:
   - dist/**
   - build/icon.png
@@ -17,6 +21,8 @@ nsis:
   deleteAppDataOnUninstall: false
   shortcutName: AnonHub
   artifactName: AnonHub-${version}-windows-${arch}-setup.${ext}
+  # The installer's blockmap: an update downloads only the blocks that changed.
+  differentialPackage: true
 mac:
   target: dmg
   category: public.app-category.productivity

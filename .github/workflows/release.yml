@@ -108,7 +108,9 @@ jobs:
             node scripts/package-desktop.mjs --platform ${{ matrix.platform }} --arch "$arch" --version "${TAG#v}" --output "release-desktop/$arch"
           done
           mkdir installers
-          find release-desktop -path "*/dist/AnonHub-*" \( -name "*.exe" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" \) -exec cp {} installers/ \;
+          find release-desktop -path "*/dist/AnonHub-*" \( -name "*.exe" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.blockmap" \) -exec cp {} installers/ \;
+          # The app's update files: one per system (Linux arm64 its own), listing both processors' installers.
+          node scripts/merge-update-info.mjs installers release-desktop/x64/dist release-desktop/arm64/dist
           ls -l installers
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:

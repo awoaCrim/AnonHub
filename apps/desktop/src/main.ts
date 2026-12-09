@@ -4,7 +4,20 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 
 import { httpFetch, systemClock } from "@yesimbot/foundation";
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, session, shell, Tray, utilityProcess, type UtilityProcess } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  type MenuItemConstructorOptions,
+  nativeImage,
+  nativeTheme,
+  session,
+  shell,
+  Tray,
+  utilityProcess,
+  type UtilityProcess,
+} from "electron";
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
 import { BotBrowser } from "./browser.js";
@@ -12,6 +25,7 @@ import { CANCEL_URL, CONNECT_URL, connectPage } from "./connect-page.js";
 import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, USERNAME } from "./local.js";
 import { keepOutput, logPath } from "./log.js";
 import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
+import { Updates } from "./updates.js";
 
 /** How long the host may take to answer after it starts. */
 const READY_TIMEOUT_MS = 120_000;
@@ -53,6 +67,7 @@ let tray: Tray | undefined;
 let browser: BotBrowser | undefined;
 let quitting = false;
 let busy = false;
+const updates = new Updates(() => refreshTray());
 
 /**
  * local: the bot runs here with this computer's data. connecting: the window is on a website until the person signs
@@ -88,6 +103,7 @@ async function start(): Promise<void> {
   site = link?.origin ?? "";
   if (link?.connected) mode = "remote";
   createTray();
+  if (app.isPackaged) updates.start();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
   setInterval(() => void (mode === "local" ? signIn() : Promise.resolve()).catch(() => undefined), RENEW_MS).unref();
   if (mode === "remote") {
@@ -368,10 +384,22 @@ function refreshTray(): void {
         checked: autostartEnabled(),
         click: (item) => void startWithSignIn(item.checked).then(refreshTray),
       },
+      ...updateItem(),
       { type: "separator" },
       { label: "退出", click: () => app.quit() },
     ]),
   );
+}
+
+/** The tray's update entry: checking, downloading, ready to install, or (macOS) to download by hand. */
+function updateItem(): MenuItemConstructorOptions[] {
+  if (!app.isPackaged) return [];
+  const state = updates.state;
+  if (state.step === "checking") return [{ label: "正在检查更新…", enabled: false }];
+  if (state.step === "downloading") return [{ label: `正在下载 v${state.version}…`, enabled: false }];
+  if (state.step === "ready") return [{ label: `重启以更新到 v${state.version}`, click: () => void restartToUpdate() }];
+  if (state.step === "available") return [{ label: `下载 v${state.version}`, click: () => updates.openRelease() }];
+  return [{ label: "检查更新", click: () => void updates.checkNow() }];
 }
 
 /** Starting with the person's sign-in keeps the bot answering; the first start turns it on once, later the tray decides. */
@@ -381,11 +409,23 @@ async function startWithSignIn(on: boolean): Promise<void> {
 }
 
 async function quit(): Promise<void> {
+  await shutdown();
+  // A quit, not an exit: a downloaded update installs on the app's quit event.
+  app.quit();
+}
+
+/** The bot and the device stop before the installer replaces their files. */
+async function restartToUpdate(): Promise<void> {
+  if (quitting) return;
+  await shutdown();
+  updates.install();
+}
+
+async function shutdown(): Promise<void> {
   quitting = true;
   browser?.stop();
   await Promise.all([device?.stop(), stopHost()]);
   tray?.destroy();
-  app.exit(0);
 }
 
 function fail(error: unknown): void {
