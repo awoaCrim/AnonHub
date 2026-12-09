@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import {
   DEVICE_FEATURES,
   deviceRecordSchema,
@@ -21,6 +23,7 @@ export interface LocalDeviceOptions {
   drivers: readonly DeviceDriver[];
   /** Project directories opened to file tools, reported like a connected client's. */
   projectRoots?: readonly string[];
+  workspaceRoot?: string;
 }
 
 /** In-process transport: no network round trip, with the same durable effect ledger. */
@@ -65,6 +68,7 @@ export class LocalDeviceTransport implements DeviceTransport {
         // In-process: the executor is always this version.
         features: DEVICE_FEATURES.filter((feature) => feature !== "desktop-stream"),
         ...(this.options.projectRoots?.length ? { projectRoots: [...this.options.projectRoots] } : {}),
+        ...(this.options.workspaceRoot ? { workspaceRoot: resolve(this.options.workspaceRoot) } : {}),
       },
     ];
   }

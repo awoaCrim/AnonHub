@@ -11,21 +11,20 @@ import type { WorkspaceComputerConfig } from "./types.js";
 
 const SWITCH_COMPUTER_SCHEMA = z.strictObject({ deviceId: z.string().describe("要切换到的电脑 ID，取自不填参数时列出的结果").optional() });
 
-const RECORD_FILE = z.object({ version: z.literal(1), deviceId: uuid, switchedAt: z.number().finite(), basis: z.string() });
+const SWITCH = z.object({ deviceId: uuid, switchedAt: z.number().finite() });
 
-interface SwitchRecord extends WorkspaceComputerSwitch {
-  version: 1;
-  /** The owner's computer setting when the bot switched; any later owner choice replaces the switch. */
-  basis: string;
-}
+const RECORD_FILE = z.object({ version: z.literal(2), basis: z.string(), bots: z.record(z.string(), SWITCH) });
+
+/** The key of the main bot's switch; a 普通 bot's is its name. */
+const MAIN_BOT = "";
 
 /**
- * The computer the bot switched to itself. It applies to the whole bot (every conversation that uses a
- * computer) and is read at call time, so a switch takes effect without replacing any runtime. It survives
- * restarts and is dropped once the owner's setting changes or the owner chooses in the console.
+ * The computers the bots switched to themselves, one per bot: the main bot's applies to every conversation it speaks
+ * in, a 普通 bot's to its own work. Each is read at call time, so a switch takes effect without replacing any runtime.
+ * They survive restarts and are dropped once the owner's setting changes or the owner chooses in the console.
  */
 export class ComputerSwitchStore implements WorkspaceSwitchControl {
-  private record?: SwitchRecord;
+  private bots: Record<string, WorkspaceComputerSwitch> = {};
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -43,31 +42,37 @@ export class ComputerSwitchStore implements WorkspaceSwitchControl {
       value = null;
     }
     if (value === undefined) return;
-    if (value && value.basis === this.basis) this.record = { version: 1, deviceId: value.deviceId, switchedAt: value.switchedAt, basis: this.basis };
+    if (value && value.basis === this.basis) this.bots = value.bots;
     else await rm(this.file, { force: true }).catch(() => {});
   }
 
-  current(): WorkspaceComputerSwitch | undefined {
-    return this.record && { deviceId: this.record.deviceId, switchedAt: this.record.switchedAt };
+  /** The bot's own switch in force: the main bot's when `bot` is absent. */
+  current(bot = MAIN_BOT): WorkspaceComputerSwitch | undefined {
+    const record = this.bots[bot];
+    return record && { ...record };
   }
 
-  switchTo(deviceId: string): Promise<void> {
-    const record: SwitchRecord = { version: 1, deviceId: uuid.parse(deviceId), switchedAt: this.clock.now(), basis: this.basis };
-    return this.queue(async () => {
-      await mkdir(dirname(this.file), { recursive: true });
-      await writeFileAtomic(this.file, JSON.stringify(record) + "\n");
-      this.record = record;
-    });
+  switchTo(deviceId: string, bot = MAIN_BOT): Promise<void> {
+    const record = { deviceId: uuid.parse(deviceId), switchedAt: this.clock.now() };
+    return this.save({ ...this.bots, [bot]: record });
   }
 
-  clear(): Promise<void> {
-    return this.queue(async () => {
-      await rm(this.file, { force: true });
-      this.record = undefined;
-    });
+  /** Drops one bot's switch; without `bot`, every bot's (the owner chose in the console). */
+  clear(bot?: string): Promise<void> {
+    if (bot === undefined) return this.save({});
+    const { [bot]: _dropped, ...rest } = this.bots;
+    return this.save(rest);
   }
 
-  private queue(write: () => Promise<void>): Promise<void> {
+  private save(bots: Record<string, WorkspaceComputerSwitch>): Promise<void> {
+    const write = async () => {
+      if (!Object.keys(bots).length) await rm(this.file, { force: true });
+      else {
+        await mkdir(dirname(this.file), { recursive: true });
+        await writeFileAtomic(this.file, JSON.stringify({ version: 2, basis: this.basis, bots }) + "\n");
+      }
+      this.bots = bots;
+    };
     const next = this.writes.then(write, write);
     this.writes = next.catch(() => {});
     return next;
@@ -89,11 +94,12 @@ export function createComputerSwitchTool(
   store: ComputerSwitchStore,
   current: () => string | undefined,
   configured: () => string | undefined,
+  bot?: string,
 ): AgentTool {
   return {
     name: "computer_switch",
     description:
-      "查看已接入的电脑，或把整个 bot 当前使用的电脑换成另一台。不填 deviceId 只列出电脑、是否在线和当前用的是哪台。只在确有需要时切换：对方点名要用某台电脑，或当前电脑离线、缺少要用的能力。切换对所有对话立即生效；工作区文件也跟着换到那台电脑，原电脑上的文件不会自动过去。主人在电脑页重新选择会覆盖这次切换。切换后告诉对方换到了哪台。",
+      "查看已接入的电脑（云端沙箱也在其中，只有文件和命令），或把你当前使用的电脑换成另一台。不填 deviceId 只列出电脑、是否在线和当前用的是哪台。只在确有需要时切换：对方点名要用某台电脑，或当前电脑离线、缺少要用的能力。切换只对你自己生效，你在所有对话里都立即改用那台，其他 bot 不受影响；工作区文件也跟着换到那台电脑，原电脑上的文件不会自动过去。主人在电脑页重新选择会覆盖这次切换。切换后告诉对方换到了哪台。",
     inputSchema: SWITCH_COMPUTER_SCHEMA,
     execute: async (input) => {
       const computers = (await devices.list()).filter(isComputer);
@@ -103,7 +109,7 @@ export function createComputerSwitchTool(
         return {
           status: "succeeded",
           current: using,
-          switchedByBot: !!store.current() && store.current()!.deviceId === using,
+          switchedByBot: store.current(bot)?.deviceId === using,
           computers: computers.map((device) => ({
             ...describe(device),
             capabilities: device.capabilities,
@@ -116,14 +122,14 @@ export function createComputerSwitchTool(
       if (!target.online) return { status: "rejected", code: "computer_offline", message: `${target.name} 当前离线，没有切换。` };
       const previous = computers.find((device) => device.deviceId === using);
       if (target.deviceId === using) return { status: "succeeded", changed: false, current: describe(target), message: `已经在用 ${target.name}。` };
-      if (target.deviceId === configured()) await store.clear();
-      else await store.switchTo(target.deviceId);
+      if (target.deviceId === configured()) await store.clear(bot);
+      else await store.switchTo(target.deviceId, bot);
       return {
         status: "succeeded",
         changed: true,
         from: previous ? describe(previous) : using,
         current: describe(target),
-        message: `整个 bot 现在改用 ${target.name}。工作区文件也在这台电脑上，原电脑上的文件不会自动过去。`,
+        message: `你现在改用 ${target.name}。工作区文件也在这台电脑上，原电脑上的文件不会自动过去。`,
       };
     },
   };

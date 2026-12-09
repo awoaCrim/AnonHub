@@ -20,7 +20,6 @@ export interface SandboxBashConfig {
 
 export interface WorkspacePluginConfig {
   readonly computer?: WorkspaceComputerConfig;
-  readonly storage?: { kind: "conversation" | "shared" | "device"; deviceId?: string; spaceId?: string; path?: string };
   readonly htmlRendererUrl?: string;
   readonly bash?: SandboxBashConfig;
 }

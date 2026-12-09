@@ -1,13 +1,13 @@
-import { createHash, randomUUID } from "node:crypto";
-import { link, mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { workspaceOwnerKey, type DeviceCredential, type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
+import { type DeviceCredential, type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
 import { bindDeviceDirectory, OperationStore, ResourceBindings } from "@yesimbot/device-store";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { CONVERSATION_LABEL, LocalFilesDriver } from "../src/drivers/files.js";
+import { LocalFilesDriver } from "../src/drivers/files.js";
 import { LocalShellDriver } from "../src/drivers/shell.js";
 import { DeviceExecutor } from "../src/executor.js";
 
@@ -122,63 +122,39 @@ it("binds local state to one device and binds private media tokens to their orig
   }
 });
 
-it("isolates device files by conversation and rejects traversal and symlink reads", async () => {
+it("keeps device files in one workspace every conversation shares and rejects traversal and symlink reads", async () => {
   const root = await temp(),
     files = new LocalFilesDriver(root),
     signal = new AbortController().signal;
-  const first = invocation({ capability: "workspace.files", method: "write", input: { path: "private.txt", data: Buffer.from("private").toString("base64") } });
-  expect(await files.methods.write!.execute(first, signal)).toMatchObject({ status: "succeeded" });
-  expect(await files.methods.read!.execute({ ...first, input: { path: "private.txt" } }, signal)).toMatchObject({
-    status: "succeeded",
-    output: { data: Buffer.from("private").toString("base64") },
-  });
-  // Another conversation does not see the file: for it, it does not exist.
-  await expect(
-    files.methods.read!.execute({ ...first, conversation: { ...first.conversation, kind: "group" }, input: { path: "private.txt" } }, signal),
-  ).resolves.toEqual({ status: "failed", code: "file_not_found" });
-  for (const path of ["../private.txt", "/etc/passwd", "C:\\private.txt", "a/../../private.txt", "CON", "test:stream"])
+  const first = invocation({ capability: "workspace.files", method: "write", input: { path: "notes.txt", data: Buffer.from("notes").toString("base64") } });
+  expect(await files.methods.write!.execute(first, signal)).toMatchObject({ status: "succeeded", output: { path: join(await realpath(root), "notes.txt") } });
+  // Another conversation reads the same file.
+  expect(
+    await files.methods.read!.execute({ ...first, conversation: { ...first.conversation, kind: "group" }, input: { path: "notes.txt" } }, signal),
+  ).toMatchObject({ status: "succeeded", output: { data: Buffer.from("notes").toString("base64") } });
+  for (const path of ["../notes.txt", "/etc/passwd", "C:\\notes.txt", "a/../../notes.txt", "CON", "test:stream"])
     expect(await files.methods.read!.execute({ ...first, input: { path } }, signal)).toMatchObject({ status: "rejected" });
-  const directory = createHash("sha256")
-    .update(workspaceOwnerKey({ kind: "conversation", conversation: first.conversation }))
-    .digest("hex");
-  await writeFile(join(root, "outside.txt"), "outside");
-  await symlink(join(root, "outside.txt"), join(root, directory!, "link.txt"));
+  const outside = await temp();
+  await writeFile(join(outside, "outside.txt"), "outside");
+  await symlink(join(outside, "outside.txt"), join(root, "link.txt"));
   await expect(files.methods.read!.execute({ ...first, input: { path: "link.txt" } }, signal)).rejects.toThrow("workspace_link_denied");
 });
 
-it("labels each conversation directory once with whose it is, for files and the shell alike", async () => {
+it("starts commands in the workspace, where the file tools write", async () => {
   const root = await temp(),
     files = new LocalFilesDriver(root),
+    shell = new LocalShellDriver(root),
     signal = new AbortController().signal;
-  const group = invocation({ capability: "workspace.files", method: "list", input: { path: "" } });
-  const conversation = { ...group.conversation, kind: "group" as const, conversationId: "100200300" };
-  const directory = join(
-    root,
-    createHash("sha256")
-      .update(workspaceOwnerKey({ kind: "conversation", conversation }))
-      .digest("hex"),
-  );
-  expect(await files.methods.list!.execute({ ...group, conversation }, signal)).toMatchObject({
-    status: "succeeded",
-    output: [{ name: CONVERSATION_LABEL, directory: false }],
-  });
-  expect(JSON.parse(await readFile(join(directory, CONVERSATION_LABEL), "utf8"))).toEqual({
-    platform: "test",
-    kind: "group",
-    conversationId: "100200300",
-    botId: "bot",
-  });
-  // An edited label is never rewritten.
-  await writeFile(join(directory, CONVERSATION_LABEL), "edited");
-  await files.methods.list!.execute({ ...group, conversation }, signal);
-  expect(await readFile(join(directory, CONVERSATION_LABEL), "utf8")).toBe("edited");
-  // The shell starts in the same labelled directory.
-  const shell = new LocalShellDriver(root, true);
   try {
-    const other = { ...conversation, conversationId: "private:alice" };
-    const command = process.platform === "win32" ? "Get-Content .conversation.json" : "cat .conversation.json";
-    const result = await shell.methods.exec!.execute(invocation({ conversation: other, input: { command } }), signal);
-    expect(result).toMatchObject({ status: "succeeded", output: { exitCode: 0, stdout: expect.stringContaining('"conversationId": "private:alice"') } });
+    await files.methods.write!.execute(
+      invocation({ capability: "workspace.files", method: "write", input: { path: "probe.txt", data: Buffer.from("here").toString("base64") } }),
+      signal,
+    );
+    const command = process.platform === "win32" ? "Get-Content probe.txt" : "cat probe.txt";
+    expect(await shell.methods.exec!.execute(invocation({ input: { command } }), signal)).toMatchObject({
+      status: "succeeded",
+      output: { exitCode: 0, stdout: expect.stringContaining("here") },
+    });
   } finally {
     await shell.close();
   }
@@ -273,20 +249,17 @@ it("appends an upload's later parts to the file its first part created, up to 50
     status: "succeeded",
     output: { bytes: 3, path: expect.stringMatching(/upload\.bin$/) },
   });
-  const directory = createHash("sha256")
-    .update(workspaceOwnerKey({ kind: "conversation", conversation: invocation().conversation }))
-    .digest("hex");
-  expect(await readFile(join(root, directory, "upload.bin"), "utf8")).toBe("one,two");
+  expect(await readFile(join(root, "upload.bin"), "utf8")).toBe("one,two");
   expect(await write("missing.bin", "x", { append: true })).toEqual({ status: "failed", code: "file_not_found" });
   expect(await write("upload.bin", "x", { append: true, expectedSha256: null })).toEqual({ status: "rejected", code: "invalid_file_input" });
   expect(await write("upload.bin", "x", { append: false })).toEqual({ status: "rejected", code: "invalid_file_input" });
   // A file already at the limit takes no more.
-  await truncate(join(root, directory, "upload.bin"), 500 * 1024 * 1024 - 1);
+  await truncate(join(root, "upload.bin"), 500 * 1024 * 1024 - 1);
   expect(await write("upload.bin", "xy", { append: true })).toEqual({ status: "rejected", code: "file_too_large" });
   expect(await write("upload.bin", "x", { append: true })).toEqual({ status: "succeeded", output: { bytes: 1, path: expect.stringMatching(/upload\.bin$/) } });
   // A second name for the file is refused, like a replace.
-  await writeFile(join(root, directory, "shared.bin"), "a");
-  await link(join(root, directory, "shared.bin"), join(root, "elsewhere.bin"));
+  await writeFile(join(root, "shared.bin"), "a");
+  await link(join(root, "shared.bin"), join(root, "elsewhere.bin"));
   await expect(write("shared.bin", "b", { append: true })).rejects.toThrow("workspace_link_denied");
   expect(await readFile(join(root, "elsewhere.bin"), "utf8")).toBe("a");
 });
@@ -296,13 +269,9 @@ it("reads a file of up to 500 MiB in parts with its size, and refuses a whole re
     files = new LocalFilesDriver(root),
     signal = new AbortController().signal;
   const read = (input: Record<string, unknown>) => files.methods.read!.execute(invocation({ capability: "workspace.files", method: "read", input }), signal);
-  const directory = createHash("sha256")
-    .update(workspaceOwnerKey({ kind: "conversation", conversation: invocation().conversation }))
-    .digest("hex");
-  await mkdir(join(root, directory), { recursive: true });
   const content = Buffer.alloc(9 * 1024 * 1024);
   for (let i = 0; i < content.length; i += 4) content.writeUInt32LE(i, i);
-  await writeFile(join(root, directory, "big.pdf"), content);
+  await writeFile(join(root, "big.pdf"), content);
   const part = (offset: number, length: number) => ({
     status: "succeeded",
     output: {
@@ -324,7 +293,7 @@ it("reads a file of up to 500 MiB in parts with its size, and refuses a whole re
   expect(await read({ path: "big.pdf", length: 10 })).toEqual({ status: "rejected", code: "invalid_file_input" });
   expect(await read({ path: "big.pdf", offset: 0, length: 8 * 1024 * 1024 + 1 })).toEqual({ status: "rejected", code: "invalid_file_input" });
   expect(await read({ path: "missing.pdf", offset: 0 })).toEqual({ status: "failed", code: "file_not_found" });
-  await truncate(join(root, directory, "big.pdf"), 500 * 1024 * 1024 + 1);
+  await truncate(join(root, "big.pdf"), 500 * 1024 * 1024 + 1);
   expect(await read({ path: "big.pdf", offset: 0, length: 0 })).toEqual({ status: "failed", code: "file_too_large" });
 });
 

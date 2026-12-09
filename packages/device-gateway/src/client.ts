@@ -15,6 +15,7 @@ import {
   type DeviceInvocation,
   type DeviceView,
   type OperationResult,
+  deviceRoots,
 } from "@yesimbot/contracts";
 import { type Clock, httpFetch, systemClock, type BoundedResponse } from "@yesimbot/foundation";
 import { WebSocket } from "ws";
@@ -99,7 +100,8 @@ export class GatewayClient {
     const result = await this.request("GET", "/v1/devices?features=1");
     if (!Array.isArray(result) || result.length > 10_000) throw new Error("invalid_device_list");
     return result.map((value) => {
-      const { online, health, features, version, ...record } = value,
+      // What the connection announced is not part of the stored record, which is parsed strictly.
+      const { online, health, features, version, projectRoots, workspaceRoot, ...record } = value,
         device = deviceRecordSchema.parse(record);
       if (typeof online !== "boolean" || device.tenantId !== this.options.tenantId) throw new Error("foreign_device_response");
       if (features !== undefined && (!Array.isArray(features) || features.length > 32)) throw new Error("invalid_device_list");
@@ -109,6 +111,8 @@ export class GatewayClient {
         ...(health === undefined ? {} : { health: deviceHealthSchema.parse(health) }),
         ...(features === undefined ? {} : { features: parseDeviceFeatures(features) }),
         ...(parseDeviceVersion(version) ? { version: parseDeviceVersion(version) } : {}),
+        ...(deviceRoots(projectRoots) ? { projectRoots: deviceRoots(projectRoots) } : {}),
+        ...(deviceRoots([workspaceRoot]) ? { workspaceRoot: workspaceRoot as string } : {}),
       };
     });
   }

@@ -8,7 +8,6 @@ import { type Clock, contentHash, newId, systemClock } from "@yesimbot/foundatio
 import { z } from "zod/v4";
 
 import { DEADLINE_REASON, type DeviceDriver } from "../driver.js";
-import { prepareConversationWorkspace } from "./files.js";
 
 /** Background jobs on this computer, set by its owner in `capabilities.shellJobs`; the defaults are these. */
 export interface ShellJobLimits {
@@ -114,7 +113,6 @@ export class LocalShellDriver implements DeviceDriver {
 
   constructor(
     private readonly workspaceRoot: string,
-    private readonly conversationDirectory = false,
     private readonly limits: ShellJobLimits = DEFAULT_SHELL_JOB_LIMITS,
     private readonly clock: Clock = systemClock(),
   ) {}
@@ -130,7 +128,7 @@ export class LocalShellDriver implements DeviceDriver {
     if (!parsed.success) return { status: "rejected", code: "invalid_shell_input" };
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
     const input = parsed.data;
-    const home = await this.workingDirectory(undefined, invocation);
+    const home = await this.workspace();
     const session = input.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
     const cwd = input.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
@@ -167,7 +165,7 @@ export class LocalShellDriver implements DeviceDriver {
     if (!parsed.success) return { status: "rejected", code: "invalid_shell_input" };
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
     if (this.runningJobs() >= this.limits.running) return { status: "rejected", code: "shell_jobs_busy" };
-    const home = await this.workingDirectory(undefined, invocation);
+    const home = await this.workspace();
     const session = parsed.data.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
     const cwd = parsed.data.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
     // Checked again after the await: another start may have taken the last slot meanwhile.
@@ -262,8 +260,11 @@ export class LocalShellDriver implements DeviceDriver {
     return { env: join(directory, "env"), cwd: join(directory, "cwd") };
   }
 
-  private async workingDirectory(cwd: string | undefined, invocation: DeviceInvocation): Promise<string> {
-    return cwd ?? (this.conversationDirectory ? await prepareConversationWorkspace(this.workspaceRoot, invocation.conversation) : this.workspaceRoot);
+  /** Where a command starts unless it says otherwise: the computer's workspace, where the file tools write too. */
+  private async workspace(): Promise<string> {
+    const root = resolve(this.workspaceRoot);
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    return root;
   }
 }
 

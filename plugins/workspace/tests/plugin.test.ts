@@ -40,6 +40,7 @@ async function createWorkspace(
       identity: new RuntimeIdentity(baseDir, tenant),
       devices: {
         useWorkspaceResolver: vi.fn(() => vi.fn()),
+        useBuiltIn: vi.fn(() => vi.fn()),
         activity: new ComputerActivity(),
         invoke: vi.fn(async () => ({ status: "succeeded", output: { exitCode: 0 } })),
         list: vi.fn(async (): Promise<Array<{ deviceId: string; features?: string[] }>> => []),
@@ -70,9 +71,7 @@ async function createWorkspace(
 
 describe("WorkspacePlugin", () => {
   it("validates workspace and file-only configurations without creating computer settings", () => {
-    for (const input of [{}, { storage: { kind: "conversation" } }, { storage: { kind: "device", deviceId: tenant } }]) {
-      expect(Config(input).computer).toBeUndefined();
-    }
+    expect(Config({}).computer).toBeUndefined();
     const computer = Config({ computer: { deviceId: tenant } });
     expect(computer.computer?.desktopModel).toBeUndefined();
     expect(computer).not.toHaveProperty("mode");
@@ -99,7 +98,7 @@ describe("WorkspacePlugin", () => {
     expect(Object.keys(form.properties.computer?.properties ?? {})).toEqual(["deviceId", "desktopModel", "desktopTimeoutSeconds"]);
     expect(parseConfig(moduleConfig, {})).toMatchObject({ bash: { timeoutSeconds: 30 } });
     expect(parseConfig(moduleConfig, { computer: { deviceId: "" } })).toMatchObject({ computer: { desktopTimeoutSeconds: 180 } });
-    expect(form.properties.storage?.title).toBe("文件空间");
+    expect(form.properties).not.toHaveProperty("storage");
   });
 
   it("offers isolated device files and retains caller identity and operation IDs", async () => {
@@ -135,12 +134,9 @@ describe("WorkspacePlugin", () => {
       await rm(fixture.baseDir, { recursive: true, force: true });
     }
   });
-  it("uses the selected computer for files, ignoring a different legacy storage device", async () => {
+  it("uses the selected computer for files", async () => {
     const selected = "33333333-3333-4333-8333-333333333333";
-    const fixture = await createWorkspace({
-      storage: { kind: "device", deviceId: tenant },
-      computer: { deviceId: selected },
-    });
+    const fixture = await createWorkspace({ computer: { deviceId: selected } });
     try {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", selfId: "bot", channelId: "private:alice", userId: "alice" };
@@ -162,7 +158,7 @@ describe("WorkspacePlugin", () => {
   });
   it("edits a text file in device storage by exact replacement, read and written through the device", async () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
-    const fixture = await createWorkspace({ storage: { kind: "device", deviceId }, computer: { deviceId } });
+    const fixture = await createWorkspace({ computer: { deviceId } });
     try {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", selfId: "bot", channelId: "private:alice", userId: "alice" };
@@ -211,7 +207,7 @@ describe("WorkspacePlugin", () => {
   });
   it("reads and measures a computer file by its workspace URI, a name that is not ASCII included", async () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
-    const fixture = await createWorkspace({ storage: { kind: "device", deviceId }, computer: { deviceId } });
+    const fixture = await createWorkspace({ computer: { deviceId } });
     try {
       await fixture.plugin.start();
       await fixture.plugin.setup({ type: "direct", platform: "web", selfId: "bot", channelId: "alice", userId: "alice" });
@@ -251,7 +247,7 @@ describe("WorkspacePlugin", () => {
     const previous = process.env.YESIMBOT_COMPUTER_FILE;
     process.env.YESIMBOT_COMPUTER_FILE = file;
     const sandbox = await createWorkspace();
-    const device = await createWorkspace({ storage: { kind: "device", deviceId }, computer: { deviceId } });
+    const device = await createWorkspace({ computer: { deviceId } });
     try {
       await sandbox.plugin.start();
       await device.plugin.start();
@@ -483,7 +479,7 @@ describe("WorkspacePlugin", () => {
   // Content and service tasks do not use the computer.
   it("gives computer tools and screen guidance only to the main conversation and computer tasks", async () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
-    const fixture = await createWorkspace({ storage: { kind: "device", deviceId }, computer: { deviceId } });
+    const fixture = await createWorkspace({ computer: { deviceId } });
     try {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", channelId: "private:user", userId: "user", selfId: "bot" };
@@ -501,7 +497,7 @@ describe("WorkspacePlugin", () => {
         const skill = (plugin as { skills?: { name: string; instructions: string; tools: string[] }[] }).skills?.[0];
         seen[String(role)] = {
           computer: names.includes("computer_exec"),
-          files: names.includes("readFile") && prompt.includes("会话目录里的文件用相对路径"),
+          files: names.includes("readFile") && prompt.includes("里面的文件用相对路径"),
           // The main conversation reads how to use the screen in the computer skill; a computer task has it in its prompt.
           screen: (skill?.instructions ?? prompt).includes("不要用命令行截图再 read"),
           ...(skill ? { skill: `${skill.name}:${skill.tools.includes("computer_exec")}` } : {}),

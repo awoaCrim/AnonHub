@@ -7,6 +7,7 @@ import {
   DEVICE_FEATURES_HEADER,
   DEVICE_VERSION_HEADER,
   DEVICE_ROOTS_HEADER,
+  DEVICE_WORKSPACE_HEADER,
   deviceInvocationSchema,
   enrollmentSchema,
   MAX_DEVICE_FRAME_BYTES,
@@ -61,6 +62,7 @@ interface Connection {
   version?: string;
   /** Project directories the client's owner opened to file tools. */
   projectRoots?: string[];
+  workspaceRoot?: string;
   ready: boolean;
   alive: boolean;
   health: DeviceView["health"];
@@ -209,6 +211,7 @@ export class DeviceGateway {
         // Asked for together with the features: older runtime SDKs reject unknown record fields.
         ...(features && connection?.ready && connection.version ? { version: connection.version } : {}),
         ...(features && connection?.ready && connection.projectRoots ? { projectRoots: [...connection.projectRoots] } : {}),
+        ...(features && connection?.ready && connection.workspaceRoot ? { workspaceRoot: connection.workspaceRoot } : {}),
       };
     });
   }
@@ -361,7 +364,8 @@ export class DeviceGateway {
       const features = parseDeviceFeatures(request.headers[DEVICE_FEATURES_HEADER]);
       const version = parseDeviceVersion(request.headers[DEVICE_VERSION_HEADER]);
       const projectRoots = parseDeviceRoots(request.headers[DEVICE_ROOTS_HEADER]);
-      this.sockets.handleUpgrade(request, socket, head, (ws) => this.connected(ws, device, features, version, projectRoots));
+      const workspaceRoot = parseDeviceRoots(request.headers[DEVICE_WORKSPACE_HEADER])?.[0];
+      this.sockets.handleUpgrade(request, socket, head, (ws) => this.connected(ws, device, features, version, projectRoots, workspaceRoot));
     } catch {
       deny();
     }
@@ -446,7 +450,14 @@ export class DeviceGateway {
     });
   }
 
-  private connected(socket: WebSocket, device: DeviceRecord, features: DeviceFeature[], version?: string, projectRoots?: string[]): void {
+  private connected(
+    socket: WebSocket,
+    device: DeviceRecord,
+    features: DeviceFeature[],
+    version?: string,
+    projectRoots?: string[],
+    workspaceRoot?: string,
+  ): void {
     const connection: Connection = {
       socket,
       id: newId(),
@@ -455,6 +466,7 @@ export class DeviceGateway {
       features,
       ...(version ? { version } : {}),
       ...(projectRoots ? { projectRoots } : {}),
+      ...(workspaceRoot ? { workspaceRoot } : {}),
       ready: false,
       alive: true,
       health: {},

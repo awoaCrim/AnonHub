@@ -62,7 +62,7 @@ export async function startLocalDeviceRuntime(config: LocalRuntimeConfig): Promi
   await mkdir(config.workspaceRoot, { recursive: true, mode: 0o700 });
   const projectRoots = config.capabilities.files ? (config.capabilities.projectRoots ?? []) : [];
   if (config.capabilities.files) drivers.push(new LocalFilesDriver(config.workspaceRoot, projectRoots));
-  if (config.capabilities.shell) drivers.push(new LocalShellDriver(config.workspaceRoot, true, config.capabilities.shellJobs));
+  if (config.capabilities.shell) drivers.push(new LocalShellDriver(config.workspaceRoot, config.capabilities.shellJobs));
   if (config.capabilities.desktop) drivers.push(new LocalDesktopDriver(config.capabilities.desktop.endpoint));
   if (config.capabilities.agentDesktop) drivers.push(new AgentDesktopDriver(config.capabilities.agentDesktop));
   if (config.capabilities.windows) drivers.push(new WindowsDesktopDriver(config.capabilities.windows.workerScript));
@@ -75,6 +75,7 @@ export async function startLocalDeviceRuntime(config: LocalRuntimeConfig): Promi
       policy: config.policy,
       drivers,
       ...(projectRoots.length ? { projectRoots } : {}),
+      workspaceRoot: config.workspaceRoot,
       record: deviceRecordSchema.parse({
         tenantId: config.tenantId,
         deviceId: config.deviceId,

@@ -126,14 +126,14 @@ export async function sitePairing(page: WebContents): Promise<{ gateway: string;
 }
 
 /** The device client's settings; rewritten on each start so the bot's browser port follows the app's. */
-export function writeDeviceConfig(root: string, origin: string, gateway: string, tools: LocalTools, browserPort: number): Promise<void> {
+export function writeDeviceConfig(root: string, origin: string, gateway: string, tools: LocalTools, browserPort: number, workspace: string): Promise<void> {
   const secure = ["https:", "wss:"].includes(new URL(gateway).protocol);
   return writePrivate(join(deviceState(root), "config.json"), {
     version: 1,
     gateway,
     consoleUrl: origin,
     allowLoopback: !secure,
-    workspaceRoot: join(root, "workspace"),
+    workspaceRoot: workspace,
     policy: DEVICE_POLICY,
     capabilities: deviceCapabilities(tools, browserPort),
   });

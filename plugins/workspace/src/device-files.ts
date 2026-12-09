@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import { MAX_FILE_TRANSFER_BYTES, type DeviceView, type OperationResult } from "@yesimbot/contracts";
+import { MAX_FILE_TRANSFER_BYTES, SANDBOX_DEVICE_ID, type DeviceView, type OperationResult } from "@yesimbot/contracts";
 import { AppError, contentHash, decodeBase64, newId, systemClock, type Clock } from "@yesimbot/foundation";
 import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
@@ -24,7 +24,9 @@ const READ_FILE_SCHEMA = z.strictObject({
 
 const WRITE_FILE_SCHEMA = z.strictObject({ path: z.string().max(4096), content: z.string().max(128 * 1024) });
 
-const PATH_DESCRIPTION = "path：会话目录里的相对路径，或电脑主人在客户端设置里开放的项目目录下的绝对路径（其他位置不能用文件工具访问，只能用命令行）。";
+const PATH_DESCRIPTION = "path：工作目录里的相对路径，或电脑主人在客户端设置里开放的项目目录下的绝对路径（其他位置不能用文件工具访问，只能用命令行）。";
+
+const SYSTEMS: Record<DeviceView["platform"], string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 
 /** Who asks (trusted current-turn senders), until when, and how to stop a device read. */
 type DeviceReadOptions = { actorIds?: readonly string[]; signal: AbortSignal; clock?: Clock };
@@ -150,7 +152,7 @@ export function createDeviceFileTools(
   };
   const listFiles: AgentTool<{ path: string }> = {
     name: "listFiles",
-    description: `listFiles：列出目录里的文件和子目录。path 留空是会话目录；也可以是会话目录里的相对路径，或项目目录下的绝对路径。`,
+    description: `listFiles：列出目录里的文件和子目录。path 留空是工作目录；也可以是工作目录里的相对路径，或项目目录下的绝对路径。`,
     inputSchema: PATH_ONLY,
     execute: async (input, execution) => {
       const deviceId = device();
@@ -164,7 +166,7 @@ export function createDeviceFileTools(
 }
 
 /**
- * editFile for device storage: an exact text replacement of a file the bot has read and that has not changed since.
+ * editFile: an exact text replacement of a file the bot has read and that has not changed since.
  * The client replaces it only if it still has the content just edited, and the result shows the change as a diff.
  */
 export function createDeviceEditTool(
@@ -249,11 +251,26 @@ export function createDeviceEditTool(
   } as AgentTool);
 }
 
+/**
+ * Which computer the bot works on and its workspace there, the one directory every conversation shares on it, for the
+ * system prompt. A client that does not announce its workspace gets the name only.
+ */
+export async function computerPlacePrompt(state: DeviceFileState, deviceId: string | undefined): Promise<string> {
+  const view = deviceId ? await state.view(deviceId) : undefined;
+  if (!view) return "文件位于已绑定电脑的工作目录。";
+  if (view.deviceId === SANDBOX_DEVICE_ID)
+    return `当前用的是云端沙箱（Linux），本会话的目录是 ${view.workspaceRoot}：文件工具的相对路径和命令行的默认目录都是它，只属于当前会话；${view.projectRoots?.[0]} 是本实例所有会话共用的目录，用绝对路径读写。`;
+  const computer = `当前电脑是「${view.name}」（${SYSTEMS[view.platform]}）`;
+  if (!view.workspaceRoot) return `${computer}，文件在它的工作目录里；命令行的默认目录以命令返回的 cwd 为准。`;
+  const variable = view.platform === "win32" ? "$env:WORKSPACE" : "$WORKSPACE";
+  return `${computer}，工作目录是 ${view.workspaceRoot}：文件工具的相对路径、命令行的默认目录和 ${variable} 都是它，各个会话共用。`;
+}
+
 /** The project directories of the computer in use, for the system prompt; empty when it has none. */
 export async function projectFilesPrompt(state: DeviceFileState, deviceId: string | undefined): Promise<string> {
   if (!deviceId) return "";
   const view = await state.view(deviceId);
-  if (!view?.features?.includes("project-files") || !view.projectRoots?.length) return "";
+  if (!view?.features?.includes("project-files") || !view.projectRoots?.length || view.deviceId === SANDBOX_DEVICE_ID) return "";
   return `这台电脑的主人开放了这些项目目录，文件工具可以用绝对路径直接读写其中的文件：${view.projectRoots.join("、")}。改代码和配置优先用 readFile/editFile（会检查读后是否被改动并返回 diff），不要用命令行拼 sed 或 heredoc 改文件。`;
 }
 
@@ -302,13 +319,13 @@ async function refusePath(state: DeviceFileState, deviceId: string, path: string
     return {
       status: "rejected",
       code: "client_update_required",
-      message: "这台电脑的客户端还不支持项目目录，文件工具只能用会话目录里的相对路径；更新电脑客户端后才能用绝对路径。",
+      message: "这台电脑的客户端还不支持项目目录，文件工具只能用工作目录里的相对路径；更新电脑客户端后才能用绝对路径。",
     };
   if (!view.projectRoots?.length)
     return {
       status: "rejected",
       code: "path_outside_roots",
-      message: "这台电脑没有开放项目目录，文件工具只能用会话目录里的相对路径。项目目录由电脑主人在客户端设置里添加，bot 不能自己添加。",
+      message: "这台电脑没有开放项目目录，文件工具只能用工作目录里的相对路径。项目目录由电脑主人在客户端设置里添加，bot 不能自己添加。",
     };
   return undefined;
 }
@@ -324,7 +341,7 @@ async function fileMessage(code: string, state: DeviceFileState, deviceId: strin
   switch (code) {
     case "path_outside_roots": {
       const roots = (await state.view(deviceId))?.projectRoots ?? [];
-      return `这个路径不在电脑开放的项目目录里${roots.length ? `（开放的目录：${roots.join("、")}）` : ""}。项目目录由电脑主人在客户端设置里添加，bot 不能自己添加；其他位置只能用命令行或会话目录。`;
+      return `这个路径不在电脑开放的项目目录里${roots.length ? `（开放的目录：${roots.join("、")}）` : ""}。项目目录由电脑主人在客户端设置里添加，bot 不能自己添加；其他位置只能用命令行或工作目录。`;
     }
     case "project_root_unavailable":
       return "这个项目目录在电脑上不存在或无法访问，请让电脑主人检查客户端设置。";
@@ -337,7 +354,7 @@ async function fileMessage(code: string, state: DeviceFileState, deviceId: strin
     case "not_a_file":
       return "这个路径是目录或特殊文件，不能当文件写入。";
     case "invalid_file_input":
-      return "path 不合法，没有执行。会话目录里的文件用相对路径：不以 / 开头，不含 ..、反斜杠、冒号或 Windows 保留名，空字符串表示会话目录本身；项目目录里的文件用完整的绝对路径。";
+      return "path 不合法，没有执行。工作目录里的文件用相对路径：不以 / 开头，不含 ..、反斜杠、冒号或 Windows 保留名，空字符串表示工作目录本身；项目目录里的文件用完整的绝对路径。";
     case "file_not_found":
       return "文件或目录不存在，检查路径（可以先 listFiles 看看）。";
     case "parent_not_found":

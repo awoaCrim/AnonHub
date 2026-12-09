@@ -6,6 +6,7 @@ import {
   browserControlInputSchema,
   conversationSchema,
   deviceInvocationSchema,
+  SANDBOX_DEVICE_ID,
   SCREEN_VIEW_PLATFORM,
   SCREEN_VIEW_READS,
   uuid,
@@ -58,9 +59,16 @@ export interface WorkspaceComputerSwitch {
 }
 
 /** Owned by the workspace plugin, alongside its resolver. */
+/** A computer the host provides itself (the cloud sandbox): listed first and invoked like a paired one, never paired or revoked. */
+export interface BuiltInDevice {
+  readonly view: Omit<DeviceView, "tenantId">;
+  invoke(invocation: DeviceInvocation, signal?: AbortSignal): Promise<OperationResult>;
+}
+
 export interface WorkspaceSwitchControl {
+  /** The main bot's switch. */
   current(): WorkspaceComputerSwitch | undefined;
-  /** The owner's choice: drop the bot's switch so the configured computer applies again. */
+  /** The owner's choice: drop every bot's switch so the configured computer applies again. */
   clear(): Promise<void>;
 }
 
@@ -124,10 +132,11 @@ export class RuntimeIdentity {
 export class Devices {
   readonly activity: ComputerActivity;
   private transport?: DeviceTransport;
-  private workspaceResolver?: (scope: ChannelContext) => string | undefined;
+  private builtIn?: BuiltInDevice;
+  private workspaceResolver?: (scope: ChannelContext, bot?: string) => string | undefined;
   private workspaceSwitchControl?: WorkspaceSwitchControl;
   /** Workspace plugin owns device selection; consoles cannot pick an arbitrary paired device. */
-  useWorkspaceResolver(resolver: (scope: ChannelContext) => string | undefined, control?: WorkspaceSwitchControl): () => void {
+  useWorkspaceResolver(resolver: (scope: ChannelContext, bot?: string) => string | undefined, control?: WorkspaceSwitchControl): () => void {
     if (this.workspaceResolver) throw new AppError(DEVICE_ERRORS.device_resolver_duplicate, { effect: "none" });
     this.workspaceResolver = resolver;
     this.workspaceSwitchControl = control;
@@ -137,11 +146,14 @@ export class Devices {
       this.workspaceSwitchControl = undefined;
     };
   }
-  /** The computer a conversation uses now, read at call time: the bot may have switched it. */
-  workspaceDevice(scope: ChannelContext): string | undefined {
-    return this.workspaceResolver?.(scope);
+  /**
+   * The computer a conversation uses now, read at call time: the bot may have switched it. `bot` is the 普通 bot doing
+   * a task there, whose own switch applies; absent: the main bot.
+   */
+  workspaceDevice(scope: ChannelContext, bot?: string): string | undefined {
+    return this.workspaceResolver?.(scope, bot);
   }
-  /** The bot's own computer switch in force, if any. */
+  /** The main bot's own computer switch in force, if any. */
   workspaceSwitch(): WorkspaceComputerSwitch | undefined {
     return this.workspaceSwitchControl?.current();
   }
@@ -171,18 +183,29 @@ export class Devices {
       }
     };
   }
+  useBuiltIn(device: BuiltInDevice): () => void {
+    if (this.builtIn) throw new AppError(DEVICE_ERRORS.device_transport_duplicate, { effect: "none" });
+    this.builtIn = device;
+    return () => {
+      if (this.builtIn === device) this.builtIn = undefined;
+    };
+  }
+  /** Whether paired computers can connect at all; the built-in sandbox is there either way. */
   get available(): boolean {
     return this.transport !== undefined;
   }
   async list(): Promise<DeviceView[]> {
     const tenantId = await this.identity.tenantId();
-    return (await this.require().list()).filter((device) => device.tenantId === tenantId);
+    const own = this.builtIn ? [{ ...this.builtIn.view, tenantId }] : [];
+    if (!this.transport && own.length) return own;
+    return [...own, ...(await this.require().list()).filter((device) => device.tenantId === tenantId)];
   }
   pair(): Promise<{ code: string; expiresAt: number }> {
     return this.require().pair();
   }
   revoke(deviceId: string): Promise<void> {
     uuid.parse(deviceId);
+    if (deviceId === SANDBOX_DEVICE_ID) return Promise.reject(new AppError(DEVICE_ERRORS.device_connection_unavailable, { effect: "none" }));
     return this.require().revoke(deviceId);
   }
   /**
@@ -462,11 +485,14 @@ export class Devices {
   status(deviceId: string, operationId: string, signal?: AbortSignal): Promise<OperationResult> {
     uuid.parse(deviceId);
     uuid.parse(operationId);
+    // The sandbox answers every call before returning; there is nothing later to ask about.
+    if (deviceId === SANDBOX_DEVICE_ID) return Promise.resolve({ status: "unknown", code: "operation_not_found" });
     return this.require().status(deviceId, operationId, signal);
   }
   private async dispatch(deviceId: string, input: BotInvocation, signal?: AbortSignal) {
     const { scope, holder: _holder, ...operation } = input;
     const invocation = deviceInvocationSchema.parse({ ...operation, conversation: await this.identity.conversation(scope) });
+    if (deviceId === SANDBOX_DEVICE_ID && this.builtIn) return this.builtIn.invoke(invocation, signal);
     return this.require().invoke(deviceId, invocation, signal);
   }
   private readonly browserCaptures = new Set<string>();

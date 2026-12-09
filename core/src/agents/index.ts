@@ -31,8 +31,10 @@ export interface ChannelPluginSetupContext {
   readonly executionRole?: "main" | "computer" | "content" | "service" | "schedule";
   /** Validated host-captured task origin; never read from model instructions. */
   readonly taskSource?: TaskSource;
-  /** A 子 bot's own computer: a device ID, or `null` when it uses none. Absent: the conversation's computer. */
+  /** A 子 bot's own computer: a device ID, or `null` when it uses none. Absent: the computer its bot uses now. */
   readonly computer?: string | null;
+  /** The 普通 bot doing this task, whose own computer switch applies. Absent: the main bot. */
+  readonly bot?: string;
   /** The console's group a background task works in, and the member doing it; absent outside a group. */
   readonly group?: { readonly id: string; readonly agent: string };
   readonly imageProjection: EphemeralImageProjectionStore;

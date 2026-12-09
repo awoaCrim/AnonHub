@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 
 import type { DeviceCapability, DeviceInvocation } from "@yesimbot/contracts";
 
-import { conversationWorkspace } from "../../packages/device-client/src/drivers/files.js";
 import { LocalDeviceTransport, LocalShellDriver, LocalFilesDriver, WindowsDesktopDriver, LocalBrowserDriver } from "../../packages/device-client/src/index.js";
 
 // Run only as an explicitly launched interactive Windows acceptance task, in an isolated directory.
@@ -61,7 +60,7 @@ try {
     command: "Get-Content -Raw -LiteralPath acceptance.txt",
   });
   if (!command.stdout.includes("local tools share this file")) throw new Error("workspace_shell_mismatch");
-  report.shell = { ok: true, cwdMatches: command.cwd === conversationWorkspace(join(root, "workspace"), conversation), durationMs: command.durationMs };
+  report.shell = { ok: true, cwdMatches: command.cwd === join(root, "workspace"), durationMs: command.durationMs };
   fixture = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-STA", "-File", join(root, "fixture.ps1")], {
     windowsHide: false,
     stdio: ["ignore", "ignore", "pipe"],

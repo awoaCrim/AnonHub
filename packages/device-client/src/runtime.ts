@@ -29,8 +29,7 @@ export async function startDeviceRuntime(state: string, config: ClientConfig, cr
   const drivers: DeviceDriver[] = [];
   const projectRoots = config.capabilities.files ? (config.capabilities.projectRoots ?? []) : [];
   if (config.capabilities.files) drivers.push(new LocalFilesDriver(config.workspaceRoot, projectRoots));
-  if (config.capabilities.shell)
-    drivers.push(new LocalShellDriver(config.workspaceRoot, config.capabilities.shellConversationDirectory, config.capabilities.shellJobs));
+  if (config.capabilities.shell) drivers.push(new LocalShellDriver(config.workspaceRoot, config.capabilities.shellJobs));
   if (config.capabilities.desktop) drivers.push(new LocalDesktopDriver(config.capabilities.desktop.endpoint));
   if (config.capabilities.agentDesktop) drivers.push(new AgentDesktopDriver(config.capabilities.agentDesktop));
   if (config.capabilities.browser)
@@ -46,6 +45,7 @@ export async function startDeviceRuntime(state: string, config: ClientConfig, cr
       policy: config.policy,
       desktopPort: config.capabilities.remoteDesktop?.port,
       projectRoots,
+      workspaceRoot: config.workspaceRoot,
       allowLoopback: config.allowLoopback,
     });
     client.start();

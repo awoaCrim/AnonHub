@@ -9,8 +9,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LocalFilesDriver } from "../../device-client/src/drivers/files.js";
 import { DeviceClient, type DeviceDriver } from "../../device-client/src/index.js";
+import { GatewayClient } from "../src/client.js";
 import { DeviceGateway } from "../src/gateway.js";
 
+const runtimeToken = "a".repeat(64);
 const tenant = "11111111-1111-4111-8111-111111111111",
   foreign = "22222222-2222-4222-8222-222222222222";
 const policy: ToolPolicy = {
@@ -34,7 +36,7 @@ async function fixture() {
   directories.push(directory);
   const gateway = await DeviceGateway.open({
     directory: join(directory, "gateway"),
-    authenticate: async (req) => (req.headers.authorization === "Bearer runtime-a" ? tenant : undefined),
+    authenticate: async (req) => (["Bearer runtime-a", `Bearer ${runtimeToken}`].includes(req.headers.authorization ?? "") ? tenant : undefined),
     authorize: (invocation) => invocation.actors.every((actor) => actor.platform === "wechat" && actor.userId === "crimson"),
   });
   gateways.push(gateway);
@@ -43,7 +45,12 @@ async function fixture() {
   gateway.attach(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const enroll = async (tenantId: string, drivers: DeviceDriver[], clientPolicy = policy) => {
+  const enroll = async (
+    tenantId: string,
+    drivers: DeviceDriver[],
+    clientPolicy = policy,
+    announced: { projectRoots?: string[]; workspaceRoot?: string } = {},
+  ) => {
     const pair = gateway.registry.createPairing(tenantId);
     const { credential } = await gateway.registry.enroll({
       code: pair.code,
@@ -52,7 +59,16 @@ async function fixture() {
       capabilities: drivers.map((d) => d.capability),
     });
     const clientDirectory = join(directory, credential.deviceId);
-    const options = { gateway: url, credential, directory: clientDirectory, drivers, policy: clientPolicy, allowLoopback: true, reconnectMs: 100 };
+    const options = {
+      gateway: url,
+      credential,
+      directory: clientDirectory,
+      drivers,
+      policy: clientPolicy,
+      allowLoopback: true,
+      reconnectMs: 100,
+      ...announced,
+    };
     const client = await DeviceClient.open(options);
     clients.push(client);
     client.start();
@@ -80,6 +96,18 @@ function driver(execute = vi.fn(async () => ({ status: "succeeded" as const, out
 }
 
 describe("real WebSocket device transport", () => {
+  it("lists what a connected client announced, its project directories and workspace root, to the runtime", async () => {
+    const { url, enroll, directory } = await fixture();
+    const workspaceRoot = join(directory, "workspace");
+    const a = await enroll(tenant, [driver()], policy, { projectRoots: ["/srv/app"], workspaceRoot });
+    const sdk = new GatewayClient({ gateway: url, allowLoopback: true, tenantId: tenant, token: runtimeToken });
+    expect((await sdk.list()).find((device) => device.deviceId === a.credential.deviceId)).toMatchObject({
+      online: true,
+      projectRoots: ["/srv/app"],
+      workspaceRoot,
+    });
+  });
+
   it("routes to the exact tenant-owned device, denies cross-tenant/group/actor requests, and never falls back", async () => {
     const { gateway, enroll } = await fixture();
     const callA = vi.fn(async () => ({ status: "succeeded" as const, output: "A" })),

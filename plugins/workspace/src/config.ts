@@ -8,7 +8,7 @@ export const DEFAULT_DESKTOP_TIMEOUT_SECONDS = 180;
 // Connections are configured here; platform/context capability declarations decide tool eligibility.
 const computer = z
   .looseObject({
-    deviceId: z.string().default("").meta({ title: "默认电脑", description: "已绑定设备 ID；留空使用内置沙箱。" }),
+    deviceId: z.string().default("").meta({ title: "默认电脑", description: "已绑定设备 ID；留空只用内置沙箱。" }),
     desktopModel: z.string().optional().meta({ title: "视觉操作模型", optionsSource: "models.chat" }),
     desktopTimeoutSeconds: z.number().min(1).default(DEFAULT_DESKTOP_TIMEOUT_SECONDS).meta({ title: "桌面操作任务时限", unit: "秒" }),
   })
@@ -18,15 +18,6 @@ const computer = z
 const moduleConfig = defineModuleConfig(
   "yesimbot-workspace",
   z.looseObject({
-    storage: z
-      .looseObject({
-        kind: z.enum(["conversation", "shared", "device"]).default("conversation"),
-        deviceId: z.string().optional().meta({ title: "文件设备 ID" }),
-        spaceId: z.string().optional().meta({ title: "共享空间 ID" }),
-        path: z.string().optional().meta({ title: "共享空间存储路径", widget: "path" }),
-      })
-      .prefault({})
-      .meta({ title: "文件空间", description: "会话空间相互隔离；共享空间须明确指定，不能自动读取私聊文件。" }),
     computer,
     htmlRendererUrl: z.string().optional().meta({ title: "HTML 渲染服务地址" }),
     bash: z

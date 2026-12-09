@@ -1,11 +1,14 @@
 import { createHash } from "node:crypto";
 
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
+import { SANDBOX_DEVICE_ID } from "@yesimbot/contracts";
+import { systemClock } from "@yesimbot/foundation";
 import type { ChannelContext, Devices } from "koishi-plugin-yesimbot";
 import { describe, expect, it } from "vitest";
 
-import { createDeviceEditTool, createDeviceFileTools, DeviceFileState, projectFilesPrompt } from "../src/device-files";
+import { computerPlacePrompt, createDeviceEditTool, createDeviceFileTools, DeviceFileState, projectFilesPrompt } from "../src/device-files";
 import { applyExactEdit, editDiff } from "../src/exact-edit";
+import { sandboxDevice } from "../src/sandbox-device";
 
 const scope = { platform: "web", selfId: "bot", channelId: "c1", type: "direct", userId: "u1" } as unknown as ChannelContext;
 const DEVICE = "d1";
@@ -283,5 +286,33 @@ describe("editDiff", () => {
 
   it("joins two changes on one line into one block", () => {
     expect(diff("a b a\nz\n", "a", "c", true)).toBe(["--- a/f", "+++ b/f", "@@ -1,2 +1,2 @@", "-a b a", "+c b c", " z"].join("\n"));
+  });
+});
+
+describe("the computer in use and its workspace in the system prompt", () => {
+  const state = (view: object) =>
+    new DeviceFileState({ list: async () => [{ deviceId: DEVICE, name: "书房电脑", online: true, ...view }] } as unknown as Devices);
+
+  it("names the computer and gives its workspace, which every conversation shares, as the client names it", async () => {
+    expect(await computerPlacePrompt(state({ platform: "win32", workspaceRoot: "C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace" }), DEVICE)).toBe(
+      "当前电脑是「书房电脑」（Windows），工作目录是 C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace：文件工具的相对路径、命令行的默认目录和 $env:WORKSPACE 都是它，各个会话共用。",
+    );
+    expect(await computerPlacePrompt(state({ platform: "darwin", workspaceRoot: "/Users/me/ws" }), DEVICE)).toContain("工作目录是 /Users/me/ws：");
+  });
+
+  it("names the computer only when its client does not say where its workspace is", async () => {
+    expect(await computerPlacePrompt(state({ platform: "linux" }), DEVICE)).toBe(
+      "当前电脑是「书房电脑」（Linux），文件在它的工作目录里；命令行的默认目录以命令返回的 cwd 为准。",
+    );
+  });
+
+  it("tells the cloud sandbox apart: the conversation's own directory and the instance's shared one", async () => {
+    const sandbox = new DeviceFileState({
+      list: async () => [{ ...sandboxDevice(() => ({}) as never, systemClock()).view, tenantId: "t" }],
+    } as unknown as Devices);
+    const prompt = await computerPlacePrompt(sandbox, SANDBOX_DEVICE_ID);
+    expect(prompt).toContain("当前用的是云端沙箱（Linux），本会话的目录是 /home/workspace");
+    expect(prompt).toContain("/home/shared 是本实例所有会话共用的目录");
+    expect(await projectFilesPrompt(sandbox, SANDBOX_DEVICE_ID)).toBe("");
   });
 });

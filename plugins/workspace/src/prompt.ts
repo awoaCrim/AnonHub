@@ -1,16 +1,12 @@
-import { DEFAULT_WORKSPACE_MOUNT } from "./mounts";
+import { DEFAULT_WORKSPACE_MOUNT, SHARED_WORKSPACE_MOUNT } from "./mounts";
 import type { Workspace } from "./workspace";
 
-export interface WorkspacePromptOptions {
-  readonly shared?: boolean;
-}
-
 /** Always-present orientation; command details live in the bash tool description. */
-export function formatWorkspacePrompt(workspace: Workspace, options: WorkspacePromptOptions = {}): string {
+export function formatWorkspacePrompt(workspace: Workspace): string {
   const mountLines = workspace.mounts.map((mount) => `- ${mount.path}：${formatMountLabel(mount.kind)}`);
   return [
     "## 工作区沙箱",
-    `bash、readFile、writeFile 等工作区工具运行在 just-bash 虚拟沙箱中，不是宿主机 shell；当前工作目录 ${DEFAULT_WORKSPACE_MOUNT}。${options.shared ? "工作区由已启用频道共享，文件内容不只对当前对话可见。" : "工作区按频道隔离，文件只在当前频道内共享。"}`,
+    `bash、readFile、writeFile 等工作区工具运行在 just-bash 虚拟沙箱中，不是宿主机 shell；当前工作目录 ${DEFAULT_WORKSPACE_MOUNT}，只属于当前会话；${SHARED_WORKSPACE_MOUNT} 是本实例所有会话共用的目录。`,
     "文件系统挂载：",
     ...mountLines,
     "workspace:///x.png 与 /home/workspace/x.png 指向同一工作区文件：前者用于 Core read 和 img/file 引用，bash 不接受 workspace:// URI。",

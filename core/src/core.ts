@@ -309,13 +309,16 @@ export class YesImBotCore implements CoreService {
         const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
         const role = taskRole(record, agent);
         const computer = agent && !agent.character ? (agent.computer ?? null) : undefined;
-        const device = () => (computer === undefined ? this.devices.workspaceDevice(scope) : (computer ?? undefined));
+        // A 普通 bot switches computers for itself, apart from the main bot.
+        const ownBot = agent?.character ? record.agent : undefined;
+        const device = () => (computer === undefined ? this.devices.workspaceDevice(scope, ownBot) : (computer ?? undefined));
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
           executionRole: role,
           taskSource,
           ...(computer === undefined ? {} : { computer }),
+          ...(ownBot ? { bot: ownBot } : {}),
           ...(record.group && record.agent ? { group: { id: record.group, agent: record.agent } } : {}),
           rolePromptsManaged: true,
         });

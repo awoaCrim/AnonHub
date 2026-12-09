@@ -98,7 +98,6 @@ it("round-trips browser, native desktop, shell directory and explicit tool grant
   const capabilities = {
     files: true,
     shell: true,
-    shellConversationDirectory: true,
     browser: { endpoint: "http://127.0.0.1:20422/" },
     agentDesktop: { command: "/home/anon/.local/bin/agent-desktop", physicalInput: false },
   };

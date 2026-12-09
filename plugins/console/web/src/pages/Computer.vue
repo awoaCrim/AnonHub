@@ -136,6 +136,7 @@
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
+import { SANDBOX_DEVICE_ID } from "@yesimbot/contracts/tools";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
@@ -267,6 +268,7 @@ const defaultOptions = computed(() => [
 ]);
 const switchedName = computed(
   () =>
+    (botSwitch.value?.deviceId === SANDBOX_DEVICE_ID ? "云端沙箱" : undefined) ??
     computers.value.find((device) => device.deviceId === botSwitch.value?.deviceId)?.name ??
     (available.value === undefined ? "另一台电脑" : "一台当前不可用的电脑"),
 );

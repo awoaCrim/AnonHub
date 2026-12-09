@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type * as JustBashModule from "just-bash";
@@ -6,7 +6,7 @@ import type { Bash, IFileSystem, InitialFiles, MountableFs, NetworkConfig } from
 
 import type { WorkspaceBashBackend } from "./bash-tool";
 import { createGitLazyCommand, type GitCommandOptions } from "./git";
-import { assertValidMountConfig, DEFAULT_WORKSPACE_MOUNT } from "./mounts";
+import { assertValidMountConfig, DEFAULT_WORKSPACE_MOUNT, SHARED_WORKSPACE_MOUNT } from "./mounts";
 import type { WorkspaceMountSummary } from "./types";
 
 const DEFAULT_SYSTEM_BIN_PATHS = ["/usr/local/bin", "/usr/bin", "/bin"] as const;
@@ -74,7 +74,10 @@ const STAT_COMPAT_BOOTSTRAP = `(function() {
 type JustBash = typeof JustBashModule;
 
 export interface SandboxWorkspaceConfig {
+  /** The conversation's own directory, at `/home/workspace`. */
   root: string;
+  /** The instance's shared directory, at `/home/shared`. */
+  shared: string;
   filesystem: {
     persistPaths?: Record<string, string>;
     readOnlyPaths?: Record<string, string>;
@@ -110,6 +113,7 @@ export class Workspace {
     // 得到 undefined base URL（"Invalid URL"）。静态 import 在 CJS bundle 中会走
     // exports 的 require 条件加载坏掉的 CJS build；动态 import 固定走 import 条件
     // 加载 ESM bundle，worker 路径用真实 import.meta.url 解析。
+    await Promise.all([mkdir(config.root, { recursive: true }), mkdir(config.shared, { recursive: true })]);
     return new Workspace(config, await import("just-bash"));
   }
 
@@ -153,6 +157,7 @@ export class Workspace {
         base: createDefaultBaseFilesystem(memoryFiles, jb),
         mounts: [
           { mountPoint: DEFAULT_WORKSPACE_MOUNT, filesystem: new jb.ReadWriteFs({ root }) },
+          { mountPoint: SHARED_WORKSPACE_MOUNT, filesystem: new jb.ReadWriteFs({ root: resolve(this.config.shared) }) },
           ...Object.entries(mounts.persistPaths).map(([mountPoint, hostPath]) => ({ mountPoint, filesystem: new jb.ReadWriteFs({ root: resolve(hostPath) }) })),
           ...Object.entries(mounts.readOnlyPaths).map(([mountPoint, hostPath]) => ({
             mountPoint,
@@ -166,6 +171,7 @@ export class Workspace {
       }),
       mounts: [
         { path: DEFAULT_WORKSPACE_MOUNT, kind: "persistent" },
+        { path: SHARED_WORKSPACE_MOUNT, kind: "persistent" },
         ...Object.keys(mounts.persistPaths).map((path) => ({ path, kind: "persistent" as const })),
         ...Object.keys(mounts.readOnlyPaths).map((path) => ({ path, kind: "read-only" as const })),
         ...Object.keys(mounts.overlayPaths).map((path) => ({ path, kind: "overlay" as const })),
@@ -179,7 +185,7 @@ export class Workspace {
     this._initialized = true;
   }
 
-  private async executeCommand(
+  public async executeCommand(
     command: string,
     options?: { cwd?: string; signal?: AbortSignal },
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {

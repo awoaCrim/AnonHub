@@ -22,7 +22,7 @@ import {
 import { autostartEnabled, setAutostart } from "./autostart.js";
 import { BotBrowser } from "./browser.js";
 import { CANCEL_URL, CONNECT_URL, connectPage, DISCONNECT_URL, mismatchPage, RETRY_URL, UPDATE_URL } from "./connect-page.js";
-import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, USERNAME } from "./local.js";
+import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, setWorkspace, USERNAME, workspaceDirectory } from "./local.js";
 import { keepOutput, logPath } from "./log.js";
 import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteMismatch, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
 import { Updates } from "./updates.js";
@@ -341,7 +341,7 @@ async function finishConnect(): Promise<void> {
   const page = window.webContents;
   try {
     const { gateway, code } = await sitePairing(page);
-    await writeDeviceConfig(root, site, gateway, tools, instance.browserPort);
+    await writeDeviceConfig(root, site, gateway, tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
     device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
     await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
     await device.request({ type: "start" });
@@ -365,7 +365,7 @@ async function finishConnect(): Promise<void> {
 
 /** A later start of the app on a connected website: the device comes back with its pairing. */
 async function startDevice(): Promise<void> {
-  await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort);
+  await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
   device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
   await device.request({ type: "start" });
 }
@@ -441,11 +441,43 @@ function refreshTray(): void {
         checked: autostartEnabled(),
         click: (item) => void startWithSignIn(item.checked).then(refreshTray),
       },
+      { label: "工作目录…", click: () => void chooseWorkspace() },
       ...updateItem(),
       { type: "separator" },
       { label: "退出", click: () => app.quit() },
     ]),
   );
+}
+
+/** 工作目录…: the folder the bot's files and commands use on this computer; whatever uses it starts again there. */
+async function chooseWorkspace(): Promise<void> {
+  if (busy) return;
+  const current = workspaceDirectory(localPaths(root), instance);
+  const options = { title: "工作目录", defaultPath: current, properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
+  const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  const chosen = filePaths[0];
+  if (canceled || !chosen || chosen === current) return;
+  busy = true;
+  try {
+    instance = await setWorkspace(localPaths(root), instance, chosen);
+    if (mode === "remote") {
+      if (device) {
+        await device.stop();
+        device = undefined;
+        await startDevice();
+      }
+    } else if (host) {
+      await stopHost();
+      startHost();
+      await ready();
+      await signIn();
+      if (mode === "local") await window?.loadURL(consoleOrigin(instance));
+    }
+  } catch (error) {
+    report("没能换工作目录", error);
+  } finally {
+    busy = false;
+  }
 }
 
 /** The tray's update entry: checking, downloading, ready to install, or (macOS) to download by hand. */

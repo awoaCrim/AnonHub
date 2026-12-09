@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, get } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,6 @@ it("announces agent-desktop and browser capabilities without allowing remote con
     capabilities: {
       files: true,
       shell: true,
-      shellConversationDirectory: true,
       agentDesktop: { command: "/home/anon/.local/bin/agent-desktop" },
       browser: { endpoint: "http://127.0.0.1:20422" },
     },
@@ -116,8 +115,7 @@ it("runs file-only capabilities, preserves exactly-once operations through pause
     input: { path: "proof.txt", data: Buffer.from("first write").toString("base64") },
   };
   expect(await gateway.invoke(tenant, credential.deviceId, request)).toMatchObject({ status: "succeeded" });
-  const [namespace] = await readdir(join(state, "workspaces"));
-  const file = join(state, "workspaces", namespace!, "proof.txt");
+  const file = join(state, "workspaces", "proof.txt");
   // A repeat must return the stored result rather than restore old content.
   await writeFile(file, "user edit");
   await controller.stop();

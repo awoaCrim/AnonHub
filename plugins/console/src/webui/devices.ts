@@ -1,4 +1,4 @@
-import { uuid } from "@yesimbot/contracts";
+import { SANDBOX_DEVICE_ID, uuid } from "@yesimbot/contracts";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
@@ -13,7 +13,8 @@ export function installDevices(ctx: Host, auth: AdminAuth, desktopRelay?: Deskto
     if (!authorizeOwner(http, auth)) return;
     try {
       const available = ctx.yesimbot.devices.available;
-      const devices = available ? await ctx.yesimbot.devices.list() : [];
+      // The cloud sandbox is no paired computer: the page lists those only.
+      const devices = available ? (await ctx.yesimbot.devices.list()).filter((device) => device.deviceId !== SANDBOX_DEVICE_ID) : [];
       // The computer the bot switched to itself, shown until the owner chooses again.
       const botSwitch = ctx.yesimbot.devices.workspaceSwitch();
       if (authorizeOwner(http, auth)) http.body = { available, devices, ...(botSwitch ? { botSwitch } : {}) };

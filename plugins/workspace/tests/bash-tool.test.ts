@@ -9,7 +9,7 @@ import { Workspace } from "../src/workspace";
 
 async function createWorkspace(): Promise<Workspace> {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-bash-tool-"));
-  return Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
+  return Workspace.create({ root, shared: join(root, "..", "shared"), filesystem: {}, bash: { timeoutMs: 30_000 } });
 }
 
 type BackendCall = { command: string; options?: { cwd?: string; signal?: AbortSignal } };

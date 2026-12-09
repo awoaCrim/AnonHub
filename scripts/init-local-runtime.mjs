@@ -58,7 +58,7 @@ const modules = {
   "yesimbot-device-connection": { enabled: true, config: { localConfigFile: "local-device.json" } },
   "yesimbot-workspace": {
     enabled: true,
-    config: { storage: { kind: "device", deviceId }, computer: { deviceId } },
+    config: { computer: { deviceId } },
   },
 };
 for (const [name, value] of Object.entries(modules)) await put(join(app, "config", `${name}.json`), value);

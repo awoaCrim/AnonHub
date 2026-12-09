@@ -33,7 +33,6 @@ const config = {
     files: true,
     shell: true,
     // Files and commands start in the same per-conversation folder.
-    shellConversationDirectory: true,
     // agent-desktop, the copy shipped with the client; this screen is the bot's own, so real input is fine.
     agentDesktop: { physicalInput: true },
     remoteDesktop: { port: 5900 },

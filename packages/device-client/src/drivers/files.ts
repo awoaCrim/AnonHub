@@ -1,15 +1,12 @@
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
-import { MAX_FILE_TRANSFER_BYTES, workspaceOwnerKey, type DeviceInvocation, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
-import { AppError, contentHash, isInside, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
+import { MAX_FILE_TRANSFER_BYTES, type DeviceInvocation, type OperationResult } from "@yesimbot/contracts";
+import { AppError, isInside, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import type { DeviceDriver } from "../driver.js";
-
-/** Names the conversation a hashed workspace directory belongs to, so a person can find it (IDs stay out of paths). */
-export const CONVERSATION_LABEL = ".conversation.json";
 
 const pathSchema = z
   .string()
@@ -64,9 +61,9 @@ type FileMethod = "read" | "write" | "list" | "mkdir";
 type FileInput = { path: string; data?: string; expectedSha256?: string | null; append?: true; offset?: number; length?: number };
 
 /**
- * Files are namespaced from trusted invocation identity, never a model-supplied owner. A relative path is inside the
- * conversation's own directory. An absolute path must lie inside one of the project directories the device's owner
- * opened locally (`projectRoots`), following links only as far as they stay inside it.
+ * A relative path is inside the computer's workspace, one directory every conversation shares (the command line starts
+ * there too). An absolute path must lie inside one of the project directories the device's owner opened locally
+ * (`projectRoots`), following links only as far as they stay inside it.
  *
  * `write` may carry `expectedSha256`: the file is replaced only while its content still has that hash, and `null`
  * means it must not exist yet. An existing file keeps its permissions. `append` adds the data to the end of an existing
@@ -97,7 +94,7 @@ export class LocalFilesDriver implements DeviceDriver {
     const input = parsed.data as FileInput;
     try {
       if (isAbsolute(input.path)) return await this.project(method, input, signal);
-      return await this.conversation(method, input, invocation, signal);
+      return await this.workspace(method, input, signal);
     } catch (error) {
       // A missing file or parent is a known outcome: nothing was read or written.
       if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error instanceof AppError && error.code === "path_missing"))
@@ -106,13 +103,12 @@ export class LocalFilesDriver implements DeviceDriver {
     }
   }
 
-  private async conversation(method: FileMethod, input: FileInput, invocation: DeviceInvocation, signal: AbortSignal): Promise<OperationResult> {
+  private async workspace(method: FileMethod, input: FileInput, signal: AbortSignal): Promise<OperationResult> {
     if (isAbsolute(input.path) || !pathSchema.safeParse(input.path).success) return { status: "rejected", code: "invalid_file_input" };
-    const root = conversationWorkspace(this.root, invocation.conversation);
-    await mkdir(this.root, { recursive: true, mode: 0o700 });
-    if ((await lstat(this.root)).isSymbolicLink()) return { status: "rejected", code: "unsafe_workspace_root" };
-    await prepareConversationWorkspace(this.root, invocation.conversation);
-    const target = await insideConversation(root, input.path, method === "write" || method === "mkdir");
+    const root = resolve(this.root);
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    if ((await lstat(root)).isSymbolicLink()) return { status: "rejected", code: "unsafe_workspace_root" };
+    const target = await insideWorkspace(root, input.path, method === "write" || method === "mkdir");
     if (method === "list") return listDirectory(target, false);
     if (method === "read") return withPath(await readTarget(target, input, signal), target);
     if (!input.path) return { status: "rejected", code: "workspace_root_immutable" };
@@ -160,44 +156,16 @@ export class LocalFilesDriver implements DeviceDriver {
   }
 }
 
-export function conversationWorkspace(root: string, conversation: ConversationIdentity): string {
-  return join(resolve(root), contentHash(workspaceOwnerKey({ kind: "conversation", conversation })));
-}
-
-/**
- * Creates the conversation's directory and, once, its label. The label is written only when absent and never
- * through a symlink; a label the bot later edits or removes is left as it is.
- */
-export async function prepareConversationWorkspace(root: string, conversation: ConversationIdentity): Promise<string> {
-  const directory = conversationWorkspace(root, conversation);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  // A planted symlink in place of the directory gets no label; the callers' own checks reject it.
-  if ((await lstat(directory)).isSymbolicLink()) return directory;
-  const label = {
-    platform: conversation.platform,
-    kind: conversation.kind,
-    conversationId: conversation.conversationId,
-    ...(conversation.parentId ? { parentId: conversation.parentId } : {}),
-    botId: conversation.botId,
-  };
-  try {
-    await writeFile(join(directory, CONVERSATION_LABEL), JSON.stringify(label, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-  }
-  return directory;
-}
-
-/** A conversation file's place on this computer, so the bot can find it from the command line. */
+/** A workspace file's place on this computer, so the bot can find it from the command line. */
 function withPath(result: OperationResult, path: string): OperationResult {
   return result.status === "succeeded" ? { ...result, output: { ...(result.output as object), path } } : result;
 }
 
 /**
- * The real path of a conversation-relative path. No component may be a link and the file may have no other name;
+ * The real path of a workspace-relative path. No component may be a link and the file may have no other name;
  * with `allowMissingLeaf` the path may not exist yet.
  */
-async function insideConversation(root: string, path: string, allowMissingLeaf: boolean): Promise<string> {
+async function insideWorkspace(root: string, path: string, allowMissingLeaf: boolean): Promise<string> {
   if ((await lstat(root)).isSymbolicLink()) throw new Error("unsafe_workspace_root");
   try {
     return await resolveInside(root, path ? join(...path.split("/")) : "", { links: "reject", allowMissing: allowMissingLeaf, rejectHardlinks: true });

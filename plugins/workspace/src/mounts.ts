@@ -9,6 +9,9 @@ import type { MountSpec } from "./types.js";
 
 export const DEFAULT_WORKSPACE_MOUNT = "/home/workspace";
 
+/** The instance's shared sandbox directory, the same for every conversation. */
+export const SHARED_WORKSPACE_MOUNT = "/home/shared";
+
 export interface NormalizedMountSpec extends MountSpec {
   readonly source: string;
   readonly target: string;
@@ -129,7 +132,7 @@ function normalizeMap(paths: Record<string, string> | undefined): Record<string,
 
   for (const [mountPoint, hostPath] of Object.entries(paths ?? {})) {
     const normalizedMount = normalizeVirtualMountPath(mountPoint);
-    if (normalizedMount === DEFAULT_WORKSPACE_MOUNT || normalizedMount.startsWith(`${DEFAULT_WORKSPACE_MOUNT}/`)) {
+    if (reserved(normalizedMount)) {
       throw mountError(`${normalizedMount} is a reserved mount point`);
     }
     if (Object.hasOwn(normalized, normalizedMount)) {
@@ -144,7 +147,7 @@ function normalizeMap(paths: Record<string, string> | undefined): Record<string,
 function assertMountTargetConflicts(mounts: readonly MountSpec[]): void {
   const seen = new Set<string>();
   for (const mount of mounts) {
-    if (mount.target === DEFAULT_WORKSPACE_MOUNT || mount.target.startsWith(`${DEFAULT_WORKSPACE_MOUNT}/`)) {
+    if (reserved(mount.target)) {
       throw mountError(`${mount.target} is a reserved mount point`);
     }
     if (seen.has(mount.target)) {
@@ -167,4 +170,9 @@ function assertMountTargetConflicts(mounts: readonly MountSpec[]): void {
 
 function mountError(detail: string, cause?: unknown): AppError {
   return new AppError(WORKSPACE_ERRORS.workspace_mount_invalid, { effect: "none", detail, ...(cause === undefined ? {} : { cause }) });
+}
+
+/** The sandbox's own mount points, which a configured mount may not take. */
+function reserved(path: string): boolean {
+  return [DEFAULT_WORKSPACE_MOUNT, SHARED_WORKSPACE_MOUNT].some((mount) => path === mount || path.startsWith(`${mount}/`));
 }

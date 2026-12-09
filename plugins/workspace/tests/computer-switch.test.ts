@@ -47,7 +47,7 @@ const device = (deviceId: string, name: string, online: boolean, capabilities = 
 
 async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId: vm }) {
   const baseDir = await temp();
-  let resolver: ((scope: unknown) => string | undefined) | undefined;
+  let resolver: ((scope: unknown, bot?: string) => string | undefined) | undefined;
   const invoke = vi.fn(async (_deviceId: string, _input: unknown) => ({ status: "succeeded", output: { exitCode: 0, data: "" } }));
   const ctx = {
     baseDir,
@@ -57,7 +57,8 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
       config: { basePath: "data/yesimbot" },
       identity: new RuntimeIdentity(baseDir, tenant),
       devices: {
-        useWorkspaceResolver: vi.fn((resolve: (scope: unknown) => string | undefined) => {
+        useBuiltIn: vi.fn(() => vi.fn()),
+        useWorkspaceResolver: vi.fn((resolve: (scope: unknown, bot?: string) => string | undefined) => {
           resolver = resolve;
           return vi.fn();
         }),
@@ -80,11 +81,11 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
     { toolPolicy: policy, computer, bash: { enableNetwork: false, mounts: [] } },
   );
   await plugin.start();
-  const tools = async (scope: typeof direct | typeof group) => {
-    const setup = await plugin.setup(scope as never);
+  const tools = async (scope: typeof direct | typeof group, bot?: string) => {
+    const setup = await plugin.setup(scope as never, undefined, bot ? ({ executionRole: "computer", bot, imageProjection: undefined } as never) : undefined);
     return (setup!.tools as AgentTool[]).reduce<Record<string, AgentTool>>((all, tool) => ({ ...all, [tool.name]: tool }), {});
   };
-  return { baseDir, ctx, plugin, invoke, tools, resolve: (scope: unknown) => resolver!(scope) };
+  return { baseDir, ctx, plugin, invoke, tools, resolve: (scope: unknown, bot?: string) => resolver!(scope, bot) };
 }
 
 const execution = (id: string) =>
@@ -105,7 +106,7 @@ it("persists a switch, keeps it across restarts and drops it once the owner's se
   expect(store.current()).toBeUndefined();
   await store.switchTo(laptop);
   expect(store.current()).toEqual({ deviceId: laptop, switchedAt: clock.now() });
-  expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ version: 1, deviceId: laptop, basis });
+  expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ version: 2, basis, bots: { "": { deviceId: laptop } } });
 
   const restarted = new ComputerSwitchStore(file, basis);
   await restarted.load();
@@ -122,7 +123,7 @@ it("persists a switch, keeps it across restarts and drops it once the owner's se
   expect(() => store.switchTo("not-a-uuid")).toThrow();
 });
 
-it("lets the bot switch the whole bot's computer at call time, without rebuilding the conversation", async () => {
+it("lets the bot switch its computer at call time, without rebuilding the conversation", async () => {
   const f = await fixture();
   const tools = await f.tools(direct);
   expect(tools.computer_switch).toBeDefined();
@@ -156,6 +157,24 @@ it("lets the bot switch the whole bot's computer at call time, without rebuildin
   await tools.computer_switch!.execute({ deviceId: vm }, execution("back"));
   expect(f.resolve(direct)).toBe(vm);
   await expect(stat(join(f.baseDir, "data/yesimbot/computer-switch.json"))).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("switches only the bot that asked: a 普通 bot's switch leaves the main bot and other bots where they were", async () => {
+  const f = await fixture();
+  await (await f.tools(direct, "小助手")).computer_switch!.execute({ deviceId: laptop }, execution("helper"));
+  expect(f.resolve(direct, "小助手")).toBe(laptop);
+  expect(f.resolve(direct)).toBe(vm);
+  expect(f.resolve(direct, "另一个")).toBe(vm);
+
+  await (await f.tools(direct)).computer_switch!.execute({ deviceId: laptop }, execution("main"));
+  await (await f.tools(direct, "小助手")).computer_switch!.execute({ deviceId: vm }, execution("helper-back"));
+  expect(f.resolve(direct)).toBe(laptop);
+  expect(f.resolve(direct, "小助手")).toBe(vm);
+
+  // The owner's choice in the console clears every bot's switch.
+  const control = f.ctx.yesimbot.devices.useWorkspaceResolver.mock.lastCall![1] as unknown as ComputerSwitchStore;
+  await control.clear();
+  expect(f.resolve(direct)).toBe(vm);
 });
 
 it("offers switching in group chats too (the call is admin-gated centrally)", async () => {

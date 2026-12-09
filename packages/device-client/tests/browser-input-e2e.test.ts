@@ -8,7 +8,6 @@ import type { DeviceInvocation, OperationResult } from "@yesimbot/contracts";
 import { expect, it } from "vitest";
 
 import { LocalBrowserDriver, type BrowserPage } from "../src/drivers/browser.js";
-import { conversationWorkspace } from "../src/drivers/files.js";
 
 // The bot's own account asked for file uploads, typing into web terminals
 // (xterm, canvases) and the wheel over one part of a page. Opt-in: a disposable headless browser, never a user's.
@@ -34,12 +33,12 @@ const PAGE = `<title>Console</title>
 </script>`;
 
 it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
-  "types into a terminal, sends key combos, scrolls one region, and uploads files from the conversation's folder",
+  "types into a terminal, sends key combos, scrolls one region, and uploads files from the workspace",
   async () => {
     const profile = await mkdtemp(join(tmpdir(), "yesimbot-browser-input-"));
     const root = await mkdtemp(join(tmpdir(), "yesimbot-browser-files-"));
     const conversation = { tenantId: "00000000-0000-4000-8000-000000000000", botId: "bot", platform: "onebot", kind: "direct" as const, conversationId: "u1" };
-    const folder = conversationWorkspace(root, conversation);
+    const folder = root;
     await mkdir(join(folder, "out"), { recursive: true });
     await writeFile(join(folder, "out", "report.txt"), "hello");
     await writeFile(join(folder, "photo.png"), "12345678");
@@ -106,7 +105,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       const field = page.elements.find((element) => element.name === "Attachment")!.ref;
       const button = page.elements.find((element) => element.name === "Choose file")!.ref;
 
-      // A file field takes the files directly, relative to the conversation's folder or absolute inside it.
+      // A file field takes the files directly, relative to the workspace or absolute inside it.
       const direct = await execute({ action: "upload", targetId, ref: field, files: ["out/report.txt", join(folder, "photo.png")] });
       expect(direct).toMatchObject({ completed: true, actionsCompleted: 1, totalActions: 1 });
       expect(direct.page.text).toContain("field:report.txt/5,photo.png/8");
@@ -122,7 +121,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       expect(chosen.page.text).toContain("hidden:photo.png/8");
       expect(button).toMatch(/^e\d+$/);
 
-      // Files outside the conversation's folder (and project folders) are refused before anything happens.
+      // Files outside the workspace (and project folders) are refused before anything happens.
       const fresh = (await execute({ action: "inspect", targetId })) as unknown as BrowserPage;
       const again = fresh.elements.find((element) => element.name === "Attachment")!.ref;
       expect(await run({ action: "upload", targetId, ref: again, files: ["/etc/hosts"] })).toEqual({ status: "rejected", code: "upload_path_outside_roots" });

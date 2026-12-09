@@ -116,7 +116,15 @@ export { firstFrameToPng, isStillConvertible, stillImageToPng, type StillConvert
 
 export type * from "./resources/index.js";
 
-export { Devices, RuntimeIdentity, type DeviceTransport, type ScreenSource, type WorkspaceComputerSwitch, type WorkspaceSwitchControl } from "./devices.js";
+export {
+  type BuiltInDevice,
+  Devices,
+  RuntimeIdentity,
+  type DeviceTransport,
+  type ScreenSource,
+  type WorkspaceComputerSwitch,
+  type WorkspaceSwitchControl,
+} from "./devices.js";
 
 export type { ChannelOverride } from "./overrides.js";
 

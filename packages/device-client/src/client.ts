@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { resolve } from "node:path";
 
 import {
   deviceCredentialSchema,
@@ -6,6 +7,7 @@ import {
   DEVICE_FEATURES_HEADER,
   DEVICE_VERSION_HEADER,
   DEVICE_ROOTS_HEADER,
+  DEVICE_WORKSPACE_HEADER,
   encodeDeviceRoots,
   deviceUrl,
   isScreenViewRead,
@@ -47,6 +49,8 @@ export interface DeviceClientOptions {
   desktopPort?: number;
   /** Project directories opened to file tools; announced so the bot knows where it may work. */
   projectRoots?: readonly string[];
+  /** Announced so the bot is told each conversation's directory on this computer. */
+  workspaceRoot?: string;
   /** How long the public address is used after the local one could not be reached; tests shorten it. */
   localRetryMs?: number;
   clock?: Clock;
@@ -172,6 +176,7 @@ export class DeviceClient extends EventEmitter {
         [DEVICE_FEATURES_HEADER]: DEVICE_FEATURES.filter((feature) => feature !== "desktop-stream" || !!this.options.desktopPort).join(","),
         ...(isReleaseVersion(CLIENT_VERSION) ? { [DEVICE_VERSION_HEADER]: CLIENT_VERSION } : {}),
         ...(this.options.projectRoots?.length ? { [DEVICE_ROOTS_HEADER]: encodeDeviceRoots(this.options.projectRoots) } : {}),
+        ...(this.options.workspaceRoot ? { [DEVICE_WORKSPACE_HEADER]: encodeDeviceRoots([resolve(this.options.workspaceRoot)]) } : {}),
       },
       maxPayload: MAX_DEVICE_FRAME_BYTES,
       perMessageDeflate: false,

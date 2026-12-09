@@ -24,6 +24,8 @@ export interface LocalInstance {
   readonly browserPort: number;
   /** The console administrator's password, which only the app knows; it signs the window in. */
   readonly password: string;
+  /** The bot's working directory on this computer, chosen in the tray; absent: `workspace` beside the instance. */
+  readonly workspace?: string;
 }
 
 export interface LocalPaths {
@@ -64,6 +66,19 @@ export async function prepareLocal(paths: LocalPaths, tools: LocalTools): Promis
 }
 
 export const consoleOrigin = (instance: LocalInstance) => `http://127.0.0.1:${instance.port}`;
+
+/** Where the bot's files and commands are on this computer, in either mode: what the person chose, or the default. */
+export function workspaceDirectory(paths: LocalPaths, instance: LocalInstance): string {
+  return instance.workspace ?? join(paths.root, "workspace");
+}
+
+/** Saves a newly chosen working directory and points the local bot's device at it; the caller restarts what uses it. */
+export async function setWorkspace(paths: LocalPaths, instance: LocalInstance, directory: string): Promise<LocalInstance> {
+  const next = { ...instance, workspace: directory };
+  await writePrivate(join(paths.root, INSTANCE_FILE), next);
+  await updateJson(join(paths.state, "local-device.json"), (device: Record<string, unknown>) => ({ ...device, workspaceRoot: directory }));
+  return next;
+}
 
 /** What the bot may do on this computer, the same whether its data is here or on a website. */
 export function deviceCapabilities(tools: LocalTools, browserPort: number) {
@@ -129,7 +144,7 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     "adapter-wechat-bridge": { enabled: false, config: { mode: "external" } },
     "yesimbot-model-provider": { enabled: true, config: { connections: [] } },
     "yesimbot-device-connection": { enabled: true, config: { localConfigFile: "local-device.json" } },
-    "yesimbot-workspace": { enabled: true, config: { storage: { kind: "device", deviceId: instance.deviceId }, computer: { deviceId: instance.deviceId } } },
+    "yesimbot-workspace": { enabled: true, config: { computer: { deviceId: instance.deviceId } } },
   };
   for (const [name, value] of Object.entries(modules)) await writePrivate(join(app, "config", `${name}.json`), value);
   // Written last: an instance file means the instance is complete.

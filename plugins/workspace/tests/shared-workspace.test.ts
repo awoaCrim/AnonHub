@@ -7,20 +7,22 @@ import { describe, expect, it } from "vitest";
 import { formatBashInstructions, formatWorkspacePrompt } from "../src/prompt";
 import { Workspace } from "../src/workspace";
 
-describe("shared workspace configuration", () => {
-  it("describes shared visibility instead of channel isolation", async () => {
-    const root = await mkdtemp(join(tmpdir(), "yesimbot-shared-workspace-"));
-    const workspace = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
+describe("each conversation's own sandbox directory and the instance's shared one", () => {
+  it("keeps /home/workspace to one conversation and shows /home/shared to every one", async () => {
+    const base = await mkdtemp(join(tmpdir(), "yesimbot-shared-workspace-"));
+    const shared = join(base, "shared");
+    const first = await Workspace.create({ root: join(base, "a"), shared, filesystem: {}, bash: { timeoutMs: 30_000 } });
+    const second = await Workspace.create({ root: join(base, "b"), shared, filesystem: {}, bash: { timeoutMs: 30_000 } });
 
-    const isolated = formatWorkspacePrompt(workspace);
-    const shared = formatWorkspacePrompt(workspace, { shared: true });
+    await first.executeCommand("echo mine > /home/workspace/own.txt && echo ours > /home/shared/common.txt");
+    expect((await second.executeCommand("cat /home/shared/common.txt")).stdout).toBe("ours\n");
+    expect((await second.executeCommand("cat /home/workspace/own.txt")).exitCode).not.toBe(0);
 
-    expect(isolated).toContain("工作区按频道隔离");
-    expect(shared).toContain("工作区由已启用频道共享");
-    expect(shared).toContain("文件内容不只对当前对话可见");
-    expect(shared).not.toContain("工作区按频道隔离");
-    // Command details moved to the bash tool description.
-    expect(shared).not.toContain("Git");
-    expect(formatBashInstructions(workspace)).toContain("Git data persists in the workspace");
+    const prompt = formatWorkspacePrompt(first);
+    expect(prompt).toContain("/home/workspace，只属于当前会话");
+    expect(prompt).toContain("/home/shared 是本实例所有会话共用的目录");
+    // Command details live in the bash tool description.
+    expect(prompt).not.toContain("Git");
+    expect(formatBashInstructions(first)).toContain("Git data persists in the workspace");
   });
 });

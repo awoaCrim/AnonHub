@@ -58,7 +58,8 @@ export const clientConfigSchema = z
           .max(MAX_PROJECT_ROOTS)
           .optional(),
         shell: z.boolean().default(false),
-        shellConversationDirectory: z.boolean().default(false),
+        /** No longer read: commands start in the workspace, like the file tools. Older setups still write it. */
+        shellConversationDirectory: z.boolean().optional(),
         /** Background commands: how many at once, and after how many hours one is stopped. */
         shellJobs: z
           .object({

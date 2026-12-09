@@ -5,7 +5,6 @@ import { defineErrors } from "@yesimbot/foundation";
  * and so on); these codes cover what is thrown to the host: startup configuration, resource reads and device calls.
  */
 export const WORKSPACE_ERRORS = defineErrors({
-  workspace_shared_path_required: { model: "共享文件空间缺少存储路径。", user: "共享文件空间缺少存储路径。", status: 500 },
   workspace_not_started: { model: "工作区插件尚未启动。", user: "工作区插件尚未启动。", status: 503 },
   workspace_identity_unavailable: { model: "当前会话的工作区身份不可用。", user: "当前会话的工作区身份不可用。", status: 500 },
   workspace_read_denied: { model: "当前会话没有读取工作区文件的权限。", user: "当前会话没有读取工作区文件的权限。", status: 403 },

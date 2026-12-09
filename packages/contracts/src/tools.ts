@@ -24,3 +24,6 @@ export const COMPUTER_TOOL_NAMES = [
 ] as const;
 
 export const isComputerTool = (name: string): boolean => (COMPUTER_TOOL_NAMES as readonly string[]).includes(name);
+
+/** The cloud sandbox, which the host provides itself and the bot switches to like a paired computer. */
+export const SANDBOX_DEVICE_ID = "00000000-0000-4000-8000-000000000000";

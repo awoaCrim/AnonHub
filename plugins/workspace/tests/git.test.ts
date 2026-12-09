@@ -22,7 +22,13 @@ async function tmpRoot(name: string): Promise<string> {
 
 async function createGitWorkspace(options?: { network?: boolean }) {
   const root = await tmpRoot("workspace");
-  const workspace = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 }, git: options?.network ? { network: {} } : undefined });
+  const workspace = await Workspace.create({
+    root,
+    shared: join(root, "..", "shared"),
+    filesystem: {},
+    bash: { timeoutMs: 30_000 },
+    git: options?.network ? { network: {} } : undefined,
+  });
   return workspace;
 }
 
@@ -339,7 +345,7 @@ describe("git via bash custom command", () => {
 describe("git mount persistence", () => {
   it("persists git repos to the workspace mount", async () => {
     const root = await tmpRoot("persist");
-    const workspace = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
+    const workspace = await Workspace.create({ root, shared: join(root, "..", "shared"), filesystem: {}, bash: { timeoutMs: 30_000 } });
     const git = createGitCommand(workspace.fs);
 
     await git(["init"], { cwd: "/home/workspace" });
@@ -350,7 +356,7 @@ describe("git mount persistence", () => {
     await git(["commit", "-m", "persist"], { cwd: "/home/workspace" });
 
     // Create a second workspace with the same root — should see the repo
-    const workspace2 = await Workspace.create({ root, filesystem: {}, bash: { timeoutMs: 30_000 } });
+    const workspace2 = await Workspace.create({ root, shared: join(root, "..", "shared"), filesystem: {}, bash: { timeoutMs: 30_000 } });
     const git2 = createGitCommand(workspace2.fs);
     const logResult = await git2(["log"], { cwd: "/home/workspace" });
     expect(logResult.exitCode).toBe(0);

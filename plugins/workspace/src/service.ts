@@ -29,17 +29,26 @@ import { createBashToolSet } from "./bash-tool.js";
 import { ComputerSwitchStore, computerSelectionBasis, createComputerSwitchTool } from "./computer-switch.js";
 import { computerGuidance, createWorkspaceComputerTools, selectedComputer } from "./computer.js";
 import { DEFAULT_BASH_TIMEOUT_SECONDS } from "./config.js";
-import { createDeviceEditTool, createDeviceFileTools, DeviceFileState, deviceFileSize, projectFilesPrompt, readDeviceFile } from "./device-files.js";
+import {
+  computerPlacePrompt,
+  createDeviceEditTool,
+  createDeviceFileTools,
+  DeviceFileState,
+  deviceFileSize,
+  projectFilesPrompt,
+  readDeviceFile,
+} from "./device-files.js";
 import { WORKSPACE_ERRORS } from "./errors.js";
 import { createHtmlRenderTool, RenderFileError, type WorkspaceFileReader } from "./html-render.js";
 import { normalizeMounts, type NormalizedMountSpec } from "./mounts.js";
 import { formatBashInstructions, formatWorkspacePrompt } from "./prompt.js";
 import { realPath } from "./real-path.js";
+import { sandboxDevice } from "./sandbox-device.js";
 import type { MountSpec, SandboxBashConfig, WorkspacePluginConfig } from "./types.js";
 import { type SandboxWorkspaceConfig, Workspace } from "./workspace.js";
 
 const WORKSPACE_SCHEME_PROMPT =
-  'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应那台电脑的会话隔离目录。电脑文件工具使用相对路径；内置沙箱 readFile/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
+  'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应那台电脑的工作目录（各会话共用）。电脑文件工具使用相对路径；内置沙箱 readFile/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
 
 /** The part of Core's `ctx.yesimbot` the workspace uses. */
 export type WorkspaceHost = Pick<CoreService, "config" | "identity" | "devices" | "resource" | "model" | "skills"> & {
@@ -68,7 +77,6 @@ export class WorkspaceService implements ChannelPlugin {
   private workspaces = new Map<string, Workspace>();
   private sandbox?: SandboxBashConfig;
   private normalizedMounts?: readonly NormalizedMountSpec[];
-  private sharedWorkspaceRoot?: string;
   private resourceBindings = new WeakMap<
     ChannelResources,
     { root: string; conversation: ConversationIdentity; scope: ChannelContext; device?: () => string }
@@ -97,11 +105,7 @@ export class WorkspaceService implements ChannelPlugin {
     if (this.config.computer) {
       if (this.config.computer.deviceId) uuid.parse(this.config.computer.deviceId);
     }
-    const shared = this.config.storage?.kind === "shared";
-    if (shared) uuid.parse(this.config.storage?.spaceId);
-    const sharedWorkspaceRoot = shared && this.config.storage?.path ? resolve(this.deps.baseDir, this.config.storage.path) : undefined;
-    if (shared && !sharedWorkspaceRoot) throw new AppError(WORKSPACE_ERRORS.workspace_shared_path_required, { effect: "none" });
-    if (sharedWorkspaceRoot) await mkdir(sharedWorkspaceRoot, { recursive: true });
+    await mkdir(this.sharedRoot(), { recursive: true });
     const userMounts: MountSpec[] = [...(sandbox?.mounts ?? [])];
     assertNoSkillMountOverlap(userMounts);
     // Core reads the skills (skill://); their scripts run from here.
@@ -113,7 +117,14 @@ export class WorkspaceService implements ChannelPlugin {
     this.log.info("sandbox.mounts", { mounts: this.normalizedMounts });
 
     this.sandbox = sandbox;
-    this.sharedWorkspaceRoot = sharedWorkspaceRoot;
+    this.disposeReaders.push(
+      this.deps.host.devices.useBuiltIn(
+        sandboxDevice((conversation) => {
+          const root = this.conversationRoot(conversation);
+          return { root, shared: this.sharedRoot(), workspace: () => this.workspaceAt(root) };
+        }, this.deps.clock),
+      ),
+    );
     const workspaceReader: ResourceReader = {
       scheme: "workspace",
       prompt: WORKSPACE_SCHEME_PROMPT,
@@ -130,14 +141,17 @@ export class WorkspaceService implements ChannelPlugin {
     );
     await switches.load();
     this.switches = switches;
-    this.disposeReaders.push(this.deps.host.devices.useWorkspaceResolver(() => this.currentComputer(), switches));
+    this.disposeReaders.push(this.deps.host.devices.useWorkspaceResolver((_scope, bot) => this.currentComputer(bot), switches));
     this.log.info("workspace.started");
   }
 
-  /** The computer in use now: the owner's choice, unless the bot switched computers since. Without an owner's choice there is none. */
-  private currentComputer(): string | undefined {
+  /**
+   * The computer a bot uses now (`bot`: a 普通 bot; absent: the main bot): the owner's choice, unless that bot switched
+   * computers since. Without an owner's choice there is none.
+   */
+  private currentComputer(bot?: string): string | undefined {
     const configured = selectedComputer(this.config.computer);
-    return configured && (this.switches?.current()?.deviceId ?? configured);
+    return configured && (this.switches?.current(bot)?.deviceId ?? configured);
   }
 
   public async setup(scope: ChannelContext, bot?: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
@@ -147,16 +161,12 @@ export class WorkspaceService implements ChannelPlugin {
     const deviceId = selectedComputer(this.config.computer);
     // A 子 bot's task works on the computer it was given, whatever the bot switched to since, or on none.
     const own = runtime?.computer;
-    const current = () => own ?? this.currentComputer() ?? deviceId!;
+    const ownBot = runtime?.bot;
+    const current = () => own ?? this.currentComputer(ownBot) ?? deviceId!;
     const accessScope = scope.selfId === undefined && bot ? { ...scope, selfId: bot.selfId } : scope;
     const resources = await this.deps.host.resource.get(accessScope);
     const conversation = await this.deps.host.identity.conversation(accessScope);
-    const owner =
-      this.config.storage?.kind === "shared"
-        ? { kind: "shared" as const, tenantId: conversation.tenantId, spaceId: this.config.storage.spaceId! }
-        : { kind: "conversation" as const, conversation };
-    const namespace = contentHash(workspaceOwnerKey(owner));
-    const root = join(this.sharedWorkspaceRoot ?? join(resolve(this.deps.baseDir, this.deps.host.config.basePath || "data/yesimbot"), "workspaces"), namespace);
+    const root = this.conversationRoot(conversation);
     this.resourceBindings.set(resources, {
       root,
       conversation,
@@ -191,21 +201,21 @@ export class WorkspaceService implements ChannelPlugin {
     const screenGuidance = computerGuidance(computerTools.map((tool) => tool.name));
     const switchTool =
       deviceId && own === undefined && computerTools.length && this.switches && granted("computer_switch")
-        ? [createComputerSwitchTool(this.deps.host.devices, this.switches, current, () => selectedComputer(this.config.computer))]
+        ? [createComputerSwitchTool(this.deps.host.devices, this.switches, current, () => selectedComputer(this.config.computer), ownBot)]
         : [];
     // How to operate the computer. The main conversation reads it as the computer skill, which brings the computer
     // tools; a computer or schedule task, whose work this is, has both from the start.
     const computerRules = [
-      `电脑操作连接到明确绑定的用户设备。云端工作区与电脑磁盘是不同位置；文件不会自动同步。${deviceId ? "文件存储与电脑操作使用同一台设备；文件工具使用会话隔离目录，执行命令后检查返回的 cwd，不能假设默认目录相同。" : ""}`,
+      "文件工具和命令都作用于当前使用的那台电脑；云端沙箱也算一台，只有文件和命令，没有浏览器和桌面。各台之间的文件不会自动同步。",
       screenGuidance,
-      switchTool.length ? "接入了多台电脑时，computer_switch 可以查看各台是否在线，并在需要时把整个 bot 换到另一台。" : "",
+      switchTool.length ? "computer_switch 可以查看可用的电脑（包括云端沙箱）是否在线，并在需要时把你自己换到另一台，不影响其他 bot。" : "",
     ].filter(Boolean);
     const computerSkill =
       role === "main" && computerTools.length
         ? [
             {
               name: "computer",
-              description: "直接操作已绑定的电脑：执行命令、管理后台命令，操作电脑上的浏览器和桌面程序，看屏幕；接了多台电脑时切换。",
+              description: "直接操作已绑定的电脑：执行命令、管理后台命令，操作电脑上的浏览器和桌面程序，看屏幕；在各台电脑和云端沙箱之间切换。",
               instructions: ["# 操作电脑", ...computerRules].join("\n\n"),
               tools: [...computerTools, ...switchTool].map((tool) => tool.name),
             },
@@ -232,7 +242,7 @@ export class WorkspaceService implements ChannelPlugin {
         // Only what this conversation can use: a group gets neither the files nor the computer (user, 2026-11-18).
         appendSystemPrompt: async () => {
           if (!hasAllowedTools(conversation, descriptors) || !(granted("listFiles") || computerTools.length > 0)) return undefined;
-          const files = "文件位于已绑定设备的当前会话隔离目录。listFiles 不带路径只列出这个隔离目录。会话目录里的文件用相对路径，通过 workspace:///path 引用。";
+          const files = `${await computerPlacePrompt(fileState, current())}listFiles 不带路径列出这个目录。里面的文件用相对路径，通过 workspace:///path 引用。`;
           if (!computerTools.length) return files + (await projectFilesPrompt(fileState, current()));
           return `${files}目录为空不代表电脑没有文件或无法查看屏幕，不能用文件列表代替屏幕观察。${await projectFilesPrompt(fileState, current())}${computerPrompt}`;
         },
@@ -249,15 +259,13 @@ export class WorkspaceService implements ChannelPlugin {
       ...computerTools.map((tool) => tool.name),
     ].map((name) => ({ name, pluginId: this.id, contexts: ["direct", "group"] }));
     const hooks = createToolPolicyHooks(conversation, descriptors);
-    const runtimeMounts = this.normalizedMounts;
-    const shared = this.sharedWorkspaceRoot !== undefined;
     return {
       name: "workspace",
       init,
       ...hooks,
       skills: computerSkill,
       tools: async () => {
-        const workspace = await this.getOrCreateWorkspace(resources, sandbox, runtimeMounts);
+        const workspace = await this.workspaceAt(root);
         const tools = await createBashToolSet({
           backend: workspace.backend,
           destination: workspace.destination,
@@ -268,13 +276,13 @@ export class WorkspaceService implements ChannelPlugin {
         return guardToolPolicy(tools, conversation, descriptors);
       },
       appendSystemPrompt: async () => {
-        const workspace = await this.getOrCreateWorkspace(resources, sandbox, runtimeMounts);
+        const workspace = await this.workspaceAt(root);
         if (!hasAllowedTools(conversation, descriptors)) return [];
         // The workspace is for bash; a conversation without it hears only about what it can use, and a service task
         // never runs commands.
         const bash = granted("bash") && role !== "service";
         return bash || computerTools.length
-          ? [...(bash ? [formatWorkspacePrompt(workspace, { shared })] : []), ...(computerTools.length ? [computerPrompt] : [])].filter(Boolean)
+          ? [...(bash ? [formatWorkspacePrompt(workspace)] : []), ...(computerTools.length ? [computerPrompt] : [])].filter(Boolean)
           : [];
       },
       onTurnFinish: (_result, context) => imageProjection.clearTurn(context.turnId),
@@ -288,30 +296,32 @@ export class WorkspaceService implements ChannelPlugin {
     for (const dispose of this.disposeReaders.splice(0)) dispose();
     this.workspaces.clear();
     this.sandbox = undefined;
-    this.sharedWorkspaceRoot = undefined;
     this.log.info("workspace.stopped");
   }
 
-  private async getOrCreateWorkspace(
-    resources: ChannelResources,
-    sandbox: SandboxBashConfig,
-    mounts: readonly NormalizedMountSpec[] | undefined,
-  ): Promise<Workspace> {
-    const workspaceRoot = this.resolveWorkspaceRoot(resources);
-    const existing = this.workspaces.get(workspaceRoot);
-    if (existing) {
-      return existing;
-    }
+  /** The data directory the sandbox directories live in. */
+  private dataDir(): string {
+    return resolve(this.deps.baseDir, this.deps.host.config.basePath || "data/yesimbot");
+  }
 
-    if (!mounts) {
-      throw new AppError(WORKSPACE_ERRORS.workspace_not_started, { effect: "none" });
-    }
+  /** A conversation's own sandbox directory, `/home/workspace` inside. */
+  private conversationRoot(conversation: ConversationIdentity): string {
+    return join(this.dataDir(), "workspaces", contentHash(workspaceOwnerKey({ kind: "conversation", conversation })));
+  }
 
-    await mkdir(workspaceRoot, { recursive: true });
+  /** The instance's shared sandbox directory, `/home/shared` inside every conversation's sandbox. */
+  private sharedRoot(): string {
+    return join(this.dataDir(), "shared-workspace");
+  }
 
-    const workspace = await Workspace.create(this.createWorkspaceConfig(workspaceRoot, sandbox, mounts));
+  /** The sandbox of the conversation whose directory is `root`, made on first use. */
+  private async workspaceAt(root: string): Promise<Workspace> {
+    const existing = this.workspaces.get(root);
+    if (existing) return existing;
+    if (!this.sandbox || !this.normalizedMounts) throw new AppError(WORKSPACE_ERRORS.workspace_not_started, { effect: "none" });
+    const workspace = await Workspace.create(this.createWorkspaceConfig(root, this.sandbox, this.normalizedMounts));
     await workspace.init();
-    this.workspaces.set(workspaceRoot, workspace);
+    this.workspaces.set(root, workspace);
     return workspace;
   }
 
@@ -325,6 +335,7 @@ export class WorkspaceService implements ChannelPlugin {
     const networkConfig = sandbox.enableNetwork ? { dangerouslyAllowFullInternetAccess: true } : undefined;
     return {
       root,
+      shared: this.sharedRoot(),
       filesystem: { ...workspaceMountMaps(mounts) },
       bash: {
         network: networkConfig,

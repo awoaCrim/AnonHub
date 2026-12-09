@@ -96,6 +96,9 @@ export const DEVICE_ROOTS_HEADER = "x-yesimbot-device-roots";
 
 export const MAX_PROJECT_ROOTS = 32;
 
+/** The client's workspace directory; encoded like `DEVICE_ROOTS_HEADER` (one path). */
+export const DEVICE_WORKSPACE_HEADER = "x-yesimbot-device-workspace";
+
 /** Header value for `DEVICE_ROOTS_HEADER`: URI-encoded JSON, so any path stays a valid header value. */
 export function encodeDeviceRoots(roots: readonly string[]): string {
   return encodeURIComponent(JSON.stringify(roots));
@@ -105,16 +108,20 @@ export function encodeDeviceRoots(roots: readonly string[]): string {
 export function parseDeviceRoots(value: unknown): string[] | undefined {
   if (typeof value !== "string" || !value || value.length > 64 * 1024) return undefined;
   try {
-    const parsed: unknown = JSON.parse(decodeURIComponent(value));
-    if (!Array.isArray(parsed) || !parsed.length || parsed.length > MAX_PROJECT_ROOTS) return undefined;
-    const valid = (item: unknown): item is string =>
-      // A path with control characters is refused, not shown.
-      // eslint-disable-next-line no-control-regex
-      typeof item === "string" && item.length <= 1024 && !/[\u0000-\u001f]/.test(item) && (item.startsWith("/") || /^[A-Za-z]:[\\/]/.test(item));
-    return parsed.every(valid) ? parsed : undefined;
+    return deviceRoots(JSON.parse(decodeURIComponent(value)));
   } catch {
     return undefined;
   }
+}
+
+/** A list of absolute-looking paths as a device announced it (header or gateway listing), or undefined. */
+export function deviceRoots(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_PROJECT_ROOTS) return undefined;
+  const valid = (item: unknown): item is string =>
+    // A path with control characters is refused, not shown.
+    // eslint-disable-next-line no-control-regex
+    typeof item === "string" && item.length <= 1024 && !/[\u0000-\u001f]/.test(item) && (item.startsWith("/") || /^[A-Za-z]:[\\/]/.test(item));
+  return value.every(valid) ? value : undefined;
 }
 
 export type DeviceView = DeviceRecord & {
@@ -125,6 +132,8 @@ export type DeviceView = DeviceRecord & {
   version?: string;
   /** Project directories the client's owner opened to file tools (`project-files`); absent when none. */
   projectRoots?: string[];
+  /** The client's workspace, shared by every conversation: relative file paths and commands start there; absent for older clients. */
+  workspaceRoot?: string;
 };
 
 export const deviceCredentialSchema = z

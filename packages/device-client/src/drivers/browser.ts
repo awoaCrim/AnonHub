@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { isBrowserControl, isScreenViewRead, type ControlAction, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
@@ -9,7 +9,6 @@ import { z } from "zod/v4";
 
 import { localDesktopEndpoint } from "../config.js";
 import type { DeviceDriver } from "../driver.js";
-import { conversationWorkspace } from "./files.js";
 
 const targetId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
@@ -28,7 +27,7 @@ const combo = z
     /^(?:(?:ctrl|alt|shift|cmd)\+){0,3}(?:[a-z0-9]|F(?:[1-9]|1[0-2])|Return|Tab|Escape|BackSpace|Delete|Left|Up|Right|Down|Home|End|Page_Up|Page_Down|space)$/,
   );
 
-/** Files a page may receive: relative to the conversation's folder, or absolute inside it or a project folder. */
+/** Files a page may receive: relative to the computer's workspace, or absolute inside it or a project folder. */
 const uploadPath = z.string().min(1).max(4096);
 
 /** One wheel notch, in CSS pixels. */
@@ -207,7 +206,7 @@ export class LocalBrowserDriver implements DeviceDriver {
   private viewing = false;
   constructor(
     private readonly endpoint: string,
-    /** Where uploaded files may come from: the conversation folders under `workspaceRoot` and the project folders. */
+    /** Where uploaded files may come from: the workspace (`workspaceRoot`) and the project folders. */
     private readonly files: { workspaceRoot?: string; projectRoots?: readonly string[] } = {},
     private readonly clock: Clock = systemClock(),
   ) {
@@ -283,7 +282,7 @@ export class LocalBrowserDriver implements DeviceDriver {
   }
   private async run(input: z.infer<typeof browserInputSchema>, signal: AbortSignal, conversation: ConversationIdentity): Promise<unknown> {
     // Until a page action is sent nothing has changed, so failures up to then are refusals, not uncertain results.
-    const files = input.action === "upload" ? await this.uploadFiles(input.files, conversation) : undefined;
+    const files = input.action === "upload" ? await this.uploadFiles(input.files) : undefined;
     const tabs = await this.tabs(signal).catch(refuse(signal, "browser_unavailable"));
     if (input.action === "tabs") return { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) };
     if (input.action === "open") return this.open(input.url, signal, conversation);
@@ -816,10 +815,10 @@ export class LocalBrowserDriver implements DeviceDriver {
       return { ...result, observationError: "browser_screenshot_unavailable", verification: "Take a screenshot before any further action; do not repeat it." };
     }
   }
-  /** The files for an upload as real paths inside the conversation's folder or a project folder; refused before any page action. */
-  private async uploadFiles(paths: readonly string[], conversation: ConversationIdentity): Promise<string[]> {
+  /** The files for an upload as real paths inside the computer's workspace or a project folder; refused before any page action. */
+  private async uploadFiles(paths: readonly string[]): Promise<string[]> {
     if (!this.files.workspaceRoot) throw new BrowserRefusal("browser_upload_unavailable");
-    const folder = conversationWorkspace(this.files.workspaceRoot, conversation);
+    const folder = resolve(this.files.workspaceRoot);
     const files: string[] = [];
     for (const path of paths) {
       const real = await realUploadPath(isAbsolute(path) ? [folder, ...(this.files.projectRoots ?? [])] : [folder], path);
