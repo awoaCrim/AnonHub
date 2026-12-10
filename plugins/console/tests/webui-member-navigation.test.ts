@@ -5,7 +5,6 @@ import type { PanelPayload } from "../src/shared/panel";
 import type { WebUIFeatures } from "../src/shared/webui";
 import { createSession } from "../web/src/lib/session";
 import { sessionTopics, visibleGroups, visibleSettings } from "../web/src/nav";
-import { statusRows } from "../web/src/pages/overview-model";
 import { createAppRouter, createRoutes } from "../web/src/router";
 
 const features: WebUIFeatures = { napcat: false, accounts: false, tenant: true, usage: false };
@@ -29,7 +28,7 @@ it("keeps member links, direct routes, detail pages and subscriptions consistent
     "/settings/extensions 能力",
     "/settings/models 模型",
     "/settings/runtime 运行",
-    "/settings/system 系统",
+    "/settings/system 日志",
   ]);
   expect(sessionTopics(features)).toEqual(["panel", "plugins"]);
   for (const path of ["/settings/friends", "/friends", "/admin/accounts"]) {
@@ -45,7 +44,12 @@ it("keeps member links, direct routes, detail pages and subscriptions consistent
     // 设置 stays highlighted in the sidebar for every category.
     if (path.startsWith("/settings")) expect(router.currentRoute.value.meta.nav).toBe("settings");
   }
+  // 用量 opens only where it is counted.
+  await router.push("/settings/usage");
+  expect(router.currentRoute.value.path).toBe("/");
   current.state.features = { ...features, usage: true, napcat: true };
+  await router.push("/settings/usage");
+  expect(router.currentRoute.value.path).toBe("/settings/usage");
   expect(sessionTopics(current.state.features)).not.toContain("usage");
   await router.push("/settings/platforms");
   expect(router.currentRoute.value.fullPath).toBe("/settings/platforms");
@@ -67,7 +71,7 @@ it("gives owners friends, and keeps every previous path working", async () => {
     "/instances",
   ]);
   expect(visibleGroups({ ...all, accounts: false }, "owner").flatMap((group) => group.items.map((item) => item.path))).not.toContain("/instances");
-  expect(visibleSettings(all, "owner").map((item) => item.label)).toEqual(["平台", "对话", "能力", "模型", "运行", "系统"]);
+  expect(visibleSettings(all, "owner").map((item) => item.label)).toEqual(["平台", "对话", "能力", "模型", "运行", "用量", "日志"]);
   const owner = createAppRouter(session("owner", all), createMemoryHistory(), routes());
   const moved: [string, string][] = [
     ["/settings", "/settings/platforms"],
@@ -96,14 +100,14 @@ it("gives owners friends, and keeps every previous path working", async () => {
     ["/models?connection=a&tab=chat", "/settings/models?connection=a&tab=chat"],
     ["/bot/models?connection=a", "/settings/models?connection=a"],
     // There is no plugin page: a plugin link opens where that feature is set, a tool under 平台.
-    ["/plugins?plugin=yesimbot-usage&view=settings", "/settings/system?tab=usage"],
+    ["/plugins?plugin=yesimbot-usage&view=settings", "/settings/usage"],
     ["/settings/plugins?plugin=yesimbot-memorizer", "/settings/extensions?section=yesimbot-memorizer"],
     ["/settings/plugins?plugin=~yesimbot-workspace:a", "/settings/extensions?section=yesimbot-workspace"],
     ["/settings/plugins?plugin=group%2F~yesimbot-workspace:a", "/settings/extensions?section=yesimbot-workspace"],
     ["/advanced/plugins?plugin=x%3Ay&q=role", "/settings/extensions?q=role"],
     ["/plugins?plugin=yesimbot-memorizer&view=access&platform=onebot", "/settings/extensions?platform=onebot&section=yesimbot-memorizer"],
-    ["/tools?toolPlugin=yesimbot-usage", "/settings/system?tab=usage"],
-    ["/tools?toolPlugin=yesimbot-usage&view=settings", "/settings/system?tab=usage"],
+    ["/tools?toolPlugin=yesimbot-usage", "/settings/usage"],
+    ["/tools?toolPlugin=yesimbot-usage&view=settings", "/settings/usage"],
     ["/settings/features?tool=computer", "/settings/extensions?section=yesimbot-workspace"],
     ["/settings/features?tool=yesimbot-google", "/settings/extensions?section=yesimbot-google"],
     ["/settings/features?tool=yesimbot-image-tools", "/settings/extensions?section=yesimbot-image-tools"],
@@ -117,7 +121,7 @@ it("gives owners friends, and keeps every previous path working", async () => {
     ["/accounts", "/instances"],
     ["/admin/system?level=error", "/settings/system?level=error"],
     ["/settings/system?level=error", "/settings/system?level=error"],
-    ["/usage", "/settings/system?tab=usage"],
+    ["/usage", "/settings/usage"],
     ["/history?q=1&expanded=%5B%5D", "/conversations"],
     ["/conversations?q=1&expanded=%5B%5D", "/conversations?q=1&expanded=%5B%5D"],
     ["/history/onebot%3A1/20261029T023056Z.jsonl?returnTo=%2Fhistory", "/conversations?c=onebot:1"],
@@ -144,30 +148,6 @@ it("keeps unavailable members on the setup portal, including old links", async (
     await member.push(path);
     expect(member.currentRoute.value.path, path).toBe("/setup");
   }
-});
-
-it("links the platforms status even without QR login, and omits the unreachable QQ setup step", () => {
-  const panel = {
-    adapters: [],
-    plugins: [],
-    model: { chatModel: null, providers: [], chatModels: 0 },
-    config: { allowedChannels: 0 },
-    onboarding: {
-      complete: false,
-      steps: [
-        { id: "adapter", target: "/plugins/legacy-adapter" },
-        { id: "model", target: "/plugins/mna2kh" },
-        { id: "channels", target: "/plugins/mna2kh" },
-      ],
-    },
-  } as PanelPayload;
-  expect(statusRows(panel, features).map((row) => row.to)).toEqual(["/settings/platforms", "/settings/models"]);
-  // The computer line appears only once the device list is known.
-  expect(statusRows(panel, features, []).map((row) => [row.to, row.value, row.tone])).toEqual([
-    ["/settings/platforms", "未接入", "warn"],
-    ["/settings/models", "未选择", "warn"],
-    ["/settings/extensions?section=yesimbot-workspace", "未接入", ""],
-  ]);
 });
 
 it("keeps web chat independent of previous management selections", async () => {

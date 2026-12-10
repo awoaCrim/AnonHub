@@ -1,5 +1,5 @@
 <template>
-  <div class="usage">
+  <div class="page grouped usage">
     <SettingsGroup v-if="isAdmin" title="按用户">
       <template #actions
         ><Button variant="ghost" size="sm" class="rounded-full" :disabled="loadingAccounts" @click="loadAccounts">{{

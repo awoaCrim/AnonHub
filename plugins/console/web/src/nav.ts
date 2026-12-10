@@ -28,6 +28,8 @@ export interface NavItem {
   icon: IconName;
   ownerOnly?: boolean;
   feature?: keyof WebUIFeatures;
+  /** Shown only when this holds, beside `feature` and `ownerOnly`. */
+  visible?: (features: WebUIFeatures, role: Role) => boolean;
 }
 
 export interface NavGroup {
@@ -51,7 +53,8 @@ export const pages = {
     ownerOnly: true,
     feature: "accounts",
   },
-  system: { name: "settings-system", path: "/settings/system", label: "系统", icon: "server" },
+  /** 日志: the host's memory, how it runs and its live log (user, 2026-12-09: one page, no inner tabs). The path is kept from 系统. */
+  system: { name: "settings-system", path: "/settings/system", label: "日志", icon: "server" },
   settings: { name: "settings", path: "/settings", label: "设置", icon: "settings" },
 } satisfies Record<string, NavItem>;
 
@@ -73,12 +76,20 @@ export const settingsPages = {
   models: { name: "settings-models", path: "/settings/models", label: "模型", icon: "spark" },
   /** 运行: how the bot keeps its context and runs background work, inputs and group relays (user, 2026-12-08). */
   runtime: { name: "settings-runtime", path: "/settings/runtime", label: "运行", icon: "cpu" },
+  /** 用量: a category of its own (user, 2026-12-09), for a site's own count or the owner's view of friends' bots. */
+  usage: {
+    name: "settings-usage",
+    path: "/settings/usage",
+    label: "用量",
+    icon: "chart",
+    visible: (features, role) => !features.local && (features.usage || (role === "owner" && features.accounts)),
+  },
   system: pages.system,
 } satisfies Record<string, NavItem>;
 
 /** 设置 categories this session may open. */
 export function visibleSettings(features: WebUIFeatures, role: Role): NavItem[] {
-  return Object.values(settingsPages).filter((item: NavItem) => (!item.feature || features[item.feature]) && (!item.ownerOnly || role === "owner"));
+  return Object.values(settingsPages).filter((item: NavItem) => shown(item, features, role));
 }
 
 export function sessionTopics(_features: WebUIFeatures): string[] {
@@ -90,9 +101,13 @@ export function visibleGroups(features: WebUIFeatures, role: Role): NavGroup[] {
   return groupsFor(role)
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => (!item.feature || features[item.feature]) && (!item.ownerOnly || role === "owner")),
+      items: group.items.filter((item: NavItem) => shown(item, features, role)),
     }))
     .filter((group) => group.items.length);
+}
+
+function shown(item: NavItem, features: WebUIFeatures, role: Role): boolean {
+  return (!item.feature || !!features[item.feature]) && (!item.ownerOnly || role === "owner") && (!item.visible || item.visible(features, role));
 }
 
 function groupsFor(_role: Role): NavGroup[] {

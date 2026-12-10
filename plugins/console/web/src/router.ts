@@ -20,6 +20,7 @@ import RuntimeSettings from "./pages/RuntimeSettings.vue";
 import Settings from "./pages/Settings.vue";
 import Setup from "./pages/Setup.vue";
 import SystemSettings from "./pages/SystemSettings.vue";
+import Usage from "./pages/Usage.vue";
 import { keepsPageScroll, rememberBackground } from "./shell/settings-window";
 
 declare module "vue-router" {
@@ -32,6 +33,7 @@ declare module "vue-router" {
     nav?: string;
     ownerOnly?: boolean;
     feature?: keyof WebUIFeatures;
+    visible?: NavItem["visible"];
     /** `form`: a 960px reading column for settings pages; every tab of a page shares its parent's width. */
     width?: "form";
     /** Rendered inside 设置, which draws the category list and the page heading itself. */
@@ -41,7 +43,7 @@ declare module "vue-router" {
   }
 }
 
-const meta = (item: NavItem) => ({ title: item.label, nav: item.name, ownerOnly: item.ownerOnly, feature: item.feature });
+const meta = (item: NavItem) => ({ title: item.label, nav: item.name, ownerOnly: item.ownerOnly, feature: item.feature, visible: item.visible });
 /** A 设置 category keeps 设置 highlighted in the sidebar. */
 const setting = (item: NavItem, width?: "form") => ({ ...meta(item), nav: pages.settings.name, settings: true, ...(width ? { width } : {}) });
 const moved =
@@ -109,6 +111,7 @@ export function createRoutes(): RouteRecordRaw[] {
         { path: "role", redirect: toRole },
         { path: "features", redirect: toPlugins },
         { path: "system", name: settingsPages.system.name, component: SystemSettings, meta: setting(settingsPages.system, "form") },
+        { path: "usage", name: settingsPages.usage.name, component: Usage, meta: setting(settingsPages.usage, "form") },
         // 电脑 and 服务连接 became cards in 能力 (user, 2026-11-21); the Google sign-in still returns here.
         { path: "computer", redirect: moved(settingsPages.extensions.path, { section: "yesimbot-workspace" }) },
         { path: "connections", redirect: moved(settingsPages.extensions.path, { section: "yesimbot-google" }) },
@@ -128,7 +131,7 @@ export function createRoutes(): RouteRecordRaw[] {
     ...["/bot/models", "/models"].map((path) => ({ path, redirect: moved(settingsPages.models.path) })),
     ...["/friends", "/settings/friends", "/admin/accounts", "/accounts"].map((path) => ({ path, redirect: moved(pages.friends.path) })),
     ...["/system", "/admin/system"].map((path) => ({ path, redirect: moved(settingsPages.system.path) })),
-    { path: "/usage", redirect: moved(pages.system.path, { tab: "usage" }) },
+    { path: "/usage", redirect: moved(settingsPages.usage.path) },
     ...["/history", "/xiaoheihe"].map((path) => ({ path, redirect: toTalk })),
     ...["/history/:channel/:session", "/history/xiaoheihe/:channel/:session", "/conversations/:channel/:session", "/xiaoheihe/:channel/:session"].map(
       (path) => ({ path, redirect: toTalk }),
@@ -159,6 +162,7 @@ export function createAppRouter(session: Session, history: RouterHistory = creat
     if (member && session.state.memberRuntime === "unavailable") return to.name === "setup" ? true : { name: "setup" };
     if (to.matched.some((record) => record.meta.ownerOnly) && member) return { name: "home" };
     if (to.meta.feature && !session.state.features[to.meta.feature]) return { name: "home" };
+    if (to.meta.visible && !to.meta.visible(session.state.features, session.state.role)) return { name: "home" };
     if (to.name === "home" && typeof to.query.c === "string") return { path: "/conversations", query: { c: to.query.c } };
     return true;
   });

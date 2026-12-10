@@ -23,7 +23,11 @@
         <div v-if="state.accounts.length > 8 || healthError" class="toolbar">
           <label v-if="state.accounts.length > 8" class="search"
             ><span class="sr-only">搜索好友</span
-            ><Input v-model="q" type="search" placeholder="搜索用户名或 QQ 号" class="rounded-[10px] border-transparent bg-group shadow-none dark:bg-group"
+            ><Input
+              v-model="q"
+              type="search"
+              placeholder="搜索用户名或 QQ 号"
+              class="rounded-[10px] pl-10 border-transparent bg-group shadow-none dark:bg-group"
           /></label>
           <small v-if="healthError" class="muted updated" role="status">{{ healthError }}</small>
         </div>

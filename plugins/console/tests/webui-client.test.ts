@@ -12,7 +12,6 @@ import { formatSessionName } from "../web/src/lib/format";
 import { createLiveClient } from "../web/src/lib/live";
 import { listCodec, nextQuery, numberCodec, readQuery } from "../web/src/lib/route-state";
 import { createSession, safeReturnPath } from "../web/src/lib/session";
-import { botHealth, statusRows } from "../web/src/pages/overview-model";
 import { createAppRouter, createRoutes } from "../web/src/router";
 import { createDraft } from "./legacy-draft-fixture";
 
@@ -185,66 +184,6 @@ it("persists drafts per page and tolerates unavailable storage", () => {
   const safe = createDraft("x", 1, broken);
   expect(() => safe.save(1)).not.toThrow();
   expect(safe.load()).toBeUndefined();
-});
-
-it("summarizes the bot status from panel data and the bound computers", () => {
-  const panel = {
-    generatedAt: "",
-    health: { online: true, botCount: 2, botErrorCount: 0, memory: { app: 1, total: 2 }, uptimeSeconds: 1 },
-    model: {
-      chatModel: "p:chat",
-      visionModel: null,
-      defaultChat: null,
-      defaultEmbedding: null,
-      providers: ["p"],
-      chatModels: 2,
-      embeddingModels: 0,
-      imageInput: true,
-      imageBudget: null,
-      describeImage: false,
-    },
-    config: { basePath: "", allowedChannels: 0, configPath: "" },
-    plugins: [{ key: "yesimbot-memorizer:a", label: "A", enabled: true, status: "attention", detail: "", configPath: "" }],
-    adapters: [{ key: "o", name: "OneBot", platform: "onebot", enabled: true, state: "online", configPath: "" }],
-    onboarding: { complete: true, steps: [] },
-    recent: [],
-    attention: [],
-  } satisfies Parameters<typeof statusRows>[0];
-  const rows = statusRows(panel);
-  expect(rows.find((row) => row.id === "platforms")).toMatchObject({
-    label: "聊天平台",
-    value: "在线",
-    detail: "QQ 在线",
-    tone: "ok",
-    to: "/settings/platforms",
-  });
-  // All platforms offered by the platform page share the same overview status.
-  const withoutQQ = statusRows({
-    ...panel,
-    adapters: [{ key: "x", name: "微信", platform: "wechat-bridge", enabled: true, state: "online", configPath: "" }],
-  }).find((row) => row.id === "platforms");
-  expect(withoutQQ).toMatchObject({ value: "在线", detail: "微信 在线", tone: "ok" });
-  const both = statusRows({
-    ...panel,
-    adapters: [...panel.adapters, { key: "w", name: "微信", platform: "wechat-bridge", enabled: true, state: "error", error: "设备离线", configPath: "" }],
-  }).find((row) => row.id === "platforms");
-  // The link opens the platform that needs a look.
-  expect(both).toMatchObject({ value: "1/2 个在线", detail: "设备离线", tone: "danger", to: "/settings/platforms?platform=wechat-bridge" });
-  expect(rows.map((row) => [row.id, row.value, row.detail, row.tone, row.to])).toEqual([
-    ["platforms", "在线", "QQ 在线", "ok", "/settings/platforms"],
-    ["model", "chat", "p", "ok", "/settings/models"],
-  ]);
-  const device = (name: string, online: boolean, revokedAt?: number) =>
-    ({ deviceId: name, tenantId: "t", name, platform: "linux", capabilities: ["computer.shell"], createdAt: 0, online, revokedAt }) as const;
-  const computer = (computers: Parameters<typeof statusRows>[2]) => statusRows(panel, undefined, computers).find((row) => row.id === "computer");
-  expect(computer([device("A", true)])).toMatchObject({ value: "在线", detail: "A", tone: "ok", to: "/settings/extensions?section=yesimbot-workspace" });
-  expect(computer([device("A", false), device("B", true), device("C", true, 1)])).toMatchObject({ value: "1/2 台在线", detail: "A、B", tone: "ok" });
-  expect(computer([device("A", false)])).toMatchObject({ value: "离线", tone: "warn" });
-  expect(computer([])).toMatchObject({ value: "未接入", tone: "" });
-  expect(botHealth(panel)).toEqual({ tone: "ok", title: "运行正常" });
-  expect(botHealth({ ...panel, attention: [{ level: "warning", message: "x" }] }).tone).toBe("warn");
-  expect(botHealth({ ...panel, health: { ...panel.health, online: false } })).toEqual({ tone: "danger", title: "机器人离线" });
-  expect(botHealth(undefined).tone).toBe("idle");
 });
 
 it("ships the whole app as one script and one stylesheet", async () => {

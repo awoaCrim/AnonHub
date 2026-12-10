@@ -1,6 +1,12 @@
 <template>
   <div class="system">
     <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }} <Button variant="outline" size="sm" @click="loadSystem">重试</Button></Alert>
+    <!-- Memory as bars (user, 2026-11-22, showing Muse's usage bars as the better design). -->
+    <SettingsGroup v-if="panel.data" title="资源">
+      <GroupRow v-for="item in memory" :key="item.label" :title="item.label" :value="formatMemoryRatio(item.ratio)">
+        <template #below><Progress :model-value="item.percent" class="meter" :class="{ high: item.percent >= 85 }" /></template>
+      </GroupRow>
+    </SettingsGroup>
     <SettingsGroup title="运行">
       <!-- The owner's own runtime (the one friends' bots run beside). -->
       <RuntimeStatus v-if="session.state.features.accounts" />
@@ -19,7 +25,7 @@
         <Segmented v-model="level" :options="levels" label="日志级别" />
         <label class="search"
           ><span class="sr-only">搜索日志</span
-          ><Input v-model="q" type="search" placeholder="搜索日志" class="h-9 rounded-full border-transparent bg-group shadow-none dark:bg-group"
+          ><Input v-model="q" type="search" placeholder="搜索日志" class="h-9 rounded-full pl-10 border-transparent bg-group shadow-none dark:bg-group"
         /></label>
         <Button variant="outline" size="sm" class="rounded-full" type="button" @click="toggleFollow">
           {{ paused || !following ? (hasNew ? "回到最新 · 有新日志" : "回到最新") : "暂停滚动" }}
@@ -51,6 +57,7 @@
 import { Server } from "reicon-vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
+import type { PanelPayload } from "../../../src/shared/panel";
 import type { LogsSnapshot, SystemSnapshot } from "../../../src/shared/webui";
 import GroupRow from "../components/group/GroupRow.vue";
 import Segmented from "../components/group/Segmented.vue";
@@ -60,17 +67,26 @@ import SettingsSubpage from "../components/SettingsSubpage.vue";
 import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Progress } from "../components/ui/progress";
 import { Skeleton } from "../components/ui/skeleton";
 import { useLive, useSession } from "../context";
 import { api } from "../lib/api";
 import { onCacheRefresh } from "../lib/cache";
 import { formatTime } from "../lib/format";
 import { useRouteState } from "../lib/route-state";
+import { useTopic } from "../lib/use-topic";
 import TopicFeedback from "../shell/TopicFeedback.vue";
-import { formatUptime } from "./overview-model";
+import { formatMemoryRatio, formatUptime } from "./overview-model";
 const session = useSession(),
   live = useLive();
 const logs = session.state.role === "owner" ? live.use<LogsSnapshot>("logs") : undefined;
+const panel = useTopic<PanelPayload | null>("panel");
+const memory = computed(() =>
+  [
+    { label: "进程内存", ratio: panel.data?.health.memory?.app },
+    { label: "系统内存", ratio: panel.data?.health.memory?.total },
+  ].map((item) => ({ ...item, percent: typeof item.ratio === "number" && Number.isFinite(item.ratio) ? Math.min(100, Math.max(0, item.ratio * 100)) : 0 })),
+);
 onUnmounted(() => logs?.release());
 const system = ref<SystemSnapshot>(),
   envOpen = ref(false),
@@ -156,6 +172,10 @@ async function toggleFollow() {
   display: grid;
   gap: 28px;
   min-width: 0;
+}
+.meter {
+  height: 8px;
+  background: var(--surface-3);
 }
 .logs-group :deep(.group-body.plain) {
   padding: 8px 0;

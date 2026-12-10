@@ -14,10 +14,6 @@
   position: relative;
   display: block;
 }
-.search .input,
-.search .control {
-  padding-left: 40px;
-}
 .search::before {
   @apply text-muted-foreground;
   content: "";

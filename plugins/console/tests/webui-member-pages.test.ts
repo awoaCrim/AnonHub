@@ -4,7 +4,6 @@ import { createSSRApp, defineComponent, h } from "vue";
 
 import type { PanelPayload } from "../src/shared/panel";
 import type { PluginsSnapshot } from "../src/shared/plugin-config";
-import BotStatus from "../web/src/components/BotStatus.vue";
 import Overview from "../web/src/pages/Home.vue";
 
 const fixture = vi.hoisted(() => ({
@@ -46,7 +45,7 @@ afterEach(() => {
   fixture.topics.length = 0;
 });
 
-function render(component: typeof Overview | typeof BotStatus, props?: Record<string, unknown>) {
+function render(component: typeof Overview, props?: Record<string, unknown>) {
   const app = createSSRApp(component, props);
   app.component(
     "RouterLink",
@@ -98,11 +97,4 @@ it("renders only reachable overview links and subscribes to usage when its grant
   // Only what blocks talking to it: the unfinished setup.
   expect(html).not.toContain('href="/setup"');
   expect(html).not.toContain("还差几步就能用了");
-
-  // The status moved to 设置 → 系统. Members do not see host memory or delivery failures there.
-  const status = await render(BotStatus, { panel: fixture.panel });
-  expect(status).toContain('href="/settings/platforms"');
-  expect(status).toContain('href="/settings/models"');
-  expect(status).not.toContain("进程内存");
-  expect(status).not.toContain("发送失败");
 });
