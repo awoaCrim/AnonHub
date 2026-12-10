@@ -34,7 +34,6 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@yesimbot/computer-agent": "workspace:^",
     "@yesimbot/computer-driver": "workspace:^",
     "@yesimbot/contracts": "workspace:^",
     "@yesimbot/device-client": "workspace:^",

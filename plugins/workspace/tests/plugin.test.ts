@@ -73,15 +73,14 @@ describe("WorkspacePlugin", () => {
   it("validates workspace and file-only configurations without creating computer settings", () => {
     expect(Config({}).computer).toBeUndefined();
     const computer = Config({ computer: { deviceId: tenant } });
-    expect(computer.computer?.desktopModel).toBeUndefined();
+    expect(computer.computer?.deviceId).toBe(tenant);
     expect(computer).not.toHaveProperty("mode");
     expect(Config({ computer: {} }).computer?.deviceId).toBe("");
   });
 
-  it("accepts an explicit sandbox default while selecting a visual model", async () => {
-    const config = Config({ computer: { deviceId: "", desktopModel: "provider:vision" } });
+  it("accepts an explicit sandbox default", async () => {
+    const config = Config({ computer: { deviceId: "" } });
     expect(config.computer?.deviceId).toBe("");
-    expect(config.computer?.desktopModel).toBe("provider:vision");
     const fixture = await createWorkspace(config);
     try {
       await expect(fixture.plugin.start()).resolves.toBeUndefined();
@@ -95,9 +94,8 @@ describe("WorkspacePlugin", () => {
     const form = configForm(moduleConfig.schema) as { properties: Record<string, { title?: string; properties?: Record<string, unknown> }> };
     expect(form.properties).not.toHaveProperty("mode");
     expect(form.properties.computer?.title).toBe("绑定电脑");
-    expect(Object.keys(form.properties.computer?.properties ?? {})).toEqual(["deviceId", "desktopModel", "desktopTimeoutSeconds"]);
+    expect(Object.keys(form.properties.computer?.properties ?? {})).toEqual(["deviceId"]);
     expect(parseConfig(moduleConfig, {})).toMatchObject({ bash: { timeoutSeconds: 30 } });
-    expect(parseConfig(moduleConfig, { computer: { deviceId: "" } })).toMatchObject({ computer: { desktopTimeoutSeconds: 180 } });
     expect(form.properties).not.toHaveProperty("storage");
   });
 

@@ -110,18 +110,13 @@ register("core", ["task_agent"], "communication", true);
 register("core", ["update_instructions"], "communication", true);
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
 register("core", ["list_conversations", "read_conversation"], "read", true);
-register("provider", ["web_search", "google_search", "google_search_retrieval"], "read");
+register("provider", ["web_search"], "read");
 register("yesimbot-search-service", ["search_web", "search_images", "read_webpage", "import_image_reference"], "read");
 register("yesimbot-workspace", ["readFile", "listFiles"], "read", true);
-register("yesimbot-workspace", ["bash", "writeFile", "editFile", "git"], "content", true);
+register("yesimbot-workspace", ["bash", "writeFile", "editFile"], "content", true);
 // Static HTML rendering uses an isolated service, without device/filesystem access.
 register("yesimbot-workspace", ["render_html"], "content");
-register(
-  "yesimbot-workspace",
-  ["computer_exec", "computer_job", "remote_file", "computer_use", "computer_browser", "computer_ui", "computer_switch"],
-  "computer",
-  true,
-);
+register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer", true);
 register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read", true);
 register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service", true);
 register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");

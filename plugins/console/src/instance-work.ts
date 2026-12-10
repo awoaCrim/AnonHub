@@ -38,12 +38,15 @@ export type InstanceToolFactory = (
 /**
  * The account holder's background tasks and schedules across every conversation of this instance, as the
  * 任务 and 定时任务 pages show and change them. The per-conversation `task_*` and `schedule_*` tools stay as they are.
+ * `schedulesHere` is false in a background task: it keeps its own conversation's schedules through `schedule_*`, and
+ * a second set over the same schedules had a heartbeat updating itself one way one run and the other the next.
  */
 export function createWorkTools(
   ctx: Host,
   tool: InstanceToolFactory,
   schedulesPermitted: () => boolean,
   groups: BotGroups,
+  schedulesHere: boolean,
 ): { reads: AgentTool[]; writes: AgentTool[] } {
   const tasks = () => ctx.yesimbot.tasks;
   const schedules = () => {
@@ -106,29 +109,33 @@ export function createWorkTools(
         };
       },
     ),
-    tool(
-      "instance_schedules",
-      "查看本实例所有会话的定时任务和心跳（定时任务页上的全部），不只是当前会话。不带 id 返回列表（提示词只取开头），带 id 返回该计划的完整内容和最近的执行记录（before 翻到更早一页）。修改和删除要用这里拿到的 revision。lastResult 只说明那一轮是否结束、是否发了消息，不代表外部操作已成功；completed 且 notified=false 是那一轮自己选择不发，undelivered 才是发了没送达。",
-      false,
-      { id: z.string().max(128).optional(), before: z.string().max(256).optional() },
-      async (value) => {
-        const manager = schedules();
-        const rows = (await manager.list()).map(projectTask);
-        if (value.id === undefined) {
-          if (value.before !== undefined) throw Error("invalid_instance_request");
-          return { schedules: rows.map((row) => ({ ...row, prompt: clip(row.prompt, 120)!, notes: clip(row.notes ?? undefined, 120) ?? null })) };
-        }
-        const row = rows.find((item) => item.id === scheduleId(value.id));
-        if (!row) throw Error("schedule_not_found");
-        if (value.before !== undefined && (typeof value.before !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(value.before)))
-          throw Error("invalid_instance_request");
-        const runs = manager.runs ? await manager.runs(row.id, value.before as string | undefined) : undefined;
-        return {
-          schedule: row,
-          ...(runs ? { runs: runs.runs.filter((run) => run.scheduleId === row.id).map(projectRun), nextCursor: runs.nextCursor } : {}),
-        };
-      },
-    ),
+    ...(!schedulesHere
+      ? []
+      : [
+          tool(
+            "instance_schedules",
+            "查看本实例所有会话的定时任务和心跳（定时任务页上的全部），不只是当前会话。不带 id 返回列表（提示词只取开头），带 id 返回该计划的完整内容和最近的执行记录（before 翻到更早一页）。修改和删除要用这里拿到的 revision。lastResult 只说明那一轮是否结束、是否发了消息，不代表外部操作已成功；completed 且 notified=false 是那一轮自己选择不发，undelivered 才是发了没送达。",
+            false,
+            { id: z.string().max(128).optional(), before: z.string().max(256).optional() },
+            async (value) => {
+              const manager = schedules();
+              const rows = (await manager.list()).map(projectTask);
+              if (value.id === undefined) {
+                if (value.before !== undefined) throw Error("invalid_instance_request");
+                return { schedules: rows.map((row) => ({ ...row, prompt: clip(row.prompt, 120)!, notes: clip(row.notes ?? undefined, 120) ?? null })) };
+              }
+              const row = rows.find((item) => item.id === scheduleId(value.id));
+              if (!row) throw Error("schedule_not_found");
+              if (value.before !== undefined && (typeof value.before !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(value.before)))
+                throw Error("invalid_instance_request");
+              const runs = manager.runs ? await manager.runs(row.id, value.before as string | undefined) : undefined;
+              return {
+                schedule: row,
+                ...(runs ? { runs: runs.runs.filter((run) => run.scheduleId === row.id).map(projectRun), nextCursor: runs.nextCursor } : {}),
+              };
+            },
+          ),
+        ]),
   ];
 
   const writes = [
@@ -162,44 +169,48 @@ export function createWorkTools(
         throw Error("invalid_instance_request");
       },
     ),
-    tool(
-      "instance_schedule_update",
-      "修改本实例任一会话的一个定时任务或心跳；必须携带 instance_schedules 拿到的最新 revision。patch 可含 title、prompt、notes、delivery（channel|silent）、purpose（task|heartbeat）、agent（负责的 bot，空字符串表示交还给你）、groupId（所属的 bot 群聊，编号见 instance_groups；负责的 bot 须是群成员，结果发到群里；空字符串移出群）和规则（kind=once 配 at，或 kind=cron 配 cron），只改给出的字段。标题和提示词是用户定的，只在用户要求时改。冲突（schedule_changed）时重新读取。",
-      true,
-      { id: z.string().max(128), revision: z.string().max(64), patch: z.record(z.string(), z.unknown()) },
-      async (value, authorize) => {
-        const id = scheduleId(value.id),
-          revision = scheduleRevision(value.revision);
-        let patch: Record<string, unknown>;
-        try {
-          patch = validatePatch(value.patch);
-        } catch {
-          throw Error("invalid_schedule");
-        }
-        const manager = schedules();
-        authorize();
-        await changeSchedule(async () => {
-          await checkScheduleGroup(manager, groups, id, patch);
-          await manager.update(id, revision, patch);
-        });
-        const row = (await manager.list().catch(() => [])).find((item) => item.id === id);
-        return { ok: true, ...(row ? { schedule: projectTask(row) } : {}) };
-      },
-    ),
-    tool(
-      "instance_schedule_delete",
-      "删除本实例任一会话的一个定时任务或心跳及其记录，删除后不会再触发；必须携带最新 revision。只想暂时不执行时，用户若没说删除，先确认。",
-      true,
-      { id: z.string().max(128), revision: z.string().max(64) },
-      async (value, authorize) => {
-        const id = scheduleId(value.id),
-          revision = scheduleRevision(value.revision);
-        const manager = schedules();
-        authorize();
-        await changeSchedule(() => manager.delete(id, revision));
-        return { ok: true, id };
-      },
-    ),
+    ...(!schedulesHere
+      ? []
+      : [
+          tool(
+            "instance_schedule_update",
+            "修改本实例任一会话的一个定时任务或心跳；必须携带 instance_schedules 拿到的最新 revision。patch 可含 title、prompt、notes、delivery（channel|silent）、purpose（task|heartbeat）、agent（负责的 bot，空字符串表示交还给你）、groupId（所属的 bot 群聊，编号见 instance_groups；负责的 bot 须是群成员，结果发到群里；空字符串移出群）和规则（kind=once 配 at，或 kind=cron 配 cron），只改给出的字段。标题和提示词是用户定的，只在用户要求时改。冲突（schedule_changed）时重新读取。",
+            true,
+            { id: z.string().max(128), revision: z.string().max(64), patch: z.record(z.string(), z.unknown()) },
+            async (value, authorize) => {
+              const id = scheduleId(value.id),
+                revision = scheduleRevision(value.revision);
+              let patch: Record<string, unknown>;
+              try {
+                patch = validatePatch(value.patch);
+              } catch {
+                throw Error("invalid_schedule");
+              }
+              const manager = schedules();
+              authorize();
+              await changeSchedule(async () => {
+                await checkScheduleGroup(manager, groups, id, patch);
+                await manager.update(id, revision, patch);
+              });
+              const row = (await manager.list().catch(() => [])).find((item) => item.id === id);
+              return { ok: true, ...(row ? { schedule: projectTask(row) } : {}) };
+            },
+          ),
+          tool(
+            "instance_schedule_delete",
+            "删除本实例任一会话的一个定时任务或心跳及其记录，删除后不会再触发；必须携带最新 revision。只想暂时不执行时，用户若没说删除，先确认。",
+            true,
+            { id: z.string().max(128), revision: z.string().max(64) },
+            async (value, authorize) => {
+              const id = scheduleId(value.id),
+                revision = scheduleRevision(value.revision);
+              const manager = schedules();
+              authorize();
+              await changeSchedule(() => manager.delete(id, revision));
+              return { ok: true, id };
+            },
+          ),
+        ]),
   ];
   return { reads, writes };
 }

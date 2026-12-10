@@ -19,18 +19,6 @@ export const WORKSPACE_ERRORS = defineErrors({
     user: "HTML 渲染服务地址必须是不带账号密码的 HTTP(S) 地址。",
     status: 500,
   },
-  workspace_desktop_model_unusable: {
-    model: "视觉操作模型的连接不能把工具结果里的截图交给模型。",
-    user: "视觉操作模型的连接不能把工具结果里的截图交给模型，请换一个模型。",
-    status: 500,
-  },
-  workspace_desktop_failed: { model: "桌面截图失败。", user: "桌面截图失败。", status: 502 },
-  workspace_desktop_busy: {
-    model: "这台电脑的桌面正被另一个后台任务或对话使用，没有执行。等它用完（结束，或 2 分钟没有桌面操作）再试；命令行和浏览器不受影响。",
-    user: "电脑桌面正被另一个任务使用。",
-    status: 409,
-  },
-  workspace_desktop_user_controlled: { model: "用户正在接管这台电脑，没有执行。不要重试或绕过，等用户交还。", user: "你正在接管这台电脑。", status: 409 },
   workspace_desktop_screenshot_invalid: { model: "桌面返回的截图格式不对。", user: "桌面返回的截图格式不对。", status: 502 },
   workspace_device_file_unavailable: { model: "设备上的文件读取失败。", user: "设备上的文件读取失败。", status: 502 },
   workspace_device_file_not_found: { model: "设备上找不到这个文件。", user: "设备上找不到这个文件。", status: 404 },

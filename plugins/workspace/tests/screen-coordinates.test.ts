@@ -248,7 +248,6 @@ describe("guidance", () => {
     expect(ui).toContain("不要用桌面工具操作网页");
     expect(ui).toContain("其他窗口用 computer_ui");
     expect(computerGuidance(["computer_ui"])).not.toContain("computer_browser");
-    expect(computerGuidance(["computer_use"])).toContain("界面操作（看屏幕、点击、输入）用 computer_use");
     expect(computerGuidance(["computer_browser"])).toContain("动作后直接使用返回的 page 快照继续");
     expect(computerGuidance(["computer_exec"])).toBe("");
   });

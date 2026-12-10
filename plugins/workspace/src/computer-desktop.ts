@@ -1,17 +1,11 @@
-import { type AgentTool, type AgentToolExecuteContext, type EphemeralImageProjectionStore, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
-import {
-  AGENT_DESKTOP_COMMANDS,
-  AGENT_DESKTOP_TOOLS,
-  desktopSequenceProblem,
-  MAX_DESKTOP_SEQUENCE_ACTIONS,
-  type ComputerDriver,
-} from "@yesimbot/computer-driver";
-import { AppError, type Clock } from "@yesimbot/foundation";
-import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { type AgentTool, type EphemeralImageProjectionStore, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
+import { AGENT_DESKTOP_COMMANDS, AGENT_DESKTOP_TOOLS, desktopSequenceProblem, MAX_DESKTOP_SEQUENCE_ACTIONS } from "@yesimbot/computer-driver";
+import type { Clock } from "@yesimbot/foundation";
+import type { ChannelContext, Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
-import { activityOrigin, directTool, toolOperationId } from "./computer-call.js";
+import { directTool } from "./computer-call.js";
 import { browserProgram } from "./computer-shell.js";
 import { observeUi, prepareUi, screenshotNote, type ScreenFrames } from "./coordinates.js";
 
@@ -82,50 +76,6 @@ export function createUiTool(
       uiInputRefusal(input as Record<string, unknown>) ??
       (await uiBrowserLaunchRefusal(input as Record<string, unknown>, devices, device())) ??
       tool.execute(input, execution),
-  };
-}
-
-export function remoteDesktop(devices: Devices, scope: ChannelContext, deviceId: string, execution: AgentToolExecuteContext, clock: Clock): ComputerDriver {
-  let batch = 0;
-  return {
-    execute: (actions, signal) =>
-      devices.activity.record(
-        "computer_use",
-        { actions },
-        deviceId,
-        async () => {
-          const result = await devices.invoke(
-            deviceId,
-            {
-              scope,
-              actors: toolActors(execution.messages, scope.platform),
-              holder: execution.runtime.id,
-              operationId: toolOperationId(execution, `desktop/${batch++}`),
-              capability: "computer.desktop",
-              method: "execute",
-              input: { actions },
-              expiresAt: clock.now() + 60_000,
-            },
-            signal,
-          );
-          // Refused before anything ran: the desktop is someone else's right now.
-          if (result.status === "rejected" && result.code === "computer_desktop_busy") throw new AppError("workspace_desktop_busy", { effect: "none" });
-          if (result.status === "rejected" && result.code === "computer_user_controlled")
-            throw new AppError("workspace_desktop_user_controlled", { effect: "none" });
-          if (result.status !== "succeeded") throw new AppError("workspace_desktop_failed", { effect: "unknown", detail: `desktop_${result.status}` });
-          const output = result.output as { data?: unknown; mediaType?: unknown };
-          if (
-            typeof output?.data !== "string" ||
-            output.data.length > 16 * 1024 * 1024 ||
-            !["image/png", "image/jpeg"].includes(String(output.mediaType)) ||
-            !/^[A-Za-z0-9+/]+={0,2}$/.test(output.data)
-          )
-            throw new AppError("workspace_desktop_screenshot_invalid", { effect: "unknown" });
-          return { bytes: Buffer.from(output.data, "base64"), mediaType: output.mediaType as "image/png" | "image/jpeg" };
-        },
-        activityOrigin(scope, execution),
-      ),
-    close: async () => {},
   };
 }
 

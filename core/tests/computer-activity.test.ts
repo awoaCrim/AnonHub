@@ -27,7 +27,7 @@ it("tracks running, success, exceptions and failed device/shell results without 
     { isError: true },
     { success: false },
   ]) {
-    await activity.record("computer_use", { actions: [{ type: "click" }] }, "device", () => result);
+    await activity.record("computer_ui", { actions: [{ type: "click" }] }, "device", () => result);
     expect(activity.list()[0].status).toBe("failed");
   }
   await expect(
@@ -65,7 +65,7 @@ it("redacts environment values, assignments, auth flags, URL secrets, API keys a
 });
 it("covers all computer tools using only action names, never typed strings, arbitrary fields or screenshots", async () => {
   const activity = new ComputerActivity();
-  for (const tool of ["computer_use", "computer_ui", "computer_browser"] as const) {
+  for (const tool of ["computer_ui", "computer_browser"] as const) {
     await activity.record(
       tool,
       { actions: [{ type: "click" }, { type: "type", text: "private-password" }, { type: "scroll" }], screenshot: "private-base64" },
@@ -134,7 +134,7 @@ it("never lets summarizing or status classification change the tool's result or 
   expect(activity.list()[0]).toMatchObject({ summary: "", status: "ok" });
   const cyclic: Record<string, unknown> = { status: "succeeded" };
   cyclic.output = cyclic;
-  await expect(activity.record("computer_use", { actions: [] }, "device", () => cyclic)).resolves.toBe(cyclic);
+  await expect(activity.record("computer_ui", { actions: [] }, "device", () => cyclic)).resolves.toBe(cyclic);
   const error = new Error("tool failure");
   await expect(
     activity.record("computer_exec", { command: "pwd" }, "device", () => {

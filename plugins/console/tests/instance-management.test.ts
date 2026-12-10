@@ -122,28 +122,22 @@ async function fixture() {
   };
 }
 
-it("registers the same instance service for every role, with writes for the main agent and a service worker only", async () => {
+it("registers the same instance service for every role, with writes for the main agent and a service worker only, and schedules for the main agent alone", async () => {
   const f = await fixture();
   installInstanceManagement(f.host, f.logSecrets, f.groups);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
   const main = plugin.setup(webChatContext, f.bot, { executionRole: "main" });
   const worker = plugin.setup(webChatContext, f.bot, { executionRole: "service" });
   const computer = plugin.setup(webChatContext, f.bot, { executionRole: "computer" });
-  const writes = [
-    "instance_config_write",
-    "instance_extension_write",
-    "instance_mcp_script_install",
-    "instance_task_control",
-    "instance_schedule_update",
-    "instance_schedule_delete",
-  ];
+  const writes = ["instance_config_write", "instance_extension_write", "instance_mcp_script_install", "instance_task_control"];
+  const schedules = ["instance_schedules", "instance_schedule_update", "instance_schedule_delete"];
   // Like Muse, the main agent makes simple instance changes itself; a computer or content worker only reads.
   for (const role of [main, worker]) expect(role.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(writes));
-  expect(main.tools.map((tool) => tool.name)).toEqual(
-    expect.arrayContaining(["instance_config_read", "instance_tasks", "instance_schedules", "instance_connections"]),
-  );
+  expect(main.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_config_read", "instance_tasks", "instance_connections", ...schedules]));
   expect(computer.tools.every((tool) => tool.capability.executionKind === "read")).toBe(true);
-  expect(computer.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_tasks", "instance_schedules"]));
+  expect(computer.tools.map((tool) => tool.name)).toContain("instance_tasks");
+  // A background task keeps its own conversation's schedules through schedule_*, never a second set over them.
+  for (const role of [worker, computer]) for (const name of schedules) expect(role.tools.map((tool) => tool.name)).not.toContain(name);
   expect(worker.tools.every((tool) => tool.capability.platforms.includes("web") && tool.capability.sensitive)).toBe(true);
   // Its rules are a skill, read when instance work comes up; the tools come with it.
   expect(main.appendSystemPrompt).toBeUndefined();

@@ -15,7 +15,6 @@
     "core/src/tasks",
     "core/src/tools",
     "packages/agent-runtime",
-    "packages/computer-agent",
     "packages/computer-driver",
     "packages/device-client",
     "packages/device-gateway",

@@ -13,13 +13,6 @@ import type { DeviceDriver } from "../../../packages/device-client/src/driver.js
 import { DeviceExecutor } from "../../../packages/device-client/src/executor.js";
 import { createWorkspaceComputerTools } from "../src/computer.js";
 
-vi.mock("@yesimbot/computer-agent", () => ({
-  createComputerUseTool: (options: { driverFactory: (execution: AgentToolExecuteContext) => { execute(actions: unknown[]): Promise<unknown> } }) => ({
-    name: "computer_use",
-    execute: (_input: unknown, execution: AgentToolExecuteContext) => options.driverFactory(execution).execute([]),
-  }),
-}));
-
 const tenantId = "11111111-1111-4111-8111-111111111111";
 const deviceId = "22222222-2222-4222-8222-222222222222";
 const scope: ChannelContext = { type: "direct", platform: "onebot", selfId: "bot", channelId: "private:owner", userId: "owner" };
@@ -62,30 +55,6 @@ async function fixture(methods: DeviceDriver["methods"], policy = localPolicy) {
 
 const screenshot = () => ({ status: "succeeded" as const, output: { data: "AQID", mediaType: "image/png" } });
 
-it("keeps a configured visual model available beside UI and native declarations", async () => {
-  const execute = vi.fn(async () => screenshot());
-  const f = await fixture({ execute: { contexts: ["direct"], execute } });
-  const resolveChatModel = vi.fn(() => ({ model: {}, capabilities: { imageToolResult: "native" } })) as never;
-  const tools = createWorkspaceComputerTools(
-    f.devices,
-    scope,
-    { deviceId, desktopModel: "provider:configured-model" },
-    new EphemeralImageProjectionStore(),
-    () => true,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    { resolveChatModel },
-  );
-  const visual = tools.find((tool) => tool.name === "computer_use");
-  expect(visual).toBeDefined();
-  await expect(visual!.execute({ task: "observe the current screen" }, f.execution("visual"))).resolves.toMatchObject({ bytes: Buffer.from([1, 2, 3]) });
-  expect(resolveChatModel).toHaveBeenCalledWith("provider:configured-model", scope);
-  expect(f.invoke).toHaveBeenCalledOnce();
-  expect(f.invoke.mock.calls[0]![1]).toMatchObject({ capability: "computer.desktop", method: "execute", scope });
-});
-
 it("checks each actual device method and local consent; a group is no longer refused for being sensitive, only by the device's own policy", async () => {
   const execute = vi.fn(async () => screenshot());
   const ui = vi.fn(async () => screenshot());
@@ -110,25 +79,4 @@ it("checks each actual device method and local consent; a group is no longer ref
     code: "policy_denied",
   });
   expect(ui).toHaveBeenCalledTimes(2);
-});
-
-it("refuses a visual model whose connection cannot carry tool-result images", async () => {
-  const f = await fixture({ execute: { contexts: ["direct"], execute: vi.fn(async () => screenshot()) } });
-  const resolveChatModel = vi.fn(() => ({ model: {}, capabilities: { imageToolResult: "unsupported" } })) as never;
-  expect(() =>
-    createWorkspaceComputerTools(
-      f.devices,
-      scope,
-      { deviceId, desktopModel: "provider:m" },
-      new EphemeralImageProjectionStore(),
-      () => true,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      {
-        resolveChatModel,
-      },
-    ),
-  ).toThrow("workspace_desktop_model_unusable");
 });

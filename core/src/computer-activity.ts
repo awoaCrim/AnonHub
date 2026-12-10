@@ -4,7 +4,6 @@ const labels = {
   computer_exec: "命令行",
   computer_job: "后台命令",
   remote_file: "远端文件",
-  computer_use: "操作电脑",
   computer_ui: "桌面操作",
   computer_browser: "浏览器",
 } as const;

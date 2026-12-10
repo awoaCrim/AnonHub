@@ -49,7 +49,7 @@ it.each(writes)("does not treat %s %j as an observation", (name, input) => {
   expect(computerObservationAllowed(name, input)).toBe(false);
 });
 it("gives the main agent the granted computer tools in full, like a computer worker", async () => {
-  const tools = ["computer_ui", "computer_browser", "computer_exec", "computer_use", "writeFile"].map((name) => ({
+  const tools = ["computer_ui", "computer_browser", "computer_exec", "writeFile"].map((name) => ({
     name,
     description: `original ${name}`,
     execute: vi.fn(async () => ({ ok: true })),

@@ -192,7 +192,6 @@ export class WorkspaceService implements ChannelPlugin {
             runtime?.nativeImageInput,
             current,
             this.deps.clock,
-            this.deps.host.model,
           )
         : [];
     const init = (runtime: AgentPluginRuntime) => {

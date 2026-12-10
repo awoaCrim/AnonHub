@@ -3,14 +3,10 @@ import { z } from "zod/v4";
 
 export const DEFAULT_BASH_TIMEOUT_SECONDS = 30;
 
-export const DEFAULT_DESKTOP_TIMEOUT_SECONDS = 180;
-
 // Connections are configured here; platform/context capability declarations decide tool eligibility.
 const computer = z
   .looseObject({
     deviceId: z.string().default("").meta({ title: "默认电脑", description: "已绑定设备 ID；留空只用内置沙箱。" }),
-    desktopModel: z.string().optional().meta({ title: "视觉操作模型", optionsSource: "models.chat" }),
-    desktopTimeoutSeconds: z.number().min(1).default(DEFAULT_DESKTOP_TIMEOUT_SECONDS).meta({ title: "桌面操作任务时限", unit: "秒" }),
   })
   .optional()
   .meta({ title: "绑定电脑", description: "选择已绑定的设备；命令和桌面操作拥有该设备登录用户的权限。" });

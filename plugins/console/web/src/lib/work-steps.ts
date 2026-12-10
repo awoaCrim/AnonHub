@@ -9,7 +9,6 @@ const LABELS: Record<string, string> = {
   computer_job: "后台命令",
   computer_browser: "浏览器",
   computer_ui: "桌面操作",
-  computer_use: "操作电脑",
   computer_switch: "切换电脑",
   read: "查看",
   readFile: "读文件",
