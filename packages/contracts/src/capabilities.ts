@@ -130,7 +130,7 @@ register("yesimbot-schedule", ["schedule_create", "schedule_update"], "service")
 register("yesimbot-sticker-manager", ["sticker_preview", "sticker_search"], "read");
 register("yesimbot-sticker-manager", ["sticker_send"], "communication");
 register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "service");
-register("yesimbot-memorizer", ["recall", "query_memories", "read_evidence"], "read");
+register("yesimbot-memorizer", ["recall"], "read");
 register("yesimbot-memorizer", ["remember"], "service");
 // The bot edits its own card only in the owner's private chat.
 register("yesimbot-roleplay", ["update_role_card"], "service", true, platforms, ["direct"]);
@@ -172,7 +172,7 @@ onlyFor("yesimbot-instance-management", ["instance_memory_read"], ["service", "s
 onlyFor("yesimbot-console", ["relay_to_conversation"], ["service"]);
 onlyFor("yesimbot-sticker-manager", ["sticker_preview", "sticker_search", "sticker_steal", "sticker_manage"], []);
 // A silent schedule (a heartbeat above all) looks for what the person cares about in memory; writing it stays with the chat.
-onlyFor("yesimbot-memorizer", ["recall", "query_memories", "read_evidence"], ["schedule"]);
+onlyFor("yesimbot-memorizer", ["recall"], ["schedule"]);
 onlyFor("yesimbot-memorizer", ["remember"], []);
 onlyFor("adapter-wechat-bridge", ["wechat_group_members"], []);
 onlyFor("yesimbot-roleplay", ["update_role_card"], []);

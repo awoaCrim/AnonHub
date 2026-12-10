@@ -27,7 +27,8 @@ const HALF_LIFE_DAYS = 90;
 const FORGOTTEN_GRACE_DAYS = 30;
 /** Minimum cosine similarity for a vector-only match to be recalled. */
 const SEMANTIC_MIN_SIMILARITY = 0.35;
-/** Ranking multiplier strength: score = retention x confidence x (1 + weight x similarity). */
+/** Ranking: score = retention x confidence x (1 + KEYWORD_WEIGHT x matched words share + SEMANTIC_BOOST_WEIGHT x similarity). */
+const KEYWORD_WEIGHT = 1;
 const SEMANTIC_BOOST_WEIGHT = 1;
 /** Cosine similarity at which two memories in the same owned scope are offered to consolidation as likely duplicates. */
 const DUPLICATE_SIMILARITY = 0.85;
@@ -262,24 +263,17 @@ export class MemoryStore {
     });
   }
 
-  public queryVisible(context: ChannelContext, userIds: readonly string[], query: MemoryQuery = {}): Promise<Memory[]> {
-    return this.searchVisible(context, userIds, query).then((result) => result.memories);
-  }
-
   /**
-   * Visibility-filtered retrieval. Without `semantic` this is the historical
-   * keyword/tag filter ranked by retention. With `semantic` and a configured
-   * embedding model, the keyword filter becomes a signal instead of a hard
-   * gate: a memory is recalled when it matches the keywords or is similar
-   * enough to the query, and ranking blends similarity into retention.
+   * Visibility-filtered retrieval ranked by retention. A query is split into words: a memory matches when its content
+   * or tags contain any of them, and more matched words rank higher. With an embedding model configured, a memory close
+   * enough in meaning matches too, and similarity joins the ranking.
    */
-  public searchVisible(context: ChannelContext, userIds: readonly string[], query: MemoryQuery = {}): Promise<{ memories: Memory[]; semanticUsed: boolean }> {
+  public queryVisible(context: ChannelContext, userIds: readonly string[], query: MemoryQuery = {}): Promise<Memory[]> {
     return this.mutate(async () => {
       const now = this.options.clock.now();
       const tenantId = await this.tenantId();
       const owner = await this.ownerContext(context, userIds);
       const scopes = query.scopes ?? ["channel", "user", "shared"];
-      const terms = query.query?.toLocaleLowerCase().trim();
       const requiredTags = query.tags ?? [];
       const rows = await this.table.all();
       const pool = rows.map(fromRow).filter((memory) => {
@@ -287,31 +281,24 @@ export class MemoryStore {
         if (query.types && !query.types.includes(memory.type)) return false;
         return requiredTags.every((tag) => memory.tags.includes(tag));
       });
-      const matchesKeywords = (memory: Memory) => !terms || `${memory.content}\n${memory.tags.join("\n")}`.toLocaleLowerCase().includes(terms);
-      const byRetention = (left: Memory, right: Memory) =>
-        retentionScore(right, now, HALF_LIFE_DAYS) * right.confidence - retentionScore(left, now, HALF_LIFE_DAYS) * left.confidence;
+      const retention = (memory: Memory) => retentionScore(memory, now, HALF_LIFE_DAYS) * memory.confidence;
       const limit = (values: Memory[]) => (query.limit === undefined ? values : values.slice(0, query.limit));
+      const terms = queryTerms(query.query);
+      if (!terms.length) return limit(pool.sort((left, right) => retention(right) - retention(left)));
 
       const indexer = this.indexer;
-      if (!query.semantic || !indexer || !terms) return { memories: limit(pool.filter(matchesKeywords).sort(byRetention)), semanticUsed: false };
-
-      const queryVector = await indexer.embed(`${indexer.queryPrefix}${query.query!.trim()}`);
-      if (!queryVector) return { memories: limit(pool.filter(matchesKeywords).sort(byRetention)), semanticUsed: false };
-
-      let semanticUsed = false;
+      const queryVector = indexer ? await indexer.embed(`${indexer.queryPrefix}${query.query!.trim()}`) : undefined;
       const scored: Array<{ memory: Memory; score: number }> = [];
       for (const memory of pool) {
-        const stored = usableEmbedding(memory, indexer.modelId);
-        const similarity = stored ? Math.max(0, cosineSimilarity(queryVector, stored)) : undefined;
-        if (similarity !== undefined) semanticUsed = true;
-        if (!matchesKeywords(memory) && (similarity === undefined || similarity < SEMANTIC_MIN_SIMILARITY)) continue;
-        scored.push({
-          memory,
-          score: retentionScore(memory, now, HALF_LIFE_DAYS) * memory.confidence * (1 + SEMANTIC_BOOST_WEIGHT * (similarity ?? 0)),
-        });
+        const text = `${memory.content}\n${memory.tags.join("\n")}`.toLocaleLowerCase();
+        const matched = terms.filter((term) => text.includes(term)).length / terms.length;
+        const stored = queryVector && indexer ? usableEmbedding(memory, indexer.modelId) : undefined;
+        const similarity = stored ? Math.max(0, cosineSimilarity(queryVector!, stored)) : 0;
+        if (!matched && similarity < SEMANTIC_MIN_SIMILARITY) continue;
+        scored.push({ memory, score: retention(memory) * (1 + KEYWORD_WEIGHT * matched + SEMANTIC_BOOST_WEIGHT * similarity) });
       }
       scored.sort((left, right) => right.score - left.score);
-      return { memories: limit(scored.map((entry) => entry.memory)), semanticUsed };
+      return limit(scored.map((entry) => entry.memory));
     });
   }
 
@@ -654,4 +641,16 @@ function assertOwnershipPatch(memory: Memory, patch: MemoryUpdateInput): void {
     )
       throw refuse("memory_ownership_immutable");
   }
+}
+
+/** The words of a recall query: split on spaces and punctuation, lower-cased, each counted once. */
+function queryTerms(query: string | undefined): string[] {
+  return [
+    ...new Set(
+      (query ?? "")
+        .toLocaleLowerCase()
+        .split(/[\s\p{P}]+/u)
+        .filter(Boolean),
+    ),
+  ];
 }

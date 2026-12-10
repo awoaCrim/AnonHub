@@ -159,36 +159,38 @@ describe("MemoryStore semantic retrieval", () => {
   it("recalls a memory that shares no keyword but is semantically close", async () => {
     const store = createStore(rows, { indexer: fakeIndexer() });
 
-    const result = await store.searchVisible(context, [], { query: "coffee", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "coffee" });
 
-    expect(result.memories.map((memory) => memory.id)).toContain("coffee-cn");
-    expect(result.semanticUsed).toBe(true);
+    expect(result.map((memory) => memory.id)).toContain("coffee-cn");
   });
 
-  it("keeps keyword-only behaviour when semantic is not requested", async () => {
-    const store = createStore(rows, { indexer: fakeIndexer() });
+  it("matches by word only when no embedding model is configured", async () => {
+    const store = createStore(rows);
 
-    const result = await store.searchVisible(context, [], { query: "coffee" });
-
-    expect(result.memories).toEqual([]);
-    expect(result.semanticUsed).toBe(false);
+    expect(await store.queryVisible(context, [], { query: "coffee" })).toEqual([]);
+    expect((await store.queryVisible(context, [], { query: "咖啡" })).map((memory) => memory.id).sort()).toEqual(["coffee-cn", "legacy"]);
   });
 
-  it("does not recall unrelated memories just because semantic is on", async () => {
+  it("matches any word of a query and ranks memories matching more words first", async () => {
+    const store = createStore([seed("one", "张三喜欢咖啡"), seed("two", "张三在公司喝咖啡"), seed("none", "李四弹吉他")]);
+
+    expect((await store.queryVisible(context, [], { query: "公司 咖啡" })).map((memory) => memory.id)).toEqual(["two", "one"]);
+  });
+
+  it("does not recall unrelated memories by vector", async () => {
     const store = createStore(rows, { indexer: fakeIndexer() });
 
-    const result = await store.searchVisible(context, [], { query: "coffee", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "coffee" });
 
-    expect(result.memories.map((memory) => memory.id)).not.toContain("guitar");
+    expect(result.map((memory) => memory.id)).not.toContain("guitar");
   });
 
   it("still recalls vectorless memories through the keyword filter", async () => {
     const store = createStore([seed("legacy", "张三爱喝咖啡")], { indexer: fakeIndexer() });
 
-    const result = await store.searchVisible(context, [], { query: "咖啡", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "咖啡" });
 
-    expect(result.memories.map((memory) => memory.id)).toEqual(["legacy"]);
-    expect(result.semanticUsed).toBe(false);
+    expect(result.map((memory) => memory.id)).toEqual(["legacy"]);
   });
 
   it("honours the minimum similarity threshold", async () => {
@@ -201,9 +203,9 @@ describe("MemoryStore semantic retrieval", () => {
       { indexer: fakeIndexer() },
     );
 
-    const result = await store.searchVisible(context, [], { query: "coffee", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "coffee" });
 
-    expect(result.memories.map((memory) => memory.id)).toEqual(["partial"]);
+    expect(result.map((memory) => memory.id)).toEqual(["partial"]);
   });
 
   it("ranks the closer match above the weaker one", async () => {
@@ -215,18 +217,17 @@ describe("MemoryStore semantic retrieval", () => {
       { indexer: fakeIndexer() },
     );
 
-    const result = await store.searchVisible(context, [], { query: "coffee", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "coffee" });
 
-    expect(result.memories.map((memory) => memory.id)).toEqual(["closer", "weaker"]);
+    expect(result.map((memory) => memory.id)).toEqual(["closer", "weaker"]);
   });
 
   it("ignores vectors produced by a different embedding model", async () => {
     const store = createStore([seed("stale", "张三喜欢咖啡", { embedding: [1, 0, 0], embeddingModel: "other-model" })], { indexer: fakeIndexer() });
 
-    const result = await store.searchVisible(context, [], { query: "coffee", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "coffee" });
 
-    expect(result.memories).toEqual([]);
-    expect(result.semanticUsed).toBe(false);
+    expect(result).toEqual([]);
   });
 
   it("falls back to keyword-only recall when the query cannot be embedded", async () => {
@@ -234,10 +235,9 @@ describe("MemoryStore semantic retrieval", () => {
       indexer: { modelId: "toy-v1", embed: async () => undefined },
     });
 
-    const result = await store.searchVisible(context, [], { query: "咖啡", semantic: true });
+    const result = await store.queryVisible(context, [], { query: "咖啡" });
 
-    expect(result.memories.map((memory) => memory.id)).toEqual(["a"]);
-    expect(result.semanticUsed).toBe(false);
+    expect(result.map((memory) => memory.id)).toEqual(["a"]);
   });
 
   it("applies the indexer query prefix to queries but never to stored documents", async () => {
@@ -248,7 +248,7 @@ describe("MemoryStore semantic retrieval", () => {
     expect(indexer.calls).toEqual(["张三喜欢咖啡"]);
 
     indexer.calls.length = 0;
-    await store.searchVisible(context, [], { query: "coffee", semantic: true });
+    await store.queryVisible(context, [], { query: "coffee" });
     expect(indexer.calls).toEqual(["指令：coffee"]);
   });
 
@@ -269,12 +269,12 @@ describe("MemoryStore semantic retrieval", () => {
       { indexer: fakeIndexer() },
     );
 
-    const visible = await store.searchVisible(context, [], { query: "coffee", semantic: true });
-    expect(visible.memories.map((memory) => memory.id)).toEqual(expect.arrayContaining(["coffee-cn"]));
-    expect(visible.memories.map((memory) => memory.id)).not.toContain("private");
+    const visible = await store.queryVisible(context, [], { query: "coffee" });
+    expect(visible.map((memory) => memory.id)).toEqual(expect.arrayContaining(["coffee-cn"]));
+    expect(visible.map((memory) => memory.id)).not.toContain("private");
 
-    const typed = await store.searchVisible(context, [], { query: "coffee", semantic: true, types: ["fact"] });
-    expect(typed.memories.map((memory) => memory.id)).not.toContain("typed");
+    const typed = await store.queryVisible(context, [], { query: "coffee", types: ["fact"] });
+    expect(typed.map((memory) => memory.id)).not.toContain("typed");
   });
 });
 

@@ -68,22 +68,10 @@ export const MEMORY_ERRORS = defineErrors({
   memory_score_range: { model: "重要性和置信度必须在 0 到 1 之间。", user: "重要性和置信度必须在 0 到 1 之间。", status: 400 },
   memory_ownership_immutable: { model: "记忆的归属不能改变。", user: "记忆的归属不能改变。", status: 409 },
   memory_merge_scope_mismatch: { model: "只能合并同一归属范围内的记忆。", user: "只能合并同一归属范围内的记忆。", status: 409 },
-  // The background agents (daily consolidation, the legacy maintainer and the search agent).
-  memory_not_authorized: { model: "这条记忆没有通过 query_memories 授权。", user: "这条记忆没有授权。", status: 403 },
+  // The daily consolidation agent.
   memory_not_in_group: { model: "这条记忆不在本次待整理的分组里", user: "这条记忆不在本次待整理的分组里。", status: 400 },
   memory_merge_other_group: { model: "只能合并同一组里的记忆", user: "只能合并同一组里的记忆。", status: 400 },
   memory_merge_content_invalid: { model: "合并后的内容为空或含凭据", user: "合并后的内容为空或含凭据。", status: 400 },
-  memory_source_ambiguous: { model: "证据消息 ID 重复，无法确定来源。", user: "证据消息 ID 重复。", status: 400 },
-  memory_duplicate_check_required: { model: "创建记忆前要先用 query_memories 检查重复。", user: "创建记忆前要先检查重复。", status: 409 },
-  memory_source_not_in_batch: { model: "证据消息不在本批次里。", user: "证据消息不在本批次里。", status: 400 },
-  memory_shared_not_requested: { model: "没有明确的公开请求，或来源是私聊，不能记成公开的通用知识。", user: "不能记成公开的通用知识。", status: 403 },
-  memory_candidate_weak: { model: "候选记忆不够重要或不够可靠：importance 至少 0.6，confidence 至少 0.7。", user: "候选记忆不够重要或不够可靠。", status: 400 },
-  memory_batch_evidence_required: { model: "修改内容要给出本批次里的证据消息。", user: "修改内容要给出本批次里的证据消息。", status: 400 },
-  memory_id_required: { model: "要给出记忆 ID。", user: "要给出记忆 ID。", status: 400 },
-  memory_report_unauthorized: { model: "报告里有没授权的记忆 ID。", user: "报告里有没授权的记忆 ID。", status: 403 },
-  memory_search_timeout: { model: "记忆搜索超时。", user: "记忆搜索超时。", status: 504, retryable: true },
-  memory_search_no_report: { model: "记忆搜索没有给出报告。", user: "记忆搜索没有给出报告。", status: 502, retryable: true },
-  memory_search_changed: { model: "搜索期间记忆的授权发生了变化，请重试。", user: "搜索期间记忆的授权发生了变化。", status: 409, retryable: true },
 });
 
 export type MemoryErrorCode = keyof typeof MEMORY_ERRORS;

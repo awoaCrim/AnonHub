@@ -15,9 +15,8 @@ export const extension = defineExtension({
       {
         host: ctx.core,
         table: sqliteMemoryTable(),
-        root: resolve(ctx.baseDir, "data/yesimbot/memorizer"), // Evidence and legacy pending-queue directory, resolved against the instance directory.
+        root: resolve(ctx.baseDir, "data/yesimbot/memorizer"), // Evidence and kept attachments, resolved against the instance directory.
         clock: ctx.clock,
-        timer: (callback, milliseconds) => ctx.setTimeout(callback, milliseconds),
         interval: (callback, milliseconds) => ctx.setInterval(callback, milliseconds),
         isOwner: (context) => ctx.isOwnerContext(context),
       },

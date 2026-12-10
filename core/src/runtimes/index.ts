@@ -182,6 +182,8 @@ export class Runtimes {
             version: 1 as const,
             registerTools: registerChannelOutputTools,
           },
+          contextVersion: async () =>
+            JSON.stringify([channel.conversation.currentSessionId(), (await channel.conversation.contextRegions()).map((region) => region.id)]),
         })
         .catch((cause) => {
           frozen = true;
@@ -502,4 +504,5 @@ function runtimeKey(ctx: ChannelContext): ChannelKey {
 }
 
 export { ChannelRuntime } from "./channel.js";
+
 export type { RuntimeResult, PostOptions } from "./types.js";

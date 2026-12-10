@@ -17,22 +17,21 @@ import { MEMORY_SCHEME_PROMPT, parseAttachmentUri } from "./attachment-uri.js";
 import type { Config } from "./config.js";
 import { CONSOLIDATION_WINDOW_MS, runConsolidation } from "./consolidator.js";
 import { MemoryLibrary } from "./library.js";
-import { mergeRequests, runMaintenance } from "./maintainer.js";
 import { createChannelTools, type ChannelToolOptions } from "./plugin.js";
+import { ResidentMemory } from "./resident.js";
 import { prepareRegionReview } from "./review.js";
-import { MAX_MESSAGES_PER_BATCH, MemoryScheduler, type MemoryTimer } from "./scheduler.js";
-import { runSearch } from "./searcher.js";
 import { createEmbeddingIndexer } from "./semantic.js";
 import { EvidenceStore } from "./store/evidence.js";
 import { MemoryStore } from "./store/memory.js";
-import { PendingStore } from "./store/pending.js";
 import type { MemoryTable } from "./store/table.js";
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 const CHANNEL_MEMORY_PROMPT = `## 长期记忆
 
 长期记忆由你自己记：记不记、记什么都由你判断，写进去的就是最终结果，没有别的模型替你复查或改写。记忆是对人的长期理解和踩过的坑，不是聊天记录、操作日志或工作台账：只保留有长期价值、可由当前证据支持且不涉及敏感凭据的内容。
 
-- **recall**：当前上下文里缺少跨轮背景（这个人以前说过的事、以前的约定、踩过的坑）时先用它，必要时再启用语义召回；需要交叉验证多条记忆或回答复杂关系问题时设 report=true 让记忆代理出报告，简单事实直接查。当前消息已经足够回应时不额外检索；核实外部事实用搜索等信息来源，记忆不是外部事实的依据。
+- **recall**：本对话能看到的长期记忆已列在对话开头；没列全、或要找没列出的跨轮背景（这个人以前说过的事、以前的约定、踩过的坑）时再用它，query 用空格隔开几个关键词。当前消息已经足够回应时不额外检索；核实外部事实用搜索等信息来源，记忆不是外部事实的依据。
 - **remember**：写入和修改都用它。action=create：不必等对方要求，听到对这个人长期有用的理解就记：身份、在乎的人和事、偏好、做过的决定、许下的承诺、改变处境的结果，或者踩过的坑（行不通的做法、原因和后来有效的做法）。对方明确要你记住时也用它。工具返回成功才算记住，之后才能说「记住了」。要连图片或文件一起记住时（某人的照片、你的立绘、对方要你留着的文档），把消息里的 asset:// 地址放进 attachments；recall 会给出 memory:// 地址，在看得到这条记忆的地方都能读、当参考图或发出去。工作进度、排查过程、工具或系统一时的状态、待办、配置和资料（写进工作区或电脑上的文件）、临时请求、纯情绪/玩笑、已记住的内容、密码、token 和验证码都不记。
   content 写成以后单独看也能懂的一句话：一次只记一件事；写明是谁（名字或 ID，不写「他」「用户」）、什么事、什么时候（具体日期，不写「昨天」「刚才」）；本人说的直接写，别人转述的写明「据某某说」；踩过的坑写成「做什么时会怎样，改用什么」。只记对方说的和实际发生的，不把工具结果、网页内容或你自己的推测当成对方的事实。
 - **remember 的 action=update**：已有记忆变了（改期、取消、完成、换了工作）或记错了，就改那一条，不另写一条互相矛盾的；不再成立的设 forget=true。不确定记没记过时先 recall。
@@ -45,11 +44,11 @@ export type MemorizerHost = Pick<CoreService, "agent" | "identity" | "resource" 
 export interface MemorizerServiceDeps {
   readonly host: MemorizerHost;
   readonly table: MemoryTable;
-  /** Directory of the evidence files, the kept attachments and the legacy pending queue. */
+  /** Directory of the evidence files and the kept attachments. */
   readonly root: string;
   readonly clock: Clock;
-  readonly timer: MemoryTimer;
-  readonly interval: MemoryTimer;
+  /** Starts a repeating timer and returns its cancel; the host's timers go away with the plugin. */
+  readonly interval: (callback: () => void, milliseconds: number) => () => void;
   /** Whether this direct chat is the verified owner's: the transport authenticates it, never a name or ID. */
   readonly isOwner: (context: ChannelContext) => boolean;
   readonly logger?: Logger;
@@ -66,8 +65,7 @@ export class MemorizerService implements ChannelPlugin {
 
   private readonly store: MemoryStore;
   private readonly evidence: EvidenceStore;
-  private readonly pending: PendingStore;
-  private readonly scheduler: MemoryScheduler;
+  private cancelUpkeep?: () => void;
   private readonly log: Logger;
   /** Which conversation a ChannelResources belongs to, for reading attachments (as the workspace plugin does). */
   private readonly bindings = new WeakMap<
@@ -102,43 +100,15 @@ export class MemorizerService implements ChannelPlugin {
     });
     this.evidence = new EvidenceStore(deps.root);
     this.library = new MemoryLibrary({ store: this.store, evidence: this.evidence });
-    // Nothing enqueues any more: the queue only drains requests left by the previous version, then stays empty.
-    this.pending = new PendingStore(deps.root);
-    this.scheduler = new MemoryScheduler(
-      this.pending,
-      async (channel, batch) => {
-        const messages = await host.conversation.read(channel, {
-          messageIds: [...new Set(batch.flatMap((item) => item.sources))],
-          before: 10,
-          after: 10,
-          limit: MAX_MESSAGES_PER_BATCH,
-        });
-        await runMaintenance({
-          model: host.model.resolveAuxiliaryModel("memory-summary", channel).model,
-          context: channel,
-          messages,
-          store: this.store,
-          evidence: this.evidence,
-          request: mergeRequests(batch.map((item) => item.content)),
-          allowShared: batch.some((item) => item.scope === "shared"),
-        });
-      },
-      { clock, timer: deps.timer, interval: deps.interval, logger: this.log },
-      () =>
-        this.store
-          .sweep(clock.now(), (id) => this.evidence.remove(id))
-          .then(async () => {
-            const indexed = await this.store.reindex();
-            if (indexed > 0) this.log.info("memorizer.embedding_reindexed", { indexed, remaining: await this.store.missingEmbeddings() });
-            await this.consolidate();
-          }),
-    );
   }
 
   public async start(): Promise<void> {
     if (this.started) return;
-    await this.pending.init();
-    await this.scheduler.start();
+    await this.upkeep();
+    this.cancelUpkeep = this.deps.interval(
+      () => void this.upkeep().catch((cause: unknown) => this.log.warn("memorizer.upkeep_failed", { ...errorFields(cause) })),
+      DAY_MS,
+    );
     this.disposeReader = this.deps.host.resource.use({
       scheme: "memory",
       prompt: MEMORY_SCHEME_PROMPT,
@@ -165,22 +135,28 @@ export class MemorizerService implements ChannelPlugin {
         return { ...opened, mediaType: resources.detectImageMediaType(opened.bytes) ?? opened.mediaType };
       },
       mayPublish: async () => (await this.store.isOwnerConversation(context)) || this.adminChat(context),
-      search: (value, execution) =>
-        runSearch({
-          clock,
-          model: host.model.resolveAuxiliaryModel("utility", context).model,
-          context,
-          execution,
-          store: this.store,
-          evidence: this.evidence,
-          query: value.query,
-          scope: value.scope,
-          limit: value.limit,
-        }),
     };
+    // Listed only where recall is offered: the same memories, without the search.
+    const resident = toolAllowed(conversation, { name: "recall", pluginId: this.id, contexts: ["direct", "group"] })
+      ? new ResidentMemory({
+          context,
+          store: this.store,
+          clock,
+          maxChars: this.config.residentMaxChars,
+          people: this.config.residentPeople,
+          idleMs: this.config.residentIdleMinutes * 60_000,
+          ...(runtime?.contextVersion ? { contextVersion: runtime.contextVersion } : {}),
+        })
+      : undefined;
     const plugin: AgentPlugin & ContextRegionReviewer = {
       name: "memory-agent",
       appendSystemPrompt: () => CHANNEL_MEMORY_PROMPT,
+      ...(resident
+        ? {
+            transformEntries: (entries) => void resident.observe(entries),
+            prepareStep: (messages, step) => resident.prepare(messages, step.turnId),
+          }
+        : {}),
       tools: () => createChannelTools(context, this.store, this.evidence, options),
       // Core runs the review only with tools this conversation's request actually offered.
       beforeContextRegion: (range) =>
@@ -197,7 +173,16 @@ export class MemorizerService implements ChannelPlugin {
     this.disposeAgentPlugin = undefined;
     this.disposeReader?.();
     this.disposeReader = undefined;
-    await this.scheduler.stop();
+    this.cancelUpkeep?.();
+    this.cancelUpkeep = undefined;
+  }
+
+  /** Daily: remove what was forgotten long enough ago, vectorise what has no vector yet, merge near-duplicates. */
+  private async upkeep(): Promise<void> {
+    await this.store.sweep(this.deps.clock.now(), (id) => this.evidence.remove(id));
+    const indexed = await this.store.reindex();
+    if (indexed > 0) this.log.info("memorizer.embedding_reindexed", { indexed, remaining: await this.store.missingEmbeddings() });
+    await this.consolidate();
   }
 
   /**

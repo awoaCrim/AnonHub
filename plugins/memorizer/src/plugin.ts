@@ -7,7 +7,7 @@ import { attachmentUri } from "./attachment-uri.js";
 import { guarded } from "./errors.js";
 import { MAX_ATTACHMENTS, type EvidenceStore } from "./store/evidence.js";
 import type { MemoryStore } from "./store/memory.js";
-import { type MemoryAttachment, type MemoryRecall, type MemoryScope, type MemorySearchReport, type MemoryType } from "./types.js";
+import { type MemoryAttachment, type MemoryRecall, type MemoryScope, type MemoryType } from "./types.js";
 import {
   MAX_WRITE_SOURCES,
   rememberMemory,
@@ -24,16 +24,11 @@ const MEMORY_TYPES = ["fact", "preference", "event", "relationship", "knowledge"
 const MEMORY_SCOPES = ["channel", "user", "shared"] as const;
 
 const RECALL_SCHEMA = z.strictObject({
-  query: z.string().describe("关键词搜索，匹配记忆内容和标签").optional(),
+  query: z.string().describe("要找的事，用空格隔开几个关键词；命中任一个词即算，命中越多越靠前，配了嵌入模型时意思相近的也算").optional(),
   tags: z.array(z.string()).describe("按标签过滤（交集匹配）").optional(),
   types: z.array(z.enum(MEMORY_TYPES)).describe("按记忆类型过滤").optional(),
   scope: z.enum(MEMORY_SCOPES).describe("限定记忆主体；实例归属与私人可见性由系统授权").optional(),
-  semantic: z.boolean().describe("启用语义召回：关键词命中之外，还会召回向量相似度足够高的记忆，并把相似度并入排序").optional(),
   limit: z.int().min(1).max(50).describe("最大返回条数").optional(),
-  report: z
-    .boolean()
-    .describe("true=让记忆代理基于已授权的记忆和证据生成结构化报告，用于交叉验证多条记忆或回答复杂关系问题；此时 query 必填，只有 query、scope、limit 生效")
-    .optional(),
 });
 
 const CREATE_SCHEMA = z.strictObject({
@@ -80,15 +75,10 @@ type RecallInput = z.infer<typeof RECALL_SCHEMA>;
 
 type RememberToolInput = z.infer<typeof REMEMBER_SCHEMA>;
 
-type RecallRejected = { status: "rejected"; code: "invalid_recall_input"; message: string };
-
-type SearchInput = { query: string; scope?: MemoryScope; limit?: number };
-
 export interface ChannelToolOptions {
   readonly clock: Clock;
   readonly evidenceCount: (memoryId: string) => Promise<number>;
   readonly readConversation: (context: ChannelContext, options: ConversationReadOptions) => Promise<MessageRecord[]>;
-  readonly search: (input: SearchInput, execution: AgentToolExecuteContext) => Promise<MemorySearchReport>;
   /** Fixed participants (the pre-summary review); otherwise taken from the current turn's messages. */
   readonly participants?: () => readonly string[];
   /** This conversation's resources, for attachments. */
@@ -108,33 +98,26 @@ export function createChannelTools(context: ChannelContext, store: MemoryStore, 
     ...(options.mayPublish ? { mayPublish: options.mayPublish } : {}),
   };
   const userIds = (execution: unknown) => options.participants?.() ?? participants((execution as AgentToolExecuteContext).messages, context);
-  const recall: AgentTool<RecallInput, { memories: MemoryRecall[]; semanticUsed: boolean } | MemorySearchReport | ToolFailure | RecallRejected> = {
+  const recall: AgentTool<RecallInput, { memories: MemoryRecall[] } | ToolFailure> = {
     name: "recall",
     description:
-      "检索当前会话获授权的长期记忆。主人的已认证私人入口可共享主人记忆；群聊不读取私人记忆。默认直接查：query、tags、types、scope、limit 可过滤，semantic 可按含义检索，返回记忆列表。report=true 时改为让记忆代理基于记忆和证据生成结构化报告，需要 query，只在要交叉验证多条记忆或回答复杂关系问题时使用。",
-
+      "检索当前会话获授权的长期记忆。主人的已认证私人入口可共享主人记忆；群聊不读取私人记忆。query、tags、types、scope、limit 可过滤，返回记忆列表。",
     inputSchema: RECALL_SCHEMA,
     execute: guarded(async (input, execution) => {
       const current = execution as unknown as AgentToolExecuteContext;
-      if (input.report) {
-        if (!input.query?.trim()) return { status: "rejected", code: "invalid_recall_input", message: "report=true 需要 query；不需要报告时去掉 report。" };
-        return options.search({ query: input.query, scope: input.scope, limit: input.limit }, current);
-      }
       const userIds = options.participants?.() ?? participants(current.messages, context);
-      const result = await store.searchVisible(context, userIds, {
+      const memories = await store.queryVisible(context, userIds, {
         query: input.query,
         tags: input.tags,
         types: input.types,
         scopes: input.scope ? [input.scope] : undefined,
         limit: input.limit,
-        semantic: input.semantic,
       });
-      await store.touch(result.memories.map((memory) => memory.id));
+      await store.touch(memories.map((memory) => memory.id));
       return {
         memories: await Promise.all(
-          result.memories.map(async (memory) => toRecall(memory, options.clock.now(), options.evidenceCount, (id) => evidence.attachments(id))),
+          memories.map(async (memory) => toRecall(memory, options.clock.now(), options.evidenceCount, (id) => evidence.attachments(id))),
         ),
-        semanticUsed: result.semanticUsed,
       };
     }),
   };

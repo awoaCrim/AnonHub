@@ -72,7 +72,9 @@ async function fixture() {
     indexer: {
       modelId: "test",
       queryPrefix: "",
-      embed: async () => {
+      // A query naming nothing in the library points elsewhere, so recall finds nothing by meaning either.
+      embed: async (text: string) => {
+        if (text === "nowhere") return [0, 1];
         const current = hold;
         hold = undefined;
         if (current) {
@@ -153,7 +155,7 @@ it("pages the current owner's full library as summaries and reads one full recor
   await foreign.create({ ...f.fact, content: "foreign private fact", scope: "channel", context: webChatContext }, "foreign");
   await f.store.create({ ...f.fact, content: "forgotten fact", scope: "channel", context: webChatContext }, "forgotten");
   await f.store.forget("forgotten", "test");
-  expect(await f.store.queryVisible(webChatContext, ["owner"], { query: "not-matched" })).toEqual([]);
+  expect(await f.store.queryVisible(webChatContext, ["owner"], { query: "nowhere" })).toEqual([]);
   const page = await f.call("instance_memory_read", { action: "list", limit: 1 }, "main");
   expect(page).toMatchObject({ memories: [{ id: "a", revision: 1, visibility: "owner" }], nextCursor: "a" });
   expect(Array.from(page.memories[0].summary)).toHaveLength(160);

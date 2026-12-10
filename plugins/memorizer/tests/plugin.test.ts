@@ -8,11 +8,7 @@ import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { identity } from "../../../tests/tool-policy.js";
-
-vi.mock("../src/searcher.js", () => ({ runSearch: vi.fn() }));
-
 import { extension } from "../src/index.js";
-import { runSearch } from "../src/searcher.js";
 import { EvidenceStore } from "../src/store/evidence.js";
 import { sqliteMemoryTable } from "../src/store/sqlite.js";
 import type { MemoryRow } from "../src/types.js";
@@ -183,6 +179,11 @@ describe("MemoryAgentPlugin", () => {
       ),
     ).toEqual(["remember", "recall"]);
     expect(await (await factory.setup({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, { selfId: "bot" })).tools({})).toEqual([]);
+    // The memories are listed where recall is offered, and only there.
+    expect((await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" })).prepareStep).toBeTypeOf(
+      "function",
+    );
+    expect((await factory.setup({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, { selfId: "bot" })).prepareStep).toBeUndefined();
     // The library is the main bot's alone: a background bot gets neither its prompt nor its tools.
     expect(
       await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" }, { executionRole: "computer" }),
@@ -303,32 +304,5 @@ describe("MemoryAgentPlugin", () => {
       ["shared", "shared"],
       ["channel", "conversation"],
     ]);
-  });
-
-  it("resolves delegated searches through the core auxiliary model", async () => {
-    const model = {};
-    const resolveAuxiliaryModel = vi.fn(() => ({ model }));
-    const resolveChatModel = vi.fn();
-    const ctx = {
-      ...context,
-      yesimbot: { identity, ...context.yesimbot, model: { resolveAuxiliaryModel, resolveChatModel } },
-    };
-    const plugin = await startMemorizer(ctx as never, {});
-    const scope = { type: "guild" as const, platform: "onebot", channelId: "room", guildId: "room" };
-    const instance = await plugin.service.setup(scope, { selfId: "bot" } as never);
-    const tools = await (instance as { tools: () => Array<{ name: string; execute: (input: unknown, execution: unknown) => Promise<unknown> }> }).tools();
-    const report = { answer: "fixture", memories: [], unresolved: [] };
-    // Starting the service resolves its own maintenance model; only the search call counts here.
-    resolveAuxiliaryModel.mockClear();
-    vi.mocked(runSearch).mockResolvedValue(report);
-
-    await expect(tools.find((tool) => tool.name === "recall")!.execute({ query: "question", report: true }, {})).resolves.toEqual(report);
-    expect(resolveAuxiliaryModel).toHaveBeenCalledExactlyOnceWith("utility", { ...scope, selfId: "bot" });
-    expect(runSearch).toHaveBeenCalledWith(expect.objectContaining({ model, context: { ...scope, selfId: "bot" }, query: "question" }));
-    expect(resolveChatModel).not.toHaveBeenCalled();
-    await expect(tools.find((tool) => tool.name === "recall")!.execute({ report: true }, {})).resolves.toMatchObject({
-      status: "rejected",
-      code: "invalid_recall_input",
-    });
   });
 });

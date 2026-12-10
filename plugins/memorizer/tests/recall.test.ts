@@ -8,34 +8,33 @@ import type { MemoryQuery, MemoryScope } from "../src/types.js";
 
 const channel = { type: "guild", platform: "test", channelId: "room", guildId: "room" } as const;
 
-function store(rows: Array<Record<string, unknown>>, semanticUsed = false) {
-  const searchVisible = vi.fn(async (_context: unknown, userIds: readonly string[], query: MemoryQuery) => ({
-    memories: rows
+function store(rows: Array<Record<string, unknown>>) {
+  const queryVisible = vi.fn(async (_context: unknown, userIds: readonly string[], query: MemoryQuery) =>
+    rows
       .filter((row) => row.scope !== "user" || userIds.includes(row.userId as string))
       .filter((row) => !query.scopes || query.scopes.includes(row.scope as MemoryScope))
       .map((row) => ({ ...row })),
-    semanticUsed,
-  }));
+  );
   return {
     store: {
-      searchVisible,
+      queryVisible,
       touch: async (ids: readonly string[]) => {
         for (const row of rows) if (ids.includes(row.id as string)) row.accessCount = Number(row.accessCount) + 1;
       },
     } as unknown as MemoryStore,
-    searchVisible,
+    queryVisible,
   };
 }
 
-function recallTool(rows: Array<Record<string, unknown>>, semanticUsed = false) {
-  const { store: memoryStore, searchVisible } = store(rows, semanticUsed);
+function recallTool(rows: Array<Record<string, unknown>>) {
+  const { store: memoryStore, queryVisible } = store(rows);
   const tools = createChannelTools(channel, memoryStore, { attachments: async () => [] } as unknown as EvidenceStore, {
     clock: systemClock(),
     evidenceCount: async () => 0,
     readConversation: async () => [],
     search: async () => ({ answer: "", memories: [], unresolved: [] }),
   });
-  return { tool: tools.find((entry) => entry.name === "recall")!, searchVisible };
+  return { tool: tools.find((entry) => entry.name === "recall")!, queryVisible };
 }
 
 describe("recall tool", () => {
@@ -50,30 +49,21 @@ describe("recall tool", () => {
     const result = await tool.execute({ limit: 10 }, { messages: [{ role: "custom", type: "yesimbot.message", data: { user: { id: "alice" } } }] } as never);
 
     expect(result).toMatchObject({
-      semanticUsed: false,
       memories: [
         { id: "channel", evidenceCount: 0 },
         { id: "alice", evidenceCount: 0 },
       ],
     });
     expect(JSON.stringify(result)).not.toContain("bob");
+    expect(result).not.toHaveProperty("semanticUsed");
   });
 
-  it("forwards the semantic flag to the store instead of probing the model itself", async () => {
+  it("offers no semantic switch: the store decides how to match", async () => {
     const rows = [{ id: "shared", type: "fact", content: "fact", scope: "shared", importance: 1, confidence: 1, updatedAt: 0, accessCount: 0 }];
-    const { tool, searchVisible } = recallTool(rows);
+    const { tool, queryVisible } = recallTool(rows);
 
-    await tool.execute({ query: "coffee", semantic: true }, { messages: [] } as never);
-    expect(searchVisible.mock.calls.at(-1)?.[2]).toMatchObject({ query: "coffee", semantic: true });
-
-    await tool.execute({ query: "coffee" }, { messages: [] } as never);
-    expect(searchVisible.mock.calls.at(-1)?.[2]).toMatchObject({ semantic: undefined });
-  });
-
-  it("reports semanticUsed from the store result", async () => {
-    const rows = [{ id: "shared", type: "fact", content: "fact", scope: "shared", importance: 1, confidence: 1, updatedAt: 0, accessCount: 0 }];
-    const { tool } = recallTool(rows, true);
-
-    await expect(tool.execute({ query: "coffee", semantic: true }, { messages: [] } as never)).resolves.toMatchObject({ semanticUsed: true });
+    expect(JSON.stringify(tool.inputSchema)).not.toContain("semantic");
+    await tool.execute({ query: "coffee beans" }, { messages: [] } as never);
+    expect(queryVisible.mock.calls.at(-1)?.[2]).toEqual({ query: "coffee beans", tags: undefined, types: undefined, scopes: undefined, limit: undefined });
   });
 });

@@ -19,7 +19,7 @@ vi.mock("@yesimbot/agent-runtime", async (original) => {
   };
 });
 
-import { createAgent } from "@yesimbot/agent-runtime";
+import { createAgent, createEntry } from "@yesimbot/agent-runtime";
 
 import { Agents, type ChannelPluginSetupContext, type ReplyDeliverySetupContext, type ReplyStickerProvider } from "../src/agents/index.js";
 import { Channels } from "../src/channels/index.js";
@@ -94,6 +94,23 @@ describe("actual Runtimes reply registration boundary", () => {
     expect(setupContext?.replyDelivery?.ownership).toBe("authored");
     expect(selectedAgent().tools?.filter((tool) => tool.name === "send_message")).toHaveLength(1);
     expect(selectedAgent().tools?.some((tool) => tool.name === "prepare_reply")).toBe(false);
+  });
+
+  it("gives plugins a context version that changes with a new session", async () => {
+    const f = await fixture();
+    let setupContext: ChannelPluginSetupContext | undefined;
+    f.agents.use({
+      setup: (_channel, _bot, context) => {
+        setupContext = context;
+        return { name: "version-fixture" };
+      },
+    });
+    await f.get();
+    const before = await setupContext!.contextVersion!();
+    expect(await setupContext!.contextVersion!()).toBe(before);
+    await f.channel.conversation.storage.append(createEntry("message", { id: "m1", timestamp: 1, role: "user", content: "hello" }));
+    await f.channel.conversation.archive(true);
+    expect(await setupContext!.contextVersion!()).not.toBe(before);
   });
 
   it("offers no sticker delivery in the owner's web chat, whose reply carries none", async () => {

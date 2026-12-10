@@ -1,28 +1,8 @@
-import type { AgentTool } from "@yesimbot/agent-runtime";
-import { systemClock } from "@yesimbot/foundation";
-import { partsFromElements } from "koishi-plugin-yesimbot";
 import type { ChannelContext } from "koishi-plugin-yesimbot";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { runMaintenance } from "../src/maintainer.js";
-import { runSearch } from "../src/searcher.js";
 import type { MemoryCreateInput, MemoryUpdateInput } from "../src/types.js";
 import { memoryStore } from "./support.js";
-
-const harness = vi.hoisted(() => ({ run: async (_tools: AgentTool[]) => {} }));
-vi.mock("@yesimbot/agent-runtime", () => ({
-  jsonSchema: (schema: unknown) => schema,
-  createUserMessage: (text: string) => text,
-  createAgent: ({ tools }: { tools: AgentTool[] }) => ({
-    init: async () => {},
-    wait: async () => {},
-    stop: async () => {},
-    async *run() {
-      await harness.run(tools);
-      yield {};
-    },
-  }),
-}));
 
 class Model {
   rows: Record<string, unknown>[] = [];
@@ -56,21 +36,6 @@ function setup() {
   return { model, store, foreign };
 }
 
-function execute(tools: AgentTool[], name: string, input: unknown) {
-  return tools.find((tool) => tool.name === name)!.execute(input, {} as never);
-}
-const evidence = () => ({
-  read: vi.fn(async () => []),
-  count: vi.fn(async () => 0),
-  attachments: vi.fn(async () => []),
-  append: vi.fn(async () => {}),
-  merge: vi.fn(async () => {}),
-});
-
-beforeEach(() => {
-  harness.run = async () => {};
-});
-
 describe("memory platform isolation", () => {
   it("writes update/merge/forget/restore without primary keys while preserving returned IDs", async () => {
     const { store } = setup();
@@ -84,7 +49,8 @@ describe("memory platform isolation", () => {
     expect(await store.get("keep")).toMatchObject({ id: "keep", content: "merged", status: "active" });
   });
 
-  it.each([false, true])("filters every scope before ranking and limit (semantic=%s)", async (semantic) => {
+  // "coffee" matches by word; "unmatched" only by the toy vector every memory shares.
+  it.each(["coffee", "unmatched"])("filters every scope before ranking and limit (query %s)", async (text) => {
     const { store } = setup();
     for (const platform of ["onebot", "xiaoheihe"]) {
       const content = `${platform} coffee`;
@@ -93,7 +59,7 @@ describe("memory platform isolation", () => {
       await store.create({ ...base, content, tags: [], scope: "channel", context: channel(platform) }, `${platform}-channel`);
     }
     for (const platform of ["onebot", "xiaoheihe"]) {
-      const query = { query: semantic ? "unmatched" : "coffee", semantic };
+      const query = { query: text };
       const all = await store.queryVisible(channel(platform), ["same"], query);
       // Shared memory belongs to the library and crosses platforms; user and channel memory stay on their own platform.
       expect(all.map((memory) => memory.id).sort()).toEqual([`${platform}-channel`, `${platform}-user`, "onebot-shared", "xiaoheihe-shared"].sort());
@@ -162,84 +128,6 @@ describe("memory platform isolation", () => {
     await expect(store.merge("qq", "qq2", { content: "combined" }, mergeEvidence)).resolves.toMatchObject({ content: "combined", platform: "onebot" });
     expect(mergeEvidence).toHaveBeenCalledOnce();
     expect(await store.get("qq2")).toBeUndefined();
-  });
-
-  it("authorizes search evidence and reports only from the caller's tenant", async () => {
-    const { store, foreign } = setup();
-    await store.create(shared("onebot"), "qq");
-    await foreign.create(shared("xiaoheihe"), "xhk");
-    const files = evidence();
-    harness.run = async (tools) => {
-      expect(await execute(tools, "query_memories", { scopes: ["shared"], query: "unmatched", semantic: true })).toMatchObject([{ id: "qq" }]);
-      await expect(execute(tools, "read_evidence", { id: "xhk" })).resolves.toMatchObject({ ok: false, error: { code: "memory_not_authorized" } });
-      await expect(execute(tools, "submit_report", { answer: "bad", memoryIds: ["xhk"], unresolved: [] })).resolves.toMatchObject({
-        ok: false,
-        error: { code: "memory_report_unauthorized" },
-      });
-      await execute(tools, "read_evidence", { id: "qq" });
-      await execute(tools, "submit_report", { answer: "ok", memoryIds: ["qq"], unresolved: [] });
-    };
-    const result = await runSearch({
-      clock: systemClock(),
-      model: {} as never,
-      context: channel("onebot"),
-      execution: { messages: [] } as never,
-      store,
-      evidence: files as never,
-      query: "coffee",
-    });
-    expect(result.memories.map((row) => row.id)).toEqual(["qq"]);
-    expect(files.read.mock.calls).toEqual([["qq"]]);
-  });
-
-  it("creates shared memories with trusted platform and guards maintenance evidence and merge patches", async () => {
-    const { store, foreign } = setup();
-    await store.create(shared("onebot"), "qq");
-    await store.create({ ...shared("onebot"), content: "second coffee" }, "qq2");
-    await foreign.create(shared("xiaoheihe"), "xhk");
-    const files = evidence();
-    harness.run = async (tools) => {
-      await execute(tools, "query_memories", {});
-      await expect(execute(tools, "read_evidence", { id: "xhk" })).resolves.toMatchObject({ ok: false, error: { code: "memory_not_authorized" } });
-      await expect(execute(tools, "merge_memories", { canonicalId: "qq", mergedId: "xhk" })).resolves.toMatchObject({
-        ok: false,
-        error: { code: "memory_not_authorized" },
-      });
-      await expect(execute(tools, "merge_memories", { canonicalId: "qq", mergedId: "qq2", platform: "xiaoheihe" })).resolves.toMatchObject({
-        ok: false,
-        error: { code: "memory_ownership_immutable" },
-      });
-      expect(files.merge).not.toHaveBeenCalled();
-      await expect(execute(tools, "update_memory", { id: "qq", platform: "xiaoheihe" })).resolves.toMatchObject({
-        ok: false,
-        error: { code: "memory_ownership_immutable" },
-      });
-      await execute(tools, "merge_memories", { canonicalId: "qq", mergedId: "qq2", content: "normal merge", sourceMessageIds: ["source"] });
-      await execute(tools, "create_memory", { ...shared("onebot"), content: "created coffee", sourceMessageIds: ["source"] });
-    };
-    await runMaintenance({
-      model: {} as never,
-      context: channel("onebot"),
-      messages: [
-        {
-          messageId: "source",
-          platform: "onebot",
-          selfId: "bot",
-          channel: { id: "same", type: 0 },
-          user: { id: "alice" },
-          timestamp: 0,
-          parts: partsFromElements([]),
-        },
-      ] as never,
-      store,
-      evidence: files as never,
-      request: "shared",
-      allowShared: true,
-    });
-    expect(files.merge.mock.calls).toEqual([["qq", ["qq2"]]]);
-    const own = await store.queryVisible(channel("onebot"), [], { scopes: ["shared"] });
-    expect(own).toHaveLength(2);
-    expect(own.every((row) => row.platform === "onebot" && row.channelId === undefined && row.userId === undefined)).toBe(true);
   });
 });
 

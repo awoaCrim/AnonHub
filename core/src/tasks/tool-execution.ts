@@ -20,8 +20,6 @@ const BUILTIN: Record<string, ToolExecutionKind> = {
   search_web: "read",
   search_images: "read",
   read_webpage: "read",
-  query_memories: "read",
-  read_evidence: "read",
   gmail: "read",
   google_calendar: "read",
   google_drive: "read",

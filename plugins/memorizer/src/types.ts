@@ -86,8 +86,6 @@ export interface MemoryQuery {
   readonly scopes?: MemoryScope[];
   readonly types?: MemoryType[];
   readonly limit?: number;
-  /** Broaden the keyword filter with vector similarity when an embedding model is configured. */
-  readonly semantic?: boolean;
 }
 
 export interface MemoryEvidence {
@@ -114,21 +112,6 @@ export interface MemoryAttachmentRef {
   readonly mediaType: string;
 }
 
-export interface PendingMemory {
-  readonly id: string;
-  readonly content: string;
-  readonly sources: string[];
-  readonly scope?: MemoryScope;
-  readonly channel: ChannelContext;
-  readonly turnId: string;
-  readonly messageCount: number;
-  readonly queuedAt: number;
-  readonly attempts: number;
-  readonly nextAttemptAt: number;
-  readonly lastError?: string;
-  readonly suspended: boolean;
-}
-
 export interface MemoryRecall {
   readonly id: string;
   readonly type: MemoryType;
@@ -140,12 +123,6 @@ export interface MemoryRecall {
   readonly relativeTime: string;
   readonly evidenceCount: number;
   readonly attachments?: MemoryAttachmentRef[];
-}
-
-export interface MemorySearchReport {
-  readonly answer: string;
-  readonly memories: MemoryRecall[];
-  readonly unresolved: string[];
 }
 
 /** Owner management never returns raw source messages, embeddings or credentials. */

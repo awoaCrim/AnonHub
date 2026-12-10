@@ -5,23 +5,9 @@ import { createEvent, createMessage, type ChannelContext, type MessageRecord } f
 import { describe, expect, it, vi } from "vitest";
 
 import { createChannelTools } from "../src/plugin.js";
-import { runSearch } from "../src/searcher.js";
 import type { EvidenceStore } from "../src/store/evidence.js";
 import type { MemoryRecall } from "../src/types.js";
 import { memoryStore } from "./support.js";
-
-const harness = vi.hoisted(() => ({ run: async (_tools: AgentTool[]) => {} }));
-vi.mock("@yesimbot/agent-runtime", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@yesimbot/agent-runtime")>()),
-  createAgent: ({ tools }: { tools: AgentTool[] }) => ({
-    init: async () => {},
-    stop: async () => {},
-    async *run() {
-      await harness.run(tools);
-      yield {};
-    },
-  }),
-}));
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "22222222-2222-4222-8222-222222222222";
@@ -97,7 +83,7 @@ async function fixture() {
 }
 
 async function read(
-  name: "recall" | "report",
+  _name: "recall",
   context: ChannelContext,
   messages: AgentMessage[],
   setup: Awaited<ReturnType<typeof fixture>>,
@@ -105,48 +91,22 @@ async function read(
 ) {
   const storageRead = vi.fn(async () => historicalMessages);
   const execution = { messages, storage: { read: storageRead } } as unknown as AgentToolExecuteContext;
-  harness.run = async (tools) => {
-    const invoke = (toolName: string, input: unknown) => tools.find((tool) => tool.name === toolName)!.execute(input, {} as never);
-    const memories = (await invoke("query_memories", { query: "coffee", scopes: ["user"] })) as MemoryRecall[];
-    for (const memory of memories) {
-      expect(await invoke("read_evidence", { id: memory.id })).toEqual([source(direct, "own-source")]);
-    }
-    await invoke("submit_report", { answer: "checked", memoryIds: memories.map((memory) => memory.id), unresolved: [] });
-  };
   const tools = createChannelTools(context, setup.store, setup.evidence as unknown as EvidenceStore, {
     clock: systemClock(),
     evidenceCount: setup.evidence.count,
     readConversation: async () => [],
-    search: (input, current) =>
-      runSearch({
-        ...input,
-        clock: systemClock(),
-        model: {} as never,
-        context,
-        execution: current,
-        store: setup.store,
-        evidence: setup.evidence as unknown as EvidenceStore,
-      }),
   });
-  const result = (await tools
-    .find((tool) => tool.name === "recall")!
-    .execute({ query: "coffee", scope: "user", limit: 10, ...(name === "report" ? { report: true } : {}) }, execution)) as {
+  const result = (await tools.find((tool) => tool.name === "recall")!.execute({ query: "coffee", scope: "user", limit: 10 }, execution)) as {
     memories: MemoryRecall[];
   };
   expect(storageRead).not.toHaveBeenCalled();
   return result.memories.map((memory) => memory.id);
 }
 
-describe.each(["recall", "report"] as const)("%s scheduled participants", (tool) => {
+describe.each(["recall"] as const)("%s scheduled participants", (tool) => {
   it("reads only the bound direct user's memory from the current native schedule trigger", async () => {
     const setup = await fixture();
     expect(await read(tool, direct, [schedule()], setup)).toEqual(["own"]);
-    if (tool === "report") {
-      // All three authorization points receive the same participant: query, raw evidence and final recheck.
-      expect(setup.queryVisible.mock.calls).toHaveLength(2);
-      expect(setup.queryVisible.mock.calls.every(([, users]) => users.length === 1 && users[0] === direct.userId)).toBe(true);
-      expect(setup.visibleEvidence.mock.calls[0]?.[2]).toEqual([direct.userId]);
-    }
   });
 
   const denied: Array<{ name: string; messages: () => AgentMessage[]; context?: ChannelContext }> = [
