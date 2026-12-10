@@ -108,7 +108,7 @@ register("core", ["task_history", "group_history"], "read");
 register("core", ["task_agent"], "communication", true);
 // The main bot's AGENTS.md is in every conversation's prompt: only admins have it rewritten.
 register("core", ["update_instructions"], "communication", true);
-register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand", "ctx_reduce"], "read");
+register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
 register("core", ["list_conversations", "read_conversation"], "read", true);
 register("provider", ["web_search", "google_search", "google_search_retrieval"], "read");
 register("yesimbot-search-service", ["search_web", "search_images", "read_webpage", "import_image_reference"], "read");

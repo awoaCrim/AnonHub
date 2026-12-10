@@ -267,7 +267,7 @@ describe("ChannelRuntime scheduling", () => {
     const { value, root } = await runtime();
     try {
       const options = vi.mocked(createAgent).mock.calls.at(-1)![0];
-      expect(options.tools?.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ctx_search", "ctx_expand", "ctx_reduce"]));
+      expect(options.tools?.map((tool) => tool.name)).toEqual(expect.arrayContaining(["ctx_search", "ctx_expand"]));
       expect(options.beforeModelRequest).toBeTypeOf("function");
       expect(options.requestProjection).toBeDefined();
       expect(options.maxOutputTokens).toBeTypeOf("function");

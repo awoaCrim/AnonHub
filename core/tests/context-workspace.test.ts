@@ -423,8 +423,6 @@ describe("asynchronous Magic workspace", () => {
     const second = await f.workspace.load({ blockId: id, cursor: first.nextCursor });
     expect(second.pageId).not.toBe(first.pageId);
     await expect(f.workspace.load({ blockId: id, cursor: "forged" })).rejects.toThrow("context_cursor_invalid");
-    expect(await f.workspace.release(id)).toMatchObject({ state: "held" });
-    expect(await f.workspace.release(id)).toMatchObject({ alreadyReleased: true });
     expect(f.workspace.status().loadedBlocks).toBe(0);
     expect(JSON.stringify(await f.workspace.guard(context(f, "later")))).not.toContain("context_block");
   });
@@ -437,23 +435,6 @@ describe("asynchronous Magic workspace", () => {
     const available = f.workspace.status().inputBudget - f.workspace.status().estimatedInputTokens;
     expect(successful.length).toBeGreaterThan(0);
     expect(successful.reduce((sum, result) => sum + Buffer.byteLength(JSON.stringify(result), "utf8") * 0.25, 0)).toBeLessThanOrEqual(available);
-  });
-  it("reduces committed summaries at a request boundary without deleting source and expands them again", async () => {
-    const aux = historian();
-    const f = await fixture(many(), { historianModel: aux.model });
-    await f.workspace.guard(context(f));
-    f.workspace.observeUsage("turn", 0, 100000);
-    await aux.entered.promise;
-    await settled(f);
-    await f.workspace.guard(context(f, "turn", 1));
-    const region = (await f.conversation.contextRegions())[0]!;
-    expect(await f.workspace.release(region.id)).toMatchObject({ state: "pending" });
-    const view = await f.workspace.guard(context(f, "turn", 2));
-    expect(view.some((message) => String(message.content).includes(`source="${region.id}"`))).toBe(false);
-    expect(await f.workspace.release(region.id)).toMatchObject({ state: "applied", alreadyReleased: true });
-    const page = await f.workspace.load({ blockId: region.id });
-    expect(JSON.stringify(page.records)).toContain("历史0:");
-    expect((await f.conversation.contextRegions()).some((entry) => entry.id === region.id)).toBe(true);
   });
   it("does not revive a stopped workspace after delayed source reads", async () => {
     const f = await fixture();
@@ -1056,7 +1037,7 @@ describe("real Agent provider boundary", () => {
     const f = await fixture();
     const tools = createContextWorkspaceTools(f.workspace);
     expect(tools.filter((tool) => tool.name === "ctx_expand")).toHaveLength(1);
-    expect(tools.map((tool) => tool.name)).toEqual(["ctx_search", "ctx_expand", "ctx_reduce"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["ctx_search", "ctx_expand"]);
     vi.spyOn(f.workspace, "blocks").mockRejectedValue(new Error("ENOENT C:/private/token-source"));
     const result = await tools[0]!.execute!({}, {} as never);
     expect(JSON.stringify(result)).not.toContain("private");

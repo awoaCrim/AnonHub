@@ -16,7 +16,6 @@ const BUILTIN: Record<string, ToolExecutionKind> = {
   read: "read",
   ctx_search: "read",
   ctx_expand: "read",
-  ctx_reduce: "read",
   search_web: "read",
   search_images: "read",
   read_webpage: "read",

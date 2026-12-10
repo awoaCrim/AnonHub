@@ -85,7 +85,6 @@ interface HistorianPlan {
   readonly batches: readonly (readonly string[])[];
   readonly units: readonly (ContextCost & { readonly ids: readonly string[]; readonly removable: boolean })[];
   readonly protectedIds: ReadonlySet<string>;
-  readonly reducedIds: ReadonlySet<string>;
   readonly base: number;
   readonly multiplier: number;
   readonly inputBudget: number;
@@ -178,7 +177,6 @@ export class ContextWorkspace {
   private historianRetryAfter = 0;
   private jobState: "idle" | "generating" | "ready" | "failed" = "idle";
   private readonly attempted = new Map<string, number>();
-  private readonly reductions = new Map<string, "pending" | "applied" | "held">();
   private readonly expanded = new Map<string, string>();
   private readonly rendered = new Map<string, ModelMessage>();
   private readonly thresholds: ContextThresholds;
@@ -347,18 +345,8 @@ export class ContextWorkspace {
     const retained = context.messages.filter((_, index) => !removed.has(index));
     const measured = measureContextMessages(retained, this.measuredToolResults);
     const retainedCost = { bytes: base + measured.bytes, unmeasuredToolBytes: measured.unmeasuredToolBytes };
-    const { summaries, tiers, sent } = this.summaryView(
-      this.regions,
-      this.protectedIds,
-      new Set(this.reductions.keys()),
-      retainedCost,
-      this.budget.inputTokens,
-      this.multiplier,
-    );
+    const { summaries, tiers, sent } = this.summaryView(this.regions, this.protectedIds, retainedCost, this.budget.inputTokens, this.multiplier);
     this.sentTiers = sent;
-    for (const region of this.regions) {
-      if (this.reductions.has(region.id) && !region.data.sourceEntryIds.some((id) => this.protectedIds.has(id))) this.reductions.set(region.id, "applied");
-    }
     for (const { region, message } of summaries) {
       this.projection.register(message, { kind: "summary", sourceEntryIds: [region.id], timestamp: region.timestamp, blockId: region.id });
     }
@@ -380,7 +368,6 @@ export class ContextWorkspace {
   private summaryView(
     regions: readonly ContextRegionEntry[],
     protectedIds: ReadonlySet<string>,
-    reducedIds: ReadonlySet<string>,
     retainedCost: ContextCost,
     inputBudget: number,
     multiplier: number,
@@ -394,7 +381,7 @@ export class ContextWorkspace {
     const tiers = contextTiersToSend(regions, previous, allowance, inputBudget - retainedTokens, multiplier);
     const summaries: { region: ContextRegionEntry; message: ModelMessage }[] = [];
     for (const region of regions) {
-      if (region.data.sourceEntryIds.some((id) => protectedIds.has(id)) || reducedIds.has(region.id)) continue;
+      if (region.data.sourceEntryIds.some((id) => protectedIds.has(id))) continue;
       const tier = tiers.get(region.id);
       if (!tier) continue;
       const signature = `${region.id}:${tier}:${region.data.sourceFingerprint}`;
@@ -441,7 +428,6 @@ export class ContextWorkspace {
         unmeasuredToolBytes: unit.indices.reduce((sum, index) => sum + measured.messages[index]!.unmeasuredToolBytes, 0),
       })),
       protectedIds,
-      reducedIds: new Set(this.reductions.keys()),
       base: this.candidateBaseTokens,
       multiplier: this.multiplier,
       inputBudget: this.budget.inputTokens,
@@ -460,7 +446,7 @@ export class ContextWorkspace {
       bytes: plan.base + retained.reduce((sum, unit) => sum + unit.bytes, 0),
       unmeasuredToolBytes: retained.reduce((sum, unit) => sum + unit.unmeasuredToolBytes, 0),
     };
-    return this.summaryView(regions, plan.protectedIds, plan.reducedIds, cost, plan.inputBudget, plan.multiplier).estimate;
+    return this.summaryView(regions, plan.protectedIds, cost, plan.inputBudget, plan.multiplier).estimate;
   }
 
   private scheduleHistorian(unsafe = false, estimate = this.lastEstimate): void {
@@ -815,7 +801,7 @@ export class ContextWorkspace {
     return {
       ok: true as const,
       ...result,
-      blocks: result.blocks.map((block) => ({ ...block, state: this.reductions.get(block.id) ?? (this.expanded.has(block.id) ? "expanded" : "indexed") })),
+      blocks: result.blocks.map((block) => ({ ...block, state: this.expanded.has(block.id) ? "expanded" : "indexed" })),
       budget: this.status(),
     };
   }
@@ -852,22 +838,6 @@ export class ContextWorkspace {
       while (this.expanded.size > 128) this.expanded.delete(this.expanded.keys().next().value!);
       return result;
     }
-  }
-
-  public async release(blockId: string) {
-    this.ready();
-    validateBlockId(blockId);
-    const region = this.regions.find((entry) => entry.id === blockId);
-    const prior = this.reductions.get(blockId);
-    if (prior) return { ok: true as const, blockId, released: false, alreadyReleased: true, state: prior };
-    const state = region && !region.data.sourceEntryIds.some((id) => this.protectedIds.has(id)) ? "pending" : "held";
-    this.reductions.set(blockId, state);
-    while (this.reductions.size > 512) {
-      const disposable = [...this.reductions].find(([, value]) => value === "held")?.[0];
-      if (!disposable) break;
-      this.reductions.delete(disposable);
-    }
-    return { ok: true as const, blockId, released: state === "pending", alreadyReleased: false, state };
   }
 
   public finish(result: TurnResult): void {
@@ -960,7 +930,6 @@ export class ContextWorkspace {
     this.regions = [];
     this.sentTiers = undefined;
     this.attempted.clear();
-    this.reductions.clear();
     this.expanded.clear();
     this.rendered.clear();
     this.pendingEstimate = undefined;
