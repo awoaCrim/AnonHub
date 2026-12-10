@@ -18,7 +18,7 @@ const BY_HAND = process.platform === "darwin";
  */
 export type UpdateState = { readonly step: "idle" | "checking" } | { readonly step: "downloading" | "ready" | "available"; readonly version: string };
 
-type Checked = "latest" | "newer" | "busy" | Error;
+export type Checked = "latest" | "newer" | "busy" | Error;
 
 /** The app's own updates, from the GitHub releases: checked at start and every six hours, and from the tray. */
 export class Updates {
@@ -67,7 +67,8 @@ export class Updates {
     if (this.state.step === "available") void shell.openExternal(`${RELEASES}/tag/v${this.state.version}`);
   }
 
-  private async check(): Promise<Checked> {
+  /** A check from the app's page, which says the outcome itself. */
+  async check(): Promise<Checked> {
     if (this.state.step === "checking" || this.state.step === "downloading") return "busy";
     const before = this.state;
     this.set({ step: "checking" });

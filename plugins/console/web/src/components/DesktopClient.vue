@@ -10,11 +10,16 @@
       <Button v-if="state?.connection === 'remote'" variant="outline" size="sm" type="button" :disabled="locked" @click="disconnect">断开</Button>
       <Button v-else variant="outline" size="sm" type="button" :disabled="locked" @click="connect">连接</Button>
     </GroupRow>
+    <GroupRow v-if="update && client.update" title="版本" :detail="versionDetail" :icon="Refresh">
+      <Button v-if="update.step === 'ready'" variant="outline" size="sm" type="button" :disabled="checking" @click="runUpdate">重启更新</Button>
+      <Button v-else-if="update.step === 'available'" variant="outline" size="sm" type="button" :disabled="checking" @click="runUpdate">下载</Button>
+      <Button v-else variant="outline" size="sm" type="button" :disabled="checking || update.step !== 'idle'" @click="runUpdate">检查更新</Button>
+    </GroupRow>
   </SettingsGroup>
 </template>
 <script setup lang="ts">
 import type { DesktopClientBridge, DesktopClientState } from "@yesimbot/contracts/platforms";
-import { Folder, Global, Power } from "reicon-vue";
+import { Folder, Global, Power, Refresh } from "reicon-vue";
 import { computed, onBeforeUnmount, ref } from "vue";
 
 import { confirmDialog } from "../lib/dialog";
@@ -29,6 +34,18 @@ const props = defineProps<{ client: DesktopClientBridge }>();
 const state = ref<DesktopClientState>();
 const pending = ref(false);
 const locked = computed(() => !state.value || state.value.busy || pending.value);
+const update = computed(() => state.value?.update);
+const checking = ref(false);
+const versionDetail = computed(() => {
+  const u = update.value;
+  if (!u) return undefined;
+  const current = `v${u.version}`;
+  if (u.step === "checking") return `${current} · 正在检查`;
+  if (u.step === "downloading") return `${current} · 正在下载 v${u.latest}`;
+  if (u.step === "ready") return `${current} · v${u.latest} 已下载`;
+  if (u.step === "available") return `${current} · 有新版本 v${u.latest}`;
+  return current;
+});
 const stop = props.client.onState((next) => (state.value = next));
 onBeforeUnmount(stop);
 void props.client.state().then(
@@ -52,6 +69,18 @@ async function run(action: () => Promise<DesktopClientState | void>, failure: st
 const setAutostart = (on: boolean) => run(() => props.client.setAutostart(on), "没能更改开机时启动", "已保存");
 const chooseWorkspace = () => run(() => props.client.chooseWorkspace(), "没能更改工作目录");
 const connect = () => run(() => props.client.connect(), "没能打开连接页面");
+async function runUpdate() {
+  const run = props.client.update;
+  if (!run || checking.value) return;
+  checking.value = true;
+  try {
+    if ((await run()) === "latest") toast("已是最新版本");
+  } catch {
+    toast("没能检查更新", "danger");
+  } finally {
+    checking.value = false;
+  }
+}
 async function disconnect() {
   const ok = await confirmDialog({ title: "断开网页？", message: "这台电脑会从网站的账号里移除，窗口回到本机的 bot。", confirmLabel: "断开", danger: true });
   if (ok) await run(() => props.client.disconnect(), "没能断开网页");

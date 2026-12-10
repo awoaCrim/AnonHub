@@ -11,6 +11,7 @@ const bridge: DesktopClientBridge = {
   chooseWorkspace: () => ipcRenderer.invoke("client:workspace"),
   connect: () => ipcRenderer.invoke("client:connect"),
   disconnect: () => ipcRenderer.invoke("client:disconnect"),
+  update: () => ipcRenderer.invoke("client:update"),
   onState(listener) {
     const handler = (_event: IpcRendererEvent, state: DesktopClientState) => listener(state);
     ipcRenderer.on("client:state", handler);

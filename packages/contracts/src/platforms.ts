@@ -51,6 +51,18 @@ export interface DesktopClientState {
   readonly site: string;
   /** A change is under way; the others wait for it. */
   readonly busy: boolean;
+  /** The app's own version and update; absent where the app does not update itself (a development build). */
+  readonly update?: DesktopClientUpdate;
+}
+
+/**
+ * idle: nothing newer found, or not checked yet. downloading: `latest` is fetched in the background. ready: `latest`
+ * installs on a restart. available: macOS, `latest` is downloaded by hand.
+ */
+export interface DesktopClientUpdate {
+  readonly version: string;
+  readonly step: "idle" | "checking" | "downloading" | "ready" | "available";
+  readonly latest?: string;
 }
 
 /**
@@ -63,6 +75,11 @@ export interface DesktopClientBridge {
   chooseWorkspace(): Promise<DesktopClientState>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
+  /**
+   * The tray's update entry: checks for a newer version ("latest": there is none), restarts into a downloaded one, or
+   * (macOS) opens its download page. Missing in apps older than it.
+   */
+  update?(): Promise<"latest" | "started">;
   /** Calls `listener` whenever the state changes (from the tray as well); returns how to stop. */
   onState(listener: (state: DesktopClientState) => void): () => void;
 }

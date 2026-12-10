@@ -504,7 +504,15 @@ function createTray(): void {
 
 /** The app's settings as the page sees them. */
 function clientState(): DesktopClientState {
-  return { autostart: autostartEnabled(), workspace: workspaceDirectory(localPaths(root), instance), connection: mode, site, busy };
+  const state = updates.state;
+  return {
+    autostart: autostartEnabled(),
+    workspace: workspaceDirectory(localPaths(root), instance),
+    connection: mode,
+    site,
+    busy,
+    ...(app.isPackaged ? { update: { version: app.getVersion(), step: state.step, ...("version" in state ? { latest: state.version } : {}) } } : {}),
+  };
 }
 
 /** Whether a call comes from the page the window may show (the local console or the website), in its main frame. */
@@ -538,6 +546,18 @@ function answerPages(): void {
   });
   handle("client:connect", () => openConnect());
   handle("client:disconnect", () => disconnect());
+  handle("client:update", async () => {
+    if (!app.isPackaged) throw new Error("client_update_unavailable");
+    const state = updates.state;
+    if (state.step === "ready") void restartToUpdate();
+    else if (state.step === "available") updates.openRelease();
+    else {
+      const checked = await updates.check();
+      if (checked instanceof Error) throw checked;
+      if (checked === "latest") return "latest";
+    }
+    return "started";
+  });
 }
 
 /** The tray and the page show the same state; every change goes to both. */
