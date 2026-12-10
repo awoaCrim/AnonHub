@@ -211,7 +211,7 @@ export function createReadTool(
   const lines = [
     "读取资源内容。仅在确实需要内容时读取精确 URI，不要猜测或拼造 URI。",
     `URI 形如 scheme://authority[/path]，不能包含 ?、#、%，也不能有 . 或 .. 路径段${imagesVisible ? "（https 图片网址除外）" : ""}。`,
-    "- asset://<32位十六进制id>：平台输入的不可变资源，包括图片、视频与文本文件。消息里看到的 [图片：asset://xxx]、[视频：asset://xxx] 和 [文件：名字 asset://xxx] 就是它；路径部分必须为空。",
+    "- asset://<32位十六进制id>：平台输入的不可变资源，包括图片、视频与文件。消息里看到的 [图片：asset://xxx]、[视频：asset://xxx] 和 [文件：名字 asset://xxx] 就是它；路径部分必须为空。",
     "- artifact://<tool>/<uuid>：工具输出的不可变工件，uuid 由工具返回，原样传入。",
   ];
   if (imagesVisible)
@@ -245,7 +245,7 @@ export function createReadTool(
     lines.push("- 视频资源只返回明确的不可用结果，当前无法查看视频内容；不要根据文件名或上下文猜测画面。");
   }
   lines.push(
-    "- 其他二进制只给出类型与大小，无法查看内容。",
+    "- 其他二进制（Word、PDF、压缩包等）只给出类型与大小；要看内容，交给能打开它的工具（比如复制到电脑上用命令转换）。",
     "- error 可能为：resource_uri_invalid、resource_not_found、resource_unavailable、resource_too_large、resource_not_image、resource_not_video、resource_timeout、resource_read_aborted、resource_read_failed、invalid_image_data、vision_call_failed、video_input_unavailable、video_turn_limit、video_compression_unavailable、video_compression_failed、image_projection_unavailable 或 image_input_unavailable。",
   );
 

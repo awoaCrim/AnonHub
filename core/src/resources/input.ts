@@ -15,7 +15,7 @@ export const MEDIA_ERRORS = defineErrors({
   media_not_video: { model: "下载到的不是视频。", user: "下载到的不是视频。", status: 415 },
   media_download_failed: { model: "媒体下载失败。", user: "媒体下载失败。", status: 502, retryable: true },
 });
-/** How much of one message's media is kept: pictures (also those sent as files) and the bytes of pictures and text files together. */
+/** How much of one message's media is kept: pictures (also those sent as files) and the bytes of pictures and files together. */
 export interface MediaLimits {
   readonly images: number;
   readonly totalBytes: number;
@@ -36,7 +36,7 @@ const MAX_VIDEOS = 4;
 
 const MAX_BYTES_PER_FILE = 10 * 1024 * 1024;
 
-/** Cheap pre-filter so a large binary is never downloaded; the UTF-8 check after download is authoritative. */
+/** Files read as text: their bytes must be UTF-8. Any other file is kept as it came, for the computer to open. */
 /* prettier-ignore */
 const TEXT_FILE_EXTENSIONS: readonly string[] = [ "txt", "md", "markdown", "rst", "log", "csv", "tsv", "json", "jsonc", "yaml", "yml", "toml", "ini", "conf", "env", "properties", "xml", "html", "htm", "css", "svg", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "py", "rb", "rs", "go", "java", "kt", "kts", "scala", "swift", "c", "h", "cpp", "cc", "hpp", "cs", "php", "lua", "pl", "r", "m", "sh", "bash", "zsh", "fish", "ps1", "bat", "sql", "graphql", "proto", "patch", "diff", "pem", "key", "pub", "crt", "cer", "csr" ] as const;
 
@@ -46,8 +46,8 @@ const ASSET_ID = /^[a-f0-9]{32}$/;
 const clock = systemClock();
 const log = logger("yesimbot.resources");
 
-/** What the bytes must be: a picture, an MP4, or a UTF-8 text file. */
-export type MediaKind = "image" | "video" | "text";
+/** What the bytes must be: a picture, an MP4, a UTF-8 text file, or any file. */
+export type MediaKind = "image" | "video" | "text" | "file";
 
 /** How far a remote download got, for the failure log. */
 export type MediaStage = "headers" | "body";
@@ -91,8 +91,8 @@ interface PersistJob {
 }
 
 /**
- * Stores the inbound pictures, native video and restricted text files of `parts` as channel assets while their sources
- * are live, and drops every source: a stored part keeps its asset ID, a failed one its reason.
+ * Stores the inbound pictures, native video and files of `parts` as channel assets while their sources are live, and
+ * drops every source: a stored part keeps its asset ID, a failed one its reason.
  */
 export async function persistParts(
   parts: readonly Part[],
@@ -121,7 +121,7 @@ async function persistPart(part: Part, job: PersistJob): Promise<Part> {
   if (part.type === "video") return storeVideo(part, job);
   if (part.type === "file") {
     if (part.title && hasExtension(part.title, IMAGE_FILE_EXTENSIONS)) return storeImageFile(part, part.title, job);
-    return storeTextFile(part, job);
+    return storeFile(part, job);
   }
   if ((part.type === "quote" || part.type === "platform") && part.parts.length > 0)
     return { ...part, parts: await Promise.all(part.parts.map((child) => persistPart(child, job))) };
@@ -200,13 +200,17 @@ function failedVideo(code: VideoFailureCode): VideoPart {
   return { type: "video", failure: code };
 }
 
-async function storeTextFile(part: FilePart, job: PersistJob): Promise<FilePart> {
+/**
+ * A file under its name: a text file must be UTF-8, so the model can read it; any other (a Word document, a PDF, an
+ * archive) is kept as it came, for the computer's tools to open (user, 2026-12-09: a .docx was turned away unread).
+ */
+async function storeFile(part: FilePart, job: PersistJob): Promise<FilePart> {
   if (part.asset && ASSET_ID.test(part.asset)) return withoutSource(part);
   const filename = part.title;
   const failed = (code: FileFailureCode): FilePart => ({ type: "file", ...(filename ? { title: filename } : {}), failure: code });
   if (isFileFailureCode(part.failure)) return failed(part.failure);
   if (!filename) return failed("missing_filename");
-  if (!hasExtension(filename, TEXT_FILE_EXTENSIONS)) return failed("unsupported_type");
+  const text = hasExtension(filename, TEXT_FILE_EXTENSIONS);
   const source = part.src;
   if (typeof source !== "string" || !source.trim()) return failed("missing_source");
   const { budget } = job;
@@ -215,10 +219,10 @@ async function storeTextFile(part: FilePart, job: PersistJob): Promise<FilePart>
   const remaining = job.limits.totalBytes - budget.bytes;
   if (remaining <= 0) return failed("total_size_limit");
 
-  const loaded = await download(job, source, "text", Math.min(MAX_BYTES_PER_FILE, remaining));
+  const loaded = await download(job, source, text ? "text" : "file", Math.min(MAX_BYTES_PER_FILE, remaining));
   if (typeof loaded === "string") return failed(isFileFailureCode(loaded) ? loaded : "download_failed");
   if (budget.bytes + loaded.byteLength > job.limits.totalBytes) return failed("total_size_limit");
-  if (!isUtf8Text(loaded)) return failed("not_text");
+  if (text && !isUtf8Text(loaded)) return failed("not_text");
   budget.bytes += loaded.byteLength;
   try {
     return { type: "file", asset: await job.store.put(loaded), title: filename };
@@ -229,7 +233,7 @@ async function storeTextFile(part: FilePart, job: PersistJob): Promise<FilePart>
 }
 
 /**
- * A picture sent as a file becomes an image the model sees, named after the file (only text files were read). It counts
+ * A picture sent as a file becomes an image the model sees, named after the file. It counts
  * against the image limits; bytes that are no picture leave an unread file.
  */
 async function storeImageFile(part: FilePart, filename: string, job: PersistJob): Promise<Part> {

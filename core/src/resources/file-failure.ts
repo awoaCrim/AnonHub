@@ -1,7 +1,6 @@
 const FILE_FAILURE_LABELS: Readonly<Record<FileFailureCode, string>> = {
   missing_source: "缺少下载地址",
   missing_filename: "缺少文件名",
-  unsupported_type: "不支持的文件类型",
   file_limit: "数量超限",
   total_size_limit: "总大小超限",
   timeout: "读取超时",
@@ -15,7 +14,6 @@ const FILE_FAILURE_LABELS: Readonly<Record<FileFailureCode, string>> = {
 export type FileFailureCode =
   | "missing_source"
   | "missing_filename"
-  | "unsupported_type"
   | "file_limit"
   | "total_size_limit"
   | "timeout"

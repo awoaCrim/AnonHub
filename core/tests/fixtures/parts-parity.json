@@ -378,14 +378,14 @@
     },
     {
       "input": { "type": "file", "attrs": { "title": "big.zip", "yesimbotFailure": "unsupported_type" }, "children": [] },
-      "format": "[文件：big.zip；未读取：不支持的文件类型]",
+      "format": "[文件：big.zip；未读取]",
       "quoted": {
-        "m-1": "[文件：big.zip；未读取：不支持的文件类型]",
-        "m-2": "[文件：big.zip；未读取：不支持的文件类型]",
-        "m-3": "[文件：big.zip；未读取：不支持的文件类型]"
+        "m-1": "[文件：big.zip；未读取]",
+        "m-2": "[文件：big.zip；未读取]",
+        "m-3": "[文件：big.zip；未读取]"
       },
-      "images": { "out": "[文件：big.zip；未读取：不支持的文件类型]", "ids": [] },
-      "images2": { "out": "[文件：big.zip；未读取：不支持的文件类型]", "ids": [] },
+      "images": { "out": "[文件：big.zip；未读取]", "ids": [] },
+      "images2": { "out": "[文件：big.zip；未读取]", "ids": [] },
       "compact": "[文件]",
       "markup": null
     },

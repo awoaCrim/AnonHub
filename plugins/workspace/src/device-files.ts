@@ -1,7 +1,7 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { MAX_FILE_TRANSFER_BYTES, SANDBOX_DEVICE_ID, type DeviceView, type OperationResult } from "@yesimbot/contracts";
 import { AppError, contentHash, decodeBase64, newId, systemClock, type Clock } from "@yesimbot/foundation";
-import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { RESOURCE_MAX_BYTES, resourceErrorCode, toolActors, type ChannelContext, type ChannelResources, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { toolOperationId } from "./computer-call.js";
@@ -22,7 +22,17 @@ const READ_FILE_SCHEMA = z.strictObject({
   limit: z.int().min(1).max(READ_LINES).describe("最多读几行").optional(),
 });
 
-const WRITE_FILE_SCHEMA = z.strictObject({ path: z.string().max(4096), content: z.string().max(128 * 1024) });
+const WRITE_FILE_SCHEMA = z.strictObject({
+  path: z.string().max(4096),
+  content: z
+    .string()
+    .max(128 * 1024)
+    .optional(),
+  source: z.string().max(4096).optional().describe("asset:// 或 artifact:// 资源，原样复制成这个文件；和 content 二选一"),
+});
+
+/** One device write: a client takes a file of more than this in parts (`append`). */
+const WRITE_PART_BYTES = 8 * 1024 * 1024;
 
 const PATH_DESCRIPTION = "path：工作目录里的相对路径，或电脑主人在客户端设置里开放的项目目录下的绝对路径（其他位置不能用文件工具访问，只能用命令行）。";
 
@@ -81,6 +91,7 @@ export function createDeviceFileTools(
   scope: ChannelContext,
   device: () => string,
   state: DeviceFileState = new DeviceFileState(devices),
+  resources?: Pick<ChannelResources, "openStrict">,
 ): AgentTool[] {
   const call = (execution: AgentToolExecuteContext, deviceId: string, method: string, input: Record<string, unknown>, segment = method) =>
     devices.invoke(
@@ -125,29 +136,63 @@ export function createDeviceFileTools(
       return { status: "succeeded", ...uri, ...placeOnComputer(result.output), ...numberedLines(text, input.offset, input.limit) };
     },
   };
-  const writeFile: AgentTool<{ path: string; content: string }> = {
+  const writeFile: AgentTool<{ path: string; content?: string; source?: string }> = {
     name: "writeFile",
     description:
       `writeFile：新建文件，或把整个文件换成 content（UTF-8 文字）。${PATH_DESCRIPTION}` +
-      "覆盖已有文件前必须先 readFile 读过；读完后文件又被改动会被拒绝，需要重新读取。局部修改用 editFile。缺少的上级目录会自动创建。",
+      "覆盖已有文件前必须先 readFile 读过；读完后文件又被改动会被拒绝，需要重新读取。局部修改用 editFile。缺少的上级目录会自动创建。" +
+      (resources
+        ? "聊天里收到的文件（[文件：名字 asset://…]，如 Word、PDF、压缩包）或工具产出的 artifact://，用 source 原样复制到电脑上，再用命令行处理。"
+        : ""),
     inputSchema: WRITE_FILE_SCHEMA,
     execute: async (input, execution) => {
+      if ((input.content === undefined) === (input.source === undefined))
+        return { status: "rejected", code: "invalid_file_input", message: "content 和 source 填其中一个。" };
+      if (input.source !== undefined && !resources) return { status: "rejected", code: "invalid_file_input", message: "这里不能复制资源，只能写 content。" };
       const deviceId = device();
       const refused = await refusePath(state, deviceId, input.path);
       if (refused) return refused;
-      const bytes = Buffer.from(input.content ?? "", "utf8");
+      let bytes: Buffer;
+      if (input.source === undefined) bytes = Buffer.from(input.content!, "utf8");
+      else {
+        try {
+          const opened = await resources!.openStrict(input.source, execution.abortSignal, undefined, RESOURCE_MAX_BYTES);
+          bytes = Buffer.from(opened.bytes);
+        } catch (cause) {
+          const code = resourceErrorCode(cause);
+          if (!code) throw cause;
+          return {
+            status: "rejected",
+            code,
+            message: code === "resource_too_large" ? "资源太大，没有写入。" : "读不到 source 这个资源，没有写入：URI 要原样用消息或工具给的。",
+          };
+        }
+      }
       // The client replaces the file only if it is still what the bot read (or, unread, does not exist yet).
       const check = (await state.projectFiles(deviceId)) ? { expectedSha256: state.seenHash(deviceId, input.path) ?? null } : {};
-      const result = await call(execution, deviceId, "write", { path: input.path, data: bytes.toString("base64"), ...check });
-      if (result.status !== "succeeded") return explain(result, state, deviceId);
-      state.remember(deviceId, input.path, bytes);
-      return {
-        status: "succeeded",
-        ...(isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` }),
-        ...placeOnComputer(result.output),
-        bytes: bytes.length,
-        lines: lineCount(input.content ?? ""),
-      };
+      // A copied file can be larger than one write takes; the rest follows in parts.
+      for (let offset = 0; offset === 0 || offset < bytes.length; offset += WRITE_PART_BYTES) {
+        const data = bytes.subarray(offset, offset + WRITE_PART_BYTES).toString("base64");
+        const result = await call(
+          execution,
+          deviceId,
+          "write",
+          { path: input.path, data, ...(offset ? { append: true } : check) },
+          offset ? `write-${offset}` : "write",
+        );
+        if (result.status !== "succeeded") return explain(result, state, deviceId);
+        if (offset + WRITE_PART_BYTES >= bytes.length) {
+          state.remember(deviceId, input.path, bytes);
+          return {
+            status: "succeeded",
+            ...(isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` }),
+            ...placeOnComputer(result.output),
+            bytes: bytes.length,
+            ...(input.content === undefined ? {} : { lines: lineCount(input.content) }),
+          };
+        }
+      }
+      throw new Error("unreachable");
     },
   };
   const listFiles: AgentTool<{ path: string }> = {

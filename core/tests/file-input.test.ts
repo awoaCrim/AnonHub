@@ -76,8 +76,17 @@ describe("inbound text files", () => {
     expect(file).toEqual({ type: "file", asset: expect.stringMatching(/^[a-f0-9]{32}$/), title });
   });
 
+  it.each(["问题汇总.docx", "report.pdf", "archive.zip"])("keeps %s as it came, for the computer to open", async (title) => {
+    const docx = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0xff, 0xfe, 0]);
+    const { ctx, resources } = await setup(docx);
+    const parts = await persistInbound(ctx, [h("file", { src: SOURCE, title })], resources);
+    expect(parts[0]).toEqual({ type: "file", asset: expect.stringMatching(/^[a-f0-9]{32}$/), title });
+    const uri = `asset://${(parts[0] as FilePart).asset}`;
+    expect(String(formatInput(message(parts)).content)).toContain(`[文件：${title} ${uri}]`);
+    expect((await resources.open(uri))?.bytes).toEqual(docx);
+  });
+
   it.each([
-    [{ src: SOURCE, file: "archive.zip" }, "unsupported_type", "不支持的文件类型"],
     [{ file: "example.pem" }, "missing_source", "缺少下载地址"],
     [{ src: SOURCE }, "missing_filename", "缺少文件名"],
   ] as const)("retains the filename and reason for unread files: %j", async (attrs, code, label) => {

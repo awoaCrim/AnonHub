@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { SANDBOX_DEVICE_ID } from "@yesimbot/contracts";
 import { systemClock } from "@yesimbot/foundation";
-import type { ChannelContext, Devices } from "koishi-plugin-yesimbot";
+import { RESOURCE_ERRORS, resourceError, type ChannelContext, type Devices } from "koishi-plugin-yesimbot";
 import { describe, expect, it } from "vitest";
 
 import { computerPlacePrompt, createDeviceEditTool, createDeviceFileTools, DeviceFileState, projectFilesPrompt } from "../src/device-files";
@@ -314,5 +314,57 @@ describe("the computer in use and its workspace in the system prompt", () => {
     expect(prompt).toContain("当前用的是云端沙箱（Linux），本会话的目录是 /home/workspace");
     expect(prompt).toContain("/home/shared 是本实例所有会话共用的目录");
     expect(await projectFilesPrompt(sandbox, SANDBOX_DEVICE_ID)).toBe("");
+  });
+});
+
+describe("device writeFile from a resource", () => {
+  /** A device that keeps bytes and takes later parts with `append`, as a client announcing file-upload-100m does. */
+  function byteDevice() {
+    const files = new Map<string, Buffer>();
+    const writes: { path: string; append?: boolean; size: number }[] = [];
+    const devices = {
+      list: async () => [{ deviceId: DEVICE, capabilities: ["workspace.files"], features: ["file-upload-100m"] }],
+      async invoke(_deviceId: string, invocation: { method: string; input: { path: string; data: string; append?: boolean } }) {
+        const { path, data, append } = invocation.input;
+        const bytes = Buffer.from(data, "base64");
+        writes.push({ path, ...(append ? { append } : {}), size: bytes.length });
+        files.set(path, append ? Buffer.concat([files.get(path)!, bytes]) : bytes);
+        return { status: "succeeded", output: { path: `/ws/${path}` } };
+      },
+    } as unknown as Devices;
+    return { files, writes, devices };
+  }
+  const resources = (bytes: Uint8Array) => ({
+    openStrict: async (uri: string) => {
+      if (uri !== `asset://${"a".repeat(32)}`) throw resourceError(RESOURCE_ERRORS.resource_not_found);
+      return { bytes };
+    },
+  });
+
+  it("copies a received file to the computer as it came, a large one in parts", async () => {
+    const docx = Buffer.alloc(9 * 1024 * 1024, 0xfe);
+    docx.set([0x50, 0x4b, 0x03, 0x04]);
+    const device = byteDevice();
+    const [, writeFile] = createDeviceFileTools(device.devices, scope, () => DEVICE, new DeviceFileState(device.devices), resources(docx));
+    expect(writeFile!.description).toContain("source");
+    const result = await writeFile!.execute!({ path: "问题汇总.docx", source: `asset://${"a".repeat(32)}` }, execution());
+    expect(result).toMatchObject({ status: "succeeded", uri: "workspace:///问题汇总.docx", bytes: docx.length });
+    expect(device.writes).toEqual([
+      { path: "问题汇总.docx", size: 8 * 1024 * 1024 },
+      { path: "问题汇总.docx", append: true, size: 1024 * 1024 },
+    ]);
+    expect(device.files.get("问题汇总.docx")!.equals(docx)).toBe(true);
+  });
+
+  it("says why it wrote nothing: both or neither of content and source, or a resource it cannot read", async () => {
+    const device = byteDevice();
+    const [, writeFile] = createDeviceFileTools(device.devices, scope, () => DEVICE, new DeviceFileState(device.devices), resources(new Uint8Array([1])));
+    expect(await writeFile!.execute!({ path: "a.txt", content: "x", source: `asset://${"a".repeat(32)}` }, execution())).toMatchObject({ status: "rejected" });
+    expect(await writeFile!.execute!({ path: "a.txt" }, execution())).toMatchObject({ status: "rejected", message: "content 和 source 填其中一个。" });
+    expect(await writeFile!.execute!({ path: "a.txt", source: `asset://${"b".repeat(32)}` }, execution())).toMatchObject({
+      status: "rejected",
+      code: "resource_not_found",
+    });
+    expect(device.writes).toEqual([]);
   });
 });

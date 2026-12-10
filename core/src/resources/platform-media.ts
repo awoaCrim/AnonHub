@@ -45,7 +45,7 @@ export const fetchPlatformMedia: MediaFetcher = async ({ src, kind }, { maxBytes
 };
 
 function matchesKind(type: string | null, kind: MediaKind): boolean {
-  if (type === null) return true;
+  if (type === null || kind === "file") return true;
   if (kind === "image") return type.startsWith("image/") || AMBIGUOUS_TYPES.includes(type);
   if (kind === "video") return type === "video/mp4" || type === "application/mp4" || AMBIGUOUS_TYPES.includes(type);
   return !BINARY_KINDS.some((prefix) => type.startsWith(`${prefix}/`));

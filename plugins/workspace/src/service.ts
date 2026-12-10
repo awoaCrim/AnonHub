@@ -226,7 +226,7 @@ export class WorkspaceService implements ChannelPlugin {
       // One record of what this runtime has read, shared by the file tools so edits are checked against it.
       const fileState = new DeviceFileState(this.deps.host.devices, this.deps.clock);
       const tools = [
-        ...createDeviceFileTools(this.deps.host.devices, accessScope, current, fileState),
+        ...createDeviceFileTools(this.deps.host.devices, accessScope, current, fileState, resources),
         createDeviceEditTool(this.deps.host.devices, accessScope, current, fileState),
         ...computerTools,
         ...switchTool,

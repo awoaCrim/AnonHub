@@ -175,15 +175,15 @@ describe("native MP4 validation and bounded input", () => {
     expect(ctx.http).toHaveBeenCalledTimes(4);
   });
 
-  it("disabled input strips sources without downloading; generic-file MP4 stays out of scope", async () => {
+  it("disabled input strips sources without downloading; an MP4 sent as a file is kept as a file", async () => {
     const owner = await resources(false);
     const ctx = context();
     const [element] = await persistInbound(ctx as never, [video()], owner);
     expect(failure(element)).toBeTruthy();
     expect(JSON.stringify(element)).not.toMatch(/private|secret|token/);
     const file = h("file", { src: "https://example.test/clip.mp4", title: "clip.mp4" });
-    expect(await persistInbound(ctx as never, [file], owner)).toEqual([{ type: "file", title: "clip.mp4", failure: "unsupported_type" }]);
     expect(ctx.http).not.toHaveBeenCalled();
+    expect(await persistInbound(ctx as never, [file], owner)).toEqual([{ type: "file", title: "clip.mp4", asset: expect.stringMatching(/^[a-f0-9]{32}$/) }]);
   });
 
   it("strips sources on cached videos and retains safe asset identity", async () => {
