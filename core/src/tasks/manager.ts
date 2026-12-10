@@ -1072,38 +1072,21 @@ export class Tasks {
         name: "task_create",
         executionKind: "communication",
         description:
-          "把工作交给另一个 bot（subagent）在后台做，立即返回任务编号，你继续回应对话。这些 bot 是这个实例共用的，由 task_agent 配置，分子 bot 和普通 bot；同一类事交给同一个 bot，它空闲时会在本会话里自己之前的会话上接着做，带着之前的经过和积累的经验；它正忙就另开一个会话。拿不准已有哪些 bot 时先看 task_status，没有合适的先用 task_agent 配置一个。它们不直接对用户说话，结果回到你这里，由你核实后转述。" +
-          "subagent 会看到委派时这段对话的上下文，instruction 写清要做什么、期望的结果和不明显的约束即可。不要把 HTML、长文本或数据整段抄写进 instruction，过长的说明到 subagent 那里可能被截断：要渲染的 HTML 自己直接渲染；其他长材料先写进工作目录，instruction 里只给路径。不重复创建正在运行的同一任务。" +
-          "后台不会按只读拦截工具：只该查看、核实，或有不能碰的东西时，在 instruction 里写明。" +
-          `任务默认同时进行，最多 ${limits.maxRunning} 个同时运行，多出的排队；互不依赖的几件事分成几个任务一起委派。同一台电脑的桌面同一时间只给一个任务用，命令行和浏览器可以同时用。`,
+          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置、所有会话共用，拿不准有哪些时先看 task_status；同一类事交给同一个 bot，它会接着本会话里之前的经过做。它们不直接对用户说话，结果回到你这里，核实后再转述。" +
+          "它能看到委派时的对话，instruction 写清要做什么、期望的结果和不明显的约束；长材料先写进工作目录，只给路径。后台不按只读拦工具：只该查看、或有不能碰的东西时写明。不重复创建正在运行的同一任务。" +
+          `最多同时运行 ${limits.maxRunning} 个，多的排队；互不依赖的事分成几个任务一起委派。`,
         inputSchema: z.strictObject({
           agent: z.string().min(1).max(40).describe("交给哪个 bot：写它的名字"),
-          kind: z
-            .enum(kinds)
-            .describe(
-              "这次是哪类工作：computer 电脑和浏览器，content 文件和资料，service 服务和传话。子 bot 在这一类里只用它配置的工具，普通 bot 能用这一类的全部工具",
-            ),
+          kind: z.enum(kinds).describe("computer 电脑和浏览器，content 文件和资料，service 服务和传话"),
           instruction: z.string().min(1).max(16000),
-          timeLimitMinutes: z
-            .int()
-            .min(minutes.min)
-            .max(minutes.max)
-            .describe(`预计要多少分钟，${minutes.min} 到 ${minutes.max}。超过时任务不会被停下，只是提醒你看一下它的进展。`),
-          after: z
-            .array(idSchema)
-            .min(1)
-            .max(MAX_TASK_AFTER)
-            .optional()
-            .describe("要用到其他任务的结果时填它们的编号：等它们结束再开始，并会收到它们的报告。不填就立即开始，和其他任务同时进行。"),
-          fresh: z
-            .boolean()
-            .optional()
-            .describe("true 开一个新会话，不接着这个 bot 在本会话里之前的会话；换了一件不相关的事时用。之前的会话已经很长时会自动开新的。"),
+          timeLimitMinutes: z.int().min(minutes.min).max(minutes.max).describe("预计分钟数。超过时任务不会被停下，只提醒你看进展"),
+          after: z.array(idSchema).min(1).max(MAX_TASK_AFTER).optional().describe("要用到结果的任务编号：等它们结束再开始，并收到它们的报告"),
+          fresh: z.boolean().optional().describe("true 不接着这个 bot 之前的经过，换了不相关的事时用"),
           ...(models?.length
             ? {
                 model: z
                   .enum(models as [string, ...string[]])
-                  .describe("这次用的模型；省略用这个 bot 的默认模型。")
+                  .describe("省略用这个 bot 的默认模型")
                   .optional(),
               }
             : {}),
@@ -1157,8 +1140,7 @@ export class Tasks {
         name: "task_agent",
         executionKind: "communication",
         description:
-          "配置这个实例的 bot：新建、修改或删除，所有会话共用。有两种：子 bot 只做一类后台工作，新建时写 duty 和 tools；普通 bot 有完整的人设，后台做事时各类工作的工具都能用，主人以后可以让它当主 bot，新建时写 type=bot 和 persona。分工明确、几样工具就够的用子 bot，需要独立人格的用普通 bot。修改时只写要改的项。" +
-          "tools 是子 bot 可以用的工具名，只给它职责用得上的那一部分（各类工作有哪些工具见 task_create 的说明）；computer 是子 bot 用的电脑的编号，不填就不能用电脑。它们积累的经验由它们自己用 task_lessons 维护。",
+          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 只做一类后台工作，新建时写 duty 和 tools，tools 只给职责用得上的（各类工作的工具见 task_create），不给 computer 就不能用电脑；普通 bot 有完整人设、各类工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。",
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
           type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
@@ -1167,7 +1149,7 @@ export class Tasks {
             .string()
             .max(AGENT_PERSONA_MAX)
             .optional()
-            .describe("人设和语气（SOUL.md）。普通 bot 可以用 # 身份、# 性格、# 说话方式 等小标题分段，身份的第一行会用来介绍它"),
+            .describe("人设和语气（SOUL.md），可用 # 身份、# 性格、# 说话方式 等小标题；身份的第一行用来介绍它"),
           tools: z.array(z.string().min(1).max(80)).min(1).max(100).optional().describe("可以用的工具名"),
           computer: z.string().min(1).max(80).nullable().optional().describe("用哪台电脑（编号）；null 表示不再用电脑"),
           ...(models && models.length > 1
@@ -1178,13 +1160,8 @@ export class Tasks {
                   .optional(),
               }
             : {}),
-          avatar: z
-            .string()
-            .min(1)
-            .max(500)
-            .optional()
-            .describe("头像：聊天里图片的 asset:// 地址（如 [图片：asset://…] 里的那个），PNG、JPEG 或 WebP；普通 bot 的头像也是它的参考图"),
-          remove: z.literal(true).optional().describe("删除这个 bot（子 bot 连同经验，普通 bot 连同它的文件夹）并移出所在的群；正在运行的任务不受影响"),
+          avatar: z.string().min(1).max(500).optional().describe("头像：聊天里图片的 asset:// 地址；普通 bot 的头像也是它的参考图"),
+          remove: z.literal(true).optional().describe("删除这个 bot 及其经验或文件夹，并移出所在的群；运行中的任务不受影响"),
         }),
         execute: async ({ name, remove, type, avatar, ...change }, execution) => {
           const known = await this.bot(name.trim());
@@ -1215,8 +1192,7 @@ export class Tasks {
       {
         name: "task_status",
         executionKind: "communication",
-        description:
-          "查看可以派活的 bot 和本会话后台任务的真实状态；无需频繁轮询，完成后会收到结果。不带 id 返回简表（各 bot 的职责、工具、电脑和是否在忙，未结束的任务全部，已结束的最近 10 个，说明和结果只取开头）；要看某个任务的完整说明、进度和结果，带上它的 id。",
+        description: "查看可以派活的 bot 和本会话后台任务的状态；不用轮询，完成后会收到结果。不带 id 返回简表，带 id 返回该任务的完整说明、进度和结果。",
         inputSchema: z.strictObject({ id: idSchema.optional() }),
         // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
         execute: async ({ id }) =>
@@ -1232,18 +1208,18 @@ export class Tasks {
         name: "task_control",
         executionKind: "communication",
         description:
-          "操作本会话已有的后台任务，action 决定做什么：" +
-          "cancel 取消任务，已经发生的外部操作不会自动撤销；" +
-          "extend 给正在运行的任务更多时间，从现在或原来的时限（取较晚的）起再加 minutes 分钟，超时提醒后它还在有效推进时用，必填 minutes；" +
-          "update 把补充、纠正或后续要求交给已有任务，必填 instruction：运行中的会在下一步看到，可以用来引导方向；已经结束的会带着它之前的完整经过接着做。同一件事的后续用它，不另建任务；" +
-          "resolve_handoff 仅当用户明确说已完成人工处理时，继续对应任务，先查看 task_status，必填 handoffId（当前 pending 的 handoff.id），note 可写处理说明，电脑仍被接管时不能继续。",
+          "操作本会话已有的后台任务：" +
+          "cancel 取消，已发生的外部操作不会撤销；" +
+          "extend 超时提醒后它还在有效推进时再给 minutes 分钟；" +
+          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的带着之前的经过接着做，同一件事的后续用它，不另建任务；" +
+          "resolve_handoff 只在用户明确说人工处理已完成时用，继续那个任务。",
         inputSchema: z.strictObject({
           id: idSchema,
           action: z.enum(["cancel", "extend", "update", "resolve_handoff"]),
-          minutes: z.int().min(minutes.min).max(minutes.max).optional().describe(`extend 必填：再给的分钟数，${minutes.min} 到 ${minutes.max}`),
-          instruction: z.string().min(1).max(32000).optional().describe("update 必填：补充、纠正或后续要求"),
-          handoffId: idSchema.optional().describe("resolve_handoff 必填：当前 pending 的 handoff.id"),
-          note: z.string().max(8000).optional().describe("resolve_handoff：用户处理情况的说明"),
+          minutes: z.int().min(minutes.min).max(minutes.max).optional().describe("extend 必填"),
+          instruction: z.string().min(1).max(32000).optional().describe("update 必填"),
+          handoffId: idSchema.optional().describe("resolve_handoff 必填：task_status 里 pending 的 handoff.id"),
+          note: z.string().max(8000).optional().describe("resolve_handoff：用户怎么处理的"),
         }),
         execute: ({ id, action, minutes, instruction, handoffId, note }) => {
           const missing = (field: string) => ({

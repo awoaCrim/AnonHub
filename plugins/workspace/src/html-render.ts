@@ -11,19 +11,14 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PATH_LENGTH = 4096;
 const RENDER_TIMEOUT_MS = 30_000;
 
-const HTML = z.string().min(1).max(MAX_HTML_BYTES).describe("完整 HTML 文档，包含 UTF-8 声明和内联样式；正文总大小不超过 200 KB");
+const HTML = z.string().min(1).max(MAX_HTML_BYTES).describe("完整 HTML 文档，含 UTF-8 声明和内联样式");
 
-const WIDTH = z.int().min(480).max(1440).describe("截图宽度，默认 1000 像素；高度按页面内容自动确定，最多 8000 像素").optional();
+const WIDTH = z.int().min(480).max(1440).describe("宽度，默认 1000 像素；高度随内容，最多 8000").optional();
 
 /** With a workspace file reader the HTML may come from a file, so `html` is optional. */
 const RENDER_FROM_FILE_SCHEMA = z.strictObject({
   html: HTML.optional(),
-  path: z
-    .string()
-    .min(1)
-    .max(MAX_PATH_LENGTH)
-    .describe("当前会话工作区内的 HTML 文件，与文件工具相同的相对路径（如 report.html）；文件不超过 200 KB，UTF-8")
-    .optional(),
+  path: z.string().min(1).max(MAX_PATH_LENGTH).describe("工作区里的 HTML 文件，和文件工具一样的相对路径，如 report.html").optional(),
   width: WIDTH,
 });
 
@@ -81,7 +76,7 @@ export function createHtmlRenderTool(
   return {
     name: "render_html",
     description:
-      "将完整 HTML 文档与内联 CSS 在独立浏览器中渲染为 PNG，不操作用户桌面，不执行脚本或加载外部资源。html 和 path 二选一：HTML 已经在当前会话工作区的文件里就传 path（如 report.html）；否则把完整 HTML 直接传给 html，不必先写文件。渲染一两次就能完成，自己直接做，不要委派后台任务，也不要把 HTML 抄进委派说明。返回当前频道的图片 URI、成品的 width 和 height（像素，高度超出预期说明内容溢出或换行了）和 sendMessageMarkup；这不是发送回执。要发出图片，用 send_message 的 parts 发送一个 kind:text 单元，text 为该 sendMessageMarkup 原文，使用默认 element 模式解析为图片；不能把 HTML、URI 或文字正文当作图片交付。",
+      "把完整 HTML（内联 CSS，不执行脚本、不加载外部资源）在独立浏览器里渲染成 PNG。HTML 已在工作区文件里就传 path；否则把完整 HTML 直接传给 html，不必先写文件。渲染一两次就能完成，自己直接做，不要委派后台任务。返回的 height 超出预期说明内容溢出或换行了。要发出图片，把返回的 sendMessageMarkup 原文作为 send_message 的一个 text 单元发送。",
     inputSchema: (readWorkspaceFile ? RENDER_FROM_FILE_SCHEMA : RENDER_HTML_SCHEMA) as z.ZodType<HtmlRenderInput>,
     execute: async (input, execution) => {
       const hasHtml = input?.html !== undefined,

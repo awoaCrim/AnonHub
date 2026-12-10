@@ -126,13 +126,8 @@ async function run(steps: Step[], options: { failedPpostHistory?: boolean; cance
 const send = (parts: object[]): Call => ({ toolName: "send_message", input: { parts } });
 
 describe("send_message formatting prompt", () => {
-  it.each([
-    { innerThought: false, stickerAvailable: false },
-    { innerThought: false, stickerAvailable: true },
-    { innerThought: true, stickerAvailable: false },
-    { innerThought: true, stickerAvailable: true },
-  ])("requires plain text without Markdown for %j", ({ innerThought, stickerAvailable }) => {
-    const description = authoredDescription(innerThought, stickerAvailable);
+  it.each([{ stickerAvailable: false }, { stickerAvailable: true }])("requires plain text without Markdown for %j", ({ stickerAvailable }) => {
+    const description = authoredDescription(stickerAvailable);
     expect(description).toContain("消息正文使用普通文本，不使用 Markdown 格式。");
     expect(description).toContain("parts 顺序就是发送顺序");
     expect(description).toContain("本工具只发送消息，不结束本轮");

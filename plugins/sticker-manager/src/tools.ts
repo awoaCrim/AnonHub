@@ -65,12 +65,9 @@ export function createStickerTools(options: StickerToolsOptions): AgentTool[] {
   const stealTool: AgentTool<z.infer<typeof stealSchema>, ToolResult> = {
     name: "sticker_steal",
     description: [
-      "收藏当前聊天（含历史）中已经实际看过的一张图片；不占发送额度。",
-      "asset_id 只传消息资源的完整 32 位十六进制 id，不接受 URI/路径，不要猜测。",
-      "先完成同一 asset 的 read 原生图片或成功非空 read/describe_image 视觉描述；只有链接、元数据或旧原生结果已清理时必须重读。",
-      "category 必填：根据画面选择已有或新的具体分类，不可为空或“未分类”。",
-      "description 必填：你已经看过图，用一句话写下画面、情绪和适合的场合（不超过 60 字），之后按意思搜索靠它。",
-      "重复内容返回已有真实 ID/分类，不会改类；已有记录还没有描述时，补上这一句。",
+      "收藏聊天里一张你已经用 read 看过的图片。asset_id 是 asset:// 后面那串 id。",
+      "category 必填：按画面选已有或新的具体分类。",
+      "description 必填：一句话写下画面、情绪和适合的场合（不超过 60 字），之后按意思搜索靠它。",
     ].join("\n"),
     inputSchema: stealSchema,
     execute: async (input, execution) => {
@@ -125,11 +122,9 @@ export function createStickerTools(options: StickerToolsOptions): AgentTool[] {
   const searchTool: AgentTool<z.infer<typeof searchSchema>, ToolResult> = {
     name: "sticker_search",
     description: [
-      "按意思找表情包：query 写一句话，说想表达的情绪或场合（例如「无语又想笑」「表示感谢」），在描述和分类名里匹配，返回带描述的候选，不必逐张预览。",
-      "排序：相关度优先；最近在本会话发过的（recentlyUsed 为 true，发不出去）和总共用得多的排在后面。",
-      "category 限定分类（完整名称）；disabled=true 只列已停用的，可用 sticker-library 技能里的 sticker_manage 重新启用。",
-      "不带任何参数时返回分类及每类数量。",
-      "描述只是文字记录，不代表你已经看过画面；拿不准时用 sticker_preview 看实际画面。返回的 id 直接用于 send_message 的 sticker 单元，不要拼成 artifact:// 等资源 URI。",
+      "按意思找表情包：query 写一句话，说想表达的情绪或场合（例如「无语又想笑」「表示感谢」），返回带描述的候选，不必逐张预览。不带参数时返回分类及每类数量。",
+      "最近在本会话发过的（recentlyUsed 为 true，发不出去）排在后面。描述只是文字，不代表你已经看过画面；拿不准时用 sticker_preview 看。",
+      "返回的 id 直接填进 send_message 的 sticker 单元。",
     ].join("\n"),
     inputSchema: searchSchema,
     execute: async (input) => {

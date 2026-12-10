@@ -27,7 +27,7 @@ const RECALL_SCHEMA = z.strictObject({
   query: z.string().describe("要找的事，用空格隔开几个关键词；命中任一个词即算，命中越多越靠前，配了嵌入模型时意思相近的也算").optional(),
   tags: z.array(z.string()).describe("按标签过滤（交集匹配）").optional(),
   types: z.array(z.enum(MEMORY_TYPES)).describe("按记忆类型过滤").optional(),
-  scope: z.enum(MEMORY_SCOPES).describe("限定记忆主体；实例归属与私人可见性由系统授权").optional(),
+  scope: z.enum(MEMORY_SCOPES).describe("限定记忆主体").optional(),
   limit: z.int().min(1).max(50).describe("最大返回条数").optional(),
 });
 
@@ -100,8 +100,7 @@ export function createChannelTools(context: ChannelContext, store: MemoryStore, 
   const userIds = (execution: unknown) => options.participants?.() ?? participants((execution as AgentToolExecuteContext).messages, context);
   const recall: AgentTool<RecallInput, { memories: MemoryRecall[] } | ToolFailure> = {
     name: "recall",
-    description:
-      "检索当前会话获授权的长期记忆。主人的已认证私人入口可共享主人记忆；群聊不读取私人记忆。query、tags、types、scope、limit 可过滤，返回记忆列表。",
+    description: "搜本对话能看到的长期记忆。",
     inputSchema: RECALL_SCHEMA,
     execute: guarded(async (input, execution) => {
       const current = execution as unknown as AgentToolExecuteContext;

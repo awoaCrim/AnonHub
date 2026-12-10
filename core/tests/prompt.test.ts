@@ -214,7 +214,7 @@ describe("buildCoreSystemPrompt", () => {
       expect(prompt).not.toContain("# 完整回复编排");
       expect(prompt).not.toContain("不按字数、句号或空行机械拆分");
       expect(prompt).toContain("以各工具的说明为准");
-      const tool = authoredDescription(false, false);
+      const tool = authoredDescription(false);
       expect(tool).toContain("parts");
       expect(tool).toContain("不按字数、句号或空行机械拆分");
       expect(tool).toContain("完整代码、命令与精确引用不拆散");

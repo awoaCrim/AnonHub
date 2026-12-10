@@ -44,13 +44,7 @@ export function createStickerPreviewTool(options: StickerPreviewToolOptions): Ag
   const { store, scopeKey, projection, previewCapability, gate } = options;
   return {
     name: "sticker_preview",
-    description: [
-      "查看已有表情包的实际画面；分类、描述和搜索结果仅为元数据。",
-      "可传精确 sticker_id，或按 category/index 选择；不传参数随机挑选供查看。",
-      "看过之后，没有描述的可以用 sticker-library 技能里的 sticker_manage describe 写上一句。",
-      "返回画面或视觉描述及精确 ID，可用于 send_message 的 sticker parts；预览不是发送前置条件。",
-      "只查看，不发送或增加使用次数；动图采样帧不能代表完整动画。",
-    ].join("\n"),
+    description: ["看表情包的实际画面：传 sticker_id，或按 category/index 选，不传参数随机挑一张。只看不发；发送前不必预览。动图只取了几帧。"].join("\n"),
     inputSchema: previewInputSchema(),
     execute: async ({ sticker_id, category, index }, execution) => {
       const current = options.captureTurn?.(execution.turnId) ?? (() => true);

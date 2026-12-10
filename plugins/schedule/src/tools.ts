@@ -11,12 +11,11 @@ import type { Schedule, ScheduleCreateInput, ScheduleProjection, ScheduleUpdateI
 
 const LIST_SCHEMA = z.strictObject({});
 
-const AGENT_DESCRIPTION = "交给哪个 bot 做：写它的名字，到期时由它在后台执行（delivery 即为 silent），子 bot 只用它配置的工具和电脑。不填由你自己做。";
+const AGENT_DESCRIPTION = "交给哪个 bot：写它的名字，到期时由它在后台执行（即 silent）。不填由你自己做。";
 
 type AgentLookup = NonNullable<BackgroundRunner["bot"]>;
 
-const DELIVERY_DESCRIPTION =
-  "输出方式。channel：到期时唤醒当前会话的你，普通任务把结果发到当前频道，心跳在对话里活动（显式心跳）。silent：交给后台任务模型执行，过程不打扰任何人，只有发现值得告诉对方的事才转给你，由你告诉对方（静默任务、静默心跳）。";
+const DELIVERY_DESCRIPTION = "channel（默认）到期唤醒你，结果发到当前频道；silent 交给后台执行，不打扰任何人，有值得告诉对方的事才转给你。";
 
 type CreateToolInput = z.infer<ReturnType<typeof createSchema>>;
 
@@ -62,13 +61,13 @@ function createSchema(scope: ScheduleScope, minInterval: number) {
   return z
     .strictObject(
       forScope(scope, {
-        title: z.string().min(1).max(120).describe("任务标题，最长 120 字符"),
-        prompt: z.string().min(1).max(MAX_PROMPT_LENGTH).describe(`到期时交给 Agent 的提示词，最长 ${MAX_PROMPT_LENGTH} 字符`),
+        title: z.string().min(1).max(120),
+        prompt: z.string().min(1).max(MAX_PROMPT_LENGTH).describe("到期时要做的事"),
         purpose: purposeSchema(scope).optional(),
         delivery: z.enum(["channel", "silent"]).describe(DELIVERY_DESCRIPTION).optional(),
         agent: z.string().min(1).max(40).describe(AGENT_DESCRIPTION).optional(),
-        at: z.iso.datetime({ offset: true }).describe("一次性执行：一个未来的 RFC 3339 时刻，如 2030-01-01T08:00:00+08:00").optional(),
-        cron: z.string().describe(`周期执行：Asia/Shanghai 时区的五段式 cron 表达式（分 时 日 月 周），相邻两次执行至少间隔 ${minInterval} 分钟`).optional(),
+        at: z.iso.datetime({ offset: true }).describe("一次性执行的未来时刻，如 2030-01-01T08:00:00+08:00").optional(),
+        cron: z.string().describe(`周期执行：Asia/Shanghai 时区的五段式 cron（分 时 日 月 周），间隔至少 ${minInterval} 分钟；和 at 二选一`).optional(),
       }),
     )
     .refine((input) => (input.at === undefined) !== (input.cron === undefined), { message: "at 与 cron 必须且只能提供一个" });
@@ -81,8 +80,8 @@ function updateSchema(scope: ScheduleScope, minInterval: number) {
       .strictObject(
         forScope(scope, {
           id: z.string().describe("要更新的定时任务 ID"),
-          title: z.string().min(1).max(120).describe("新标题，最长 120 字符").optional(),
-          prompt: z.string().min(1).max(MAX_PROMPT_LENGTH).describe(`新提示词，最长 ${MAX_PROMPT_LENGTH} 字符`).optional(),
+          title: z.string().min(1).max(120).describe("新标题").optional(),
+          prompt: z.string().min(1).max(MAX_PROMPT_LENGTH).describe("新提示词").optional(),
           notes: z
             .string()
             .max(MAX_NOTES_LENGTH)
@@ -162,11 +161,11 @@ function createTool(
   return {
     name: "schedule_create",
     description: scope.groupId
-      ? "在当前群聊创建定时任务：到期时由你在后台执行，结果发到这个群里。at（一次性执行）或 cron（周期执行）二选一。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。"
+      ? "在当前群聊创建定时任务：到期时由你在后台执行，结果发到这个群里。"
       : (supportsHeartbeat(scope.platform, scope.type)
-          ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建当前会话的心跳（例如 cron=*/30 * * * *）。`
+          ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建本会话的心跳。`
           : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
-        "at（一次性执行）或 cron（周期执行）二选一。delivery 可选 channel（默认，唤醒你执行并发送结果）或 silent（交给后台任务模型执行，有值得告诉对方的事才转给你）。cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化，每次核对实际状态，有变化才转给你。时间统一按 Asia/Shanghai 解释；at 使用 RFC 3339 时刻，cron 使用五段式表达式。",
+        "cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化。",
     inputSchema: createSchema(scope, store.limits.minCronIntervalMinutes),
     execute: async (input) => {
       const agent = member ?? input.agent;

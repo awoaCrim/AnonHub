@@ -202,15 +202,12 @@ export function createReadTool(
   // Pictures by web address are offered only where a picture can be seen; there is nothing to download otherwise.
   const imagesVisible = (policy.mode === "native" && resources.imageInput) || (policy.mode === "vision" && policy.visionModel !== undefined);
   const lines = [
-    "读取资源内容。仅在确实需要内容时读取精确 URI，不要猜测或拼造 URI。",
-    `URI 形如 scheme://authority[/path]，不能包含 ?、#、%，也不能有 . 或 .. 路径段${imagesVisible ? "（https 图片网址除外）" : ""}。`,
-    "- asset://<32位十六进制id>：平台输入的不可变资源，包括图片、视频与文件。消息里看到的 [图片：asset://xxx]、[视频：asset://xxx] 和 [文件：名字 asset://xxx] 就是它；路径部分必须为空。",
-    "- artifact://<tool>/<uuid>：工具输出的不可变工件，uuid 由工具返回，原样传入。",
+    "读取资源内容。URI 原样传入，不要猜测或拼造。",
+    "- asset://<id>：消息里 [图片：asset://…]、[视频：asset://…]、[文件：名字 asset://…] 的地址。",
+    "- artifact://<tool>/<uuid>：工具返回的工件。",
   ];
   if (imagesVisible)
-    lines.push(
-      `- https://…：公开网址上的图片，比如推文、网页和搜索结果里的图片链接，原样传入，可以带查询参数。只接受 PNG、JPEG、GIF、WebP，${RESOURCE_MAX_BYTES / 1024 / 1024} MiB 以内；内网和本机地址会被拒绝。不会保存，需要时重新读取。`,
-    );
+    lines.push(`- https://…：公开网址上的图片（推文、网页、搜索结果里的图片链接），PNG、JPEG、GIF、WebP，${RESOURCE_MAX_BYTES / 1024 / 1024} MiB 以内。`);
   if (skills.length) lines.push("- skill://<技能名>/SKILL.md：系统提示里列出的技能说明；技能目录里的其他文件是 skill://<技能名>/<相对路径>。");
   for (const reader of resources
     .listReaders()
@@ -218,29 +215,16 @@ export function createReadTool(
     .sort((a, b) => a.scheme.localeCompare(b.scheme))) {
     lines.push(`- ${reader.scheme}://：${reader.prompt}`);
   }
-  lines.push(
-    "",
-    "返回 {uri, filename?, mediaType?, text?, imageMode?, videoMode?, videoCompressed?, sourceBytes?, error?}。",
-    "- 文本资源在 text 中直接给出内容，过长会被截断并以 [内容已截断] 结尾。",
-  );
-  if (policy.mode === "native") {
-    lines.push("- 图片资源：读取后图片字节将随结果返回，你可以直接查看图片内容。查看图片必须使用本工具读取。");
-  } else if (policy.mode === "vision") {
-    lines.push("- 图片资源：本工具会自动调用视觉模型，并在 text 中返回图片描述；主模型不会接收原始图片字节。");
-  } else {
-    lines.push("- 图片资源只返回明确的不可用结果，当前无法查看图片内容；不要根据文件名或上下文猜测画面。");
-  }
-  if (videoPolicy?.mode === "native" && videoProjection && resources.videoInput) {
+  lines.push("", "文本在 text 里，过长会截断。");
+  if (policy.mode === "native") lines.push("图片字节将随结果返回，看图必须用本工具读取。");
+  else if (policy.mode === "vision") lines.push("图片会自动调用视觉模型，描述在 text 里。");
+  else lines.push("当前无法查看图片内容，不要根据文件名或上下文猜测画面。");
+  if (videoPolicy?.mode === "native" && videoProjection && resources.videoInput)
     lines.push(
-      `- 视频资源：支持原件不超过 200 MiB 的 MP4 频道资产，超过 50 MiB 时自动压缩后再提供，原件保留。压缩不截短视频时长并保留主音轨，但可能降低画质或音质；videoCompressed=true 表示你看到的是压缩版。读取成功后视频作为本轮用户输入交给当前主模型，不调用其他模型或抽帧；本轮最多成功读取 ${VIDEO_READS_PER_TURN} 个视频。声音识别不作保证，不可用时返回 videoMode=unavailable 与 error。`,
+      `视频支持 200 MiB 以内的 MP4，超过 50 MiB 会压缩（videoCompressed=true，时长不变，画质可能变差）；每轮最多 ${VIDEO_READS_PER_TURN} 个，声音不一定能听到。`,
     );
-  } else {
-    lines.push("- 视频资源只返回明确的不可用结果，当前无法查看视频内容；不要根据文件名或上下文猜测画面。");
-  }
-  lines.push(
-    "- 其他二进制（Word、PDF、压缩包等）只给出类型与大小；要看内容，交给能打开它的工具（比如复制到电脑上用命令转换）。",
-    "- error 可能为：resource_uri_invalid、resource_not_found、resource_unavailable、resource_too_large、resource_not_image、resource_not_video、resource_timeout、resource_read_aborted、resource_read_failed、invalid_image_data、vision_call_failed、video_input_unavailable、video_turn_limit、video_compression_unavailable、video_compression_failed、image_projection_unavailable 或 image_input_unavailable。",
-  );
+  else lines.push("当前无法查看视频内容，不要猜测画面。");
+  lines.push("其他二进制（Word、PDF、压缩包等）只给类型和大小；要看内容，交给能打开它的工具（比如复制到电脑上用命令转换）。");
 
   return {
     name: "read",
