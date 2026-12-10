@@ -111,7 +111,15 @@ describe("sticker-manager extension", () => {
       async start(bot: unknown = { selfId: "bot" }, channelScope: ChannelContext = scope, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin | null> {
         await ready[0]?.();
         if (!registeredPlugin) throw new Error("sticker plugin was not registered");
-        return registeredPlugin.setup(channelScope, bot as never, runtime);
+        // A chat whose reply can carry a sticker, unless the test gives its own setup.
+        return registeredPlugin.setup(
+          channelScope,
+          bot as never,
+          runtime ?? {
+            imageProjection: new EphemeralImageProjectionStore(),
+            replyDelivery: { version: 1, ownership: "authored", registerSticker: () => () => {} },
+          },
+        );
       },
       async stop(): Promise<void> {
         await dispose[0]?.();
@@ -259,6 +267,11 @@ describe("sticker-manager extension", () => {
     ).toBeUndefined();
   });
 
+  it("offers nothing where the reply cannot carry a sticker (the web chat, a background task)", async () => {
+    const harness = await createHarness();
+    expect(await harness.start({ selfId: "bot" }, scope, { imageProjection: new EphemeralImageProjectionStore() })).toBeNull();
+  });
+
   it("does not infer modern delivery from an unsupported setup seam", async () => {
     const harness = await createHarness();
     const registerSticker = vi.fn();
@@ -273,7 +286,7 @@ describe("sticker-manager extension", () => {
   it("keeps optional choice in the capability note", async () => {
     const agentPlugin = await (await createHarness({ enableSteal: false })).start();
     const prompt = await pluginPrompt(agentPlugin);
-    expect(prompt).toContain("偶尔用");
+    expect(prompt).not.toMatch(/偶尔|多数回复不带/);
     expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("按意思找");
     expect(prompt).not.toMatch(/开心、得意|先表情后文字|两段文字之间|同一轮最多|continue|artifact:|标签/);
@@ -292,7 +305,7 @@ describe("sticker-manager extension", () => {
     });
     const prompt = await pluginPrompt(plugin);
     const names = await toolNames(plugin);
-    expect(prompt).toContain("偶尔用");
+    expect(prompt).not.toMatch(/偶尔|多数回复不带/);
     expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("sticker_search");
     expect(prompt).toContain("sticker_steal");

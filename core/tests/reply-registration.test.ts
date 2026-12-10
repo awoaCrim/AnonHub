@@ -96,6 +96,29 @@ describe("actual Runtimes reply registration boundary", () => {
     expect(selectedAgent().tools?.some((tool) => tool.name === "prepare_reply")).toBe(false);
   });
 
+  it("offers no sticker delivery in the owner's web chat, whose reply carries none", async () => {
+    const f = await fixture();
+    const contexts: (ChannelPluginSetupContext | undefined)[] = [];
+    f.agents.use({
+      setup: (_channel, _bot, context) => {
+        contexts.push(context);
+        return { name: "selection-fixture" };
+      },
+    });
+    const web = await new Channels({ basePath: roots.at(-1)! }).resolve({
+      type: "direct",
+      platform: "web",
+      selfId: "bot",
+      channelId: "owner",
+      userId: "owner",
+    });
+    const account = { platform: "web", selfId: "bot", sendMessage: vi.fn(async () => ["id"]), createMessage: vi.fn() };
+    await f.owner.get(web, account as never);
+    expect(contexts.at(-1)?.replyDelivery).toBeUndefined();
+    await f.get();
+    expect(contexts.at(-1)?.replyDelivery?.registerSticker).toBeTypeOf("function");
+  });
+
   it("scopes channel-output tool registration to one runtime and removes only disposed owners", async () => {
     const f = await fixture();
     let firstDispose!: () => void;

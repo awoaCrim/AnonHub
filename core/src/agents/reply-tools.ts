@@ -79,7 +79,7 @@ export function createReplyTools(options: ReplyToolsOptions): ReplyToolSet {
 export function authoredDescription(innerThought: boolean, stickerAvailable: boolean): string {
   return `用 parts 提交本次完整的有序回复；普通文本输出不会发送。每个 {kind:"text",text:"..."} 是一个有意义的交流单元。短而完整的回应用一个 part；包含独立回答和必要补充时，按交流意图分成不同 parts，不要把多层信息全塞进一个 part，也不要靠一个 part 内换行代替分条。通常两三条足以承载一次有层次的回复，无须凑条数。不按字数、句号或空行机械拆分；完整代码、命令与精确引用不拆散。
 消息正文使用普通文本，不使用 Markdown 格式。
-${stickerAvailable ? '表情单元使用 {kind:"sticker",sticker_id:"..."}，sticker_id 填 sticker_search 返回的精确 ID；每轮最多一张，大多数回复不带。一张表情包本身就能当一条回复，只发表情包时 parts 只放这一个单元：[{"kind":"sticker","sticker_id":"..."}]，不必配文字。同一张在本会话最近 10 次表情包发送内不能再发。不要用 <sticker/> 或 artifact://sticker/ 链接替代。' : "当前没有表情发送能力，只提交文字。"}
+${stickerAvailable ? '合适的时候可以用表情单元发一张表情包：{kind:"sticker",sticker_id:"..."}，sticker_id 填 sticker_search 返回的精确 ID；每轮最多一张。一张表情包本身就能当一条回复，只发表情包时 parts 只放这一个单元：[{"kind":"sticker","sticker_id":"..."}]，不必配文字。同一张在本会话最近 10 次表情包发送内不能再发。不要用 <sticker/> 或 artifact://sticker/ 链接替代。' : "当前没有表情发送能力，只提交文字。"}
 parts 顺序就是发送顺序；同次调用会发完全部单元。channel 留空发当前频道；混排表情不支持跨频道。mode=element（默认）解析 <at>/<quote>/<img>/<file>，资源用真实 URI，<text>...</text> 是逐字块；普通尖括号需转义。mode=raw 原样发送纯文本。本工具只发送消息，不结束本轮：需要先简短确认再工作时，可以先发确认，再继续调用工具；确认任务完成且消息发送结果符合预期后，单独调用 finish 结束本轮。不要在同一步并行调用 send_message 和 finish。
 ${innerThought ? "inner_thought 是私有行为判断，不是角色台词，不会发送。" : ""}
 返回 replyReceipt 和真实平台 ID。发送遇错立即停止，已发送前缀不会重发；不要通过另一个工具或后续调用重发同一份回复。`;

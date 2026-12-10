@@ -66,7 +66,8 @@ export class StickerManager {
   }
 
   public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
-    if (!this.started) return null;
+    // Where the reply cannot carry a sticker (the web chat, a background task), finding one is of no use.
+    if (!this.started || runtime?.replyDelivery?.version !== 1 || !runtime.replyDelivery.registerSticker) return null;
     const resources = await this.host.resources(scope);
     const conversation = await this.host.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId });
     const granted = (name: string) => toolAllowed(conversation, { name, pluginId: this.id, contexts: ["direct", "group"] });
@@ -227,8 +228,7 @@ export class StickerManager {
 
 function formatStickerPrompt(granted: StickerPromptGrants): string {
   return [
-    "表情包是语气的一部分，偶尔用就好：多数回复不带。",
-    "想发之前用 sticker_search 按意思找，一句话写想表达的情绪或场合，别凭印象选。最近发过的换一张，或者这次不发。",
+    "想发表情包时先用 sticker_search 按意思找：一句话写想表达的情绪或场合，别凭印象选。",
     ...(granted.steal ? ["sticker_steal 收藏看过的聊天图片，要写一句描述。"] : []),
   ].join("\n");
 }

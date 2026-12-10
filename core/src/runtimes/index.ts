@@ -1,7 +1,8 @@
 import { EphemeralImageProjectionStore, EphemeralVideoProjectionStore, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
+import { isOwnerChat } from "@yesimbot/contracts/platforms";
 import { AppError, logger, serialize, type Logger } from "@yesimbot/foundation";
 
-import type { ChatAccount, SameAccount } from "../accounts.js";
+import { isWebChatAccount, type ChatAccount, type SameAccount } from "../accounts.js";
 import { createImagePreviewCapability } from "../agents/image-preview.js";
 import { Agents, type ReplyStickerProvider } from "../agents/index.js";
 import type { ReadVideoPolicy } from "../agents/tools.js";
@@ -157,21 +158,26 @@ export class Runtimes {
           nativeImageInput: readImagePolicy,
           imagePreview: createImagePreviewCapability({ policy: readImagePolicy, projection: imageProjection }),
           rolePromptsManaged: true,
-          replyDelivery: {
-            version: 1 as const,
-            ownership: "authored" as const,
-            registerSticker: (provider: ReplyStickerProvider) => {
-              if (frozen || stickerProvider) throw new AppError(RUNTIME_ERRORS.runtime_setup_conflict, { effect: "none", detail: "sticker delivery" });
-              stickerProvider = provider;
-              providerGeneration++;
-              return () => {
-                if (stickerProvider === provider) {
-                  stickerProvider = undefined;
-                  providerGeneration++;
-                }
-              };
-            },
-          },
+          // The web chat's reply sends no stickers: it offers no sticker delivery, so no sticker tools come with it.
+          ...(isOwnerChat(botContext.platform, botContext.type) && isWebChatAccount(bot)
+            ? {}
+            : {
+                replyDelivery: {
+                  version: 1 as const,
+                  ownership: "authored" as const,
+                  registerSticker: (provider: ReplyStickerProvider) => {
+                    if (frozen || stickerProvider) throw new AppError(RUNTIME_ERRORS.runtime_setup_conflict, { effect: "none", detail: "sticker delivery" });
+                    stickerProvider = provider;
+                    providerGeneration++;
+                    return () => {
+                      if (stickerProvider === provider) {
+                        stickerProvider = undefined;
+                        providerGeneration++;
+                      }
+                    };
+                  },
+                },
+              }),
           channelOutput: {
             version: 1 as const,
             registerTools: registerChannelOutputTools,
