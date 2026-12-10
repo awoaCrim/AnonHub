@@ -64,7 +64,14 @@ type Page = {
   custom: vue.ComputedRef<unknown>;
 };
 
-function page(options: { tree: PluginConfigEntry[]; available: string[]; confirm?: boolean; add?: () => Promise<unknown>; remove?: () => Promise<unknown> }) {
+function page(options: {
+  tree: PluginConfigEntry[];
+  available: string[];
+  confirm?: boolean;
+  add?: () => Promise<unknown>;
+  remove?: () => Promise<unknown>;
+  client?: unknown;
+}) {
   const plugins = vue.reactive({
     data: {
       revision: "rev-1",
@@ -86,6 +93,7 @@ function page(options: { tree: PluginConfigEntry[]; available: string[]; confirm
     "../context": { useSession: () => ({ state: { role: "owner", features: { napcat: true } } }) },
     "../lib/api": { ApiError },
     "../lib/dialog": { confirmDialog },
+    "../lib/desktop-client": { desktopClient: () => options.client },
     "../lib/plugin-actions": {
       addPluginInstance,
       removePluginInstance,
@@ -118,6 +126,11 @@ describe("平台页", () => {
   it("已知平台和自定义适配器各占一个标签，自定义标签带回复范围并跟随启用后的新路径", async () => {
     const h = page({ tree: [entry("adapter-onebot:q", "adapter-onebot"), entry("~adapter-telegram:a", "adapter-telegram")], available: [] });
     expect(h.view.tabs.value.map((tab) => tab.label)).toEqual(["QQ", "Telegram"]);
+    // 客户端 is a tab only in the desktop app's window.
+    expect(page({ tree: [entry("adapter-onebot:q", "adapter-onebot")], available: [], client: {} }).view.tabs.value.map((tab) => tab.label)).toEqual([
+      "QQ",
+      "客户端",
+    ]);
     h.view.selected.value = "plugin:adapter-telegram:a";
     expect(h.view.current.value?.id).toBe("plugin:adapter-telegram:a");
     expect(h.view.scopePlatform.value).toBe("telegram");

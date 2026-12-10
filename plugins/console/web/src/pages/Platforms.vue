@@ -3,7 +3,8 @@
     <Segmented v-if="tabs.length > 1" :model-value="current?.id ?? ''" :options="tabOptions" label="聊天平台" @update:model-value="selectTab" />
     <TopicFeedback :state="panel" label="平台状态" />
 
-    <template v-if="current">
+    <DesktopClient v-if="current?.id === CLIENT_TAB && client" :client="client" />
+    <template v-else-if="current">
       <template v-if="known">
         <template v-if="known.login === 'napcat' && (session.state.features.napcat || session.state.features.local)">
           <!-- A member's QQ stays built in: an external client could not reach it through this site. -->
@@ -57,6 +58,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { PanelPayload } from "../../../src/shared/panel";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
 import BotHooks from "../components/BotHooks.vue";
+import DesktopClient from "../components/DesktopClient.vue";
 import GroupRow from "../components/group/GroupRow.vue";
 import Segmented from "../components/group/Segmented.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
@@ -70,6 +72,7 @@ import SettingsSubpage from "../components/SettingsSubpage.vue";
 import { Button } from "../components/ui/button";
 import { useSession } from "../context";
 import { ApiError } from "../lib/api";
+import { desktopClient } from "../lib/desktop-client";
 import { confirmDialog } from "../lib/dialog";
 import { vMotion } from "../lib/motion";
 import { addPluginInstance, removePluginInstance } from "../lib/plugin-actions";
@@ -90,7 +93,10 @@ const instances = computed(() => flattenPlugins(plugins.data?.tree ?? []).filter
 const installable = computed(() => plugins.data?.available ?? []);
 const knownTabs = computed(() => presentPlatforms(panel.data ?? undefined, instances.value, session.state.features, installable.value));
 const customTabs = computed(() => customPlatformTabs(instances.value, panel.data?.adapters ?? []));
-const tabs = computed(() => [...knownTabs.value, ...customTabs.value]);
+/** 客户端: the desktop app's own settings, a tab only in its window (user, 2026-12-09). */
+const CLIENT_TAB = "client";
+const client = desktopClient();
+const tabs = computed(() => [...knownTabs.value, ...customTabs.value, ...(client ? [{ id: CLIENT_TAB, label: "客户端" }] : [])]);
 
 const selected = useRouteState("platform", "");
 const tabOptions = computed(() => tabs.value.map((item) => ({ value: item.id, label: item.label })));

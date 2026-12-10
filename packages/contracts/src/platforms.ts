@@ -40,6 +40,36 @@ export function webChatUser(conversation: string): string {
  */
 export const DESKTOP_COMPATIBILITY = 1;
 
+/** The desktop app's own settings, as its window shows them to the page (`window.anonhubClient`). */
+export interface DesktopClientState {
+  /** The app starts with the person's sign-in. */
+  readonly autostart: boolean;
+  /** The folder the bot's files and commands use on this computer. */
+  readonly workspace: string;
+  /** local: the bot runs here; connecting: the window is on `site` until the person signs in; remote: joined to `site`. */
+  readonly connection: "local" | "connecting" | "remote";
+  readonly site: string;
+  /** A change is under way; the others wait for it. */
+  readonly busy: boolean;
+}
+
+/**
+ * What the desktop app's window gives the page it shows (the local console, or the connected website), and only that
+ * page. Each call answers with the state after it; `connect` opens the app's own address page.
+ */
+export interface DesktopClientBridge {
+  state(): Promise<DesktopClientState>;
+  setAutostart(on: boolean): Promise<DesktopClientState>;
+  chooseWorkspace(): Promise<DesktopClientState>;
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  /** Calls `listener` whenever the state changes (from the tray as well); returns how to stop. */
+  onState(listener: (state: DesktopClientState) => void): () => void;
+}
+
+/** The global the desktop app's preload script defines for its window's pages. */
+export const DESKTOP_CLIENT_GLOBAL = "anonhubClient";
+
 export const WEB_CHAT_CLIENTS = Object.freeze({ desktop: "桌面客户端", android: "安卓 App", browser: "浏览器" } as const);
 
 export type WebChatClient = keyof typeof WEB_CHAT_CLIENTS;

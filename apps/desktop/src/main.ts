@@ -3,11 +3,14 @@ import { writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
+import type { DesktopClientState } from "@yesimbot/contracts/platforms";
 import { httpFetch, systemClock } from "@yesimbot/foundation";
 import {
   app,
   BrowserWindow,
   dialog,
+  ipcMain,
+  type IpcMainInvokeEvent,
   Menu,
   type MenuItemConstructorOptions,
   nativeImage,
@@ -125,6 +128,7 @@ async function start(): Promise<void> {
   trustSiteCertificate();
   if (link?.connected) mode = "remote";
   createTray();
+  answerPages();
   if (app.isPackaged) updates.start();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
   setInterval(() => void (mode === "local" ? signIn() : recheck()).catch(() => undefined), RENEW_MS).unref();
@@ -236,7 +240,7 @@ function createWindow(visible: boolean, url: string): void {
     icon: ICON,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#000000" : "#ffffff",
     autoHideMenuBar: true,
-    webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false },
+    webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false, preload: join(__dirname, "preload.cjs") },
   });
   const page = window.webContents;
   // The console's pages stay in the window; every other address opens in the person's browser.
@@ -498,7 +502,54 @@ function createTray(): void {
   refreshTray();
 }
 
+/** The app's settings as the page sees them. */
+function clientState(): DesktopClientState {
+  return { autostart: autostartEnabled(), workspace: workspaceDirectory(localPaths(root), instance), connection: mode, site, busy };
+}
+
+/** Whether a call comes from the page the window may show (the local console or the website), in its main frame. */
+function fromAllowedPage(event: IpcMainInvokeEvent): boolean {
+  const frame = event.senderFrame;
+  if (!frame || frame !== event.sender.mainFrame || event.sender !== window?.webContents) return false;
+  try {
+    return new URL(frame.url).origin === allowedOrigin();
+  } catch {
+    return false;
+  }
+}
+
+/** The page's calls for 设置 → 平台 → 客户端 (`DesktopClientBridge`): the same actions as the tray's. */
+function answerPages(): void {
+  const handle = (channel: string, run: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) =>
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!fromAllowedPage(event)) throw new Error("client_page_not_allowed");
+      return run(event, ...args);
+    });
+  handle("client:state", () => clientState());
+  handle("client:autostart", async (_event, on) => {
+    if (typeof on !== "boolean") throw new Error("client_input_invalid");
+    await startWithSignIn(on);
+    refreshTray();
+    return clientState();
+  });
+  handle("client:workspace", async () => {
+    await chooseWorkspace();
+    return clientState();
+  });
+  handle("client:connect", () => openConnect());
+  handle("client:disconnect", () => disconnect());
+}
+
+/** The tray and the page show the same state; every change goes to both. */
 function refreshTray(): void {
+  const page = window?.webContents;
+  if (page && !page.isDestroyed()) {
+    try {
+      if (new URL(page.getURL()).origin === allowedOrigin()) page.send("client:state", clientState());
+    } catch {
+      // No page yet.
+    }
+  }
   tray?.setContextMenu(
     Menu.buildFromTemplate([
       { label: "打开", click: () => show() },
@@ -526,6 +577,7 @@ async function chooseWorkspace(): Promise<void> {
   const chosen = filePaths[0];
   if (canceled || !chosen || chosen === current) return;
   busy = true;
+  refreshTray();
   try {
     instance = await setWorkspace(localPaths(root), instance, chosen);
     if (mode === "remote") {
@@ -545,6 +597,7 @@ async function chooseWorkspace(): Promise<void> {
     report("没能换工作目录", error);
   } finally {
     busy = false;
+    refreshTray();
   }
 }
 

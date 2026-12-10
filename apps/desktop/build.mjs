@@ -1,7 +1,7 @@
 import { build } from "esbuild";
 
-// The main process and the utility-process entries (the host, this computer as a website's device), each one CommonJS file beside the app; Electron is the runtime's own.
-for (const entry of ["main", "host", "device"])
+// The main process, the window's preload script and the utility-process entries (the host, this computer as a website's device), each one CommonJS file beside the app; Electron is the runtime's own.
+for (const entry of ["main", "preload", "host", "device"])
   await build({
     entryPoints: [`src/${entry}.ts`],
     outfile: `dist/${entry}.cjs`,
