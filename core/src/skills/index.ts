@@ -90,11 +90,8 @@ export function createSkillsPlugin(skills: readonly Skill[]): AgentPlugin {
   };
 }
 
-/**
- * The tools this request leaves out: those of skills whose SKILL.md the model has not read in what it is shown. A
- * read that a summary has since replaced takes its tools away again, with the instructions they belong to.
- */
-export function unreadSkillTools(skills: readonly Skill[], messages: readonly ModelMessage[]): Set<string> {
+/** The skills whose SKILL.md the model read in these messages. */
+export function readSkillNames(messages: readonly ModelMessage[]): Set<string> {
   const read = new Set<string>();
   for (const message of messages) {
     if (message.role !== "assistant" || typeof message.content === "string") continue;
@@ -105,6 +102,33 @@ export function unreadSkillTools(skills: readonly Skill[], messages: readonly Mo
       if (match?.[2] === "SKILL.md") read.add(match[1]!);
     }
   }
+  return read;
+}
+
+/**
+ * The skills read in a session. Their tools stay until the session ends, even once a summary has replaced the read:
+ * the tool list leads every request, and each change to it costs the provider cache of the whole prefix.
+ */
+export class SkillsRead {
+  private session = "";
+  private names = new Set<string>();
+
+  public constructor(private readonly currentSession: () => string) {}
+
+  /** Adds what these messages read; returns every skill read in the current session. */
+  public see(messages: readonly ModelMessage[]): ReadonlySet<string> {
+    const session = this.currentSession();
+    if (session !== this.session) {
+      this.session = session;
+      this.names = new Set();
+    }
+    for (const name of readSkillNames(messages)) this.names.add(name);
+    return this.names;
+  }
+}
+
+/** The tools a request leaves out: those of skills not read yet. */
+export function unreadSkillTools(skills: readonly Skill[], read: ReadonlySet<string>): Set<string> {
   const kept = new Set(skills.flatMap((skill) => ("tools" in skill && read.has(skill.name) ? (skill.tools ?? []) : [])));
   return new Set(skills.flatMap((skill) => ("tools" in skill && !read.has(skill.name) ? (skill.tools ?? []) : [])).filter((name) => !kept.has(name)));
 }

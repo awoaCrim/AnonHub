@@ -1,15 +1,22 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import { withPathLock, writeFileAtomic } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import type { ChannelContext } from "../channels/index.js";
+import type { SkillfulPlugin } from "../skills/index.js";
 import type { ChannelPlugin, ChannelPluginSetupContext } from "./index.js";
 
 /** The heading of the section its background work keeps; the rest of the file is the conventions. */
 export const LESSONS_HEADING = "## 经验";
+
+const INSTRUCTIONS_SKILL = {
+  name: "instructions",
+  description: "改你的做事约定（AGENTS.md）：主人定了或改了做法、分工时读它。",
+  instructions: "# 改做事约定\n\n用 update_instructions 整份重写，保留仍然适用的部分。",
+  tools: ["update_instructions"],
+};
 
 /**
  * A bot's AGENTS.md: how it works (user, 2026-12-02; the file's role follows Muse). Its conventions are kept by the bot
@@ -73,7 +80,7 @@ export class Instructions implements ChannelPlugin {
       this.listeners.delete(listener);
     };
   }
-  async setup(_scope: ChannelContext, _bot: unknown, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin | null> {
+  async setup(_scope: ChannelContext, _bot: unknown, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
     if (runtime?.executionRole && runtime.executionRole !== "main") return null;
     // Re-registering retires the running turn's replies, so the bot's own rewrite applies when its turn ends.
     let rewritten = false;
@@ -83,6 +90,8 @@ export class Instructions implements ChannelPlugin {
     return {
       name: "AGENTS.md",
       ...(prompt ? { appendSystemPrompt: () => prompt } : {}),
+      // Rewriting the conventions is occasional: the tool waits in a skill, out of every other request.
+      skills: [INSTRUCTIONS_SKILL],
       tools: () => [
         {
           name: "update_instructions",

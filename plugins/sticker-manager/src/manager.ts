@@ -13,16 +13,18 @@ import type { StickerStore } from "./store.js";
 import { createStickerTools, stickerSendMessageBlockReason } from "./tools.js";
 import { scopeKeyFor } from "./types.js";
 
-/** Tidying the library is occasional: sticker_manage comes with this skill. */
+const STICKER_PROMPT = "想发表情包时先用 sticker_search 按意思找：一句话写想表达的情绪或场合，别凭印象选。";
+
+/** Collecting and tidying the library is occasional: sticker_steal and sticker_manage come with this skill. */
 const STICKER_LIBRARY_SKILL = {
   name: "sticker-library",
-  description: "整理表情包库：给表情包写描述、改分类、停用或启用、删除，分类改名或合并。",
-  instructions: `# 整理表情包
+  description: "收藏和整理表情包：把聊天里看过的图片收藏成表情包，给表情包写描述、改分类、停用、删除。",
+  instructions: `# 收藏和整理表情包
 
+- sticker_steal 收藏聊天里一张你已经用 read 看过的图片，要写分类和一句描述。
 - sticker_manage 整理当前可见的库：describe 写一句描述（画面、情绪、适合的场合），move 改分类，disable / enable 停用或启用，delete 删除（进回收站，管理员可在控制台恢复），rename_category、merge_category 整类改名或合并。
 - 按需要做，不必每次对话都整理。
 - 改完用 sticker_search 重新查询当前状态；disabled=true 只列已停用的。`,
-  tools: ["sticker_manage"],
 };
 
 type ConversationIdentity = Awaited<ReturnType<RuntimeIdentity["conversation"]>>;
@@ -210,8 +212,11 @@ export class StickerManager {
           scopeKey,
           artifactIds,
         }),
-      appendSystemPrompt: () => formatStickerPrompt(granted),
-      skills: granted.manage ? [STICKER_LIBRARY_SKILL] : [],
+      appendSystemPrompt: () => STICKER_PROMPT,
+      skills:
+        granted.steal || granted.manage
+          ? [{ ...STICKER_LIBRARY_SKILL, tools: [...(granted.steal ? ["sticker_steal"] : []), ...(granted.manage ? ["sticker_manage"] : [])] }]
+          : [],
     } satisfies SkillfulPlugin;
   }
 
@@ -224,11 +229,4 @@ export class StickerManager {
     this.capabilityRevisionValue += 1;
     this.logger.info("sticker_manager.stopped");
   }
-}
-
-function formatStickerPrompt(granted: StickerPromptGrants): string {
-  return [
-    "想发表情包时先用 sticker_search 按意思找：一句话写想表达的情绪或场合，别凭印象选。",
-    ...(granted.steal ? ["sticker_steal 收藏看过的聊天图片，要写一句描述。"] : []),
-  ].join("\n");
 }

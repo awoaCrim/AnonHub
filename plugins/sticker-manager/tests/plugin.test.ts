@@ -160,8 +160,9 @@ describe("sticker-manager extension", () => {
 
     await expectToolNames(agentPlugin, ["sticker_preview", "sticker_steal", "sticker_search", "sticker_manage"]);
     const prompt = await pluginPrompt(agentPlugin);
-    expect(prompt).toContain("sticker_steal");
-    expect(prompt).not.toContain("收藏当前消息");
+    // Collecting is read about in the sticker-library skill, which brings the tool.
+    expect(prompt).not.toContain("sticker_steal");
+    expect((agentPlugin as SkillfulPlugin).skills).toEqual([expect.objectContaining({ name: "sticker-library", tools: ["sticker_steal", "sticker_manage"] })]);
     expect(prompt).toContain("sticker_search");
   });
 
@@ -171,7 +172,7 @@ describe("sticker-manager extension", () => {
     expect(await toolNames(all)).toContain("sticker_steal");
     // Management is read about in the sticker-library skill, not in the prompt.
     expect(await pluginPrompt(all)).not.toContain("sticker_manage");
-    expect((all as SkillfulPlugin).skills).toEqual([expect.objectContaining({ name: "sticker-library", tools: ["sticker_manage"] })]);
+    expect((all as SkillfulPlugin).skills).toEqual([expect.objectContaining({ name: "sticker-library", tools: ["sticker_steal", "sticker_manage"] })]);
   });
 
   it("offers sticker management in groups even with a legacy named grant", async () => {
@@ -307,8 +308,7 @@ describe("sticker-manager extension", () => {
     const names = await toolNames(plugin);
     expect(prompt).not.toMatch(/偶尔|多数回复不带/);
     expect(prompt).toContain("sticker_search");
-    expect(prompt).toContain("sticker_search");
-    expect(prompt).toContain("sticker_steal");
+    expect(prompt).not.toContain("sticker_steal");
     expect(prompt).not.toContain("sticker_manage");
     expect(prompt).not.toContain("标签");
     expect(names).not.toContain("sticker_send");
@@ -482,15 +482,14 @@ describe("sticker-manager extension", () => {
     }
   });
 
-  it("keeps sticker_steal in tools and prompt while stealing is enabled", async () => {
+  it("brings sticker_steal with the sticker-library skill, whose instructions tell how to collect", async () => {
     const harness = await createHarness({ enableSteal: true });
     const agentPlugin = await harness.start();
 
     await expectToolNames(agentPlugin, ["sticker_preview", "sticker_steal", "sticker_search", "sticker_manage"]);
-    const prompt = await pluginPrompt(agentPlugin);
-    expect(prompt).toContain("sticker_steal");
-    expect(prompt).toContain("聊天图片");
-    expect(prompt).toContain("一句描述");
+    const [skill] = (agentPlugin as SkillfulPlugin).skills ?? [];
+    expect(skill?.description).toContain("聊天里看过的图片收藏成表情包");
+    expect("instructions" in skill! && skill.instructions).toContain("一句描述");
   });
 
   it("clears the per-turn sticker claim when the Agent turn finishes", async () => {

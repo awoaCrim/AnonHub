@@ -8,7 +8,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createReadTool } from "../src/agents/tools.js";
 import { ChannelResources } from "../src/resources/index.js";
 import { loadDiskSkills } from "../src/skills/disk.js";
-import { createSkillsPlugin, openSkill, readSkillInstead, unreadSkillTools, type DiskSkill, type ModuleSkill } from "../src/skills/index.js";
+import {
+  createSkillsPlugin,
+  openSkill,
+  readSkillInstead,
+  readSkillNames,
+  SkillsRead,
+  unreadSkillTools,
+  type DiskSkill,
+  type ModuleSkill,
+} from "../src/skills/index.js";
 
 let root: string;
 beforeEach(async () => {
@@ -120,15 +129,23 @@ describe("a skill in the conversation", () => {
     expect(readSkillInstead([admin], "no_such_tool")).toBeUndefined();
   });
 
-  it("keeps its tools out of a request until the model has read its SKILL.md there", () => {
+  it("keeps its tools out of a request until the model has read its SKILL.md", () => {
     const shared: ModuleSkill = { name: "work", description: "后台工作", instructions: "#", tools: ["instance_tasks"] };
-    expect([...unreadSkillTools([admin, shared], [])].sort()).toEqual(["instance_config_write", "instance_tasks"]);
-    // Another file of the skill is not its instructions.
-    expect(unreadSkillTools([admin], [readCall("skill://instance-admin/notes.md")])).toEqual(new Set(["instance_config_write", "instance_tasks"]));
-    expect(unreadSkillTools([admin], [{ role: "user", content: "skill://instance-admin/SKILL.md" }, readCall("skill://instance-admin/SKILL.md")])).toEqual(
-      new Set(),
-    );
+    expect([...unreadSkillTools([admin, shared], new Set())].sort()).toEqual(["instance_config_write", "instance_tasks"]);
+    // Another file of the skill is not its instructions, nor is a mention of the address.
+    expect(readSkillNames([readCall("skill://instance-admin/notes.md"), { role: "user", content: "skill://work/SKILL.md" }])).toEqual(new Set());
+    expect(readSkillNames([readCall("skill://instance-admin/SKILL.md")])).toEqual(new Set(["instance-admin"]));
+    expect(unreadSkillTools([admin], new Set(["instance-admin"]))).toEqual(new Set());
     // A tool two skills bring comes with either.
-    expect(unreadSkillTools([admin, shared], [readCall("skill://work/SKILL.md")])).toEqual(new Set(["instance_config_write"]));
+    expect(unreadSkillTools([admin, shared], new Set(["work"]))).toEqual(new Set(["instance_config_write"]));
+  });
+
+  it("keeps a read skill for the rest of its session, after a summary has replaced the read, and forgets it in the next", () => {
+    let session = "s1";
+    const read = new SkillsRead(() => session);
+    expect(read.see([readCall("skill://instance-admin/SKILL.md")])).toEqual(new Set(["instance-admin"]));
+    expect(read.see([{ role: "user", content: "summary" }])).toEqual(new Set(["instance-admin"]));
+    session = "s2";
+    expect(read.see([{ role: "user", content: "summary" }])).toEqual(new Set());
   });
 });

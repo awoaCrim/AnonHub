@@ -1,6 +1,5 @@
 import { join } from "node:path";
 
-import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import {
   createRoleCard,
   deleteRoleCard,
@@ -25,15 +24,22 @@ import {
 import { AppError, errorFields, logger, newId } from "@yesimbot/foundation";
 import type { CharacterBot, CharacterBots, CoreService } from "koishi-plugin-yesimbot/kernel";
 import { protectPluginTools, RESOURCE_ERRORS, resourceError } from "koishi-plugin-yesimbot/kernel";
-import type { ChannelContext, MainAgentRoleProfile, MainAgentRoleProvider, ChatAccount } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelContext, MainAgentRoleProfile, MainAgentRoleProvider, ChatAccount, SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
 import { ROLE_CARD_ERRORS } from "./errors.js";
-import { createUpdateRoleCardTool, updateRoleCardFailure, type OwnCardUpdate, type UpdateRoleCardResult } from "./own-card.js";
+import { createUpdateRoleCardTool, UPDATE_ROLE_CARD, updateRoleCardFailure, type OwnCardUpdate, type UpdateRoleCardResult } from "./own-card.js";
 import { assembleRoleProfile } from "./prompt.js";
 import { ROLE_PICTURE_URIS, ROLE_PICTURES_SCHEME_PROMPT, rolePicturesPrompt } from "./visual-reference.js";
 
 export const ROLEPLAY_PLUGIN_NAME = "yesimbot-roleplay";
+
+const ROLE_CARD_SKILL = {
+  name: "role-card",
+  description: "改你自己的角色卡：设定、示例对话、回复前提醒和两张图。主人要你改人设或形象时读它。",
+  instructions: `# 改角色卡\n\n用 ${UPDATE_ROLE_CARD} 改，只在主人明确要你改时改。`,
+  tools: [UPDATE_ROLE_CARD],
+};
 
 const log = logger("yesimbot.roleplay");
 
@@ -114,7 +120,7 @@ export class Roleplay {
     return this.active?.profile;
   }
 
-  public async setup(scope: ChannelContext, _bot: ChatAccount): Promise<AgentPlugin> {
+  public async setup(scope: ChannelContext, _bot: ChatAccount): Promise<SkillfulPlugin> {
     const resources = await this.host.resource.get(scope);
     // Reloading re-registers the role, and that retires every runtime built before it, the running turn's replies
     // included (Core's `replyStillCurrent`). So an edit
@@ -125,9 +131,11 @@ export class Roleplay {
       if (result.ok) edited = true;
       return result;
     };
-    const plugin: AgentPlugin = {
+    const plugin: SkillfulPlugin = {
       name: "roleplay",
       tools: () => [createUpdateRoleCardTool({ resources, update })],
+      // Editing the card is occasional: the tool waits in a skill, out of every other request.
+      skills: [ROLE_CARD_SKILL],
       onTurnFinish: async () => {
         if (!edited) return;
         edited = false;

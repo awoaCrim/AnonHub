@@ -155,7 +155,7 @@ describe("image-tools registration", () => {
     expect(tools.map((tool) => tool.name)).toEqual(["generate_image", "edit_image"]);
     // Drawing is a skill: the tools reach the main conversation once it has read it.
     expect((channelPlugin as unknown as { skills: { name: string; tools: string[] }[] }).skills).toEqual([
-      expect.objectContaining({ name: "draw", tools: ["generate_image", "edit_image"] }),
+      expect.objectContaining({ name: "draw", tools: ["generate_image", "edit_image", "import_image_reference"] }),
     ]);
     expect(tools.every((tool) => tool.description?.includes("每轮合计最多输出 8 张图片"))).toBe(true);
     expect(tools.find((tool) => tool.name === "edit_image")?.description).toContain("用户消息中的 [图片：asset://<32 位十六进制 id>] 就是可编辑的当前频道图片");

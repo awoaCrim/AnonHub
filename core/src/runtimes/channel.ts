@@ -39,7 +39,7 @@ import {
   type Message,
   type MessageRecord,
 } from "../messages/index.js";
-import { createSkillsPlugin, readSkillInstead, unreadSkillTools } from "../skills/index.js";
+import { createSkillsPlugin, readSkillInstead, SkillsRead, unreadSkillTools } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
 import { declareBuiltinTools } from "../tool-policy.js";
 import { adminTurn } from "../tools/admins.js";
@@ -74,6 +74,7 @@ export class ChannelRuntime {
   private readonly announcer: TurnAnnouncer;
   private readonly queueKey = newId();
   private readonly streams = new Set<Promise<void>>();
+  private readonly skillsRead: SkillsRead;
   private stopped = false;
   private stopTask: Promise<void> | undefined;
   private readonly replies: ReplyDelivery;
@@ -176,6 +177,7 @@ export class ChannelRuntime {
       reviewBeforeRegion: (input) => this.reviewBeforeRegion(input),
     });
     tools.push(...createContextWorkspaceTools(this.contextWorkspace));
+    this.skillsRead = new SkillsRead(() => options.channel.conversation.currentSessionId());
     this.agent = createAgent({
       id: channelKey,
       toolJournal: createFileToolJournal(join(options.channel.resources.path, "tool-journals", options.channel.conversation.currentSessionId())),
@@ -184,7 +186,7 @@ export class ChannelRuntime {
       requestProjection: projection,
       beforeModelRequest: async (context) => {
         const messages = await this.contextWorkspace.guard(context);
-        const unread = unreadSkillTools(options.skills ?? [], messages);
+        const unread = unreadSkillTools(options.skills ?? [], this.skillsRead.see(messages));
         if (context.historyMode !== "event" && !unread.size) return messages;
         return {
           messages,
@@ -392,7 +394,7 @@ export class ChannelRuntime {
     const snapshot = await this.agent.promptSnapshot();
     const profile = this.options.roleProfile;
     // A skill's tools reach the model only after it reads the skill.
-    const unread = unreadSkillTools(this.options.skills ?? [], []);
+    const unread = unreadSkillTools(this.options.skills ?? [], new Set());
     return buildPromptPreview({
       ...snapshot,
       tools: snapshot.tools.filter((tool) => !unread.has(tool.name)),

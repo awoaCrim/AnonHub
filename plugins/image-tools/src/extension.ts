@@ -25,7 +25,8 @@ const DRAW_SKILL = {
 - 全新创作用 generate_image，修改已有图片用 edit_image；两者每轮合计最多出 ${IMAGE_OUTPUT_LIMIT} 张。
 - 具体人物、角色或商品要有核对过的参考图：先用频道里已有的图，没有就用图片搜索找，用 import_image_reference 导入并核对后再生成。私人或自定义对象缺图时请用户提供。
 - 生成或修改后先看结果，符合要求再用 send_message 发出；局部问题用 edit_image 修，构图或概念错了再重新生成。`,
-  tools: ["generate_image", "edit_image"],
+  // import_image_reference is the search service's, and used only to draw: it waits here too.
+  tools: ["generate_image", "edit_image", "import_image_reference"],
 };
 
 function registerTools(core: CoreService, timeoutMs: number): (() => void) | undefined {
