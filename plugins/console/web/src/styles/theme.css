@@ -36,6 +36,7 @@
   /* Chat: both sides in the same grey bubble; the side tells them apart. */
   --bubble-bot: #f0f0f0;
   --bubble-user: #f0f0f0;
+  --selection: #c6c6c6;
   --composer-border: #e5e5e5;
   --composer-shadow: 0 4px 16px rgb(0 0 0 / 4%);
   /* The sliding thumb of a segmented switch, on its grey track. */
@@ -94,6 +95,7 @@
     --code-text: #ededed;
     --bubble-bot: #262626;
     --bubble-user: #262626;
+    --selection: #505050;
     --composer-border: #2a2a2a;
     --composer-shadow: 0 4px 16px rgb(0 0 0 / 40%);
     --control-thumb: #333333;
@@ -136,6 +138,7 @@
   --code-text: #ededed;
   --bubble-bot: #262626;
   --bubble-user: #262626;
+  --selection: #505050;
   --composer-border: #2a2a2a;
   --composer-shadow: 0 4px 16px rgb(0 0 0 / 40%);
   --control-thumb: #333333;
@@ -211,8 +214,9 @@ h4 {
   font-weight: 600;
   letter-spacing: -0.005em;
 }
+/* A shade darker than the bubbles and fields, so a selection shows on them as on the page. */
 ::selection {
-  background: var(--accent-soft);
+  background: var(--selection);
   color: var(--text);
 }
 p {

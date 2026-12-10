@@ -6,9 +6,10 @@ export const RETRY_URL = "anonhub://retry";
 export const DISCONNECT_URL = "anonhub://disconnect";
 export const TRUST_URL = "anonhub://trust";
 
-const STYLE = `:root{color-scheme:light dark;--bg:#fff;--fg:#181818;--muted:#6a6a6a;--field:#f2f2f2;--accent:#181818;--on-accent:#fff;--danger:#c4352b}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f5;--muted:#a0a0a0;--field:#1c1c1c;--accent:#f5f5f5;--on-accent:#000;--danger:#ff6b5e}}
+const STYLE = `:root{color-scheme:light dark;--bg:#fff;--fg:#181818;--muted:#6a6a6a;--field:#f2f2f2;--accent:#181818;--on-accent:#fff;--danger:#c4352b;--selection:#c6c6c6}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f5;--muted:#a0a0a0;--field:#1c1c1c;--accent:#f5f5f5;--on-accent:#000;--danger:#ff6b5e;--selection:#505050}}
 *{box-sizing:border-box;margin:0}
+::selection{background:var(--selection);color:var(--fg)}
 body{min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:400 16px/1.5 Geist,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 form,main{width:100%;max-width:400px;display:grid;gap:24px}
 h1{font-size:18px;font-weight:600}
