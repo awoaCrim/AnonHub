@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { agentWechatClient } from "@yesimbot/wechat-transport";
 import { defineConnector, type ChatAccount, type Part } from "koishi-plugin-yesimbot/kernel";
 
-import { createAutoReplyWill } from "./auto-reply.js";
 import { moduleConfig, type Config } from "./config.js";
 import { WechatConnection, type Presence } from "./connection.js";
 import { groupMembersPlugin } from "./members.js";
@@ -46,7 +45,6 @@ export const connector = defineConnector({
       clock: ctx.clock,
       stateDirectory: resolve(ctx.baseDir, "data/wechat-bridge"),
     });
-    const withdrawWill = ctx.core.agent.will(createAutoReplyWill(ctx.config, () => account.selfId || undefined));
     const withdrawMembers = ctx.core.agent.use(
       groupMembersPlugin({
         owns: (current) => current === account || (!!account.selfId && current.selfId === account.selfId),
@@ -58,7 +56,6 @@ export const connector = defineConnector({
     return async () => {
       await connection.stop();
       withdrawMembers();
-      withdrawWill();
       withdraw();
     };
   },

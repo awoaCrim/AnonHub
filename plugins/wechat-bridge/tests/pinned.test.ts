@@ -14,7 +14,6 @@ const text = (value: string): Part => ({ type: "text", text: value });
 const config: Config = {
   allowedRooms: ["123@chatroom"],
   allowedPeers: ["wxid_peer"],
-  autoReply: { direct: true, group: true },
   endpoint: "http://127.0.0.1:6174",
   tokenFile: "token",
   account: "bot",

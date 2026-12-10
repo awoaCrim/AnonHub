@@ -188,7 +188,7 @@ export class Agents {
       if (plugin.match(context)) {
         const engine = await plugin.setup(context);
         this.logger.debug("agents.will_selected", { engine: engine.constructor?.name ?? "plugin", plugin: plugin.constructor?.name ?? "will-plugin" });
-        // Adapter gates (notably WeChat auto-reply) must admit the input before fixed rules apply.
+        // An extension's gate must admit the input before fixed rules apply.
         if (fixed)
           return {
             decide: async (input, state) => ((await engine.decide(input, state)) === "trigger" ? fixed.decide(input, state) : "wait"),

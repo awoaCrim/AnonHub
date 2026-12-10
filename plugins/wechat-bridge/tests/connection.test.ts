@@ -7,7 +7,6 @@ import { AgentWechatError, type AgentWechatMessage } from "@yesimbot/wechat-tran
 import { CHANNEL_TYPE, type Part } from "koishi-plugin-yesimbot";
 import { describe, expect, it, vi } from "vitest";
 
-import { createAutoReplyWill } from "../src/auto-reply.js";
 import type { Config } from "../src/config.js";
 import { WechatConnection, type BridgeHost, type InboundMessage } from "../src/connection.js";
 import { messageParts, messageQuote, readForwardedMedia, readMessageFile, readMessageImage } from "../src/inbound.js";
@@ -19,7 +18,6 @@ const text = (value: string): Part => ({ type: "text", text: value });
 const config: Config = {
   allowedRooms: ["123@chatroom"],
   allowedPeers: ["wxid_peer"],
-  autoReply: { direct: true, group: false },
   endpoint: "http://127.0.0.1:6174",
   tokenFile: "token",
   account: "bot",
@@ -452,32 +450,6 @@ describe("sending", () => {
     await expect(sendParts({ api, account: "bot", threadId: "wxid_peer", quotes: new Map(), clock }, [{ type: "image" }])).rejects.toMatchObject({
       code: "wechat_media_source_missing",
     });
-  });
-});
-
-describe("auto reply", () => {
-  it("triggers only in allowed chats of the logged-in account and per chat type", async () => {
-    const will = createAutoReplyWill(config, () => "wxid_self");
-    const engine = will.setup({ platform: "wechat-bridge", selfId: "wxid_self", type: "direct", channelId: "wxid_peer" } as never);
-    const input = (parts: Part[]) => ({
-      type: "yesimbot.message",
-      data: { platform: "wechat-bridge", selfId: "wxid_self", channel: { id: "wxid_peer", type: CHANNEL_TYPE.direct }, parts },
-    });
-    expect(
-      await engine.decide(
-        input([
-          { type: "text", text: "好" },
-          { type: "quote", messageId: "q", parts: [] },
-        ]) as never,
-        {} as never,
-      ),
-    ).toBe("trigger");
-    expect(await engine.decide(input([{ type: "file", asset: "a".repeat(32) }]) as never, {} as never)).toBe("wait");
-    expect(createAutoReplyWill(config, () => undefined).match({ platform: "wechat-bridge", selfId: "", type: "direct", channelId: "wxid_peer" } as never)).toBe(
-      false,
-    );
-    const group = will.setup({ platform: "wechat-bridge", selfId: "wxid_self", type: "guild", channelId: "123@chatroom" } as never);
-    expect(await group.decide(input([{ type: "text", text: "好" }]) as never, {} as never)).toBe("wait");
   });
 });
 

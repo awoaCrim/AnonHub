@@ -37,7 +37,6 @@ async function harness(platform = "wechat-bridge") {
   const config = {
     allowedRooms: ["1@chatroom"],
     allowedPeers: ["wxid_a"],
-    autoReply: { group: false, direct: true },
     endpoint: "http://127.0.0.1:6174",
     secret: { $secret: true },
   };
@@ -109,11 +108,12 @@ async function harness(platform = "wechat-bridge") {
   };
 }
 
-it("lists WeChat's chats with their auto-reply in place, without a save bar or a form behind a row", async () => {
+it("lists WeChat's chats in place, without a save bar, a form behind a row or a reply switch of their own", async () => {
   const h = await harness();
   const html = await h.render();
-  for (const text of ["群聊", "私聊", "自动回复", "1@chatroom", "wxid_a", "添加群聊", "添加私聊", "WECHAT-LOGIN", "WECHAT-CONNECTION"])
-    expect(html).toContain(text);
+  // When it replies is 对话's, as on every platform.
+  expect(html).not.toContain("自动回复");
+  for (const text of ["群聊", "私聊", "1@chatroom", "wxid_a", "添加群聊", "添加私聊", "WECHAT-LOGIN", "WECHAT-CONNECTION"]) expect(html).toContain(text);
   expect(html).not.toContain("账号设置");
   expect(html).not.toContain("<textarea");
   expect(html).not.toMatch(/保存|放弃/);
@@ -153,14 +153,6 @@ it("refuses an ID that does not belong in the list and says why", async () => {
     expect(h.state.drafts[list.field]).toBe(id);
   }
   expect(h.writes()).toEqual([]);
-});
-
-it("saves an auto-reply switch at once", async () => {
-  const h = await harness();
-  h.state.commit("群聊自动回复", [[["autoReply", "group"], true]]);
-  await h.idle();
-  expect(h.writes()).toEqual([{ ...h.config, autoReply: { group: true, direct: true } }]);
-  expect(h.toast.mock.calls.at(-1)![0]).toBe("已保存：群聊自动回复");
 });
 
 it("turns the connection off with the config's revision", async () => {

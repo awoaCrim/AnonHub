@@ -26,7 +26,7 @@ beforeAll(async () => {
   daemon = await FakeWechat.start();
   host = await startHost({
     model,
-    wechat: { endpoint: daemon.url, token: daemon.token, account: daemon.alias, peers: [FRIEND], rooms: [ROOM], autoReply: { direct: true, group: true } },
+    wechat: { endpoint: daemon.url, token: daemon.token, account: daemon.alias, peers: [FRIEND], rooms: [ROOM] },
     allowedChannels: [
       { platform: "wechat-bridge", channelId: FRIEND },
       { platform: "wechat-bridge", channelId: ROOM },
@@ -108,7 +108,7 @@ describe("WeChat through agent-wechat", () => {
   });
 });
 
-describe("WeChat with auto-reply left off (the default)", () => {
+describe("WeChat under 对话's default reply rules", () => {
   let quietModel: FakeModel;
   let quietDaemon: FakeWechat;
   let quietHost: Host;
@@ -133,11 +133,10 @@ describe("WeChat with auto-reply left off (the default)", () => {
     await quietModel?.close();
   });
 
-  it("takes allowed messages in but starts no reply", async () => {
+  it("takes a group message in but starts no reply when nobody mentions it", async () => {
     quietModel.script = replyOnce("不该发出");
-    quietDaemon.directMessage(FRIEND, "关着自动回复的私聊");
-    quietDaemon.groupMessage(ROOM, FRIEND, "关着自动回复的群聊", { atSelf: true });
-    await waitUntil(() => quietDaemon.log.filter((line) => line.includes("/messages/msg_")).length === 2, 10_000, quietHost.output);
+    quietDaemon.groupMessage(ROOM, FRIEND, "群里随便聊一句");
+    await waitUntil(() => quietDaemon.log.filter((line) => line.includes("/messages/msg_")).length === 1, 10_000, quietHost.output);
     await settle();
     expect(quietModel.turns()).toEqual([]);
     expect(quietDaemon.sends).toEqual([]);

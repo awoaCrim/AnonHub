@@ -12,7 +12,6 @@ import { ACCOUNT_STATUS, connector, WechatAccount } from "../src/connector.js";
 const config: Config = {
   allowedRooms: ["123@chatroom"],
   allowedPeers: ["wxid_peer"],
-  autoReply: { direct: true, group: false },
   // Nothing listens here: the daemon is unreachable.
   endpoint: "http://127.0.0.1:9",
   tokenFile: "data/agent-wechat/api-token",
@@ -39,13 +38,12 @@ describe("the WeChat account on the new host", () => {
 
   it("starts listed before login, says when the daemon cannot be reached, and takes everything back on stop", async () => {
     const accounts = new Map<string, ChatAccount>();
-    const withdrawWill = vi.fn();
     const withdrawPlugin = vi.fn();
     const ctx = {
       config,
       baseDir: await mkdtemp(join(tmpdir(), "wechat-connector-")),
       clock: systemClock(),
-      core: { agent: { will: vi.fn(() => withdrawWill), use: vi.fn(() => withdrawPlugin) }, messenger: { accept: vi.fn() } },
+      core: { agent: { will: vi.fn(), use: vi.fn(() => withdrawPlugin) }, messenger: { accept: vi.fn() } },
       account: (account: ChatAccount) => {
         const key = `${account.platform}:${account.selfId}`;
         accounts.set(key, account);
@@ -57,11 +55,11 @@ describe("the WeChat account on the new host", () => {
     expect(account).toBeInstanceOf(WechatAccount);
     await vi.waitFor(() => expect(account.error).toEqual({ message: "微信服务暂不可用" }), { timeout: 5000 });
     expect(account.status).toBe(ACCOUNT_STATUS.offline);
-    expect(ctx.core.agent.will).toHaveBeenCalledOnce();
+    // When it replies is 对话's, as on every platform: WeChat adds no reply gate of its own.
+    expect(ctx.core.agent.will).not.toHaveBeenCalled();
     expect(ctx.core.agent.use).toHaveBeenCalledOnce();
     await stop();
     expect(accounts.size).toBe(0);
-    expect(withdrawWill).toHaveBeenCalledOnce();
     expect(withdrawPlugin).toHaveBeenCalledOnce();
     expect(ctx.core.messenger.accept).not.toHaveBeenCalled();
   });

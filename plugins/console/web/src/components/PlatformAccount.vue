@@ -36,14 +36,6 @@
     </SettingsGroup>
     <template v-if="wechat && editor.state.config">
       <SettingsGroup v-for="list in LISTS" :key="list.field" :title="list.title">
-        <GroupRow title="自动回复" :icon="MessageSquareReply">
-          <Switch
-            :aria-label="`${list.title}自动回复`"
-            :model-value="value(['autoReply', list.reply]) === true"
-            :disabled="!editable"
-            @update:model-value="commit(`${list.title}自动回复`, [[['autoReply', list.reply], $event]])"
-          />
-        </GroupRow>
         <GroupRow v-for="id in ids(list.field)" :key="id" :title="id" :icon="list.icon">
           <Button variant="ghost" size="icon-sm" type="button" :aria-label="`移除 ${id}`" :disabled="!editable" @click="remove(list, id)"><X /></Button>
         </GroupRow>
@@ -72,7 +64,7 @@
 </template>
 <script setup lang="ts">
 import type { PlatformDefinition } from "@yesimbot/contracts/platforms";
-import { Inbox, Reply as MessageSquareReply, Plug, Add as Plus, Power, Danger as TriangleAlert, User as UserRound, Users as UsersRound, X } from "reicon-vue";
+import { Inbox, Plug, Add as Plus, Power, Danger as TriangleAlert, User as UserRound, Users as UsersRound, X } from "reicon-vue";
 import { computed, onBeforeUnmount, reactive, ref, watch, type Component } from "vue";
 
 import type { PanelAdapter } from "../../../src/shared/panel";
@@ -99,7 +91,6 @@ type ListField = "allowedRooms" | "allowedPeers";
 type ListDefinition = {
   field: ListField;
   title: string;
-  reply: "group" | "direct";
   icon: Component;
   placeholder: string;
   /** Why an entered ID does not belong in this list. */
@@ -109,14 +100,13 @@ type ListDefinition = {
 /** A WeChat group's ID ends like this; any other ID is a person (`isGroupThread` in wechat-bridge). */
 const ROOM = "@chatroom";
 /**
- * The chats the WeChat bridge receives, each with its own 自动回复. They are edited in place and saved at once
+ * The chats the WeChat bridge receives; when it replies there is 对话's, as on every platform. They are edited in place and saved at once
  * (user, 2026-11-26: 设置页面全部改成即改即存), replacing a form of two textareas behind a save bar.
  */
 const LISTS: ListDefinition[] = [
   {
     field: "allowedRooms",
     title: "群聊",
-    reply: "group",
     icon: Inbox,
     placeholder: `123456789${ROOM}`,
     check: (id) => (id.endsWith(ROOM) ? "" : `群聊 ID 以 ${ROOM} 结尾。`),
@@ -124,7 +114,6 @@ const LISTS: ListDefinition[] = [
   {
     field: "allowedPeers",
     title: "私聊",
-    reply: "direct",
     icon: UserRound,
     placeholder: "wxid_",
     check: (id) => (id.endsWith(ROOM) ? "这是群聊 ID，请添加到群聊。" : ""),
@@ -148,7 +137,7 @@ const session = useSession();
 /** WeChat logs in through the daemon in this container: the wxid comes from the login, not from settings. */
 const wechat = computed(() => props.platform.login === "wechat" && session.state.features.wechat);
 // Other platforms have nothing to edit here; their editor only reads the account and the config revision.
-const editor = createConfigFieldsEditor(props.platform.login === "wechat" ? ["allowedRooms", "allowedPeers", "autoReply"] : [], { savedNotice: "" });
+const editor = createConfigFieldsEditor(props.platform.login === "wechat" ? ["allowedRooms", "allowedPeers"] : [], { savedNotice: "" });
 let disposed = false;
 onBeforeUnmount(() => {
   disposed = true;

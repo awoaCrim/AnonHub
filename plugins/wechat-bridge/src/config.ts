@@ -6,13 +6,6 @@ const moduleConfig = defineModuleConfig(
   z.looseObject({
     allowedRooms: z.array(z.string()).default([]).meta({ title: "允许接入的群", description: "填写群 ID，如 123456789@chatroom。" }),
     allowedPeers: z.array(z.string()).default([]).meta({ title: "允许私聊的联系人", description: "填写对方 wxid；空列表不接受私聊。" }),
-    autoReply: z
-      .looseObject({
-        group: z.boolean().default(false).meta({ title: "群聊自动回复" }),
-        direct: z.boolean().default(false).meta({ title: "私聊自动回复" }),
-      })
-      .prefault({})
-      .meta({ title: "自动回复", description: "群聊与私聊分别开启，且必须在上述允许范围内。" }),
     /**
      * The daemon this connector speaks to (user, 2026-12-01): the agent-wechat built
      * into this runtime container, or one the owner runs elsewhere, reached at `external.endpoint` with its token.

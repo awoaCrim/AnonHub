@@ -38,8 +38,6 @@ export interface HostOptions {
     readonly account: string;
     readonly rooms?: readonly string[];
     readonly peers?: readonly string[];
-    /** Off unless set, as in production. */
-    readonly autoReply?: { readonly direct?: boolean; readonly group?: boolean };
   };
 }
 
@@ -144,7 +142,6 @@ async function startServerHost(options: HostOptions): Promise<Host> {
               account: options.wechat.account,
               allowedRooms: [...(options.wechat.rooms ?? [])],
               allowedPeers: [...(options.wechat.peers ?? [])],
-              autoReply: { direct: options.wechat.autoReply?.direct ?? false, group: options.wechat.autoReply?.group ?? false },
             },
           },
         }
