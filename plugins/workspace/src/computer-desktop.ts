@@ -13,7 +13,7 @@ import { z } from "zod/v4";
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
 import { activityOrigin, directTool, toolOperationId } from "./computer-call.js";
 import { browserProgram } from "./computer-shell.js";
-import { observeUi, prepareUi, type ScreenFrames } from "./coordinates.js";
+import { observeUi, prepareUi, screenshotNote, type ScreenFrames } from "./coordinates.js";
 
 /** Compact argument forms of the common agent-desktop tools, so the model needs `describe` only for the rest. */
 const UI_DESCRIPTION = [
@@ -66,9 +66,11 @@ export function createUiTool(
     (input) => ({ method: "ui", input: { tool: input.tool, args: input.args ?? {} } }),
     imageProjection,
     {
-      normalized,
       prepare: (input) => prepareUi(input, frames, normalized()),
-      observe: (_input, size, text) => observeUi(size, text, frames),
+      observe: (_input, size, text) => {
+        observeUi(size, text, frames);
+        return screenshotNote(size, normalized());
+      },
     },
     nativeImageInput,
     clock,

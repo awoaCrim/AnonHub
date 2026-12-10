@@ -30,6 +30,10 @@ const combo = z
 /** Files a page may receive: relative to the computer's workspace, or absolute inside it or a project folder. */
 const uploadPath = z.string().min(1).max(4096);
 
+/** A zoomed screenshot's longer side, in pixels, and how many times larger than the tab's own pixels it may get. */
+const ZOOM_SIDE = 1200;
+const ZOOM_MAX = 4;
+
 /** One wheel notch, in CSS pixels. */
 const WHEEL_NOTCH = 100;
 /** Controls one inspect lists at most; the host pages through them (`elementOffset`). */
@@ -70,13 +74,17 @@ const browserInputSchema = z.discriminatedUnion("action", [
   // A tab of its own, leaving the others as they are; and closing one.
   z.object({ action: z.literal("open"), url: pageUrl }).strict(),
   z.object({ action: z.literal("close"), targetId }).strict(),
-  // Until `text` shows on the page (or, without it, until it has loaded), at most `ms`.
+  // Until `text` shows on the page, at most `ms`; without it, `ms` exactly (Playwright MCP's `time`).
   z.object({ action: z.literal("wait"), targetId, ms: z.number().int().min(100).max(15000), text: z.string().min(1).max(200).optional() }).strict(),
   z.object({ action: z.literal("click"), ...selected, dialog }).strict(),
   z.object({ action: z.literal("fill"), ...selected, text: z.string().max(16000), dialog }).strict(),
   z.object({ action: z.literal("press"), targetId, key, dialog }).strict(),
   // Captchas, canvases and other parts the element list cannot reach: look at the tab, click a point of it.
-  z.object({ action: z.literal("screenshot"), targetId }).strict(),
+  // `region` [x0, y0, x1, y1] in pixels of the whole-tab screenshot comes back enlarged, to read small pictures; points stay those of the whole tab.
+  z
+    .object({ action: z.literal("screenshot"), targetId, region: z.tuple([pixel, pixel, pixel, pixel]).optional() })
+    .strict()
+    .refine((input) => !input.region || (input.region[2] > input.region[0] && input.region[3] > input.region[1])),
   // `screenshot: false` answers without the new picture.
   z.object({ action: z.literal("click_at"), targetId, x: pixel, y: pixel, dialog, screenshot: z.boolean().optional() }).strict(),
   // Web terminals (xterm), canvases and editors that ignore fill: keys sent one by one to what has focus (click it first).
@@ -280,7 +288,8 @@ export class LocalBrowserDriver implements DeviceDriver {
         return { id: page.id, title: page.title.slice(0, 1000), url: page.url.slice(0, 4096), webSocketDebuggerUrl: ws.href };
       });
   }
-  private async run(input: z.infer<typeof browserInputSchema>, signal: AbortSignal, conversation: ConversationIdentity): Promise<unknown> {
+  /** `untilLoaded`: a `wait` without text waits for the page to load instead of the whole `ms` (a tab just opened). */
+  private async run(input: z.infer<typeof browserInputSchema>, signal: AbortSignal, conversation: ConversationIdentity, untilLoaded = false): Promise<unknown> {
     // Until a page action is sent nothing has changed, so failures up to then are refusals, not uncertain results.
     const files = input.action === "upload" ? await this.uploadFiles(input.files) : undefined;
     const tabs = await this.tabs(signal).catch(refuse(signal, "browser_unavailable"));
@@ -329,10 +338,12 @@ export class LocalBrowserDriver implements DeviceDriver {
           return dialogs.length ? { ...page, dialogs } : page;
         }
         if (input.action === "wait") {
-          const waited = await this.waitFor(call, input, signal);
+          const waited = await this.waitFor(call, input, untilLoaded, signal);
           return dialogs.length ? { ...waited, dialogs } : waited;
         }
-        return await this.screenshot(call, input.targetId, dialogs.length ? { dialogs } : {}).catch(refuse(signal, "browser_screenshot_failed"));
+        return await this.screenshot(call, input.targetId, dialogs.length ? { dialogs } : {}, input.action === "screenshot" ? input.region : undefined).catch(
+          refuse(signal, "browser_screenshot_failed"),
+        );
       }
       // Mutations must be visible on the desktop the user watches. Reads do not steal focus.
       let scale = 1;
@@ -489,7 +500,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         recovery: "Use tabs to see whether the tab opened before opening it again.",
       };
     this.lastTarget = created.data.id;
-    const loaded = (await this.run({ action: "wait", targetId: created.data.id, ms: 5000 }, signal, conversation).catch((cause) => {
+    const loaded = (await this.run({ action: "wait", targetId: created.data.id, ms: 5000 }, signal, conversation, true).catch((cause) => {
       if (signal.aborted) throw cause;
       return { observationError: "browser_observation_unavailable" };
     })) as Record<string, unknown>;
@@ -505,9 +516,14 @@ export class LocalBrowserDriver implements DeviceDriver {
     const tabs = await this.tabs(signal).catch(() => undefined);
     return { action: "close", completed: true, ...(tabs ? { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) } : {}) };
   }
-  /** Looks at the page until `text` shows in its text or element names (without it, until it has loaded), at most `ms`. */
-  private async waitFor(call: CdpCall, input: { targetId: string; ms: number; text?: string }, signal: AbortSignal) {
+  /**
+   * Looks at the page until `text` shows in its text or element names (or, `untilLoaded`, until it has loaded), at most `ms`.
+   * Without either it waits the whole `ms` first (a popup, a new picture), then looks once.
+   */
+  private async waitFor(call: CdpCall, input: { targetId: string; ms: number; text?: string }, untilLoaded: boolean, signal: AbortSignal) {
     const started = this.clock.now();
+    const timed = !input.text && !untilLoaded;
+    if (timed) await delay(input.ms, undefined, { signal });
     let page: Awaited<ReturnType<LocalBrowserDriver["inspect"]>> | undefined;
     for (;;) {
       page = await this.inspect(call, input.targetId).catch((cause) => {
@@ -522,8 +538,13 @@ export class LocalBrowserDriver implements DeviceDriver {
           ? page.text.includes(text) || page.elements.some((element) => typeof element.name === "string" && element.name.includes(text))
           : page.readyState === "complete");
       const waitedMs = this.clock.now() - started;
-      if (found || waitedMs >= input.ms)
-        return { action: "wait", found, waitedMs, ...(page ? { page } : { observationError: "browser_observation_unavailable" }) };
+      if (timed || found || waitedMs >= input.ms)
+        return {
+          action: "wait",
+          ...(timed ? {} : { found }),
+          waitedMs,
+          ...(page ? { page } : { observationError: "browser_observation_unavailable" }),
+        };
       await delay(Math.min(300, input.ms - waitedMs), undefined, { signal });
     }
   }
@@ -753,12 +774,23 @@ export class LocalBrowserDriver implements DeviceDriver {
     if (!view.success) throw new Error("browser_inspection_failed");
     return { url: view.data.url.slice(0, 4096), title: view.data.title.slice(0, 1000), scale: view.data.scale };
   }
-  /** The visible part of the tab as JPEG; click_at points are pixels of this image. */
-  private async screenshot(call: CdpCall, target: string, details: Record<string, unknown> = {}) {
+  /**
+   * The visible part of the tab as JPEG; click_at points are pixels of this image. With `region` (pixels of that image) only
+   * that part, drawn larger so small pictures can be read: its longer side becomes ZOOM_SIDE pixels, at most ZOOM_MAX times.
+   */
+  private async screenshot(call: CdpCall, target: string, details: Record<string, unknown> = {}, region?: readonly [number, number, number, number]) {
     const view = await this.view(call);
-    const shot = await call("Page.captureScreenshot", { format: "jpeg", quality: 80 });
+    let zoom: number | undefined;
+    let clip: Record<string, number> | undefined;
+    if (region) {
+      const [x0, y0, x1, y1] = region;
+      zoom = Math.round(Math.min(ZOOM_MAX, Math.max(1, ZOOM_SIDE / Math.max(x1 - x0, y1 - y0))) * 100) / 100;
+      // Screenshot pixels are device pixels; the clip takes CSS pixels and its scale multiplies the device's own.
+      clip = { x: x0 / view.scale, y: y0 / view.scale, width: (x1 - x0) / view.scale, height: (y1 - y0) / view.scale, scale: zoom };
+    }
+    const shot = await call("Page.captureScreenshot", { format: "jpeg", quality: 80, ...(clip ? { clip } : {}) });
     if (typeof shot.data !== "string" || !shot.data || !/^[A-Za-z0-9+/]+={0,2}$/.test(shot.data)) throw new Error("browser_screenshot_failed");
-    const text = JSON.stringify({ ...details, targetId: target, url: view.url, title: view.title, scale: view.scale });
+    const text = JSON.stringify({ ...details, targetId: target, url: view.url, title: view.title, scale: view.scale, ...(region ? { region, zoom } : {}) });
     return { ...(details.isError ? { isError: true } : {}), data: shot.data, mediaType: "image/jpeg", text };
   }
   /**

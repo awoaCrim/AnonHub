@@ -12,6 +12,14 @@ const DRAG_END: ReadonlyArray<readonly [string, Axis]> = [
   ["toY", "height"],
 ];
 
+/** A zoomed screenshot's region: its top-left and bottom-right corners. */
+const REGION: ReadonlyArray<readonly [string, Axis]> = [
+  ["x0", "width"],
+  ["y0", "height"],
+  ["x1", "width"],
+  ["y1", "height"],
+];
+
 type Axis = "width" | "height";
 
 type Args = Record<string, unknown>;
@@ -25,6 +33,8 @@ export interface Prepared {
   readonly input: Args;
   /** Told to the model with the result: what was converted, or why not. */
   readonly note?: string;
+  /** Why the call is refused before it is sent: a point outside the screenshot it refers to. */
+  readonly refusal?: string;
 }
 
 /**
@@ -113,28 +123,67 @@ export function observeUi(size: ImageSize | undefined, text: unknown, frames: Sc
   frames.set("scale", { width: scale > 0 ? scale : 1, height: scale > 0 ? scale : 1 });
 }
 
-/** `computer_browser` click_at, scroll, drag and a sequence's click_at steps: Gemini grid points become pixels of that tab's latest screenshot. */
+/**
+ * `computer_browser` click_at, scroll, drag, a sequence's click_at steps and a zoomed screenshot's region, all in pixels of
+ * that tab's latest whole screenshot: Gemini grid points are converted to them, and every point is said back with the
+ * screenshot it lands on. A point outside that screenshot is refused (pixels and 0–1000 points mixed up).
+ */
 export function prepareBrowser(input: Args, frames: ScreenFrames, normalized: boolean): Prepared {
-  if (!normalized || typeof input.targetId !== "string") return { input };
+  if (typeof input.targetId !== "string") return { input };
   const frame = frames.get(`browser:${input.targetId}`);
   if (input.action === "sequence" && Array.isArray(input.actions)) {
     const notes: string[] = [];
-    const actions = input.actions.map((step: unknown, index) => {
+    const actions: unknown[] = [];
+    for (const [index, step] of input.actions.entries()) {
       const args = record(step);
-      if (args?.action !== "click_at") return step;
-      const converted = convert(args, POINT, frame, "这个标签页");
+      if (args?.action !== "click_at") {
+        actions.push(step);
+        continue;
+      }
+      const converted = locate(args, POINT, frame, normalized);
+      if (converted.refusal) return { input, refusal: `第 ${index + 1} 步${converted.refusal}` };
       if (converted.note) notes.push(`第 ${index + 1} 步${converted.note}`);
-      return converted.input;
-    });
+      actions.push(converted.input);
+    }
     return { input: { ...input, actions }, ...(notes.length ? { note: notes.join("；") } : {}) };
   }
+  if (input.action === "screenshot" && Array.isArray(input.region) && input.region.length === 4) {
+    const [x0, y0, x1, y1] = input.region as unknown[];
+    const located = locate({ x0, y0, x1, y1 }, REGION, frame, normalized);
+    const { x0: a, y0: b, x1: c, y1: d } = located.input;
+    return { ...located, input: { ...input, region: [a, b, c, d] } };
+  }
   if (input.action !== "click_at" && input.action !== "scroll" && input.action !== "drag") return { input };
-  return convert(input, input.action === "drag" ? [...POINT, ...DRAG_END] : POINT, frame, "这个标签页");
+  return locate(input, input.action === "drag" ? [...POINT, ...DRAG_END] : POINT, frame, normalized);
 }
 
-/** Remembers each tab's screenshot size from `computer_browser` screenshot and click_at results. */
-export function observeBrowser(input: Args, size: ImageSize | undefined, frames: ScreenFrames): void {
-  if (size && typeof input.targetId === "string") frames.set(`browser:${input.targetId}`, size);
+/** Remembers each tab's whole screenshot size from `computer_browser` results, and says what the picture's points mean. */
+export function observeBrowser(input: Args, size: ImageSize | undefined, frames: ScreenFrames, normalized: boolean): string {
+  if (typeof input.targetId !== "string") return screenshotNote(size, normalized);
+  const region = input.action === "screenshot" && Array.isArray(input.region) ? input.region.join(", ") : undefined;
+  if (!region) {
+    if (size) frames.set(`browser:${input.targetId}`, size);
+    return screenshotNote(size, normalized);
+  }
+  // A zoomed part is only looked at; points stay those of the whole screenshot.
+  const frame = frames.get(`browser:${input.targetId}`);
+  return `放大图：整张截图里 [${region}] 这块放大到 ${size ? `${size.width}×${size.height} 像素` : "这张图"}，只用来看；点击坐标仍按整张截图${frame ? `（${frame.width}×${frame.height} 像素）` : ""}${normalized ? "的 0–1000 比例" : "的像素"}`;
+}
+
+/** The points of one tool call in pixels of the screenshot they refer to, said back with that screenshot's size. */
+function locate(args: Args, keys: ReadonlyArray<readonly [string, Axis]>, size: ImageSize | undefined, normalized: boolean): Prepared {
+  if (normalized) return convert(args, keys, size, "这个标签页");
+  const present = keys.filter(([key]) => typeof args[key] === "number");
+  if (!present.length) return { input: args };
+  const points = present.map(([key]) => `${key}=${args[key]}`).join(", ");
+  if (!size) return { input: args, note: `按标签页当前画面的像素：${points}` };
+  const outside = present.filter(([key, axis]) => (args[key] as number) >= size[axis]);
+  if (outside.length)
+    return {
+      input: args,
+      refusal: `坐标 ${outside.map(([key]) => `${key}=${args[key]}`).join(", ")} 超出这个标签页上一张截图（${size.width}×${size.height} 像素）。坐标是那张截图的像素，不是比例；对照截图改正，画面变了就先 screenshot`,
+    };
+  return { input: args, note: `按上一张截图（${size.width}×${size.height} 像素）的像素：${points}` };
 }
 
 /** Converts 0–1000 grid points of one tool call to pixels of the screenshot they refer to. */

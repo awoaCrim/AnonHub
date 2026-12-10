@@ -628,6 +628,27 @@ it("waits until a text shows on the page, or says it did not within the time", a
   const missed = await execute({ action: "wait", targetId: "tab1", ms: 300, text: "弹窗" });
   expect(missed).toMatchObject({ status: "succeeded", output: { action: "wait", found: false, page: { targetId: "tab1" } } });
   expect((missed as { output: { waitedMs: number } }).output.waitedMs).toBeGreaterThanOrEqual(300);
+  // Without text it waits the whole time, even on a loaded page, then looks once.
+  const timed = await execute({ action: "wait", targetId: "tab1", ms: 400 });
+  expect(timed).toMatchObject({ status: "succeeded", output: { action: "wait", page: { targetId: "tab1" } } });
+  expect((timed as { output: Record<string, unknown> }).output).not.toHaveProperty("found");
+  expect((timed as { output: { waitedMs: number } }).output.waitedMs).toBeGreaterThanOrEqual(400);
+});
+
+it("draws one region of the tab larger, in CSS pixels at the zoom it reports", async () => {
+  const { execute, state, calls } = await browser();
+  state.scale = 2;
+  const zoomed = await execute({ action: "screenshot", targetId: "tab1", region: [100, 200, 400, 350] });
+  expect(calls.find((c) => c.method === "Page.captureScreenshot")?.params).toEqual({
+    format: "jpeg",
+    quality: 80,
+    clip: { x: 50, y: 100, width: 150, height: 75, scale: 4 },
+  });
+  expect(JSON.parse((zoomed as { output: { text: string } }).output.text)).toMatchObject({ region: [100, 200, 400, 350], zoom: 4 });
+  expect(await execute({ action: "screenshot", targetId: "tab1", region: [400, 200, 100, 350] })).toEqual({
+    status: "rejected",
+    code: "invalid_browser_input",
+  });
 });
 
 it("clicks several picture cells in one sequence and answers without a screenshot when told", async () => {

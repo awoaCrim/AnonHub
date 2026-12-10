@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DeviceInvocation, OperationResult } from "@yesimbot/contracts";
+import { imageDimensions } from "@yesimbot/foundation";
 import { expect, it } from "vitest";
 
 import { LocalBrowserDriver, type BrowserPage } from "../src/drivers/browser.js";
@@ -87,6 +88,13 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       await execute({ action: "navigate", targetId, url: `http://127.0.0.1:${(server.address() as { port: number }).port}/` });
       const scale = JSON.parse((await execute({ action: "screenshot", targetId })).text).scale as number;
       const at = (x: number, y: number) => ({ x: Math.round(x * scale), y: Math.round(y * scale) });
+
+      // One part of the tab drawn larger: the terminal's 400×120, three times over.
+      const zoomed = await execute({ action: "screenshot", targetId, region: [0, 0, 400 * scale, 120 * scale] });
+      expect(imageDimensions(Buffer.from(zoomed.data as string, "base64"))).toEqual({ width: 1200, height: 360 });
+      expect(JSON.parse(zoomed.text)).toMatchObject({ zoom: 3 / scale });
+      // A wait without text waits the whole time on a loaded page.
+      expect((await execute({ action: "wait", targetId, ms: 1000 })).waitedMs).toBeGreaterThanOrEqual(1000);
 
       // A terminal: focus it with a click, then type a command line and Ctrl+C.
       await execute({ action: "click_at", targetId, ...at(200, 60) });

@@ -5,7 +5,7 @@ import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yes
 import { z } from "zod/v4";
 
 import { BrowserPages, isPage } from "./browser-page.js";
-import { screenshotNote, type ImageSize, type Prepared } from "./coordinates.js";
+import type { ImageSize, Prepared } from "./coordinates.js";
 
 /** A stale ref changed nothing; the page as it is now comes with the refusal. */
 const STALE_WITH_PAGE = "页面已变化，ref 失效，没有执行动作。下面的 page 是刚读取的最新页面：用它的 ref 重做这一步。";
@@ -29,9 +29,9 @@ const BROWSER_REJECTIONS: Record<string, string> = {
 
 /** Screen coordinate handling of one tool: Gemini grid conversion before, screenshot sizes after. */
 export interface ScreenHooks {
-  normalized(): boolean;
   prepare(input: Record<string, unknown>): Prepared;
-  observe(input: Record<string, unknown>, size: ImageSize | undefined, text: unknown): void;
+  /** Remembers a screenshot's size and says how its points are used. */
+  observe(input: Record<string, unknown>, size: ImageSize | undefined, text: unknown): string;
 }
 
 export function toolOperationId(execution: AgentToolExecuteContext, segment: string): string {
@@ -66,7 +66,9 @@ export function directTool(
     execute: async (original, execution) => {
       const deviceId = device();
       images?.clear(execution.toolCallId);
-      const { input, note } = screen?.prepare(original) ?? { input: original };
+      const { input, note, refusal } = screen?.prepare(original) ?? { input: original };
+      if (refusal)
+        return { status: "rejected", code: capability === "computer.browser" ? "invalid_browser_input" : "invalid_point", message: `没有执行：${refusal}。` };
       const coordinates = note ? { coordinates: note } : {};
       const request = dispatch(input),
         started = performance.now();
@@ -164,12 +166,12 @@ export function directTool(
           })
         )
           return unavailableScreenshot(receipt, "image_projection_unavailable");
-        screen?.observe(input, size, output.text);
+        const screenshot = screen?.observe(input, size, output.text);
         const projected = {
           ...receipt,
           width: size?.width,
           height: size?.height,
-          ...(screen ? { screenshot: screenshotNote(size, screen.normalized()) } : {}),
+          ...(screenshot ? { screenshot } : {}),
           imageMode: "native",
         };
         imageOwners.set(projected, owner);

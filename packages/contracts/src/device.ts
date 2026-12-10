@@ -71,6 +71,8 @@ export const DEVICE_FEATURES = [
   "browser-flow",
   // Shell commands carry on from the conversation's last one: its directory and exported variables; `$WORKSPACE`.
   "shell-session",
+  // Browser `screenshot` with `region`: one part of the tab, enlarged to be read.
+  "browser-zoom",
 ] as const;
 
 export type DeviceFeature = (typeof DEVICE_FEATURES)[number];

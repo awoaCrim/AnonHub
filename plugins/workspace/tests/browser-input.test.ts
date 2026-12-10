@@ -119,6 +119,20 @@ it("sends tabs, waits, dialog answers and pixel steps to a client that announces
   expect(old.invoke).toHaveBeenCalledTimes(1);
 });
 
+it("sends a zoomed screenshot only to a client that announces browser-zoom, and says what is wrong with its region", async () => {
+  const zoom = { action: "screenshot", targetId: "tab", region: [10, 10, 110, 60] };
+  const fresh = setup(["browser-zoom"]);
+  await fresh.tool.execute!(zoom, execution());
+  expect((fresh.invoke.mock.calls[0]![1] as { input: unknown }).input).toEqual(zoom);
+  const message = async (input: Record<string, unknown>) => ((await fresh.tool.execute!(input, execution())) as { message?: string }).message;
+  expect(await message({ ...zoom, region: [10, 10, 110] })).toContain("[x0, y0, x1, y1]");
+  expect(await message({ ...zoom, region: [110, 10, 10, 60] })).toContain("要大于");
+  expect(await message({ action: "hotkey", targetId: "tab", keys: "ctrl+=" })).toContain("screenshot 带 region");
+  const old = setup(["browser-input", "browser-drag", "browser-flow"]);
+  expect(await old.tool.execute!(zoom, execution())).toMatchObject({ status: "rejected", code: "client_update_required" });
+  expect(old.invoke).not.toHaveBeenCalled();
+});
+
 it("says what is wrong with an open, a wait, a dialog answer or a sequence step before asking the computer", async () => {
   const { invoke, tool } = setup(["browser-flow"]);
   const problem = async (input: Record<string, unknown>) => ((await tool.execute!(input, execution())) as { message?: string }).message;

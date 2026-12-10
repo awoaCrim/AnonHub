@@ -106,6 +106,7 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
         "browser-drag",
         "browser-flow",
         "shell-session",
+        "browser-zoom",
       ],
     }),
   ]);

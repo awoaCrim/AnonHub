@@ -36,7 +36,7 @@ const ctx = () =>
 function setup(model: string | undefined, grants: string[] = ["computer_ui"]) {
   const invoke = vi.fn();
   const tools = createWorkspaceComputerTools(
-    { invoke, activity: new ComputerActivity() } as never,
+    { invoke, list: async () => [{ deviceId: "test", features: ["browser-zoom"] }], activity: new ComputerActivity() } as never,
     { platform: "onebot", channelId: "private:test", type: "direct" } as never,
     { deviceId: "test" },
     new EphemeralImageProjectionStore(),
@@ -183,12 +183,33 @@ describe("browser screenshots", () => {
     expect(sent()).toMatchObject({ targetId: "tab2", x: 500, y: 500 });
   });
 
-  it("passes pixels through unchanged for other models", async () => {
+  it("passes pixels through unchanged for other models, saying which screenshot they land on", async () => {
     const { invoke, tool, sent } = setup("openai:gpt-5.2", ["computer_browser"]);
     invoke.mockResolvedValue({ status: "succeeded", output: { text: "{}", data: jpeg(1280, 800).toString("base64"), mediaType: "image/jpeg" } });
     await tool("computer_browser").execute({ action: "screenshot", targetId: "tab1" }, ctx());
-    await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 500, y: 250 }, ctx());
+    const click = await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 500, y: 250 }, ctx());
     expect(sent()).toEqual({ action: "click_at", targetId: "tab1", x: 500, y: 250 });
+    expect(click).toMatchObject({ coordinates: "按上一张截图（1280×800 像素）的像素：x=500, y=250" });
+    invoke.mockClear();
+    expect(await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 500, y: 900 }, ctx())).toMatchObject({
+      status: "rejected",
+      code: "invalid_browser_input",
+      message: expect.stringContaining("y=900 超出"),
+    });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("keeps the whole screenshot's size for points after a zoomed look", async () => {
+    const { invoke, tool, sent } = setup("gemini-3.8-flash-high", ["computer_browser"]);
+    invoke.mockResolvedValueOnce({ status: "succeeded", output: { text: "{}", data: jpeg(1000, 800).toString("base64"), mediaType: "image/jpeg" } });
+    await tool("computer_browser").execute({ action: "screenshot", targetId: "tab1" }, ctx());
+    invoke.mockResolvedValueOnce({ status: "succeeded", output: { text: "{}", data: jpeg(1200, 600).toString("base64"), mediaType: "image/jpeg" } });
+    const zoomed = await tool("computer_browser").execute({ action: "screenshot", targetId: "tab1", region: [100, 100, 300, 200] }, ctx());
+    expect(sent()).toEqual({ action: "screenshot", targetId: "tab1", region: [100, 80, 300, 160] });
+    expect(zoomed).toMatchObject({ screenshot: expect.stringContaining("点击坐标仍按整张截图（1000×800 像素）的 0–1000 比例") });
+    invoke.mockResolvedValueOnce({ status: "succeeded", output: { text: "{}" } });
+    await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 500, y: 500 }, ctx());
+    expect(sent()).toMatchObject({ x: 500, y: 400 });
   });
 });
 
@@ -252,5 +273,19 @@ it("turns grid points of a sequence's click_at steps into pixels of the tab's la
     { action: "click_at", x: 799, y: 0 },
   ]);
   expect(prepared.note).toContain("第 1 步");
-  expect(prepareBrowser(input, frames, false).input).toBe(input);
+  // Pixels beyond the screenshot are 0–1000 points mixed up: refused, with the screenshot's size.
+  expect(prepareBrowser(input, frames, false)).toMatchObject({
+    refusal: expect.stringContaining("第 3 步坐标 x=1000 超出这个标签页上一张截图（800×600 像素）"),
+  });
+});
+
+it("converts a zoom region of grid points to pixels and refuses one outside the screenshot", () => {
+  const frames = new ScreenFrames();
+  frames.set("browser:tab", { width: 800, height: 600 });
+  expect(prepareBrowser({ action: "screenshot", targetId: "tab", region: [250, 500, 500, 1000] }, frames, true).input).toEqual({
+    action: "screenshot",
+    targetId: "tab",
+    region: [200, 300, 400, 599],
+  });
+  expect(prepareBrowser({ action: "screenshot", targetId: "tab", region: [100, 100, 900, 200] }, frames, false).refusal).toContain("x1=900");
 });
