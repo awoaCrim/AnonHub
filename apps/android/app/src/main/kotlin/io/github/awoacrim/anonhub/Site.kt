@@ -1,0 +1,147 @@
+package io.github.awoacrim.anonhub
+
+import android.content.Context
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/**
+ * The website the app is connected to, as the desktop app connects to one: its origin, and whether the person has
+ * signed in there. Until then the app shows only the page that connects. The sign-in itself is the site's own page,
+ * so the session is the WebView's cookie, which the app's own requests share.
+ */
+class Site private constructor(context: Context) {
+  private val prefs = context.getSharedPreferences("site", Context.MODE_PRIVATE)
+  private val state = MutableStateFlow(read())
+
+  /** The connected website's origin, or null while connecting or disconnected. */
+  val connected: StateFlow<String?> = state
+
+  /** The last address typed, kept for the connect page. */
+  val lastOrigin: String? get() = prefs.getString(ORIGIN, null)
+
+  val userAgent = "${WebSettings.getDefaultUserAgent(context)} YesImBotApp/${BuildConfig.VERSION_NAME}"
+
+  val http: OkHttpClient =
+    OkHttpClient
+      .Builder()
+      .cookieJar(WebCookies)
+      .connectTimeout(15, TimeUnit.SECONDS)
+      .addInterceptor { chain ->
+        val request = chain.request()
+        // The site accepts writes only from its own pages, which it tells by their Origin.
+        val origin = "${request.url.scheme}://${request.url.host}${portSuffix(request.url)}"
+        chain.proceed(request.newBuilder().header("User-Agent", userAgent).header("Origin", origin).build())
+      }.build()
+
+  fun connect(origin: String) {
+    prefs.edit {
+      putString(ORIGIN, origin)
+      putBoolean(CONNECTED, true)
+    }
+    state.value = origin
+  }
+
+  /** Signs out on the website and forgets its session here; the address stays for next time. */
+  suspend fun disconnect() {
+    val origin = state.value
+    state.value = null
+    prefs.edit { putBoolean(CONNECTED, false) }
+    // Already signed out there, or unreachable: forgetting the session here is what matters.
+    if (origin != null)
+      try {
+        post(origin, "/yesimbot/admin/logout", JSONObject())
+      } catch (_: IOException) {
+      }
+    withContext(Dispatchers.Main) {
+      CookieManager.getInstance().removeAllCookies(null)
+      CookieManager.getInstance().flush()
+    }
+  }
+
+  /** The site's sign-in state; null when it is no AnonHub site or cannot be reached. */
+  suspend fun session(origin: String): Session? =
+    runCatching {
+      val body = JSONObject(get(origin, "/yesimbot/admin/session"))
+      if (!body.has("authenticated")) return null
+      Session(body.optBoolean("authenticated"), body.optString("role").ifEmpty { null })
+    }.getOrNull()
+
+  suspend fun get(origin: String, path: String): String = call(Request.Builder().url(origin + path).build())
+
+  suspend fun post(origin: String, path: String, body: JSONObject): String =
+    call(Request.Builder().url(origin + path).post(body.toString().toRequestBody(JSON)).build())
+
+  private suspend fun call(request: Request): String =
+    withContext(Dispatchers.IO) {
+      http.newCall(request).execute().use { response ->
+        val text = response.body.string()
+        if (!response.isSuccessful) throw SiteError(response.code, runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty())
+        text
+      }
+    }
+
+  private fun read(): String? = prefs.getString(ORIGIN, null)?.takeIf { prefs.getBoolean(CONNECTED, false) }
+
+  class Session(val authenticated: Boolean, val role: String?)
+
+  class SiteError(val status: Int, val code: String) : IOException("$status $code")
+
+  /** The WebView's cookies, so the app's requests carry the session its sign-in page started. */
+  private object WebCookies : CookieJar {
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+      val manager = CookieManager.getInstance()
+      for (cookie in cookies) manager.setCookie(url.toString(), cookie.toString())
+      manager.flush()
+    }
+
+    override fun loadForRequest(url: HttpUrl): List<Cookie> =
+      CookieManager
+        .getInstance()
+        .getCookie(url.toString())
+        ?.split(';')
+        ?.mapNotNull { Cookie.parse(url, it.trim()) }
+        .orEmpty()
+  }
+
+  companion object {
+    private const val ORIGIN = "origin"
+    private const val CONNECTED = "connected"
+    private val JSON = "application/json".toMediaType()
+
+    @Volatile private var instance: Site? = null
+
+    fun get(context: Context): Site = instance ?: synchronized(this) { instance ?: Site(context.applicationContext).also { instance = it } }
+
+    /** An address as typed, as an origin: https, or http only on this phone itself; null when it is none. */
+    fun origin(input: String): String? {
+      val text = input.trim()
+      if (text.isEmpty()) return null
+      val uri: Uri = (if (Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(text)) text else "https://$text").toUri()
+      val host = uri.host ?: return null
+      if (uri.userInfo != null) return null
+      val loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1"
+      val scheme = uri.scheme?.lowercase()
+      if (!(scheme == "https" || (scheme == "http" && loopback))) return null
+      return "$scheme://${host.lowercase()}${if (uri.port != -1) ":${uri.port}" else ""}"
+    }
+
+    private fun portSuffix(url: HttpUrl) = if (url.port == HttpUrl.defaultPort(url.scheme)) "" else ":${url.port}"
+  }
+}

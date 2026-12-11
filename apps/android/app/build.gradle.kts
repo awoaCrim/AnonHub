@@ -2,6 +2,7 @@ import java.util.Properties
 
 plugins {
   id("com.android.application")
+  id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // The release key stays on the machine that publishes, never in the repository (like the device client's signing key).
@@ -12,20 +13,20 @@ val releaseKey =
 
 android {
   namespace = "io.github.awoacrim.anonhub"
-  compileSdk = 37
+  // Compose 1.13 and Coil 3.7 compile against Android 37.1.
+  compileSdk { version = release(37) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "io.github.awoacrim.anonhub"
     minSdk = 29
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.3"
-    val site = providers.gradleProperty("yesimbotSite").orNull ?: error("Set yesimbotSite=https://… in ~/.gradle/gradle.properties")
-    buildConfigField("String", "SITE_URL", "\"$site\"")
+    versionCode = 5
+    versionName = "2.0"
   }
 
   buildFeatures {
     buildConfig = true
+    compose = true
   }
 
   signingConfigs {
@@ -54,7 +55,16 @@ android {
 }
 
 dependencies {
-  implementation("androidx.activity:activity:1.13.0")
+  implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+  implementation("androidx.compose.material3:material3")
+  implementation("androidx.compose.ui:ui")
+  implementation("androidx.activity:activity-compose:1.13.0")
   implementation("androidx.core:core:1.19.1")
+  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+  implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
   implementation("androidx.webkit:webkit:1.18.0")
+  implementation("com.squareup.okhttp3:okhttp:5.5.1")
+  implementation("com.squareup.okhttp3:okhttp-sse:5.5.1")
+  implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+  implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
 }
