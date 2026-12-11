@@ -305,7 +305,7 @@ it("never serves a runtime's file at a public address, where it would run in the
 
 it("gives a member the console's own pages and scripts and relays only data, which never runs in the console's origin", async () => {
   const f = await fixture();
-  for (const path of ["/", "/chat", "/planted.html", "/assets/planted-00000000.js", "/sw.js", "/downloads/android.json", GOOGLE_CALLBACK_PATH])
+  for (const path of ["/", "/chat", "/planted.html", "/assets/planted-00000000.js", "/sw.js", "/downloads/client.json", GOOGLE_CALLBACK_PATH])
     expect(await (await fetch(`${f.parentUrl}${path}?code=c`, { headers: { Cookie: f.cookie } })).text()).toBe(`owner:${path}`);
   expect(f.requests).toHaveLength(0);
   for (const path of ["/yesimbot/api/v1/chat", "/YESIMBOT/API/V1/chat", "/yesimbot/model-settings", "/yesimbot/napcat/status", "/yesimbot/wechat/status"]) {

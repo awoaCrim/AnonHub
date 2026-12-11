@@ -20,8 +20,13 @@ android {
     applicationId = "io.github.awoacrim.anonhub"
     minSdk = 29
     targetSdk = 36
-    versionCode = 5
-    versionName = "2.0"
+    // The app ships with each AnonHub release (.github/workflows/release.yml passes -PappVersion=<tag without v>):
+    // 0.1.25 is versionCode 1025. Local builds without it are 0.0.0, which every release updates.
+    val version = providers.gradleProperty("appVersion").orNull ?: "0.0.0"
+    val parts = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(version)?.groupValues?.drop(1)?.map(String::toInt) ?: error("appVersion is x.y.z, got $version")
+    versionCode = maxOf(1, parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2])
+    versionName = version
+    buildConfigField("String", "RELEASES", "\"https://github.com/awoaCrim/AnonHub/releases\"")
   }
 
   buildFeatures {

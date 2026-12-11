@@ -30,9 +30,8 @@ it("ships standalone routes on first load without a navigation chunk waterfall",
     // This checks the emitted dependency graph, including shared helpers and CSS,
     // rather than just the source spelling of the route component declarations.
     // Routes stay eager; optional libraries load only when used: the remote desktop protocol when a desktop opens,
-    // the highlighter and the CSV parser when the file viewer shows code or a table, the QR encoder when 安装 App shows a code.
-    // qrcode's chunk is named after its entry file, lib/browser.js.
-    const optional = ["rfb", "highlight.js", "papaparse", "_browser-"];
+    // the highlighter and the CSV parser when the file viewer shows code or a table.
+    const optional = ["rfb", "highlight.js", "papaparse"];
     const dynamic = Object.values(manifest).flatMap((chunk) => chunk.dynamicImports ?? []);
     expect(dynamic, JSON.stringify(manifest)).toHaveLength(optional.length);
     for (const name of optional)

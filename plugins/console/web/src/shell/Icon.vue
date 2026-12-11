@@ -40,7 +40,6 @@ import {
   Ghost as Bot,
   History,
   Box,
-  Mobile,
 } from "reicon-vue";
 import type { Component } from "vue";
 
@@ -60,7 +59,6 @@ type ExtraIcon =
   | "sun"
   | "moon"
   | "logout"
-  | "app"
   | "search"
   | "user"
   | "send"
@@ -95,7 +93,6 @@ const icons: Record<string, Component> = {
   sun: Sun,
   moon: Moon,
   logout: LogOut,
-  app: Mobile,
   search: Search,
   user: User,
   send: Send,

@@ -41,7 +41,6 @@
     "@yesimbot/foundation": "workspace:^",
     "@yesimbot/onebot": "workspace:^",
     "@yesimbot/wechat-transport": "workspace:^",
-    "qrcode": "1.5.4",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -52,7 +51,6 @@
     "@types/markdown-it": "^14.2.0",
     "@types/novnc__novnc": "^1",
     "@types/papaparse": "^5.5.2",
-    "@types/qrcode": "^1.5.5",
     "@vitejs/plugin-vue": "^5.1.4",
     "@vueuse/core": "^15.0.0",
     "class-variance-authority": "^0.7.1",

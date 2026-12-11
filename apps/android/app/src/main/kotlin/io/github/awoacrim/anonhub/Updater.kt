@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
@@ -18,13 +17,12 @@ import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 /**
- * Keeps the app current. The pages come from the site, so every deploy
- * reaches the app at once; only this shell is ever installed again. The site publishes `/downloads/android.json`
- * (scripts/publish-android.mjs). A newer version is offered once per launch; the APK (a few hundred KB) is checked
- * against the manifest's size and SHA-256 and against this app's package name, version and signing key, then handed to
- * the system installer, which keeps the app's data and the signed-in session.
+ * Keeps the app current from the project's GitHub releases: each release carries the signed APK and `android.json`
+ * (its version, size and SHA-256), made by the release workflow. A newer version is offered once per launch; the APK
+ * is checked against the manifest's size and SHA-256 and against this app's package name, version and signing key,
+ * then handed to the system installer, which keeps the app's data and the signed-in session.
  */
-class Updater(private val activity: Activity, private val site: Uri, private val userAgent: String) {
+class Updater(private val activity: Activity, private val userAgent: String) {
   private class Release(val versionCode: Long, val versionName: String, val url: URL, val size: Long, val sha256: String)
 
   private var checkedAt = 0L
@@ -91,13 +89,13 @@ class Updater(private val activity: Activity, private val site: Uri, private val
 
   /** The published release when it is newer than this app; null when it is not, or the manifest is missing or odd. */
   private fun latest(): Release? {
-    val json = JSONObject(String(get(URL("${site.scheme}://${site.authority}/downloads/android.json"), MANIFEST_LIMIT)))
+    val json = JSONObject(String(get(URL("${BuildConfig.RELEASES}/latest/download/android.json"), MANIFEST_LIMIT)))
     if (json.optInt("version") != 1) return null
     val code = json.getLong("versionCode")
     if (code <= BuildConfig.VERSION_CODE) return null
-    val url = URL(URL("${site.scheme}://${site.authority}/"), json.getString("url"))
-    // Only this site's own downloads, over the site's own scheme.
-    if (url.protocol != site.scheme || url.authority != site.authority || !url.path.startsWith("/downloads/") || !url.path.endsWith(".apk")) return null
+    val url = URL(json.getString("url"))
+    // Only an APK of the project's own releases (GitHub then redirects the download to its file storage).
+    if (!url.toString().startsWith("${BuildConfig.RELEASES}/download/") || !url.path.endsWith(".apk")) return null
     val size = json.getLong("size")
     val sha256 = json.getString("sha256").lowercase()
     if (size <= 0 || size > APK_LIMIT || !SHA256.matches(sha256)) return null
@@ -128,7 +126,7 @@ class Updater(private val activity: Activity, private val site: Uri, private val
     return theirs.map { it.toCharsString() }.toSet() == mine.map { it.toCharsString() }.toSet()
   }
 
-  /** A GET with the WebView's user agent (the site's edge turns away bare clients), at most `limit` bytes. */
+  /** A GET with the WebView's user agent, following GitHub's redirects, at most `limit` bytes. */
   private fun get(url: URL, limit: Long): ByteArray {
     val connection = url.openConnection() as HttpURLConnection
     try {

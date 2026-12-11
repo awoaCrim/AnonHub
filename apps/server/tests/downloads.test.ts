@@ -49,38 +49,22 @@ describe("the site's downloads", () => {
     expect(head.status).toBe(200);
   });
 
-  // The phone app's manifest and package.
-  it("serves the Android manifest uncached and the APK as a cached attachment of its own type", async () => {
-    const { base, downloads } = await site();
-    await mkdir(downloads);
-    await writeFile(join(downloads, "android.json"), '{"version":1}');
-    await writeFile(join(downloads, "anonhub-android-1.3-0123456789ab.apk"), Buffer.alloc(64, 3));
-
-    const manifest = await fetch(`${base}/downloads/android.json`);
-    expect(manifest.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(manifest.headers.get("cache-control")).toBe("no-store");
-    expect(await manifest.json()).toEqual({ version: 1 });
-
-    const apk = await fetch(`${base}/downloads/anonhub-android-1.3-0123456789ab.apk`);
-    expect(apk.status).toBe(200);
-    expect(apk.headers.get("content-type")).toBe("application/vnd.android.package-archive");
-    expect(apk.headers.get("content-disposition")).toBe("attachment");
-    expect(apk.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-    expect(apk.headers.get("content-length")).toBe("64");
-  });
-
   it("answers 404 for a missing directory or file, other names, links and paths outside it", async () => {
     const { base, downloads } = await site();
     expect((await fetch(`${base}/downloads/client.json`)).status).toBe(404);
     await mkdir(downloads);
     await writeFile(join(downloads, "notes.txt"), "x");
+    // The phone app is no longer published on the site.
+    await writeFile(join(downloads, "android.json"), '{"version":1}');
+    await writeFile(join(downloads, "anonhub-android-1.3-0123456789ab.apk"), "x");
     await writeFile(join(downloads, "..hidden.zip"), "x");
     await writeFile(join(downloads, "..", "secret.zip"), "x");
     await symlink(join(downloads, "notes.txt"), join(downloads, "linked.zip"));
     await mkdir(join(downloads, "folder.zip"));
     const paths = [
       "missing.zip",
-      "missing.apk",
+      "android.json",
+      "anonhub-android-1.3-0123456789ab.apk",
       "other.json",
       "notes.txt",
       "..hidden.zip",

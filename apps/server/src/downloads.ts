@@ -6,19 +6,16 @@ import { AppError, resolveInside } from "@yesimbot/foundation";
 
 import type { HttpServer } from "./http.js";
 
-/**
- * The manifests, read fresh every time: `client.json` (the device client; clients and the console read it) and
- * `android.json` (the phone app; the console's 安装 App and the app's own update check read it).
- */
-const MANIFESTS = new Set(["client.json", "android.json"]);
+/** The manifest, read fresh every time: `client.json` (the device client; clients and the console read it). */
+const MANIFESTS = new Set(["client.json"]);
 /** Packages by extension; their names carry their hash, so they are cached for good. */
-const PACKAGES: Record<string, string> = { zip: "application/zip", apk: "application/vnd.android.package-archive" };
-const PACKAGE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(zip|apk)$/;
+const PACKAGES: Record<string, string> = { zip: "application/zip" };
+const PACKAGE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.(zip)$/;
 const NOT_THERE = new Set(["path_missing", "path_is_link", "path_outside_root"]);
 
 /**
- * Serves the site's published files from `<state>/downloads/` at `/downloads/<name>`: the manifests, never cached,
- * and the packages (device-client ZIPs, the Android APK), cached for good. Anything else is a 404.
+ * Serves the site's published files from `<state>/downloads/` at `/downloads/<name>`: the manifest, never cached,
+ * and the device-client ZIPs, cached for good. The phone app is published with each GitHub release instead. Anything else is a 404.
  */
 export function serveDownloads(http: HttpServer, stateDir: string): () => void {
   const root = join(stateDir, "downloads");

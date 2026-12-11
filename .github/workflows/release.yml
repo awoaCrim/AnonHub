@@ -1,7 +1,7 @@
 name: Release
 
 # Pushing a v* tag builds the desktop app (apps/desktop, packaged by scripts/package-desktop.mjs) on Windows, macOS and
-# Linux and writes the notes (scripts/release_notes.py); only when the tagged commit's CI on main and every build have
+# Linux and the Android app (apps/android) and writes the notes (scripts/release_notes.py); only when the tagged commit's CI on main and every build have
 # passed does publish put the release out, with the notes and every installer. A failed build publishes nothing: fix
 # it and run again (v0.1.12 went out without installers and was patched commit by commit on main).
 # Run by hand with an existing tag, it does the same from the branch it runs on and stops before publishing, a
@@ -118,10 +118,83 @@ jobs:
           path: installers/*
           if-no-files-found: error
 
+  android:
+    # The phone app (apps/android), versioned as the release, with android.json beside it: the app checks the latest
+    # release's android.json for updates. It must be signed with the key every installed copy carries, or Android
+    # refuses the update; without the key (a fork) this release has no Android app, only a warning.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The release key's certificate. An APK signed with any other key is never published (magpie checks its update
+      # key the same way before signing).
+      ANDROID_CERT_SHA256: 531b84db6f9ad21a9ca98329747da97efe0403f9d4fde787a43cdbf10210f47d
+    steps:
+      - name: Check for the signing key
+        id: key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: this release has no Android app"; fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.key.outputs.enabled == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.key.outputs.enabled == 'true'
+        with:
+          distribution: zulu
+          java-version: "21"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.key.outputs.enabled == 'true'
+        with:
+          node-version: "24.14.0"
+      - name: Install the SDK platform
+        if: steps.key.outputs.enabled == 'true'
+        timeout-minutes: 10
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" "platforms;android-37.1" "build-tools;36.0.0" > /dev/null
+      - name: Build and sign
+        if: steps.key.outputs.enabled == 'true'
+        timeout-minutes: 20
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # app/build.gradle.kts signs with the key that ~/.config/yesimbot/android-release.properties names.
+          umask 077
+          mkdir -p ~/.config/yesimbot
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/android-release.p12"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$RUNNER_TEMP/android-release.p12" \
+            "$ANDROID_STORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > ~/.config/yesimbot/android-release.properties
+          cd apps/android
+          ./gradlew --no-daemon assembleRelease -PappVersion="${TAG#v}"
+      - name: Remove the key
+        if: always() && steps.key.outputs.enabled == 'true'
+        run: rm -f "$RUNNER_TEMP/android-release.p12" ~/.config/yesimbot/android-release.properties
+      - name: Check the signature, name the APK, write android.json
+        if: steps.key.outputs.enabled == 'true'
+        run: |
+          apk=apps/android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" > signers.txt
+          grep -q "certificate SHA-256 digest: $ANDROID_CERT_SHA256" signers.txt || { cat signers.txt; echo "::error::The APK is not signed with the release key"; exit 1; }
+          node scripts/android-release.mjs --apk "$apk" --tag "$TAG" --repo "$GITHUB_REPOSITORY" --out installers
+          ls -l installers
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: steps.key.outputs.enabled == 'true'
+        with:
+          name: installers-android
+          path: installers/*
+          if-no-files-found: error
+
   publish:
-    needs: [notes, desktop]
+    needs: [notes, desktop, android]
     # Each result listed: with needs alone, one skipped job would skip publishing without a word.
-    if: ${{ !cancelled() && needs.notes.result == 'success' && needs.desktop.result == 'success' && (github.event_name == 'push' || inputs.publish) }}
+    if: ${{ !cancelled() && needs.notes.result == 'success' && needs.desktop.result == 'success' && needs.android.result == 'success' && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

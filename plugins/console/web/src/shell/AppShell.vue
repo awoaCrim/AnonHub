@@ -52,15 +52,6 @@
             <strong class="truncate">{{ session.state.username || "管理员" }}</strong>
             <span>{{ session.state.role === "member" ? "成员" : "所有者" }}</span>
           </div>
-          <Button
-            v-if="installPlace && !session.state.features.local"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="安装 App"
-            title="安装 App"
-            @click="openInstall"
-            ><Icon name="app"
-          /></Button>
           <Button variant="ghost" size="icon-sm" :aria-label="themeLabel" :title="themeLabel" @click="cycleTheme">
             <Icon :name="theme === 'dark' ? 'moon' : 'sun'" />
           </Button>
@@ -118,23 +109,20 @@
     </div>
     <Toasts />
     <ConfirmDialog />
-    <InstallApp v-if="installPlace && !session.state.features.local" v-model:open="installOpen" :place="installPlace" />
     <ReconnectOverlay :reconnecting="reconnecting" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, watch } from "vue";
+import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { PanelPayload } from "../../../src/shared/panel";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
-import InstallApp from "../components/InstallApp.vue";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "../components/ui/breadcrumb";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "../components/ui/sheet";
 import { useLive, useSession } from "../context";
-import { installPlace as placeFor } from "../lib/android-app";
 import { confirmDialog } from "../lib/dialog";
 import { editorRegistry } from "../lib/editor-guard";
 import { flattenPlugins } from "../lib/plugin-config";
@@ -234,14 +222,6 @@ const platforms = computed(() => {
 });
 
 const theme = ref<ThemePreference>(readTheme());
-/** 安装 App (user, 2026-11-26): a computer or an Android phone, never inside the app or on an iPhone. */
-const installPlace = placeFor(navigator.userAgent, navigator.maxTouchPoints, navigator.platform);
-const installOpen = ref(false);
-/** On a phone the button sits in the drawer: the drawer closes first, or the dialog would open under it. */
-function openInstall() {
-  drawer.value = false;
-  void nextTick(() => (installOpen.value = true));
-}
 const themeLabel = computed(() => ({ system: "主题：跟随系统", light: "主题：浅色", dark: "主题：深色" })[theme.value]);
 function cycleTheme() {
   theme.value = theme.value === "system" ? "light" : theme.value === "light" ? "dark" : "system";
