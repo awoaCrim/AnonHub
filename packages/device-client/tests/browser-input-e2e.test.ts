@@ -22,6 +22,8 @@ const PAGE = `<title>Console</title>
   <button id="pick" aria-label="Choose file">Choose file</button>
   <p id="files"></p><p id="keys"></p><p id="scrolled"></p>
 </div>
+<p style="position:absolute;left:-9999px">Saved off the page</p><p style="opacity:0">Saved see-through</p>
+<div style="height:0;overflow:hidden"><p>Saved folded</p></div><p style="position:absolute;top:2000px">Saved below</p>
 <script>
   const keys = [];
   // Like xterm: keys arrive as keydown on a focused element, not as an input's value.
@@ -95,6 +97,11 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       expect(JSON.parse(zoomed.text)).toMatchObject({ zoom: 3 / scale });
       // A wait without text waits the whole time on a loaded page.
       expect((await execute({ action: "wait", targetId, ms: 1000 })).waitedMs).toBeGreaterThanOrEqual(1000);
+      // A wait for text finds only what a person could see: text kept out of sight is no answer, text further down the page is.
+      for (const text of ["Saved off the page", "Saved see-through", "Saved folded"])
+        expect(await execute({ action: "wait", targetId, ms: 300, text })).toMatchObject({ found: false });
+      expect(await execute({ action: "wait", targetId, ms: 300, text: "Saved   below" })).toMatchObject({ found: true });
+      expect(await execute({ action: "wait", targetId, ms: 300, text: "Choose file" })).toMatchObject({ found: true });
 
       // A terminal: focus it with a click, then type a command line and Ctrl+C.
       await execute({ action: "click_at", targetId, ...at(200, 60) });
@@ -139,7 +146,14 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       expect(await run({ action: "hotkey", targetId, keys: "ctrl+alt+shift+cmd+x" })).toEqual({ status: "rejected", code: "invalid_browser_input" });
     } finally {
       await driver?.close();
-      chrome.kill();
+      // Chrome writes its profile until it has exited: removing it sooner fails with ENOTEMPTY.
+      await new Promise<void>((resolve) => {
+        if (chrome.exitCode !== null) resolve();
+        else {
+          chrome.once("exit", () => resolve());
+          chrome.kill("SIGKILL");
+        }
+      });
       server.close();
       await rm(profile, { recursive: true, force: true });
       await rm(root, { recursive: true, force: true });

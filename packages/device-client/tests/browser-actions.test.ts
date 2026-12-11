@@ -99,7 +99,10 @@ async function browser() {
           break;
         case "Runtime.evaluate": {
           const expression = command.params.expression as string;
-          if (expression.includes("document.querySelectorAll")) {
+          if (expression.includes("checkVisibility")) {
+            // The page's own visibility check runs only in a real browser (browser-input-e2e); here every text shows.
+            result = { result: { value: state.text.includes(JSON.parse(/\)\((".*")\)$/.exec(expression)![1]!) as string) } };
+          } else if (expression.includes("document.querySelectorAll")) {
             const snapshot = /snapshot:\s*"([^"]+)"/.exec(expression)![1];
             result = {
               result: {

@@ -45,6 +45,50 @@ const DRAG_INTERCEPT_WAIT_MS = 25;
 /** How long a button that should open a file chooser may take to do it. */
 const FILE_CHOOSER_WAIT_MS = 5000;
 
+/**
+ * Whether a text shows on the page where a person could see it, as text or as a control's label. `innerText` also
+ * holds what pages keep out of sight (toast templates, closed dialogs at opacity 0, screen-reader lines moved off the
+ * page), so `wait` found those at once and returned within milliseconds. Content clipped by an `overflow: hidden`
+ * box counts as hidden; content a scrollable box or the page would scroll to counts as shown.
+ */
+const SHOWN_TEXT = `(text) => {
+  const plain = (value) => (value || "").replace(/\\s+/g, " ");
+  const wanted = plain(text).trim();
+  const shown = (element) => {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    let box = element.getBoundingClientRect();
+    if (box.width < 2 || box.height < 2 || box.right + scrollX <= 0 || box.bottom + scrollY <= 0) return false;
+    for (let item = element; item && item !== document.body && item !== document.documentElement; item = item.parentElement) {
+      if (getComputedStyle(item).position === "fixed") break;
+      const parent = item.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) break;
+      const style = getComputedStyle(parent);
+      const clipX = style.overflowX === "hidden" || style.overflowX === "clip";
+      const clipY = style.overflowY === "hidden" || style.overflowY === "clip";
+      if (!clipX && !clipY) continue;
+      const edge = parent.getBoundingClientRect();
+      box = {
+        left: clipX ? Math.max(box.left, edge.left) : box.left,
+        right: clipX ? Math.min(box.right, edge.right) : box.right,
+        top: clipY ? Math.max(box.top, edge.top) : box.top,
+        bottom: clipY ? Math.min(box.bottom, edge.bottom) : box.bottom,
+      };
+      if (box.right - box.left < 2 || box.bottom - box.top < 2) return false;
+    }
+    return true;
+  };
+  const holds = (node) => plain(node.textContent).includes(wanted);
+  const own = (element) => plain([...element.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(" ")).includes(wanted);
+  const seen = (element) => {
+    const inner = [...element.children].filter(holds);
+    return inner.some(seen) || ((!inner.length || own(element)) && shown(element));
+  };
+  if (document.body && holds(document.body) && seen(document.body)) return true;
+  return [...document.querySelectorAll("[aria-label],[placeholder],img[alt]")].some(
+    (element) => plain(element.getAttribute("aria-label") || element.getAttribute("placeholder") || element.getAttribute("alt")).includes(wanted) && shown(element),
+  );
+}`;
+
 /** How confirm and prompt dialogs the action opens are answered (`text` fills a prompt); without it they are cancelled. */
 const dialog = z
   .object({ accept: z.boolean(), text: z.string().max(2000).optional() })
@@ -517,7 +561,7 @@ export class LocalBrowserDriver implements DeviceDriver {
     return { action: "close", completed: true, ...(tabs ? { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) } : {}) };
   }
   /**
-   * Looks at the page until `text` shows in its text or element names (or, `untilLoaded`, until it has loaded), at most `ms`.
+   * Looks at the page until `text` shows where a person could see it (or, `untilLoaded`, until it has loaded), at most `ms`.
    * Without either it waits the whole `ms` first (a popup, a new picture), then looks once.
    */
   private async waitFor(call: CdpCall, input: { targetId: string; ms: number; text?: string }, untilLoaded: boolean, signal: AbortSignal) {
@@ -532,11 +576,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         return undefined;
       });
       const text = input.text;
-      const found =
-        !!page &&
-        (text
-          ? page.text.includes(text) || page.elements.some((element) => typeof element.name === "string" && element.name.includes(text))
-          : page.readyState === "complete");
+      const found = !!page && (text ? await this.shows(call, input.targetId, text, signal) : page.readyState === "complete");
       const waitedMs = this.clock.now() - started;
       if (timed || found || waitedMs >= input.ms)
         return {
@@ -547,6 +587,19 @@ export class LocalBrowserDriver implements DeviceDriver {
         };
       await delay(Math.min(300, input.ms - waitedMs), undefined, { signal });
     }
+  }
+  /** Whether `text` shows where a person could see it (`SHOWN_TEXT`), in the world the last inspect of this tab used. */
+  private async shows(call: CdpCall, target: string, text: string, signal: AbortSignal) {
+    const result = await call("Runtime.evaluate", {
+      contextId: this.snapshots.get(target)?.contextId,
+      returnByValue: true,
+      expression: `(${SHOWN_TEXT})(${JSON.stringify(text)})`,
+    }).catch((cause) => {
+      signal.throwIfAborted();
+      if (cause instanceof Error && cause.message === "browser_request_timeout") throw new BrowserRefusal("browser_page_unresponsive");
+      return undefined;
+    });
+    return !result?.exceptionDetails && result?.result?.value === true;
   }
   /** Tabs that appeared (a popup, target=_blank) or vanished since the operation began, so the bot knows where the page went. */
   private async tabChanges(before: Array<{ id: string }>, target: string, signal: AbortSignal) {
