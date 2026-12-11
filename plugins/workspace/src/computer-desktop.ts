@@ -1,7 +1,7 @@
 import { type AgentTool, type EphemeralImageProjectionStore, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
 import { AGENT_DESKTOP_COMMANDS, AGENT_DESKTOP_TOOLS, desktopSequenceProblem, MAX_DESKTOP_SEQUENCE_ACTIONS } from "@yesimbot/computer-driver";
 import type { Clock } from "@yesimbot/foundation";
-import type { ChannelContext, Devices } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelContext, ChannelResources, Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
@@ -18,7 +18,7 @@ const UI_DESCRIPTION = [
   "click / double_click / right_click {ref_id}；type {ref_id, text}（不能含换行，回车用 press）；set_value {ref_id, value}；clear {ref_id}；",
   "select / toggle / check / uncheck / expand / collapse {ref_id}；scroll {ref_id, direction, amount?}；scroll_to {ref_id}；",
   'press {combo:"return"|"ctrl+a"…, app?}；launch {app}（启动桌面程序；电脑连接了浏览器时不能启动任何浏览器）；focus_window {window_id}；',
-  'screenshot {}：整屏截图；没有元素的地方（画布、验证码）才用 mouse_click {xy:"x,y"}、mouse_move {xy}、mouse_wheel {x, y, dy}，坐标按截图；',
+  'screenshot {}：整屏截图（要发给别人，发它返回的 sendMessageMarkup）；没有元素的地方（画布、验证码）才用 mouse_click {xy:"x,y"}、mouse_move {xy}、mouse_wheel {x, y, dy}，坐标按截图；',
   'snapshot 读不到的窗口（例如有的浏览器不提供元素）：按截图 mouse_click 点到输入处，再 clipboard_set {text} 后 press {combo:"ctrl+v"} 输入文字；',
   "clipboard_get {} / clipboard_set {text}；wait {ms}。其他用法先 describe({tool}) 查参数。",
   `sequence {actions:[{tool,args?},…]}：一次连续执行最多 ${MAX_DESKTOP_SEQUENCE_ACTIONS} 个已确定的小动作（如点击输入框、设置剪贴板、粘贴、回车），只在结束时附新截图；wait 每步最多 1000ms。失败立即停止，按 completed/failedAt 检查现场，不能重跑整组。`,
@@ -36,6 +36,7 @@ export function createUiTool(
   normalized: () => boolean,
   nativeImageInput: NativeImageInputPolicy,
   clock: Clock,
+  artifacts?: ChannelResources["artifacts"],
 ): AgentTool {
   const tool = directTool(
     devices,
@@ -68,6 +69,7 @@ export function createUiTool(
     },
     nativeImageInput,
     clock,
+    artifacts && { artifacts, when: (input) => input.tool === "screenshot" },
   );
   return {
     ...tool,

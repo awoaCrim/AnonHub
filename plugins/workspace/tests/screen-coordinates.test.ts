@@ -33,7 +33,7 @@ let call = 0;
 const ctx = () =>
   ({ runtime: { id: "runtime-1" }, toolCallId: `call-${++call}`, turnId: "turn-1", messages: [], abortSignal: new AbortController().signal }) as never;
 
-function setup(model: string | undefined, grants: string[] = ["computer_ui"]) {
+function setup(model: string | undefined, grants: string[] = ["computer_ui"], artifacts?: unknown) {
   const invoke = vi.fn();
   const tools = createWorkspaceComputerTools(
     { invoke, list: async () => [{ deviceId: "test", features: ["browser-zoom"] }], activity: new ComputerActivity() } as never,
@@ -43,6 +43,9 @@ function setup(model: string | undefined, grants: string[] = ["computer_ui"]) {
     (name) => grants.includes(name),
     () => model,
     { mode: "native" },
+    undefined,
+    undefined,
+    artifacts as never,
   );
   const tool = (name: string) => tools.find((item) => item.name === name)!;
   const sent = () => (invoke.mock.calls.at(-1)![1] as { input: unknown }).input;
@@ -210,6 +213,32 @@ describe("browser screenshots", () => {
     invoke.mockResolvedValueOnce({ status: "succeeded", output: { text: "{}" } });
     await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 500, y: 500 }, ctx());
     expect(sent()).toMatchObject({ x: 500, y: 400 });
+  });
+});
+
+// A bot that wanted to send what the page showed saved its own copy through the browser's debugging port (2026-12-11).
+describe("screenshots the bot can send", () => {
+  it("keeps a screenshot asked for as an artifact, never the picture after a click", async () => {
+    const put = vi.fn(async (_bytes: Uint8Array, metadata: { mediaType?: string; filename?: string }) => `artifact://shot/${metadata.filename}`);
+    const forTool = vi.fn(() => ({ put }));
+    const { invoke, tool } = setup("openai:gpt-5.2", ["computer_browser", "computer_ui"], { forTool });
+    invoke.mockResolvedValue(shot(1280, 800, "{}"));
+    expect(await tool("computer_browser").execute({ action: "screenshot", targetId: "tab1" }, ctx())).toMatchObject({
+      uri: "artifact://shot/screenshot.png",
+      sendMessageMarkup: '<img src="artifact://shot/screenshot.png"/>',
+    });
+    expect(forTool).toHaveBeenLastCalledWith("computer_browser");
+    expect(put.mock.calls[0]![0]).toEqual(png(1280, 800));
+    expect(await tool("computer_ui").execute({ tool: "screenshot" }, ctx())).toMatchObject({ uri: "artifact://shot/screenshot.png" });
+    expect(forTool).toHaveBeenLastCalledWith("computer_ui");
+    put.mockClear();
+    expect(await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 10, y: 10 }, ctx())).not.toHaveProperty("uri");
+    expect(put).not.toHaveBeenCalled();
+    // A failed save leaves the screenshot itself.
+    put.mockRejectedValueOnce(new Error("disk full"));
+    const unsaved = await tool("computer_browser").execute({ action: "screenshot", targetId: "tab1" }, ctx());
+    expect(unsaved).toMatchObject({ status: "succeeded", imageMode: "native" });
+    expect(unsaved).not.toHaveProperty("uri");
   });
 });
 

@@ -1,7 +1,7 @@
 import { EphemeralImageProjectionStore, type AgentTool, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
 import { systemClock, type Clock } from "@yesimbot/foundation";
 import type { LanguageModel } from "ai";
-import type { ChannelContext, Devices } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelContext, ChannelResources, Devices } from "koishi-plugin-yesimbot/kernel";
 
 import { createBrowserTool } from "./computer-browser.js";
 import { activityOrigin } from "./computer-call.js";
@@ -33,6 +33,7 @@ export function createWorkspaceComputerTools(
   nativeImageInput: NativeImageInputPolicy = { mode: "unavailable" },
   current?: () => string | undefined,
   clock: Clock = systemClock(),
+  artifacts?: ChannelResources["artifacts"],
 ): AgentTool[] {
   const configured = selectedComputer(config);
   if (!configured) return [];
@@ -53,8 +54,9 @@ export function createWorkspaceComputerTools(
   const desktopTool = ui ? "computer_ui" : undefined;
   if (granted("computer_exec")) tools.push(...createShellTools(devices, scope, device, desktopTool, clock));
   if (granted("remote_file")) tools.push(createRemoteFileTool(devices, scope, device, clock));
-  if (ui) tools.push(createUiTool(devices, scope, device, imageProjection, frames, normalized, nativeImageInput, clock));
-  if (granted("computer_browser")) tools.push(createBrowserTool(devices, scope, device, imageProjection, frames, normalized, nativeImageInput, clock));
+  if (ui) tools.push(createUiTool(devices, scope, device, imageProjection, frames, normalized, nativeImageInput, clock, artifacts));
+  if (granted("computer_browser"))
+    tools.push(createBrowserTool(devices, scope, device, imageProjection, frames, normalized, nativeImageInput, clock, artifacts));
   return tools.map((tool) => ({
     ...tool,
     execute: (input, execution) =>

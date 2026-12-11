@@ -1,7 +1,7 @@
 import { EphemeralImageProjectionStore, type AgentTool, type AgentToolExecuteContext, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
 import type { DeviceCapability } from "@yesimbot/contracts";
 import { AppError, contentHash, imageDimensions, type Clock } from "@yesimbot/foundation";
-import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { toolActors, type ChannelContext, type ChannelResources, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { BrowserPages, isPage } from "./browser-page.js";
@@ -34,6 +34,15 @@ export interface ScreenHooks {
   observe(input: Record<string, unknown>, size: ImageSize | undefined, text: unknown): string;
 }
 
+/** The screenshot as an artifact (`artifact://computer_browser/…`); a failed save only leaves the receipt without one. */
+async function keepScreenshot(artifacts: ChannelResources["artifacts"], tool: string, bytes: Uint8Array, mediaType: string): Promise<string | undefined> {
+  try {
+    return await artifacts.forTool(tool).put(bytes, { mediaType, filename: `screenshot.${mediaType === "image/png" ? "png" : "jpg"}` });
+  } catch {
+    return undefined;
+  }
+}
+
 export function toolOperationId(execution: AgentToolExecuteContext, segment: string): string {
   const value = contentHash(JSON.stringify([execution.runtime.id, execution.turnId, execution.toolCallId, segment]));
   return `${value.slice(0, 8)}-${value.slice(8, 12)}-5${value.slice(13, 16)}-a${value.slice(17, 20)}-${value.slice(20, 32)}`;
@@ -56,6 +65,8 @@ export function directTool(
   screen: ScreenHooks | undefined,
   nativeImageInput: NativeImageInputPolicy,
   clock: Clock,
+  /** A screenshot asked for on purpose (not the picture after a click) is also kept as an artifact the bot can send. */
+  keep?: { artifacts: ChannelResources["artifacts"]; when: (input: Record<string, unknown>) => boolean },
 ): AgentTool {
   const imageOwners = new WeakMap<object, object>();
   const pages = capability === "computer.browser" ? new BrowserPages() : undefined;
@@ -167,11 +178,13 @@ export function directTool(
         )
           return unavailableScreenshot(receipt, "image_projection_unavailable");
         const screenshot = screen?.observe(input, size, output.text);
+        const uri = keep?.when(input) ? await keepScreenshot(keep.artifacts, name, bytes, output.mediaType) : undefined;
         const projected = {
           ...receipt,
           width: size?.width,
           height: size?.height,
           ...(screenshot ? { screenshot } : {}),
+          ...(uri ? { uri, sendMessageMarkup: `<img src="${uri}"/>` } : {}),
           imageMode: "native",
         };
         imageOwners.set(projected, owner);
