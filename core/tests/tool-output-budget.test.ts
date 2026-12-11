@@ -322,3 +322,20 @@ it.each([false, true])("bounds the real Agent projection without replay or media
     images.clearAll();
   }
 });
+// A worker scanning a long process list paged through escaped JSON (2026-12-11): find returns the matching lines.
+it("finds the lines of a saved result that contain a text, numbered, from the output's own text", async () => {
+  const { plugin } = await fixture();
+  const rows = Array.from({ length: 3000 }, (_, i) => `user ${1000 + i} 0.0 0.1 /usr/bin/${i % 500 === 7 ? "Sshd -D" : "worker"} --n ${i}`);
+  const original = { status: "succeeded", output: { exitCode: 0, stdout: rows.join("\n"), stderr: "", truncated: false } };
+  const { outputId } = (await plugin.afterToolCall!(call(original), hook))!.result as { outputId: string };
+  const read = (plugin.tools as AgentToolSet)[0]!;
+  const found = await read.execute({ id: outputId, find: "sshd" }, {} as never);
+  expect(found).toMatchObject({ id: outputId, find: "sshd", total: 6 });
+  expect(found.matches).toEqual(rows.flatMap((text, i) => (text.includes("Sshd") ? [{ in: "output.stdout", line: i + 1, text }] : [])));
+  expect(await read.execute({ id: outputId, find: "absent" }, {} as never)).toMatchObject({ total: 0, matches: [] });
+  // Many matches stay within one tool result and say how many were left out.
+  const many = await read.execute({ id: outputId, find: "/usr/bin/" }, {} as never);
+  expect(many.total).toBe(3000);
+  expect(many.more).toBe(3000 - many.matches.length);
+  expect(Buffer.byteLength(JSON.stringify(many))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
+});
