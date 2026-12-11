@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 
 import type { DesktopClientState } from "@yesimbot/contracts/platforms";
+import type { DeviceStatus } from "@yesimbot/device-client";
 import { httpFetch, systemClock } from "@yesimbot/foundation";
 import {
   app,
@@ -37,7 +38,7 @@ import {
   UPDATE_URL,
 } from "./connect-page.js";
 import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, setWorkspace, USERNAME, workspaceDirectory } from "./local.js";
-import { keepOutput, logPath } from "./log.js";
+import { appLog, keepOutput, logPath } from "./log.js";
 import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteMismatch, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
 import { Updates } from "./updates.js";
 
@@ -61,6 +62,21 @@ const runtime = app.isPackaged ? join(process.resourcesPath, "runtime") : join(a
 const agentDesktop = join(runtime, "agent-desktop", `agent-desktop-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`);
 const server = join(runtime, "node_modules", "@yesimbot", "server", "dist", "main.js");
 const deviceClient = join(runtime, "node_modules", "@yesimbot", "device-client", "dist", "index.js");
+
+/** Why the device's last attempt to reach the website's gateway failed, as the tray says it. */
+const DEVICE_CAUSES: Record<string, string> = {
+  ECONNREFUSED: "网关拒绝连接",
+  ECONNRESET: "连接被中断",
+  ETIMEDOUT: "连接超时",
+  "Opening handshake has timed out": "连接超时",
+  no_welcome: "网关没有回应",
+  ENOTFOUND: "找不到网关地址",
+  EAI_AGAIN: "找不到网关地址",
+  ENETUNREACH: "网络不通",
+  EHOSTUNREACH: "网络不通",
+  http_401: "网关拒绝了这台电脑",
+  http_403: "网关拒绝了这台电脑",
+};
 
 const MESSAGES: Record<string, string> = {
   owner_required: "只有账号所有者能添加电脑。",
@@ -127,6 +143,7 @@ async function start(): Promise<void> {
   trusted = link?.certificate;
   trustSiteCertificate();
   if (link?.connected) mode = "remote";
+  appLog(`start mode=${mode}${site ? ` site=${site}` : ""}`);
   createTray();
   answerPages();
   if (app.isPackaged) updates.start();
@@ -257,7 +274,7 @@ function createWindow(visible: boolean, url: string): void {
         blocked = undefined;
         // The local bot kept running while connecting; the window goes back to it.
         if (mode === "connecting") {
-          mode = "local";
+          setMode("local");
           refreshTray();
         }
         void window?.loadURL(consoleOrigin(instance));
@@ -331,7 +348,7 @@ async function connect(typed: string): Promise<void> {
     showBlocked();
     return;
   }
-  mode = "connecting";
+  setMode("connecting");
   refreshTray();
   void window?.loadURL(origin);
 }
@@ -414,11 +431,11 @@ async function finishConnect(): Promise<void> {
   try {
     const { gateway, code } = await sitePairing(page);
     await writeDeviceConfig(root, site, gateway, tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
-    device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
+    device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged);
     await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
     await device.request({ type: "start" });
     await writeRemote(root, { version: 1, origin: site, connected: true, ...(trusted ? { certificate: trusted } : {}) });
-    mode = "remote";
+    setMode("remote");
     refreshTray();
     await stopHost();
   } catch (error) {
@@ -426,7 +443,7 @@ async function finishConnect(): Promise<void> {
     await device?.stop();
     device = undefined;
     await retireDevice(root);
-    mode = "local";
+    setMode("local");
     refreshTray();
     void window.loadURL(consoleOrigin(instance));
     report("这台电脑没能加入网站上的账号", error);
@@ -438,7 +455,7 @@ async function finishConnect(): Promise<void> {
 /** A later start of the app on a connected website: the device comes back with its pairing. */
 async function startDevice(): Promise<void> {
   await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
-  device = new Device(join(__dirname, "device.cjs"), deviceClient, root);
+  device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged);
   await device.request({ type: "start" });
 }
 
@@ -448,7 +465,7 @@ async function disconnect(): Promise<void> {
   blocked = undefined;
   if (mode === "connecting") {
     // Not joined yet: the local bot never stopped.
-    mode = "local";
+    setMode("local");
     refreshTray();
     void window?.loadURL(consoleOrigin(instance));
     return;
@@ -476,7 +493,7 @@ async function disconnect(): Promise<void> {
     }
     await retireDevice(root);
     await writeRemote(root, { version: 1, origin: site, connected: false, ...(trusted ? { certificate: trusted } : {}) });
-    mode = "local";
+    setMode("local");
     refreshTray();
     show();
     startHost();
@@ -490,8 +507,34 @@ async function disconnect(): Promise<void> {
   }
 }
 
+/** local, connecting, remote: each change goes to app.log. */
+function setMode(next: Mode): void {
+  if (mode !== next) appLog(`mode ${mode} -> ${next}${next === "local" ? "" : ` site=${site}`}`);
+  mode = next;
+}
+
+/** The device's connection changed: app.log has it (device.log has the raw line), the tray shows it. */
+function deviceChanged(status: DeviceStatus): void {
+  appLog(`device ${status.state}${status.route ? ` route=${status.route}` : ""}${status.cause ? ` cause=${status.cause}` : ""}`);
+  refreshTray();
+}
+
+/** While connected to a website and the device is not online there: why, as the tray's first line. */
+function deviceItem(): MenuItemConstructorOptions[] {
+  const status = device?.status;
+  if (mode !== "remote" || !status || status.state === "online") return [];
+  const label =
+    status.state === "revoked"
+      ? "这台电脑已在网站上移除"
+      : status.cause
+        ? `电脑没连上网站：${DEVICE_CAUSES[status.cause] ?? (/CERT|certificate/i.test(status.cause) ? "证书不受信任" : status.cause)}`
+        : "正在连接网站…";
+  return [{ label, enabled: false }];
+}
+
 function report(title: string, error: unknown): void {
   const code = error instanceof Error ? error.message : String(error);
+  appLog(`error ${title}: ${code}`);
   dialog.showErrorBox(title, MESSAGES[code] ?? code);
 }
 
@@ -573,6 +616,7 @@ function refreshTray(): void {
   tray?.setContextMenu(
     Menu.buildFromTemplate([
       { label: "打开", click: () => show() },
+      ...deviceItem(),
       mode === "local" ? { label: "连接网页…", click: () => openConnect() } : { label: "断开网页", click: () => void disconnect() },
       {
         label: "开机时启动",
@@ -660,6 +704,7 @@ async function shutdown(): Promise<void> {
 
 function fail(error: unknown): void {
   const code = error instanceof Error ? error.message : String(error);
+  appLog(`failed to start: ${code}`);
   dialog.showErrorBox("AnonHub 没能启动", `${MESSAGES[code] ?? code}\n\n日志：${logPath("host")}`);
   app.exit(1);
 }

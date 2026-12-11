@@ -10,7 +10,7 @@ import { deviceUrl, deviceCredentialSchema } from "@yesimbot/contracts";
 import { systemClock } from "@yesimbot/foundation";
 
 import { clientConfigSchema, readPrivateJson } from "./config.js";
-import { ClientController, initialClientConfig } from "./controller.js";
+import { ClientController, initialClientConfig, statusLine } from "./controller.js";
 import { startDashboard } from "./dashboard.js";
 import { ClientUpdater, newerRuntime, ownBundle, rewriteLaunchers, runtimePaths, type InstalledRuntime } from "./updater.js";
 import { CLIENT_VERSION } from "./version.js";
@@ -143,7 +143,8 @@ async function main(): Promise<void> {
       }
     }
   }
-  const controller = await ClientController.open({ state, configPath });
+  // Each change of the gateway connection, so a client that cannot connect says so in its output (and its log).
+  const controller = await ClientController.open({ state, configPath, onStatus: (status) => process.stderr.write(`${statusLine(status)}\n`) });
   let close: () => Promise<void> = () => controller.close();
   const stop = () => {
     void close().catch(() => {

@@ -4,10 +4,11 @@ import { rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import { DESKTOP_COMPATIBILITY } from "@yesimbot/contracts/platforms";
+import type { DeviceStatus } from "@yesimbot/device-client";
 import { systemClock } from "@yesimbot/foundation";
 import { net, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 
-import type { DeviceReply, DeviceRequest } from "./device.js";
+import type { DeviceReply, DeviceRequest, DeviceStatusMessage } from "./device.js";
 import { DEVICE_POLICY, deviceCapabilities, type LocalTools, writePrivate } from "./local.js";
 import { keepOutput } from "./log.js";
 
@@ -36,16 +37,25 @@ export class Device {
   private readonly child: UtilityProcess;
   private next = 0;
   private readonly waiting = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
-  constructor(entry: string, client: string, root: string) {
+  /** The connection to the website's gateway, as the device last reported it. */
+  status: DeviceStatus = { state: "stopped" };
+  constructor(entry: string, client: string, root: string, onStatus: (status: DeviceStatus) => void) {
     this.child = utilityProcess.fork(entry, ["--client", client, "--state", deviceState(root)], { serviceName: "AnonHub device", stdio: "pipe" });
     keepOutput(this.child, "device");
-    this.child.on("message", (reply: DeviceReply) => {
+    this.child.on("message", (reply: DeviceReply | DeviceStatusMessage) => {
+      if ("status" in reply) {
+        this.status = reply.status;
+        onStatus(reply.status);
+        return;
+      }
       const request = this.waiting.get(reply.id);
       this.waiting.delete(reply.id);
       if (reply.error) request?.reject(new Error(reply.error));
       else request?.resolve();
     });
-    this.child.once("exit", () => {
+    this.child.once("exit", (code) => {
+      this.status = { state: "stopped", cause: `device_process_exited_${code}` };
+      onStatus(this.status);
       for (const request of this.waiting.values()) request.reject(new Error("device_process_exited"));
       this.waiting.clear();
     });

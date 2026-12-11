@@ -16,11 +16,21 @@ export interface ControllerOptions {
   state: string;
   configPath?: string;
   startRuntime?: typeof startDeviceRuntime;
+  /** Every change of the connection to the gateway, with why the last attempt failed. */
+  onStatus?: (status: DeviceStatus) => void;
+}
+
+/** The connection as the app shows it; `cause` is an error code (`ECONNREFUSED`, `http_401`, `no_welcome`, …). */
+export interface DeviceStatus {
+  state: "stopped" | "connecting" | "online" | "revoked";
+  route?: "local" | "public";
+  cause?: string;
 }
 
 export class ClientController {
   private runtime?: RuntimeHandle;
-  private state: "stopped" | "connecting" | "online" | "revoked" = "stopped";
+  private state: DeviceStatus["state"] = "stopped";
+  private reported?: string;
   private tail: Promise<unknown> = Promise.resolve();
   private closed = false;
   private closing?: Promise<void>;
@@ -150,21 +160,34 @@ export class ClientController {
       try {
         const runtime = await (this.options.startRuntime ?? startDeviceRuntime)(this.options.state, config, credential);
         this.runtime = runtime;
-        runtime.client.on("online", () => {
-          if (this.runtime === runtime) this.state = "online";
+        runtime.client.on("online", (detail?: { route: "local" | "public" }) => {
+          if (this.runtime !== runtime) return;
+          this.state = "online";
+          this.report({ state: "online", ...(detail ? { route: detail.route } : {}) });
         });
-        runtime.client.on("offline", (reason) => {
-          if (this.runtime === runtime) this.state = reason === "revoked" ? "revoked" : "connecting";
+        runtime.client.on("offline", (reason, detail?: { route: "local" | "public"; cause: string }) => {
+          if (this.runtime !== runtime) return;
+          this.state = reason === "revoked" ? "revoked" : "connecting";
+          this.report({ state: this.state, ...detail });
         });
         this.state = runtime.client.revoked ? "revoked" : runtime.client.online ? "online" : "connecting";
+        this.report({ state: this.state });
       } catch (error) {
         this.state = "stopped";
+        this.report({ state: "stopped", cause: error instanceof Error ? error.message.slice(0, 120) : "start_failed" });
         throw error;
       }
     });
   }
   stop(): Promise<void> {
     return this.mutation(() => this.stopInternal());
+  }
+  /** Tells `onStatus` of a change; a retry failing the same way again is no change. */
+  private report(status: DeviceStatus) {
+    const key = JSON.stringify(status);
+    if (key === this.reported) return;
+    this.reported = key;
+    this.options.onStatus?.(status);
   }
   private async stopInternal() {
     const runtime = this.runtime;
@@ -173,6 +196,7 @@ export class ClientController {
       await runtime?.close();
     } finally {
       this.state = "stopped";
+      this.report({ state: "stopped" });
     }
   }
   async close(): Promise<void> {
@@ -236,4 +260,10 @@ async function tcpAvailable(endpoint: string): Promise<boolean> {
     socket.once("connect", () => finish(true));
     socket.once("error", () => finish(false));
   });
+}
+
+/** One timestamped log line for a status: `2026-12-10T08:00:00.000Z device offline route=public cause=ECONNREFUSED`. */
+export function statusLine(status: DeviceStatus, now = new Date()): string {
+  const name = status.state === "online" ? "online" : status.state === "connecting" ? "offline" : status.state;
+  return [now.toISOString(), "device", name, status.route && `route=${status.route}`, status.cause && `cause=${status.cause}`].filter(Boolean).join(" ");
 }

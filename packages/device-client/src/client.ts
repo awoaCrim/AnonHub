@@ -169,6 +169,8 @@ export class DeviceClient extends EventEmitter {
     const local = this.localUrl !== undefined && this.clock.now() >= this.localDownUntil;
     /** The gateway answered at all: the route works, even if it refused this attempt. */
     let answered = false;
+    /** Why this attempt failed, for the log and the app: an error code or HTTP status, never the request itself. */
+    let cause: string | undefined;
     const socket = new WebSocket(local ? this.localUrl! : this.url, {
       headers: {
         Authorization: `Device ${this.options.credential.deviceId}:${this.options.credential.secret}`,
@@ -186,7 +188,9 @@ export class DeviceClient extends EventEmitter {
     this.socket = socket;
     this.socketRoute = local ? "local" : "public";
     const welcomeTimer = setTimeout(() => {
-      if (!this.connectionId) socket.terminate();
+      if (this.connectionId) return;
+      cause ??= "no_welcome";
+      socket.terminate();
     }, 10_000);
     welcomeTimer.unref();
     let heartbeat: ReturnType<typeof setTimeout>;
@@ -201,6 +205,7 @@ export class DeviceClient extends EventEmitter {
     // ws leaves the handshake open, so end it here; close then retries the same address.
     socket.on("unexpected-response", (_request, response) => {
       answered = true;
+      cause = `http_${response.statusCode}`;
       response.resume();
       socket.terminate();
     });
@@ -213,8 +218,9 @@ export class DeviceClient extends EventEmitter {
         capabilities: this.options.drivers.map((driver) => driver.capability),
       });
     });
-    socket.on("error", () => {
-      /* close handles recovery; never expose credential-bearing request objects */
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      // close handles recovery; only the code or ws's own message is kept, never credential-bearing request objects.
+      cause ??= error.code ?? error.message.slice(0, 120);
     });
     socket.on("close", (code) => {
       clearTimeout(welcomeTimer);
@@ -229,7 +235,7 @@ export class DeviceClient extends EventEmitter {
       this.executor.cancelAll();
       this.desktop.close();
       if (code === 4003) this.authorizationRevoked = true;
-      this.emit("offline", code === 4003 ? "revoked" : "disconnected");
+      this.emit("offline", code === 4003 ? "revoked" : "disconnected", { route: local ? "local" : "public", cause: cause ?? `closed_${code}` });
       if (code === 4003) this.stopped = true;
       if (!this.stopped) {
         this.retry = setTimeout(() => this.connect(), Math.max(100, this.options.reconnectMs ?? 3000));
@@ -253,7 +259,7 @@ export class DeviceClient extends EventEmitter {
           this.sendHealth();
           this.healthTimer = setInterval(() => this.sendHealth(), 5000);
           this.healthTimer.unref();
-          this.emit("online");
+          this.emit("online", { route: local ? "local" : "public" });
           if (!local && this.localUrl) this.checkLocalLater(socket, this.localDownUntil - this.clock.now());
           return;
         }

@@ -144,3 +144,33 @@ it.skipIf(!privateAddress)(
   },
   30_000,
 );
+
+it("says why it cannot reach the gateway: a closed port, then a refused credential", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "local-route-"));
+  cleanup.push(() => rm(directory, { recursive: true, force: true }));
+  const gateway = await DeviceGateway.open({ directory: join(directory, "gateway"), authenticate: async () => tenant, authorize: () => true });
+  cleanup.push(() => gateway.close());
+  const { port } = await listen(gateway, "127.0.0.1");
+  const unused = createServer();
+  await new Promise<void>((resolve) => unused.listen(0, "127.0.0.1", resolve));
+  const closed = (unused.address() as { port: number }).port;
+  await new Promise<void>((resolve) => unused.close(() => resolve()));
+  const { credential } = await gateway.registry.enroll({ code: gateway.registry.createPairing(tenant).code, name: "pc", platform: "linux", capabilities: [] });
+  const causes = async (name: string, address: string, secret: string) => {
+    const client = await DeviceClient.open({
+      gateway: address,
+      credential: { ...credential, secret },
+      directory: join(directory, name),
+      drivers: [],
+      policy: denyToolPolicy(),
+      allowLoopback: true,
+      reconnectMs: 100,
+    });
+    cleanup.push(() => client.close());
+    const seen = new Promise<string>((resolve) => client.once("offline", (_reason: string, detail: { cause: string }) => resolve(detail.cause)));
+    client.start();
+    return seen;
+  };
+  expect(await causes("closed", `http://127.0.0.1:${closed}`, credential.secret)).toBe("ECONNREFUSED");
+  expect(await causes("refused", `http://127.0.0.1:${port}`, "0".repeat(64))).toBe("http_401");
+});

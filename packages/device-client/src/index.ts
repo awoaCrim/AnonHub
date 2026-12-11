@@ -5,7 +5,7 @@ export * from "./driver.js";
 export * from "./executor.js";
 
 export * from "./config.js";
-export { ClientController } from "./controller.js";
+export { ClientController, statusLine, type DeviceStatus } from "./controller.js";
 
 export * from "./local.js";
 
