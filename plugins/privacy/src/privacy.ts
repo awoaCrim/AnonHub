@@ -1,8 +1,8 @@
-import { logger } from "@yesimbot/foundation";
+import { logger, type Clock } from "@yesimbot/foundation";
 
 import type { Config, PersonalKind } from "./config.js";
 import type { Guard } from "./guard.js";
-import { Masker } from "./masker.js";
+import { Masker, PLACEHOLDER } from "./masker.js";
 import { findByRules, type RuleOptions, type Span } from "./rules.js";
 
 const log = logger("privacy");
@@ -21,6 +21,35 @@ const MODEL_LABELS: Readonly<Record<string, { kind: string; on: PersonalKind | "
   url: { kind: "URL", on: "url" },
 };
 
+/** What the settings page calls each placeholder kind. */
+const KIND_LABELS: Readonly<Record<string, string>> = {
+  API_KEY: "密钥",
+  SECRET: "密钥",
+  PRIVATE_KEY: "私钥",
+  TOKEN: "令牌",
+  PASSWORD: "密码",
+  EMAIL: "邮箱",
+  PHONE: "手机号",
+  ID_CARD: "身份证号",
+  BANK_CARD: "银行卡号",
+  NAME: "人名",
+  ADDRESS: "地址",
+  DATE: "个人日期",
+  ACCOUNT: "账号",
+  IP: "IP 地址",
+  URL: "网址",
+  WORD: "自定义词",
+};
+/** How far back 设置 › 隐私 counts masked values. */
+const WINDOW_MS = 24 * 3_600_000;
+
+/** What 设置 › 隐私 shows: the different values masked in the last 24 hours by kind, and the local model's state when it is on. */
+export interface PrivacySnapshot {
+  readonly masked: ReadonlyArray<{ readonly label: string; readonly count: number }>;
+  readonly lastAt?: number;
+  readonly model?: { readonly state: "idle" | "loading" | "ready" | "failed"; readonly error?: string };
+}
+
 /** What a request's texts get masked by, and the masker that puts values back in what the model answers. */
 export class Privacy {
   readonly masker: Masker;
@@ -28,9 +57,17 @@ export class Privacy {
   private readonly guard?: Guard;
   private readonly minScore: number;
   private readonly modelLabels: ReadonlySet<string>;
+  private readonly clock: Clock;
+  private readonly onMasked?: () => void;
+  /** Placeholders sent, each with when it last went out: the different values masked, not every request that carried one again. */
+  private readonly seen = new Map<string, number>();
+  private lastAt?: number;
 
-  constructor(config: Config, masker: Masker, guard?: Guard) {
+  constructor(config: Config, masker: Masker, options: { guard?: Guard; clock: Clock; onMasked?: () => void }) {
     this.masker = masker;
+    const { guard } = options;
+    this.clock = options.clock;
+    this.onMasked = options.onMasked;
     this.rules = { secrets: config.secrets, personal: new Set(config.personal), words: config.words };
     this.guard = guard;
     this.minScore = config.minScore;
@@ -56,8 +93,40 @@ export class Privacy {
       if (result !== text) masked++;
       return result;
     });
-    if (masked) log.debug("privacy.masked", { texts: masked, known: this.masker.size });
+    if (masked) {
+      const now = this.clock.now();
+      for (const text of out)
+        for (const [placeholder] of text.matchAll(PLACEHOLDER)) if (this.masker.unmask(placeholder) !== placeholder) this.seen.set(placeholder, now);
+      this.lastAt = now;
+      log.debug("privacy.masked", { texts: masked, known: this.masker.size });
+      this.onMasked?.();
+    }
     return out;
+  }
+
+  /** `text` as a request would send it, with nothing remembered or counted. Throws when the local model cannot look at it. */
+  async preview(text: string): Promise<string> {
+    return this.masker.mask(text, await this.find(text), false);
+  }
+
+  snapshot(): PrivacySnapshot {
+    const since = this.clock.now() - WINDOW_MS;
+    const counts = new Map<string, number>();
+    for (const [placeholder, at] of this.seen) {
+      if (at < since) {
+        this.seen.delete(placeholder);
+        continue;
+      }
+      const label = KIND_LABELS[/^\{\{([A-Z_]+?)_[a-z2-7]+\}\}$/.exec(placeholder)?.[1] ?? ""] ?? "其他";
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return {
+      masked: [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count),
+      ...(this.lastAt !== undefined && this.lastAt >= since ? { lastAt: this.lastAt } : {}),
+      ...(this.guard
+        ? { model: { state: this.guard.state, ...(this.guard.state === "failed" && this.guard.failure ? { error: this.guard.failure } : {}) } }
+        : {}),
+    };
   }
 
   private async find(text: string): Promise<Span[]> {

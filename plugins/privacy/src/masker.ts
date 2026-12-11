@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import type { Span } from "./rules.js";
 
 /** `{{EMAIL_k3v9x2mq}}`: the kind, then 8 (or, after a clash, 16) base32 characters of a keyed hash of the value. */
-const PLACEHOLDER = /\{\{[A-Z][A-Z_]*_[a-z2-7]{8}(?:[a-z2-7]{8})?\}\}/g;
+export const PLACEHOLDER = /\{\{[A-Z][A-Z_]*_[a-z2-7]{8}(?:[a-z2-7]{8})?\}\}/g;
 /** The start of a placeholder a stream may finish in its next piece. */
 const PARTIAL = /\{(?:\{[A-Z_]*[a-z2-7]*\}?)?$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -35,9 +35,10 @@ export class Masker {
     return this.placeholders.size;
   }
 
-  /** The value's placeholder, kept from now on. */
-  placeholder(kind: string, value: string): string {
+  /** The value's placeholder, kept from now on unless `keep` is false (a preview: the same placeholder, nothing remembered). */
+  placeholder(kind: string, value: string, keep = true): string {
     const known = this.placeholders.get(value);
+    if (known && !keep) return known;
     if (known) {
       this.placeholders.delete(value);
       this.placeholders.set(value, known);
@@ -46,6 +47,7 @@ export class Masker {
     const digest = createHmac("sha256", this.key).update(value).digest();
     let placeholder = `{{${kind}_${base32(digest, 8)}}}`;
     if (this.values.has(placeholder)) placeholder = `{{${kind}_${base32(digest, 16)}}}`;
+    if (!keep) return placeholder;
     this.placeholders.set(value, placeholder);
     this.values.set(placeholder, value);
     this.index = undefined;
@@ -57,17 +59,21 @@ export class Masker {
     return placeholder;
   }
 
-  /** `text` with the spans and every known value in it swapped for placeholders; where two overlap, the earlier and then longer one wins. */
-  mask(text: string, spans: readonly Span[]): string {
+  /**
+   * `text` with the spans and every known value in it swapped for placeholders; where two overlap, the earlier and then
+   * longer one wins. `keep` false masks as a request would without remembering anything (a preview).
+   */
+  mask(text: string, spans: readonly Span[], keep = true): string {
     const found: Array<{ start: number; end: number; placeholder: string }> = [];
-    for (const span of spans) if (span.end > span.start) found.push({ ...span, placeholder: this.placeholder(span.kind, text.slice(span.start, span.end)) });
+    for (const span of spans)
+      if (span.end > span.start) found.push({ ...span, placeholder: this.placeholder(span.kind, text.slice(span.start, span.end), keep) });
     const index = this.knownIndex();
     if (index.size)
       for (let at = 0; at < text.length - 1; at++) {
         const candidates = index.get(text.slice(at, at + 2));
         const value = candidates?.find((candidate) => text.startsWith(candidate, at));
         if (value) {
-          found.push({ start: at, end: at + value.length, placeholder: this.placeholder("", value) });
+          found.push({ start: at, end: at + value.length, placeholder: this.placeholder("", value, keep) });
           at += value.length - 1;
         }
       }

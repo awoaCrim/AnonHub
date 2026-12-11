@@ -17,7 +17,8 @@ const debug = () => `${host.output().slice(-3000)}\nmodel requests: ${model.requ
 
 beforeAll(async () => {
   model = await FakeModel.start();
-  host = await startHost({ model, allowedChannels: [], modules: { "yesimbot-privacy": { personal: ["email"] } } });
+  // Masked only on a connection that chose it (模型 › 连接 › 高级 › 隐私保护).
+  host = await startHost({ model, connection: { privacy: true }, allowedChannels: [], modules: { "yesimbot-privacy": { personal: ["email"] } } });
   owner = await WebChatClient.login(host.url, host.admin.username, host.admin.password);
 });
 
@@ -44,5 +45,47 @@ describe("privacy", () => {
       expect(request.prompt).not.toContain(EMAIL);
     }
     expect(model.requests.at(-1)!.prompt).toMatch(/\{\{API_KEY_[a-z2-7]{8}\}\}/);
+  });
+
+  it("shows 设置 › 隐私 what was masked, and previews a text without counting it", async () => {
+    const live = await owner.follow("privacy");
+    try {
+      await waitUntil(async () => live.received().includes('"masked"'), 10_000, debug);
+      // The key and the email are two values however many requests carried them.
+      expect(live.received()).toContain('{"label":"密钥","count":1}');
+      expect(live.received()).toContain('{"label":"邮箱","count":1}');
+    } finally {
+      live.close();
+    }
+    const preview = await owner.call<{ text: string }>("privacy/preview", { text: `再发一次 ${KEY}，新邮箱 han.mei@example.com` });
+    expect(preview.text).toMatch(/^再发一次 \{\{API_KEY_[a-z2-7]{8}\}\}，新邮箱 \{\{EMAIL_[a-z2-7]{8}\}\}$/);
+    const again = await owner.follow("privacy");
+    try {
+      await waitUntil(async () => live.received().includes('"masked"') && again.received().includes('"masked"'), 10_000, debug);
+      expect(again.received()).toContain('{"label":"邮箱","count":1}');
+    } finally {
+      again.close();
+    }
+  });
+});
+
+describe("privacy on a connection that did not choose it", () => {
+  it("sends the model the real text", async () => {
+    const plain = await FakeModel.start();
+    const other = await startHost({ model: plain, allowedChannels: [], modules: { "yesimbot-privacy": {} } });
+    try {
+      const client = await WebChatClient.login(other.url, other.admin.username, other.admin.password);
+      plain.script = replyOnce("好的");
+      await client.send(`我的 key 是 ${KEY}`);
+      await waitUntil(
+        async () => (await client.botMessages()).length === 1,
+        20_000,
+        () => other.output().slice(-3000),
+      );
+      expect(plain.requests.at(-1)!.prompt).toContain(KEY);
+    } finally {
+      await other.stop();
+      await plain.close();
+    }
   });
 });

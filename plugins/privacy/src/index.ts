@@ -2,10 +2,10 @@ export { moduleConfig, PERSONAL_KINDS, type Config, type PersonalKind } from "./
 
 export { Masker } from "./masker.js";
 
-export { Privacy } from "./privacy.js";
+export { Privacy, type PrivacySnapshot } from "./privacy.js";
 
 export { PRIVACY_ERRORS } from "./errors.js";
 
 export { privacyMiddleware } from "./middleware.js";
 
-export { extension } from "./extension.js";
+export { extension, type PrivacyService } from "./extension.js";

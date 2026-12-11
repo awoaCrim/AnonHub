@@ -509,6 +509,18 @@ describe("models.json modalities", () => {
         return doStream();
       },
     });
+    // A middleware for chosen providers only (the privacy extension's) leaves this one alone.
+    let chosen = 0;
+    service.middleware(
+      {
+        specificationVersion: "v3",
+        wrapStream: async ({ doStream }) => {
+          chosen++;
+          return doStream();
+        },
+      },
+      (provider) => provider.privacy === true,
+    );
 
     const context = { type: "guild" as const, platform: "onebot", channelId: "123", guildId: "123" };
     const result = await (service.resolveChatModel("openai:gpt-4o", context).model as unknown as typeof model).doStream({} as never);
@@ -516,6 +528,7 @@ describe("models.json modalities", () => {
     while (!(await reader.read()).done) continue;
 
     expect(wrapped).toBe(1);
+    expect(chosen).toBe(0);
     expect(event).toMatchObject({ context, modelId: "openai:gpt-4o", providerId: "openai", providerModelId: "gpt-4o", kind: "chat" });
   });
 });

@@ -1,11 +1,13 @@
 import { renderToString } from "@vue/server-renderer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { computed, createSSRApp, reactive, ref } from "vue";
 
 import type { ModelSettingsConnection } from "../src/model-settings-types";
 import ConnectionEditor from "../web/src/components/models/ConnectionEditor.vue";
 import { connectionEndpoint, protocolLabel, protocolOptions, setConnectionEndpoint } from "../web/src/state/model-settings-state";
 import { connectionSubtitle, MODELS_PAGE } from "../web/src/state/models-page";
+
+vi.mock("../web/src/lib/use-topic", () => ({ useTopic: () => ({ data: undefined }) }));
 
 function connection(type: string, options: ModelSettingsConnection["options"] = {}): ModelSettingsConnection {
   return {

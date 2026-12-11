@@ -91,6 +91,13 @@
                 @update:model-value="setOption(connection, '原生网页搜索', 'webSearch', $event || undefined)"
               />
             </GroupRow>
+            <GroupRow v-if="privacyOn" title="隐私保护" :icon="Lock">
+              <Switch
+                :model-value="!!connection.options.privacy"
+                aria-label="隐私保护"
+                @update:model-value="setOption(connection, '隐私保护', 'privacy', $event || undefined)"
+              />
+            </GroupRow>
             <GroupRow v-if="connection.type === 'deepseek'" title="默认思考等级" :icon="Brain">
               <div class="control">
                 <PickerMenu
@@ -157,6 +164,7 @@ import {
   Key as KeyRound,
   Layers,
   Link as Link2,
+  Lock,
   AddSquare as ListPlus,
   Plug,
   Trash2,
@@ -164,8 +172,11 @@ import {
 import { computed, inject, reactive, ref, watch } from "vue";
 
 import type { ModelProbeResult, ModelSettingsOptions } from "../../../../src/model-settings-types";
+import type { PluginsSnapshot } from "../../../../src/shared/plugin-config";
 import { confirmDialog } from "../../lib/dialog";
 import type { PickerOption } from "../../lib/picker";
+import { flattenPlugins } from "../../lib/plugin-config";
+import { useTopic } from "../../lib/use-topic";
 import {
   connectionEndpoint,
   connectionName,
@@ -192,6 +203,9 @@ import ModelList from "./ModelList.vue";
  * is left or Enter is pressed); the one being added only fills its form until 添加.
  */
 const { view, state, selected, creating, editable, tab, removeConnection, setConnection, setOption, setEndpoint, addModels } = inject(MODELS_PAGE)!;
+const plugins = useTopic<PluginsSnapshot>("plugins");
+/** The connection's privacy switch does something only while the privacy extension runs. */
+const privacyOn = computed(() => !!flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot-privacy")?.enabled);
 const THINKING_OPTIONS: PickerOption<ModelSettingsOptions["thinking"]>[] = [
   { value: undefined, label: "使用默认值" },
   ...(["auto", "none", "low", "medium", "high", "xhigh", "max"] as const).map((level) => ({ value: level, label: level })),

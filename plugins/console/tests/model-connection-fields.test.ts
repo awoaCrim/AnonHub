@@ -46,6 +46,7 @@ function editor() {
         vue: { ...vue, inject: () => models },
         "../../state/model-settings-state": settings,
         "../../state/models-page": page,
+        "../../lib/use-topic": { useTopic: () => ({ data: undefined }) },
       })[name] ?? { default: {} },
   });
   const scope = vue.effectScope();

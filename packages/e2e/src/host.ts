@@ -17,6 +17,8 @@ const BOOT_TIMEOUT_MS = 90_000;
  */
 export interface HostOptions {
   readonly model: FakeModel;
+  /** More settings of the fake model's connection (`privacy: true`, say). */
+  readonly connection?: Readonly<Record<string, unknown>>;
   /** Channels the bot may hear; anything else is denied. */
   readonly allowedChannels: ReadonlyArray<{ platform: string; channelId: string; isDirect?: boolean }>;
   /** QQ through NapCat (OneBot v11, NapCat dials in over WebSocket). */
@@ -121,6 +123,7 @@ async function startServerHost(options: HostOptions): Promise<Host> {
             format: "chat",
             chatModels: [{ id: "main", toolCall: true, reasoning: false }],
             embeddingModels: [],
+            ...options.connection,
           },
         ],
       },

@@ -191,6 +191,8 @@ function common(id: string) {
     id: z.string().default(id).meta({ title: "提供商标识" }),
     apiKey: z.string().meta({ title: "API Key", secret: true }),
     baseURL: z.string().optional().meta({ title: "API Base URL" }),
+    // Masked by the privacy extension (koishi-plugin-yesimbot-privacy) while it runs; off until chosen per connection.
+    privacy: z.boolean().default(false).meta({ title: "隐私保护" }),
   };
 }
 

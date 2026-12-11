@@ -6,11 +6,13 @@ import { MODEL_PROVIDER_ERRORS } from "./errors.js";
 import type * as google from "./google.js";
 import type * as openai from "./openai.js";
 
-export type ProtocolConfig =
+/** `privacy`: this connection's requests are masked by the privacy extension (any protocol). */
+export type ProtocolConfig = { privacy?: boolean } & (
   | ({ type: "openai" } & openai.Config)
   | ({ type: "anthropic" } & anthropic.Config)
   | ({ type: "google" } & google.Config)
-  | ({ type: "deepseek" } & deepseek.Config);
+  | ({ type: "deepseek" } & deepseek.Config)
+);
 
 /** Explicitly disabled connections retain incomplete and protocol-specific settings. */
 export type ConnectionConfig = (ProtocolConfig & { enabled?: true }) | ({ enabled: false } & Record<string, unknown>);

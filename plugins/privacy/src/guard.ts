@@ -86,7 +86,9 @@ export class Guard {
   private readonly clock: Clock;
   private loading?: Promise<Loaded | undefined>;
   private failedAt = 0;
-  private failure?: string;
+  /** Why the last download or load failed. */
+  failure?: string;
+  private readonly onChange?: () => void;
   private loaded?: Loaded;
   /** Runs one inference at a time: requests queue here instead of fighting for the CPU. */
   private queue: Promise<unknown> = Promise.resolve();
@@ -95,7 +97,8 @@ export class Guard {
   private readonly normalized = new Map<string, string>();
   state: GuardState = "idle";
 
-  constructor(options: { dir: string; source: string; clock: Clock }) {
+  constructor(options: { dir: string; source: string; clock: Clock; onChange?: () => void }) {
+    this.onChange = options.onChange;
     this.dir = join(options.dir, `astrlink-guard-${REVISION.slice(0, 12)}`);
     this.source = options.source.replace(/\/+$/, "");
     this.clock = options.clock;
@@ -135,11 +138,13 @@ export class Guard {
     if (this.loading) return this.loading;
     if (this.state === "failed" && this.clock.now() - this.failedAt < RETRY_MS) return Promise.resolve(undefined);
     this.state = "loading";
+    this.onChange?.();
     this.loading = this.load().then(
       (loaded) => {
         this.loaded = loaded;
         this.state = "ready";
         this.loading = undefined;
+        this.onChange?.();
         return loaded;
       },
       (error: unknown) => {
@@ -148,6 +153,7 @@ export class Guard {
         this.failure = error instanceof Error ? error.message : String(error);
         this.loading = undefined;
         log.warn("guard.load_failed", { error: this.failure, source: this.source });
+        this.onChange?.();
         return undefined;
       },
     );

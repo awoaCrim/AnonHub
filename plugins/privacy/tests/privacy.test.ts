@@ -82,7 +82,7 @@ describe("model requests", () => {
   const call = (prompt: LanguageModelV3CallOptions["prompt"]) => ({ prompt }) as LanguageModelV3CallOptions;
 
   it("masks every text of a request and keeps ids, names and media", async () => {
-    const privacy = new Privacy(config({ personal: ["email"] }), masker());
+    const privacy = new Privacy(config({ personal: ["email"] }), masker(), { clock: systemClock() });
     const middleware = privacyMiddleware(() => privacy);
     const image = new Uint8Array([1, 2, 3]);
     const { prompt } = await middleware.transformParams!({
@@ -113,7 +113,7 @@ describe("model requests", () => {
   });
 
   it("puts the values back in a whole answer and in tool calls", async () => {
-    const privacy = new Privacy(config(), masker());
+    const privacy = new Privacy(config(), masker(), { clock: systemClock() });
     const placeholder = privacy.masker.placeholder("PASSWORD", 'a"b-secret');
     const result = await privacyMiddleware(() => privacy).wrapGenerate!({
       doGenerate: async () =>
@@ -132,7 +132,7 @@ describe("model requests", () => {
   });
 
   it("puts a placeholder split across stream pieces back whole", async () => {
-    const privacy = new Privacy(config(), masker());
+    const privacy = new Privacy(config(), masker(), { clock: systemClock() });
     const placeholder = privacy.masker.placeholder("API_KEY", KEY);
     const pieces: LanguageModelV3StreamPart[] = [
       { type: "text-start", id: "t" },
@@ -163,10 +163,46 @@ describe("model requests", () => {
     ];
     const guard = { find: async () => finds } as unknown as Guard;
     const text = "请联系张伟，密码 hunter2abc";
-    expect(await new Privacy(config(), masker(), guard).maskAll([text])).toEqual([expect.stringMatching(/^请联系张伟，密码 \{\{SECRET_[a-z2-7]{8}\}\}$/)]);
-    expect(await new Privacy(config({ personal: ["name"] }), masker(), guard).maskAll([text])).toEqual([
+    expect(await new Privacy(config(), masker(), { guard, clock: systemClock() }).maskAll([text])).toEqual([
+      expect.stringMatching(/^请联系张伟，密码 \{\{SECRET_[a-z2-7]{8}\}\}$/),
+    ]);
+    expect(await new Privacy(config({ personal: ["name"] }), masker(), { guard, clock: systemClock() }).maskAll([text])).toEqual([
       expect.stringMatching(/^请联系\{\{NAME_[a-z2-7]{8}\}\}，密码 \{\{SECRET_/),
     ]);
+  });
+});
+
+describe("settings page", () => {
+  it("counts the different values masked in the last day, and previews without remembering or counting", async () => {
+    let now = 1_000_000;
+    let told = 0;
+    const m = masker();
+    const privacy = new Privacy(config({ personal: ["email"] }), m, { clock: { now: () => now } as never, onMasked: () => told++ });
+    // The whole conversation goes again with every request: the key is one value, however often it is sent.
+    await privacy.maskAll([`key ${KEY}`]);
+    await privacy.maskAll([`key ${KEY}`, "邮箱 a@example.com，再说一次 b@example.com"]);
+    expect(privacy.snapshot()).toEqual({
+      masked: [
+        { label: "邮箱", count: 2 },
+        { label: "密钥", count: 1 },
+      ],
+      lastAt: now,
+    });
+    expect(told).toBe(2);
+
+    const known = m.size;
+    expect(await privacy.preview(`试试 ${KEY} 和 c@example.com`)).toMatch(/^试试 \{\{API_KEY_[a-z2-7]{8}\}\} 和 \{\{EMAIL_[a-z2-7]{8}\}\}$/);
+    expect(m.size).toBe(known);
+    expect(privacy.snapshot().masked).toEqual([
+      { label: "邮箱", count: 2 },
+      { label: "密钥", count: 1 },
+    ]);
+
+    now += 24 * 3_600_000 + 1;
+    expect(privacy.snapshot()).toEqual({ masked: [] });
+    // With the model on, its state is part of the page.
+    const guard = { state: "failed", failure: "HTTP 404", find: async () => [] } as unknown as Guard;
+    expect(new Privacy(config({ model: true }), masker(), { guard, clock: systemClock() }).snapshot().model).toEqual({ state: "failed", error: "HTTP 404" });
   });
 });
 
@@ -194,7 +230,7 @@ describe("local model unavailable", () => {
 
   it("sends nothing when the model cannot look at the request", async () => {
     const guard = { find: async () => Promise.reject(Object.assign(new Error("unavailable"), { code: "privacy_model_unavailable" })) } as unknown as Guard;
-    const privacy = new Privacy(config({ model: true }), masker(), guard);
+    const privacy = new Privacy(config({ model: true }), masker(), { guard, clock: systemClock() });
     await expect(
       privacyMiddleware(() => privacy).transformParams!({
         type: "stream",
@@ -203,7 +239,7 @@ describe("local model unavailable", () => {
       }),
     ).rejects.toMatchObject({ code: "privacy_model_unavailable" });
     // With nothing it would look for (secrets and personal data off), the model is not asked.
-    const off = new Privacy(config({ secrets: false, words: ["Nightjar"] }), masker(), guard);
+    const off = new Privacy(config({ secrets: false, words: ["Nightjar"] }), masker(), { guard, clock: systemClock() });
     expect(await off.maskAll(["Nightjar 上线"])).toEqual([expect.stringMatching(/^\{\{WORD_/)]);
   });
 });

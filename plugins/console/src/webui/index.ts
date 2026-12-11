@@ -25,6 +25,7 @@ import { installGoogle } from "./google.js";
 import { installHistory } from "./history.js";
 import { installMemory } from "./memory.js";
 import { installPlugins } from "./plugins.js";
+import { installPrivacy } from "./privacy.js";
 import { installPromptOverview } from "./prompt.js";
 import { installSchedules } from "./schedules.js";
 import { fillContact, installStatic, loadAssets } from "./static.js";
@@ -122,6 +123,8 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
     installGlobalBrain(ctx, auth);
     installPromptOverview(ctx, auth);
   });
+  // Provided by koishi-plugin-yesimbot-privacy while it runs; no package dependency.
+  installPrivacy(ctx, auth, topics);
   // Provided by koishi-plugin-yesimbot-usage when installed; no package dependency.
   ctx.inject(["yesimbotUsage"], (ctx) => {
     const usage = ctx.get("yesimbotUsage") as { snapshot(): Promise<unknown>; subscribe(listener: () => void): () => void };

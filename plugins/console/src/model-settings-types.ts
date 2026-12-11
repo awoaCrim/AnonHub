@@ -71,6 +71,8 @@ export const MODEL_PARAMETERS = [
 export interface ModelSettingsOptions {
   format?: "chat" | "responses";
   webSearch?: boolean;
+  /** Masked by the privacy extension while it runs. */
+  privacy?: boolean;
   thinking?: "auto" | "none" | "low" | "medium" | "high" | "xhigh" | "max";
   imageToolResultSupport?: "native" | "unsupported" | "unknown";
   imageToolResultPlacement?: "tool-output" | "user-message";
