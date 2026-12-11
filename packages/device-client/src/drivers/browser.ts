@@ -934,8 +934,11 @@ export class LocalBrowserDriver implements DeviceDriver {
       };
     }
   }
-  /** The centre of a ref's element in CSS pixels, after scrolling it into view; refused when it is gone, empty or covered. */
-  private async refPoint(call: CdpCall, snapshot: Snapshot, ref: string, scroll: "center" | "nearest" | "none", focus = false) {
+  /**
+   * The centre of a ref's element in CSS pixels, after scrolling it into view; refused when it is gone or empty, and
+   * when `pointed` (the mouse will press there) also when something covers it.
+   */
+  private async refPoint(call: CdpCall, snapshot: Snapshot, ref: string, scroll: "center" | "nearest" | "none", focus = false, pointed = true) {
     const index = Number(ref.slice(1));
     const result = await call("Runtime.evaluate", {
       contextId: snapshot.contextId,
@@ -946,7 +949,7 @@ export class LocalBrowserDriver implements DeviceDriver {
         ${scroll === "none" ? "" : `e.scrollIntoView({block:'${scroll}',inline:'${scroll}'});`} ${focus ? "e.focus(); s.focused=e;" : ""} const r=e.getBoundingClientRect();
         if(!r.width || !r.height) return {error:'browser_element_unavailable'};
         const x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);
-        if(!hit || (hit!==e && !e.contains(hit))) return {error:'browser_element_obscured'};
+        ${pointed ? "if(!hit || (hit!==e && !e.contains(hit))) return {error:'browser_element_obscured'};" : ""}
         return {x,y,editable:e.matches('input,textarea,[contenteditable="true"]')};
       })()`,
     });
@@ -1078,7 +1081,8 @@ export class LocalBrowserDriver implements DeviceDriver {
       return;
     }
     if (!snapshot) throw new Error("stale_browser_snapshot");
-    const point = await this.refPoint(call, snapshot, input.ref, "center", true);
+    // fill types into the focused element, so an overlay above it is no obstacle; a click is.
+    const point = await this.refPoint(call, snapshot, input.ref, "center", true, input.action === "click");
     if (input.action === "click") {
       await call("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
       await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
@@ -1087,7 +1091,12 @@ export class LocalBrowserDriver implements DeviceDriver {
       const modifiers = process.platform === "darwin" ? 4 : 2;
       await call("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers, commands: ["selectAll"] });
       await call("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers });
-      await call("Input.insertText", { text: input.text });
+      if (input.text) await call("Input.insertText", { text: input.text });
+      else {
+        // Inserting nothing leaves the selection in place: delete it (Playwright's fill with "").
+        await call("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46, commands: ["deleteForward"] });
+        await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Delete", code: "Delete", windowsVirtualKeyCode: 46 });
+      }
     }
   }
   async close() {

@@ -291,3 +291,41 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
   },
   30_000,
 );
+
+it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
+  "fills and clears a real Chromium input under an overlay, which a click still refuses",
+  async () => {
+    const server = createServer((_request, response) => {
+      response.setHeader("content-type", "text/html; charset=utf-8");
+      response.end("<title>Covered</title><input value='old'><div style='position:fixed;inset:0;background:rgba(0,0,0,.3)'></div>");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const chrome = await launchBrowser();
+    const driver = new LocalBrowserDriver(chrome.endpoint);
+    const run = (input: unknown) =>
+      driver.methods.execute!.execute({ input, conversation: { platform: "onebot" }, actors: [] } as unknown as DeviceInvocation, AbortSignal.timeout(10_000));
+    const inspect = async (targetId: string) => {
+      const result = (await run({ action: "inspect", targetId })) as { output: BrowserPage };
+      return result.output.elements.find((element) => element.tag.toLowerCase() === "input")!;
+    };
+    try {
+      const tabs = await firstTabs(async (input) => ((await run(input)) as { output: unknown }).output);
+      const port = (server.address() as { port: number }).port;
+      const targetId = tabs[0]!.id;
+      await run({ action: "navigate", targetId, url: `http://127.0.0.1:${port}/` });
+
+      expect(await run({ action: "fill", targetId, ref: (await inspect(targetId)).ref, text: "" })).toMatchObject({ status: "succeeded" });
+      expect((await inspect(targetId)).value).toBe("");
+      expect(await run({ action: "fill", targetId, ref: (await inspect(targetId)).ref, text: "new" })).toMatchObject({ status: "succeeded" });
+      expect((await inspect(targetId)).value).toBe("new");
+      expect(await run({ action: "click", targetId, ref: (await inspect(targetId)).ref })).toMatchObject({
+        output: { completed: false, error: "browser_element_obscured" },
+      });
+    } finally {
+      await driver.close();
+      await chrome.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  },
+  20_000,
+);
