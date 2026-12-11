@@ -155,6 +155,8 @@ function initialize() {
       "yesimbot-console.json": { enabled: true, config: { webui: { enabled: true }, admin: consoleAdmin, napcat: consoleNapcat, wechat: { enabled: true } } },
       // An empty collection creates no model clients or outbound requests until a connection is added.
       "yesimbot-model-provider.json": { enabled: true, config: { connections: [] } },
+      // Secrets are masked from the first model request on; personal data only once chosen.
+      "yesimbot-privacy.json": { enabled: true, config: {} },
       // Without a bound QQ the connector takes the one NapCat signs in to.
       ...(napcatBeside
         ? {

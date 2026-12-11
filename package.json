@@ -54,6 +54,11 @@
     "typescript": "^5.9.3",
     "yaml": "^2.9.0"
   },
+  "dependenciesMeta": {
+    "onnxruntime-node": {
+      "built": false
+    }
+  },
   "lint-staged": {
     "*.{ts,tsx,mjs,cjs,js,jsx}": [
       "oxlint --fix",

@@ -15,6 +15,7 @@ import Home from "./pages/Home.vue";
 import Login from "./pages/Login.vue";
 import NotFound from "./pages/NotFound.vue";
 import Platforms from "./pages/Platforms.vue";
+import PrivacySettings from "./pages/PrivacySettings.vue";
 import ReplyPreferences from "./pages/ReplyPreferences.vue";
 import RuntimeSettings from "./pages/RuntimeSettings.vue";
 import Settings from "./pages/Settings.vue";
@@ -116,6 +117,7 @@ export function createRoutes(): RouteRecordRaw[] {
         { path: "computer", redirect: moved(settingsPages.extensions.path, { section: "yesimbot-workspace" }) },
         { path: "connections", redirect: moved(settingsPages.extensions.path, { section: "yesimbot-google" }) },
         { path: "models", name: settingsPages.models.name, component: BotModels, meta: setting(settingsPages.models, "form") },
+        { path: "privacy", name: settingsPages.privacy.name, component: PrivacySettings, meta: setting(settingsPages.privacy, "form") },
         { path: "runtime", name: settingsPages.runtime.name, component: RuntimeSettings, meta: setting(settingsPages.runtime, "form") },
       ],
     },

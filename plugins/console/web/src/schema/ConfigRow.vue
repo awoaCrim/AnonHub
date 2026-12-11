@@ -221,8 +221,9 @@ async function clearSecret() {
   .field-row .control {
     width: 100%;
   }
+  /* Wide enough for a default with decimals (默认 0.8) beside the unit column. */
   .control.number {
-    width: 8.5rem;
+    width: 10rem;
   }
 }
 </style>

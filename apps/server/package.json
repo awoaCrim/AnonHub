@@ -38,6 +38,7 @@
     "koishi-plugin-yesimbot-message-debounce": "workspace:^",
     "koishi-plugin-yesimbot-model-provider": "workspace:^",
     "koishi-plugin-yesimbot-onebot-utils": "workspace:^",
+    "koishi-plugin-yesimbot-privacy": "workspace:^",
     "koishi-plugin-yesimbot-roleplay": "workspace:^",
     "koishi-plugin-yesimbot-schedule": "workspace:^",
     "koishi-plugin-yesimbot-search-service": "workspace:^",

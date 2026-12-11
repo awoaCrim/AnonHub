@@ -29,6 +29,7 @@ export const FEATURE_HOMES: Record<string, string> = {
   "yesimbot-image-tools": settingsPages.extensions.path,
   "yesimbot-schedule": pages.home.path,
   "yesimbot-usage": settingsPages.usage.path,
+  "yesimbot-privacy": settingsPages.privacy.path,
 };
 
 /** Resolve bookmarks and contextual links to the actual configuration editor. */
@@ -37,7 +38,7 @@ export function featureLink(name: string): Link | undefined {
   if (name === "yesimbot-roleplay") return { path: pages.home.path, query: { document: "role" } };
   if (name === SCHEDULE) return { path: pages.home.path, query: { panel: "schedules" } };
   if (home) {
-    if (name === "yesimbot-usage" || name === "yesimbot-model-provider") return { path: home };
+    if (name === "yesimbot-usage" || name === "yesimbot-model-provider" || name === "yesimbot-privacy") return { path: home };
     // The computer is the workspace capability's card.
     return { path: home, query: { section: name === "yesimbot-device-connection" ? "yesimbot-workspace" : name } };
   }

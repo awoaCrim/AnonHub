@@ -23,3 +23,9 @@ for (const pattern of pkg.workspaces) {
     }
   }
 }
+// onnxruntime-node (plugins/privacy's local model) ships every system's library, about 300 MB; the image keeps its own.
+const onnxBinaries = path.join(output, "node_modules/onnxruntime-node/bin/napi-v6");
+if (fs.existsSync(onnxBinaries))
+  for (const system of fs.readdirSync(onnxBinaries))
+    for (const arch of fs.readdirSync(path.join(onnxBinaries, system)))
+      if (system !== process.platform || arch !== process.arch) fs.rmSync(path.join(onnxBinaries, system, arch), { recursive: true });

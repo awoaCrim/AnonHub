@@ -616,7 +616,7 @@ esac
         self.assertFalse((state / 'koishi.yml').exists())
         self.assertFalse((state / 'package.json').exists())
         config = state / 'config'
-        self.assertEqual(sorted(p.name for p in config.iterdir()), ['adapter-onebot.json', 'app.json', 'secrets', 'yesimbot-console.json', 'yesimbot-model-provider.json', 'yesimbot.json'])
+        self.assertEqual(sorted(p.name for p in config.iterdir()), ['adapter-onebot.json', 'app.json', 'secrets', 'yesimbot-console.json', 'yesimbot-model-provider.json', 'yesimbot-privacy.json', 'yesimbot.json'])
         self.assertEqual(stat.S_IMODE((config / 'secrets').stat().st_mode), 0o700)
         for file in [*config.glob('*.json'), *config.glob('secrets/*.json')]:
             self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o600, file)

@@ -17,7 +17,8 @@ export type IconName =
   | "role"
   | "history"
   | "cpu"
-  | "blocks";
+  | "blocks"
+  | "lock";
 
 export type Role = "owner" | "member";
 
@@ -74,6 +75,8 @@ export const settingsPages = {
   /** 能力: what it can do and who may have it do it. The path is kept from when it was 扩展. */
   extensions: { name: "settings-extensions", path: "/settings/extensions", label: "能力", icon: "blocks" },
   models: { name: "settings-models", path: "/settings/models", label: "模型", icon: "spark" },
+  /** 隐私: what model requests carry, masked before they leave (yesimbot-privacy). */
+  privacy: { name: "settings-privacy", path: "/settings/privacy", label: "隐私", icon: "lock" },
   /** 运行: how the bot keeps its context and runs background work, inputs and group relays (user, 2026-12-08). */
   runtime: { name: "settings-runtime", path: "/settings/runtime", label: "运行", icon: "cpu" },
   /** 用量: a category of its own (user, 2026-12-09), for a site's own count or the owner's view of friends' bots. */

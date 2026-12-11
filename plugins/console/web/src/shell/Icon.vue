@@ -40,6 +40,7 @@ import {
   Ghost as Bot,
   History,
   Box,
+  Lock,
 } from "reicon-vue";
 import type { Component } from "vue";
 
@@ -108,6 +109,7 @@ const icons: Record<string, Component> = {
   history: History,
   cpu: Cpu,
   blocks: Blocks,
+  lock: Lock,
 };
 </script>
 <style scoped>

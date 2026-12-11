@@ -27,6 +27,7 @@ it("keeps member links, direct routes, detail pages and subscriptions consistent
     "/settings/reply 对话",
     "/settings/extensions 能力",
     "/settings/models 模型",
+    "/settings/privacy 隐私",
     "/settings/runtime 运行",
     "/settings/system 日志",
   ]);
@@ -71,7 +72,7 @@ it("gives owners friends, and keeps every previous path working", async () => {
     "/instances",
   ]);
   expect(visibleGroups({ ...all, accounts: false }, "owner").flatMap((group) => group.items.map((item) => item.path))).not.toContain("/instances");
-  expect(visibleSettings(all, "owner").map((item) => item.label)).toEqual(["平台", "对话", "能力", "模型", "运行", "用量", "日志"]);
+  expect(visibleSettings(all, "owner").map((item) => item.label)).toEqual(["平台", "对话", "能力", "模型", "隐私", "运行", "用量", "日志"]);
   const owner = createAppRouter(session("owner", all), createMemoryHistory(), routes());
   const moved: [string, string][] = [
     ["/settings", "/settings/platforms"],
