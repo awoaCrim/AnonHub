@@ -500,3 +500,63 @@ it("authorizes work delegated from an event about a task by that task's requeste
     await manager.stop();
   }
 });
+
+it("authorizes a stopped task steered by task_control by the request that created it", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
+  directories.push(path);
+  const seen: unknown[] = [];
+  const execute = vi.fn(async (_input: unknown, context: { messages: readonly AgentMessage[] }) => {
+    seen.push(toolActors(context.messages, "onebot"));
+    return { ok: true };
+  });
+  let steered = false;
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      const prompt = JSON.stringify(options.prompt);
+      const results = prompt.split("tool-result").length - 1;
+      steered ||= prompt.includes("STEER");
+      const report = results % 2 === 1;
+      return {
+        stream: convertArrayToReadableStream([
+          { type: "stream-start", warnings: [] },
+          {
+            type: "tool-call",
+            toolCallId: `call-${results}`,
+            toolName: report ? "task_report" : "computer_exec",
+            input: JSON.stringify(report ? { status: steered ? "succeeded" : "waiting", result: "done" } : {}),
+          },
+          { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage: { inputTokens: { total: 10 }, outputTokens: { total: 1 } } },
+        ]),
+      };
+    },
+  });
+  const prepare = vi.fn(async () => ({
+    config: { model, plugins: [createModelInputPlugin()], tools: [{ name: "computer_exec", inputSchema: jsonSchema({ type: "object" }), execute }] },
+  }));
+  const manager = new Tasks(path, { prepare, notify: async () => "delivered", diagnostic: vi.fn(), changed() {} });
+  await manager.start();
+  try {
+    const tools = manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[];
+    await manager.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
+    const created = await tools
+      .find((tool) => tool.name === "task_create")!
+      .execute({ agent: "电脑", kind: "computer", timeLimitMinutes: 30, instruction: "work" }, {
+        turnId: "turn",
+        toolCallId: "delegate",
+        messages: [parentMessage()],
+      } as never);
+    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("waiting"), { timeout: 10_000 });
+    // Steered from a turn with no chat message of its own.
+    await tools
+      .find((tool) => tool.name === "task_control")!
+      .execute({ id: created.id, action: "update", instruction: "STEER" }, {
+        turnId: "event-turn",
+        toolCallId: "steer",
+        messages: [],
+      } as never);
+    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+    expect(seen).toEqual([[{ platform: "onebot", userId: "owner" }], [{ platform: "onebot", userId: "owner" }]]);
+  } finally {
+    await manager.stop();
+  }
+});

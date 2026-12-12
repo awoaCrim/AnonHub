@@ -1571,8 +1571,10 @@ export class Tasks {
         });
         this.changed();
       };
-      // The request this run serves, never an earlier one: a resume acts for whoever asked for it.
-      const carriers = requestCarriers(context);
+      // The request this run serves, never an earlier one: a resume acts for whoever asked for it. A run given no request
+      // (steered by task_control, a handoff done) carries on the task's own work, for the request that created it.
+      const requested = requestCarriers(context);
+      const carriers = requested.length || !record.source ? requested : taskSourceCarriers(record.source);
       const recoveryGuard: AgentPlugin = {
         name: "core.task-recovery-guard",
         enforce: "post",
