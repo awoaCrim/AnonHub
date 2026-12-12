@@ -4,11 +4,15 @@ import { expect, it, vi } from "vitest";
 import { Devices, type RuntimeIdentity } from "../src/devices.js";
 const id = "22222222-2222-4222-8222-222222222222";
 const tenant = "11111111-1111-4111-8111-111111111111";
-function setup() {
-  const devices = new Devices({
-    tenantId: async () => tenant,
-    conversation: async () => ({ tenantId: tenant, platform: "web", botId: "bot", kind: "direct", conversationId: "one" }),
-  } as unknown as RuntimeIdentity);
+function setup(allowedChannels: ConstructorParameters<typeof Devices>[2] = []) {
+  const devices = new Devices(
+    {
+      tenantId: async () => tenant,
+      conversation: async () => ({ tenantId: tenant, platform: "web", botId: "bot", kind: "direct", conversationId: "one" }),
+    } as unknown as RuntimeIdentity,
+    undefined,
+    allowedChannels,
+  );
   const invoke = vi.fn(async (_id: string, _input: DeviceInvocation): Promise<OperationResult> => ({ status: "succeeded", output: {} }));
   const list = vi.fn(async () => [{ deviceId: id, tenantId: tenant, online: true, capabilities: ["computer.desktop"] }] as DeviceView[]);
   devices.use({ invoke, list } as unknown as DeviceTransport);
@@ -238,13 +242,13 @@ it("gives a desktop to one agent at a time and frees it when that task ends", as
   devices.releaseDesktop("task-a");
   expect(await devices.invoke(id, { ...desktop, holder: "task-b" })).toMatchObject({ status: "succeeded" });
 });
-it("tells only a client that knows it that the account holder spoke, so an older client still answers as before", async () => {
-  const { devices, invoke, list } = setup();
-  await devices.invoke(id, { ...operation, owner: true });
-  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("owner");
-  list.mockResolvedValue([{ deviceId: id, tenantId: tenant, online: true, capabilities: ["computer.shell"], features: ["owner-word"] }] as DeviceView[]);
-  await devices.invoke(id, { ...operation, owner: true });
-  expect(invoke.mock.lastCall?.[1]).toMatchObject({ owner: true, actors: [] });
+it("tells a client that knows it that a chat marked 不校验敏感工具 takes no sender list, and an older client nothing", async () => {
+  const { devices, invoke, list } = setup([{ platform: "web", channelId: "one", skipSensitiveCheck: true }]);
   await devices.invoke(id, operation);
-  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("owner");
+  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("everyone");
+  list.mockResolvedValue([{ deviceId: id, tenantId: tenant, online: true, capabilities: ["computer.shell"], features: ["everyone"] }] as DeviceView[]);
+  await devices.invoke(id, operation);
+  expect(invoke.mock.lastCall?.[1]).toMatchObject({ everyone: true });
+  await devices.invoke(id, { ...operation, scope: { ...operation.scope, channelId: "two" } });
+  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("everyone");
 });

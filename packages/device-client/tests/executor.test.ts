@@ -84,30 +84,18 @@ it("rejects a foreign identity, actor-less or mixed batch, and expired commands 
   expect(execute).not.toHaveBeenCalled();
 });
 
-it("lets the account holder's private word through a group's sender list, but never a sender it does not list", async () => {
+it("lets anyone through a group's sender list when the chat takes no sender check, but keeps group chats and tools as set", async () => {
   const execute = vi.fn(async () => ({ status: "succeeded" as const, output: {} }));
-  const executor = new DeviceExecutor(
-    credential,
-    [{ capability: "computer.shell", methods: { exec: { contexts: ["direct", "group"], execute } } }],
-    await OperationStore.open(await temp()),
-    policy,
-  );
+  const drivers = [{ capability: "computer.shell" as const, methods: { exec: { contexts: ["direct" as const, "group" as const], execute } } }];
+  const executor = new DeviceExecutor(credential, drivers, await OperationStore.open(await temp()), policy);
   executors.push(executor);
   const group = { ...invocation().conversation, kind: "group" as const, conversationId: "room" };
-  expect(await executor.execute(invocation({ conversation: group, actors: [], owner: true }))).toEqual({ status: "succeeded", output: {} });
-  expect(await executor.execute(invocation({ conversation: group, actors: [{ platform: "test", userId: "denied" }], owner: true }))).toEqual({
-    status: "rejected",
-    code: "policy_denied",
-  });
-  // Group chats switched off stay off for the account holder too.
-  const off = new DeviceExecutor(
-    credential,
-    [{ capability: "computer.shell", methods: { exec: { contexts: ["direct", "group"], execute } } }],
-    await OperationStore.open(await temp()),
-    { ...policy, group: { enabled: false, tools: [] } },
-  );
+  const stranger = [{ platform: "test", userId: "denied" }];
+  expect(await executor.execute(invocation({ conversation: group, actors: stranger }))).toEqual({ status: "rejected", code: "policy_denied" });
+  expect(await executor.execute(invocation({ conversation: group, actors: stranger, everyone: true }))).toEqual({ status: "succeeded", output: {} });
+  const off = new DeviceExecutor(credential, drivers, await OperationStore.open(await temp()), { ...policy, group: { enabled: false, tools: [] } });
   executors.push(off);
-  expect(await off.execute(invocation({ conversation: group, actors: [], owner: true }))).toEqual({ status: "rejected", code: "policy_denied" });
+  expect(await off.execute(invocation({ conversation: group, actors: stranger, everyone: true }))).toEqual({ status: "rejected", code: "policy_denied" });
   expect(execute).toHaveBeenCalledOnce();
 });
 

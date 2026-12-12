@@ -220,13 +220,6 @@ describe("WorkspacePlugin", () => {
       const opened = await reader.setup(resources, uri, options);
       expect([Buffer.from(opened.bytes).toString(), opened.filename]).toEqual(["%PDF", "合同.pdf"]);
       expect((invoke.mock.lastCall as unknown as [string, { input: unknown }])[1].input).toEqual({ path: "报告/合同.pdf" });
-      // A relayed word's turn reads as the account holder, chat senders under this platform.
-      invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: "" } } as never);
-      await reader.setup(resources, uri, { ...options, caller: { actors: [{ platform: "", userId: "bob" }], owner: true } });
-      expect((invoke.mock.lastCall as unknown as [string, { actors: unknown; owner?: true }])[1]).toMatchObject({
-        actors: [{ platform: "web", userId: "bob" }],
-        owner: true,
-      });
       invoke.mockResolvedValueOnce(failure("file_too_large"));
       await expect(reader.setup(resources, uri, options)).rejects.toMatchObject({ code: "resource_too_large" });
 

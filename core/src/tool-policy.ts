@@ -1,6 +1,5 @@
 import type { AgentMessage, AgentPlugin, AgentTool, SystemPromptAppend, SystemPromptBlock } from "@yesimbot/agent-runtime";
 import {
-  type ActorIdentity,
   authorizeToolCapability,
   builtinToolCapability,
   builtinToolDeclarations,
@@ -15,31 +14,16 @@ import { executionAllowed, type ExecutionRole } from "./tasks/tool-execution.js"
 import { declareBuiltinTools } from "./tools/capabilities.js";
 import { TOOL_ERRORS } from "./tools/errors.js";
 
-/**
- * Who a turn acts for, at a computer and for resources: the senders of its chat messages, and `owner` when the account
- * holder spoke privately from the console (a relay or a word), which no chat member can send.
- */
-export interface ToolCaller {
-  readonly actors: ActorIdentity[];
-  readonly owner?: true;
-}
-
 /** Current raw carriers only. Missing identity in any message fails the whole mixed batch closed. */
-export function toolCaller(messages: readonly AgentMessage[] = [], platform: string): ToolCaller {
+export function toolActors(messages: readonly AgentMessage[] = [], platform: string) {
   const users = new Set<string>();
-  let owner = false;
   for (const message of messages) {
     if (message.role !== "custom" || message.type !== "yesimbot.message") continue;
-    const data = message.data as { user?: { id?: unknown }; whisper?: unknown } | undefined;
-    if (data?.whisper === true) {
-      owner = true;
-      continue;
-    }
-    const user = data?.user?.id;
-    if (typeof user !== "string" || !user) return { actors: [{ platform, userId: "" }] };
+    const user = (message.data as { user?: { id?: unknown } } | undefined)?.user?.id;
+    if (typeof user !== "string" || !user) return [{ platform, userId: "" }];
     users.add(user);
   }
-  return { actors: [...users].map((userId) => ({ platform, userId })), ...(owner ? { owner: true as const } : {}) };
+  return [...users].map((userId) => ({ platform, userId }));
 }
 
 /** Declarations own authorization: a tool is allowed by its context and capability. */

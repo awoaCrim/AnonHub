@@ -10,8 +10,7 @@ import {
   createToolPolicyHooks,
   guardToolPolicy,
   hasAllowedTools,
-  toolCaller,
-  type ToolCaller,
+  toolActors,
   toolAllowed,
   type ChannelPlugin,
   type ChannelPluginSetupContext,
@@ -369,7 +368,7 @@ export class WorkspaceService implements ChannelPlugin {
   private async openWorkspace(
     resources: ChannelResources,
     uri: URL,
-    options: { signal: AbortSignal; maxBytes: number; caller?: ToolCaller },
+    options: { signal: AbortSignal; maxBytes: number; actorIds?: readonly string[] },
   ): Promise<{ bytes: Uint8Array; mediaType?: string; filename?: string }> {
     const binding = this.readableBinding(resources);
     const relativePath = parseWorkspaceUri(uri.href);
@@ -390,7 +389,7 @@ export class WorkspaceService implements ChannelPlugin {
   private async locateWorkspace(
     resources: ChannelResources,
     uri: URL,
-    options: { signal: AbortSignal; caller?: ToolCaller },
+    options: { signal: AbortSignal; actorIds?: readonly string[] },
   ): Promise<ResourceLocation | undefined> {
     const binding = this.readableBinding(resources);
     if (!binding.device) return undefined;
@@ -419,12 +418,12 @@ export class WorkspaceService implements ChannelPlugin {
     return async (relativePath, { signal, maxBytes, messages }) => {
       const binding = this.readableBinding(resources);
       if (binding.device) {
-        const caller = toolCaller(messages, binding.scope.platform);
+        const actorIds = toolActors(messages, binding.scope.platform).map((actor) => actor.userId);
         try {
           return await readDeviceFile(this.deps.host.devices, binding.scope, binding.device(), relativePath, {
             signal,
             maxBytes,
-            caller,
+            actorIds,
             clock: this.deps.clock,
           });
         } catch (error) {

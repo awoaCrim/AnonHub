@@ -152,7 +152,7 @@ export class YesImBotCore implements CoreService {
     // The egress policy of every outbound request (`.trellis/spec/conventions/05-network.md`).
     this.network = startNetworkPolicy({ file: resolve(host.baseDir, defaultNetworkPolicyFile()) });
     this.identity = new RuntimeIdentity(dataRoot, host.tenantId);
-    this.devices = new Devices(this.identity);
+    this.devices = new Devices(this.identity, systemClock(), config.allowedChannels);
     this.model = new ModelService(
       { baseDir: host.baseDir, emit: host.events.emit.bind(host.events) },
       {

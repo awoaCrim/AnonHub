@@ -73,8 +73,8 @@ export const DEVICE_FEATURES = [
   "shell-session",
   // Browser `screenshot` with `region`: one part of the tab, enlarged to be read.
   "browser-zoom",
-  // Invocations may carry `owner`: the account holder's private word passes a group's sender list.
-  "owner-word",
+  // Invocations may carry `everyone`: the chat skips sensitive-tool checks, so a group's sender list does not apply.
+  "everyone",
 ] as const;
 
 export type DeviceFeature = (typeof DEVICE_FEATURES)[number];
@@ -169,8 +169,8 @@ export const deviceInvocationSchema = z
     method: opaqueId,
     conversation: conversationSchema,
     actors: z.array(actorSchema).max(128),
-    /** The account holder spoke in this turn (`InvocationIdentity.owner`); sent only to clients announcing `owner-word`. */
-    owner: z.literal(true).optional(),
+    /** `InvocationIdentity.everyone`; sent only to clients announcing the `everyone` feature. */
+    everyone: z.literal(true).optional(),
     input: z.unknown(),
     expiresAt: z.number().int().nonnegative(),
   })

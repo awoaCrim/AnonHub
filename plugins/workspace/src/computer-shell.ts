@@ -1,7 +1,7 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import type { OperationResult } from "@yesimbot/contracts";
 import type { Clock } from "@yesimbot/foundation";
-import { toolCaller, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { COMMAND_DESCRIPTION } from "./command-description.js";
@@ -146,7 +146,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
           deviceId,
           {
             scope,
-            ...toolCaller(execution.messages, scope.platform),
+            actors: toolActors(execution.messages, scope.platform),
             operationId: toolOperationId(execution, background ? "shell-start" : "shell"),
             capability: "computer.shell",
             method: background ? "start" : "exec",
@@ -185,7 +185,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
           deviceId,
           {
             scope,
-            ...toolCaller(execution.messages, scope.platform),
+            actors: toolActors(execution.messages, scope.platform),
             operationId: toolOperationId(execution, "shell-job"),
             capability: "computer.shell",
             method: "job",

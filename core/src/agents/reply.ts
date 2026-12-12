@@ -27,7 +27,7 @@ import {
 } from "../conversations/reply-receipt.js";
 import { parseReply } from "../messages/index.js";
 import { prepareOutputSegmentsWithProjection, resourceErrorCode, type ChannelResources } from "../resources/index.js";
-import { toolCaller, type ToolCaller } from "../tool-policy.js";
+import { toolActors } from "../tool-policy.js";
 import { AGENT_ERRORS } from "./errors.js";
 import { pacedDelay, sleep } from "./tools.js";
 
@@ -235,7 +235,7 @@ export class ReplyCoordinator {
       resources: this.deps.resources,
       signal: input.signal,
       verbatim: input.verbatim,
-      caller: toolCaller(input.messages, ""),
+      actorIds: toolActors(input.messages, "").map((actor) => actor.userId),
     });
     if (!preflight.ok || !preflight.units)
       return replyPreflightFailure(
@@ -562,7 +562,7 @@ export async function preflightReplyPhase(options: {
   readonly parts: readonly ReplyPart[];
   readonly mode: ReplyMode;
   readonly resources: ChannelResources;
-  readonly caller?: ToolCaller;
+  readonly actorIds?: readonly string[];
   readonly signal?: AbortSignal;
   readonly verbatim?: readonly string[];
 }): Promise<ReplyPreflightResult> {
@@ -582,7 +582,7 @@ export async function preflightReplyPhase(options: {
           options.mode === "raw"
             ? [{ parts: [textPart(part.text)], source: [textPart(part.text)] }]
             : await withAbortSignal(
-                prepareOutputSegmentsWithProjection(parseReply(part.text), options.resources, options.signal, options.caller),
+                prepareOutputSegmentsWithProjection(parseReply(part.text), options.resources, options.signal, options.actorIds),
                 options.signal,
               );
         const body = options.mode === "raw" ? part.text : projectParts(prepared.map((segment) => segment.source));

@@ -13,7 +13,7 @@ import {
   resourceErrorCode,
   type ChannelResources,
 } from "../resources/index.js";
-import { toolCaller, type ToolCaller } from "../tool-policy.js";
+import { toolActors } from "../tool-policy.js";
 import type { ReplyDeliveryNotice, ReplySendFailureNotice } from "./reply.js";
 
 /** Same bound as the chat-platform sender's `parts`. */
@@ -79,7 +79,7 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
     turnId: string,
     messages: readonly string[],
     signal?: AbortSignal,
-    caller?: ToolCaller,
+    actorIds?: readonly string[],
     choices: readonly string[] = [],
   ): Promise<WebSendOutput> => {
     const sent: string[] = [];
@@ -99,7 +99,7 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
       let content: Part = textPart(text);
       const resource = singleResource(text);
       if (resource) {
-        const read = await readResource(resource, signal, caller);
+        const read = await readResource(resource, signal, actorIds);
         if (typeof read === "string") {
           if (!sent.length) {
             try {
@@ -155,12 +155,12 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
    * The transport element, or why the file cannot be sent. A file is copied into the conversation when it fits; a
    * larger one on the computer is sent as a link the page downloads from there.
    */
-  const readResource = async (part: ImagePart | FilePart, signal?: AbortSignal, caller?: ToolCaller): Promise<Part | string> => {
+  const readResource = async (part: ImagePart | FilePart, signal?: AbortSignal, actorIds?: readonly string[]): Promise<Part | string> => {
     const resources = options.resources;
     if (!resources) return "这里不能发送文件";
     const src = String(part.src);
     try {
-      const opened = await resources.openStrict(src, signal, caller, part.type === "image" ? OUTPUT_IMAGE_MAX_BYTES : RESOURCE_MAX_BYTES);
+      const opened = await resources.openStrict(src, signal, actorIds, part.type === "image" ? OUTPUT_IMAGE_MAX_BYTES : RESOURCE_MAX_BYTES);
       return materializeOutputPart(part, opened) ?? "<img> 指向的不是图片，要发其他文件请用 <file>";
     } catch (cause) {
       const code = resourceErrorCode(cause) ?? "resource_read_failed";
@@ -168,7 +168,7 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
       if (code !== "resource_too_large" || part.type !== "file") return resourceFailure(code);
     }
     try {
-      const located = await resources.locate(src, signal, caller);
+      const located = await resources.locate(src, signal, actorIds);
       if (!located) return resourceFailure("resource_too_large");
       return { type: "workspace-file", uri: src, title: outputFileName(part, located.filename) ?? "文件", kind: "file" };
     } catch (cause) {
@@ -211,9 +211,9 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
           sent: [],
           failedAt: 0,
         };
-      const caller = toolCaller(execution.messages, "");
+      const actorIds = toolActors(execution.messages, "").map((actor) => actor.userId);
       const offered = Array.isArray(choices) ? choices.map((choice) => String(choice).trim()) : [];
-      const run = tail.then(() => send(execution.turnId, [...messages], execution.abortSignal, caller, offered));
+      const run = tail.then(() => send(execution.turnId, [...messages], execution.abortSignal, actorIds, offered));
       tail = run.catch(() => undefined);
       return await run;
     },

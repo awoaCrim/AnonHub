@@ -24,6 +24,8 @@ import { AppError, defineErrors, newId, systemClock, type Clock } from "@yesimbo
 
 import type { ChannelContext } from "./channels/context.js";
 import { ComputerActivity } from "./computer-activity.js";
+import type { ChannelAllowRule } from "./config.js";
+import { sensitiveCheckSkipped } from "./tools/admins.js";
 
 /** The runtime's identity on disk and its device connection. */
 export const DEVICE_ERRORS = defineErrors({
@@ -50,7 +52,7 @@ const IDENTITY_LINK_RETRY_MS = 25;
 export type ScreenSource = "desktop" | "browser";
 
 /** A bot's call: who acts (`holder`, the agent's runtime id) and from which conversation. */
-type BotInvocation = Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext; holder?: string };
+type BotInvocation = Omit<DeviceInvocation, "conversation" | "everyone"> & { scope: ChannelContext; holder?: string };
 
 /** The bound computer the bot switched to itself, in force until the owner chooses again. */
 export interface WorkspaceComputerSwitch {
@@ -170,6 +172,8 @@ export class Devices {
   constructor(
     private readonly identity: RuntimeIdentity,
     private readonly clock: Clock = systemClock(),
+    /** Core's 回复范围 rules: a chat marked 不校验敏感工具 tells the computer that no sender list applies. */
+    private readonly allowedChannels: readonly ChannelAllowRule[] = [],
   ) {
     this.activity = new ComputerActivity(clock);
   }
@@ -490,12 +494,16 @@ export class Devices {
     return this.require().status(deviceId, operationId, signal);
   }
   private async dispatch(deviceId: string, input: BotInvocation, signal?: AbortSignal) {
-    const { scope, holder: _holder, owner, ...operation } = input;
-    // A client (and gateway) that does not know `owner` would refuse the whole call; without it the old answer stands.
-    const told =
-      owner &&
-      (deviceId === SANDBOX_DEVICE_ID || (await this.list()).some((device) => device.deviceId === deviceId && device.features?.includes("owner-word")));
-    const invocation = deviceInvocationSchema.parse({ ...operation, ...(told ? { owner } : {}), conversation: await this.identity.conversation(scope) });
+    const { scope, holder: _holder, ...operation } = input;
+    // A client (and gateway) that does not know `everyone` would refuse the whole call; without it the sender list stands.
+    const everyone =
+      sensitiveCheckSkipped(scope, this.allowedChannels) &&
+      (deviceId === SANDBOX_DEVICE_ID || (await this.list()).some((device) => device.deviceId === deviceId && device.features?.includes("everyone")));
+    const invocation = deviceInvocationSchema.parse({
+      ...operation,
+      ...(everyone ? { everyone: true } : {}),
+      conversation: await this.identity.conversation(scope),
+    });
     if (deviceId === SANDBOX_DEVICE_ID && this.builtIn) return this.builtIn.invoke(invocation, signal);
     return this.require().invoke(deviceId, invocation, signal);
   }
