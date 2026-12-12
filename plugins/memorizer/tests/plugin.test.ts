@@ -247,7 +247,11 @@ describe("MemoryAgentPlugin", () => {
       await plugin.service.setup(dm, bot as never);
       await plugin.service.setup(room, bot as never);
       const open = (scope: { channelId: string } | undefined, uri: string, actorIds?: string[]) =>
-        reader!.setup(scope ? resourcesOf(scope) : {}, new URL(uri), { signal: new AbortController().signal, maxBytes: 1024, actorIds });
+        reader!.setup(scope ? resourcesOf(scope) : {}, new URL(uri), {
+          signal: new AbortController().signal,
+          maxBytes: 1024,
+          ...(actorIds ? { caller: { actors: actorIds.map((userId) => ({ platform: "onebot", userId })) } } : {}),
+        });
       const bytes = { bytes: new Uint8Array([1, 2, 3]), mediaType: "image/png", filename: "a.png" };
 
       await expect(open(dm, `memory://${OWNER_ID}/1`, ["owner"])).resolves.toEqual(bytes);

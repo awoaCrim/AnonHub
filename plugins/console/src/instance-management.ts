@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime
 import type { GoogleConnector } from "@yesimbot/contracts";
 import { AppError, errorEntry, newId } from "@yesimbot/foundation";
 import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
-import { PLATFORMS, sensitiveCheckSkipped, toolActors, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
+import { PLATFORMS, sensitiveCheckSkipped, toolCaller, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { BotGroups } from "./bot-groups.js";
@@ -326,7 +326,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
           deviceId,
           {
             scope,
-            actors: toolActors(execution.messages, scope.platform),
+            ...toolCaller(execution.messages, scope.platform),
             operationId: newId(),
             capability: "workspace.files",
             method: "read",

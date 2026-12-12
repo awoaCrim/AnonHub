@@ -22,7 +22,7 @@ import { inheritedTaskContext, workerTaskContext } from "../src/tasks/context.js
 import { Tasks } from "../src/tasks/manager.js";
 import { captureTaskSource } from "../src/tasks/source.js";
 import { extractToolAccessActorIds } from "../src/tool-access.js";
-import { toolActors } from "../src/tool-policy.js";
+import { toolCaller } from "../src/tool-policy.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -63,7 +63,7 @@ it("keeps source identity and attachment references without carrying parent chat
   raw.data.parts[1]!.source = "PRIVATE_RAW_ELEMENT_SOURCE";
   const projected = workerTaskContext([raw]);
   expect(captureTaskSource(scope, [raw])).toEqual(captureTaskSource(scope, projected));
-  expect(toolActors(projected, "onebot")).toEqual([{ platform: "onebot", userId: "owner" }]);
+  expect(toolCaller(projected, "onebot").actors).toEqual([{ platform: "onebot", userId: "owner" }]);
   expect(extractToolAccessActorIds(projected)).toEqual(["owner"]);
   expect(projected[0]).toMatchObject({
     id: raw.id,
@@ -80,7 +80,7 @@ it("keeps event source metadata without introducing a current runtime event or a
   expect(projected[0]).toMatchObject({ role: "user", content: expect.stringContaining("schedule-id") });
   expect(JSON.stringify(projected)).not.toMatch(/PARENT_|yesimbot.event|current runtime event/);
   expect(captureTaskSource(scope, projected)).toBeUndefined();
-  expect(toolActors(projected, "onebot")).toEqual([]);
+  expect(toolCaller(projected, "onebot").actors).toEqual([]);
 });
 
 it("passes delegated context as current-turn authorization carriers while the model sees only the delegated scope", async () => {
@@ -89,7 +89,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
   const prompts: string[] = [];
   let requests = 0;
   const execute = vi.fn(async (_input: unknown, context: { messages: readonly AgentMessage[] }) => {
-    expect(toolActors(context.messages, "onebot")).toEqual([{ platform: "onebot", userId: "owner" }]);
+    expect(toolCaller(context.messages, "onebot").actors).toEqual([{ platform: "onebot", userId: "owner" }]);
     expect(extractToolAccessActorIds(context.messages)).toEqual(["owner"]);
     return { ok: true };
   });
@@ -156,7 +156,7 @@ it("scopes parent carriers in a legacy waiting task before formatting its resume
   const prompts: string[] = [];
   let requests = 0;
   const inspect = vi.fn(async (_input: unknown, execution: { messages: readonly AgentMessage[] }) => {
-    expect(toolActors(execution.messages, "onebot")).toEqual([]);
+    expect(toolCaller(execution.messages, "onebot").actors).toEqual([]);
     expect(extractToolAccessActorIds(execution.messages)).toEqual([]);
     return { text: "NEW_OBSERVATION_EVIDENCE" };
   });
@@ -382,7 +382,7 @@ it("authorizes a further segment's tools by the delegating request although that
   let requests = 0;
   const seen: unknown[] = [];
   const execute = vi.fn(async (_input: unknown, context: { messages: readonly AgentMessage[] }) => {
-    seen.push(toolActors(context.messages, "onebot"));
+    seen.push(toolCaller(context.messages, "onebot").actors);
     return { ok: true };
   });
   const model = new MockLanguageModelV3({
@@ -436,7 +436,7 @@ it("authorizes work delegated from an event about a task by that task's requeste
   directories.push(path);
   const seen = new Map<string, unknown>();
   const execute = vi.fn(async (input: { tag: string }, context: { messages: readonly AgentMessage[] }) => {
-    seen.set(input.tag, toolActors(context.messages, "onebot"));
+    seen.set(input.tag, toolCaller(context.messages, "onebot").actors);
     return { ok: true };
   });
   const model = new MockLanguageModelV3({
@@ -506,7 +506,7 @@ it("authorizes a stopped task steered by task_control by the request that create
   directories.push(path);
   const seen: unknown[] = [];
   const execute = vi.fn(async (_input: unknown, context: { messages: readonly AgentMessage[] }) => {
-    seen.push(toolActors(context.messages, "onebot"));
+    seen.push(toolCaller(context.messages, "onebot").actors);
     return { ok: true };
   });
   let steered = false;

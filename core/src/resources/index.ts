@@ -5,6 +5,7 @@ import { AppError, detectImageType } from "@yesimbot/foundation";
 
 import { CHANNEL_ERRORS } from "../channels/errors.js";
 import type { ChannelContext } from "../channels/index.js";
+import type { ToolCaller } from "../tool-policy.js";
 import { ChannelArtifactStore, type ArtifactStore } from "./artifact.js";
 import { ChannelAssetStore, type AssetStore } from "./asset.js";
 import { RESOURCE_ERRORS, resourceError, resourceErrorCode } from "./errors.js";
@@ -49,8 +50,8 @@ const MEDIA_TYPES: Readonly<Record<string, string>> = {
 export type Disposer = () => void;
 
 export interface ResourceOpenOptions {
-  /** Trusted current-turn senders. Never taken from a resource URI or model input. */
-  readonly actorIds?: readonly string[];
+  /** Who the current turn acts for, from its carriers. Never taken from a resource URI or model input. */
+  readonly caller?: ToolCaller;
   readonly signal: AbortSignal;
   readonly maxBytes: number;
 }
@@ -101,9 +102,9 @@ export class ChannelResources {
     this.artifacts = new ChannelArtifactStore(path);
   }
 
-  public async open(uri: string, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceOpenResult | undefined> {
+  public async open(uri: string, signal?: AbortSignal, caller?: ToolCaller): Promise<ResourceOpenResult | undefined> {
     try {
-      return await this.openStrict(uri, signal, actorIds);
+      return await this.openStrict(uri, signal, caller);
     } catch (cause) {
       if (resourceErrorCode(cause)) return undefined;
       throw cause;
@@ -111,7 +112,7 @@ export class ChannelResources {
   }
 
   /** Strict raw-open used by tool factories: throws a typed error instead of collapsing to undefined. */
-  public async openStrict(uri: string, signal?: AbortSignal, actorIds?: readonly string[], maxBytes = RESOURCE_MAX_BYTES): Promise<ResourceOpenResult> {
+  public async openStrict(uri: string, signal?: AbortSignal, caller?: ToolCaller, maxBytes = RESOURCE_MAX_BYTES): Promise<ResourceOpenResult> {
     const parsed = parseUri(uri);
     if (!parsed) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
 
@@ -133,7 +134,7 @@ export class ChannelResources {
 
       const reader = this.readers.get(parsed.protocol.slice(0, -1));
       if (!reader) throw resourceError(RESOURCE_ERRORS.resource_unavailable);
-      return await this.openReader(reader, parsed, signal, actorIds, maxBytes);
+      return await this.openReader(reader, parsed, signal, caller, maxBytes);
     } catch (cause) {
       if (resourceErrorCode(cause)) throw cause;
       throw resourceError(RESOURCE_ERRORS.resource_read_failed, { cause });
@@ -141,14 +142,14 @@ export class ChannelResources {
   }
 
   /** Where the transport can fetch `uri` itself instead of a copy, or undefined when it cannot (see {@link ResourceReader.locate}). */
-  public async locate(uri: string, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceLocation | undefined> {
+  public async locate(uri: string, signal?: AbortSignal, caller?: ToolCaller): Promise<ResourceLocation | undefined> {
     const parsed = parseUri(uri);
     if (!parsed) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
     const reader = this.readers.get(parsed.protocol.slice(0, -1));
     if (!reader?.locate || parsed.pathname === "" || parsed.pathname === "/") return undefined;
     const locate = reader.locate.bind(reader);
     try {
-      const location = await this.withDeadline(signal, (inner) => locate(this, parsed, { signal: inner, actorIds }));
+      const location = await this.withDeadline(signal, (inner) => locate(this, parsed, { signal: inner, caller }));
       if (location && (!Number.isSafeInteger(location.size) || location.size < 0))
         throw resourceError(RESOURCE_ERRORS.resource_read_failed, { detail: "reader size is not a byte count" });
       return location;
@@ -241,11 +242,11 @@ export class ChannelResources {
     reader: ResourceReader,
     uri: URL,
     signal: AbortSignal | undefined,
-    actorIds: readonly string[] | undefined,
+    caller: ToolCaller | undefined,
     maxBytes: number,
   ): Promise<ResourceOpenResult> {
     try {
-      return normalize(await this.withDeadline(signal, (inner) => reader.setup(this, uri, { signal: inner, maxBytes, actorIds })), maxBytes);
+      return normalize(await this.withDeadline(signal, (inner) => reader.setup(this, uri, { signal: inner, maxBytes, caller })), maxBytes);
     } catch (cause) {
       if (resourceErrorCode(cause)) throw cause;
       if (signal?.aborted) throw resourceError(RESOURCE_ERRORS.resource_read_aborted);
@@ -295,11 +296,11 @@ export async function prepareOutputSegmentsWithProjection(
   segments: readonly (readonly Part[])[],
   resources: ChannelResources,
   signal?: AbortSignal,
-  actorIds?: readonly string[],
+  caller?: ToolCaller,
 ): Promise<{ parts: Part[]; source: Part[] }[]> {
   const prepared: { parts: Part[]; source: Part[] }[] = [];
   for (const segment of segments) {
-    const next = await Promise.all(segment.map((part) => preparePart(part, resources, signal, actorIds)));
+    const next = await Promise.all(segment.map((part) => preparePart(part, resources, signal, caller)));
     const filtered = next.filter((part) => part !== undefined);
     if (filtered.length) prepared.push({ parts: filtered.map((value) => value.part), source: filtered.map((value) => value.source) });
   }
@@ -337,10 +338,10 @@ async function preparePart(
   part: Part,
   resources: ChannelResources,
   signal?: AbortSignal,
-  actorIds?: readonly string[],
+  caller?: ToolCaller,
 ): Promise<{ part: Part; source: Part } | undefined> {
   if ((part.type === "quote" || part.type === "platform") && part.parts.length) {
-    const children = (await Promise.all(part.parts.map((child) => preparePart(child, resources, signal, actorIds)))).filter((child) => child !== undefined);
+    const children = (await Promise.all(part.parts.map((child) => preparePart(child, resources, signal, caller)))).filter((child) => child !== undefined);
     return {
       part: { ...part, parts: children.map((child) => child.part) },
       source: { ...part, parts: children.map((child) => child.source) },
@@ -360,7 +361,7 @@ async function preparePart(
   if (parsedSource?.protocol === "artifact:" && parsedSource.hostname === "sticker") {
     throw resourceError(RESOURCE_ERRORS.resource_delivery_restricted);
   }
-  const opened = await resources.open(src, signal, actorIds);
+  const opened = await resources.open(src, signal, caller);
   if (!opened) return undefined;
   const materialized = materializeOutputPart(part, opened);
   return materialized ? { part: materialized, source: part } : undefined;

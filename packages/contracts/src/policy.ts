@@ -71,6 +71,8 @@ export interface InvocationIdentity {
   readonly conversation: ConversationIdentity;
   /** Trusted transport identities of all actors in this turn; never model arguments. */
   readonly actors: readonly ActorIdentity[];
+  /** The account holder spoke in this turn, privately from the console (a relay or a word): no chat member, the owner. */
+  readonly owner?: boolean;
 }
 
 export type AccessDecision =
@@ -108,7 +110,8 @@ export function authorizeTool(identity: InvocationIdentity, tool: ToolDescriptor
   // Who may chat privately is decided by the bot's channel allowlist; only group chats take a sender limit.
   const users = context.kind === "group" ? allowedUsers(selected.actors, context.platform, "group") : undefined;
   if (!users) return { allowed: true };
-  // Every current sender must be allowed; an actor-less turn cannot satisfy a sender restriction.
+  // Every current sender must be allowed; an actor-less turn satisfies a sender restriction only when the account holder spoke.
   const actors = [...new Set(identity.actors.map((actor) => actor.userId))];
-  return actors.length && actors.every((actor) => users.includes(actor)) ? { allowed: true } : { allowed: false, reason: "actor-denied" };
+  if (!actors.length) return identity.owner === true ? { allowed: true } : { allowed: false, reason: "actor-denied" };
+  return actors.every((actor) => users.includes(actor)) ? { allowed: true } : { allowed: false, reason: "actor-denied" };
 }

@@ -25,7 +25,7 @@ import { contextBlocksInput, contextLoadInput, type ContextWorkspace, type Conte
 import { RUNTIME_ERRORS } from "../runtimes/errors.js";
 import { VIDEO_READS_PER_TURN } from "../runtimes/media-projection.js";
 import { isSkillUri, openSkill, type Skill } from "../skills/index.js";
-import { toolActors } from "../tool-policy.js";
+import { toolCaller } from "../tool-policy.js";
 import { describeImageBytes } from "./image-preview.js";
 
 /** Failures the ctx tools report as themselves; anything else is `context_read_failed`. */
@@ -245,11 +245,7 @@ export function createReadTool(
           ? await fetchRemoteImage(uri, { signal: execution.abortSignal })
           : isSkillUri(uri)
             ? await openSkill(skills, uri)
-            : await resources.openStrict(
-                uri,
-                execution.abortSignal,
-                toolActors(execution.messages, "").map((actor) => actor.userId),
-              );
+            : await resources.openStrict(uri, execution.abortSignal, toolCaller(execution.messages, ""));
       } catch (cause) {
         const code = resourceErrorCode(cause);
         if (!code) return { uri, error: "resource_read_failed" };

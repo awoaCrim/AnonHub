@@ -490,8 +490,12 @@ export class Devices {
     return this.require().status(deviceId, operationId, signal);
   }
   private async dispatch(deviceId: string, input: BotInvocation, signal?: AbortSignal) {
-    const { scope, holder: _holder, ...operation } = input;
-    const invocation = deviceInvocationSchema.parse({ ...operation, conversation: await this.identity.conversation(scope) });
+    const { scope, holder: _holder, owner, ...operation } = input;
+    // A client (and gateway) that does not know `owner` would refuse the whole call; without it the old answer stands.
+    const told =
+      owner &&
+      (deviceId === SANDBOX_DEVICE_ID || (await this.list()).some((device) => device.deviceId === deviceId && device.features?.includes("owner-word")));
+    const invocation = deviceInvocationSchema.parse({ ...operation, ...(told ? { owner } : {}), conversation: await this.identity.conversation(scope) });
     if (deviceId === SANDBOX_DEVICE_ID && this.builtIn) return this.builtIn.invoke(invocation, signal);
     return this.require().invoke(deviceId, invocation, signal);
   }

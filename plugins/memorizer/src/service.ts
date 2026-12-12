@@ -204,7 +204,7 @@ export class MemorizerService implements ChannelPlugin {
     if (!target) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
     const { context } = binding;
     // Who takes part in this turn; a scheduled direct turn has no sender, and its person is the chat's.
-    const userIds = options.actorIds ?? (context.type === "direct" ? [context.userId] : []);
+    const userIds = options.caller?.actors.map((actor) => actor.userId) ?? (context.type === "direct" ? [context.userId] : []);
     if (!(await this.store.visibleMemory(target.memoryId, context, userIds))) throw resourceError(RESOURCE_ERRORS.resource_not_found);
     const file = await this.evidence.openAttachment(target.memoryId, target.index, options.maxBytes);
     if (!file) throw resourceError(RESOURCE_ERRORS.resource_not_found);

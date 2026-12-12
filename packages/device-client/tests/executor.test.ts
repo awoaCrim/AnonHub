@@ -84,6 +84,33 @@ it("rejects a foreign identity, actor-less or mixed batch, and expired commands 
   expect(execute).not.toHaveBeenCalled();
 });
 
+it("lets the account holder's private word through a group's sender list, but never a sender it does not list", async () => {
+  const execute = vi.fn(async () => ({ status: "succeeded" as const, output: {} }));
+  const executor = new DeviceExecutor(
+    credential,
+    [{ capability: "computer.shell", methods: { exec: { contexts: ["direct", "group"], execute } } }],
+    await OperationStore.open(await temp()),
+    policy,
+  );
+  executors.push(executor);
+  const group = { ...invocation().conversation, kind: "group" as const, conversationId: "room" };
+  expect(await executor.execute(invocation({ conversation: group, actors: [], owner: true }))).toEqual({ status: "succeeded", output: {} });
+  expect(await executor.execute(invocation({ conversation: group, actors: [{ platform: "test", userId: "denied" }], owner: true }))).toEqual({
+    status: "rejected",
+    code: "policy_denied",
+  });
+  // Group chats switched off stay off for the account holder too.
+  const off = new DeviceExecutor(
+    credential,
+    [{ capability: "computer.shell", methods: { exec: { contexts: ["direct", "group"], execute } } }],
+    await OperationStore.open(await temp()),
+    { ...policy, group: { enabled: false, tools: [] } },
+  );
+  executors.push(off);
+  expect(await off.execute(invocation({ conversation: group, actors: [], owner: true }))).toEqual({ status: "rejected", code: "policy_denied" });
+  expect(execute).toHaveBeenCalledOnce();
+});
+
 it("no longer refuses a sensitive group operation by itself; the device's own local consent still decides", async () => {
   const directory = await temp();
   const execute = vi.fn(async () => ({ status: "succeeded" as const }));

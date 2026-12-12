@@ -1,7 +1,7 @@
 import { EphemeralImageProjectionStore, type AgentTool, type AgentToolExecuteContext, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
 import type { DeviceCapability } from "@yesimbot/contracts";
 import { AppError, contentHash, imageDimensions, type Clock } from "@yesimbot/foundation";
-import { toolActors, type ChannelContext, type ChannelResources, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { toolCaller, type ChannelContext, type ChannelResources, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { BrowserPages, isPage } from "./browser-page.js";
@@ -87,7 +87,7 @@ export function directTool(
         deviceId,
         {
           scope,
-          actors: toolActors(execution.messages, scope.platform),
+          ...toolCaller(execution.messages, scope.platform),
           holder: execution.runtime.id,
           operationId: toolOperationId(execution, name),
           capability,
@@ -125,7 +125,7 @@ export function directTool(
             deviceId,
             {
               scope,
-              actors: toolActors(execution.messages, scope.platform),
+              ...toolCaller(execution.messages, scope.platform),
               holder: execution.runtime.id,
               operationId: toolOperationId(execution, `${name}/target-observation`),
               capability,
@@ -204,7 +204,7 @@ export function directTool(
             deviceId,
             {
               scope,
-              actors: toolActors(execution.messages, scope.platform),
+              ...toolCaller(execution.messages, scope.platform),
               holder: execution.runtime.id,
               operationId: toolOperationId(execution, `${name}/stale-inspect`),
               capability,

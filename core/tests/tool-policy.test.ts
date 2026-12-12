@@ -1,8 +1,8 @@
-import { jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
+import { createCustomMessage, jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
 import type { ToolCapability } from "@yesimbot/contracts";
 import { expect, it, vi } from "vitest";
 
-import { protectPluginTools } from "../src/tool-policy.js";
+import { protectPluginTools, toolCaller } from "../src/tool-policy.js";
 const group = { platform: "onebot", kind: "group" as const };
 const direct = { platform: "web", kind: "direct" as const };
 const execution = { turnId: "turn", messages: [] } as never;
@@ -77,4 +77,21 @@ it("guards dynamic replacements while preserving unrelated tools and confirmatio
 it("retains prompt-only plugins", async () => {
   const plugin = protectPluginTools({ name: "role", appendSystemPrompt: () => "role" }, direct, "role");
   expect(await plugin.appendSystemPrompt!({} as never)).toBe("role");
+});
+
+it("acts for the account holder in a relayed or console word, never as a chat member, and keeps the chat's own senders", () => {
+  const said = (user: string, whisper = false) =>
+    createCustomMessage("yesimbot.message", {
+      platform: "onebot",
+      selfId: "bot",
+      channel: { id: "room", type: 0 },
+      user: { id: user },
+      messageId: `m-${user}`,
+      parts: [],
+      ...(whisper ? { whisper: true as const } : {}),
+    });
+  expect(toolCaller([said("owner", true)], "onebot")).toEqual({ actors: [], owner: true });
+  expect(toolCaller([said("owner", true), said("member")], "onebot")).toEqual({ actors: [{ platform: "onebot", userId: "member" }], owner: true });
+  // Someone in the chat whose ID happens to read "owner" is only that member.
+  expect(toolCaller([said("owner")], "onebot")).toEqual({ actors: [{ platform: "onebot", userId: "owner" }] });
 });

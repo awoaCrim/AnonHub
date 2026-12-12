@@ -48,7 +48,7 @@ export class DeviceExecutor {
         deviceToolCapability(invocation.capability, invocation.method, invocation.conversation.platform),
       ).allowed ||
       !authorizeTool(
-        { conversation: invocation.conversation, actors: invocation.actors },
+        { conversation: invocation.conversation, actors: invocation.actors, owner: invocation.owner === true },
         {
           name: `${invocation.capability}.${method.grant ?? invocation.method}`,
           pluginId: invocation.capability,

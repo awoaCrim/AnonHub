@@ -238,3 +238,13 @@ it("gives a desktop to one agent at a time and frees it when that task ends", as
   devices.releaseDesktop("task-a");
   expect(await devices.invoke(id, { ...desktop, holder: "task-b" })).toMatchObject({ status: "succeeded" });
 });
+it("tells only a client that knows it that the account holder spoke, so an older client still answers as before", async () => {
+  const { devices, invoke, list } = setup();
+  await devices.invoke(id, { ...operation, owner: true });
+  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("owner");
+  list.mockResolvedValue([{ deviceId: id, tenantId: tenant, online: true, capabilities: ["computer.shell"], features: ["owner-word"] }] as DeviceView[]);
+  await devices.invoke(id, { ...operation, owner: true });
+  expect(invoke.mock.lastCall?.[1]).toMatchObject({ owner: true, actors: [] });
+  await devices.invoke(id, operation);
+  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("owner");
+});
