@@ -41,7 +41,15 @@ const searchInputSchema = z.object({
   includeRawContent: z.enum(["none", "text", "markdown"]).describe("Include raw content in the results.").optional(),
 });
 
-const scrapeInputSchema = z.object({ urls: z.array(z.url()).min(1).describe("HTTP or HTTPS URLs to extract.") });
+const scrapeInputSchema = z.object({
+  urls: z.array(z.url()).min(1).describe("HTTP or HTTPS URLs to extract."),
+  query: z
+    .string()
+    .min(1)
+    .max(400)
+    .describe("What you are looking for on the pages. Given, each page returns only its passages most relevant to it instead of the whole page.")
+    .optional(),
+});
 
 const imageSearchInputSchema = z.object({
   query: z.string().min(1).max(512).regex(/\S/).describe("Image search query naming the public subject, character, or product."),
@@ -145,7 +153,7 @@ class TavilyBackend implements SearchBackend {
         }
 
         if (validUrls.length > 0) {
-          const output = await this.scrape(validUrls);
+          const output = await this.scrape(validUrls, input.query);
           results.push(...output.results);
         }
 
@@ -263,9 +271,10 @@ class TavilyBackend implements SearchBackend {
     }
   }
 
-  private async scrape(urls: string[]): Promise<WebScrapeOutput> {
+  private async scrape(urls: string[], query?: string): Promise<WebScrapeOutput> {
     try {
-      const response = await this.post<TavilyExtractResponse>(TAVILY_EXTRACT_ENDPOINT, { urls });
+      // With a query Tavily keeps each page's most relevant passages (about 800 characters each, at most 5), not its menus.
+      const response = await this.post<TavilyExtractResponse>(TAVILY_EXTRACT_ENDPOINT, query ? { urls, query, chunks_per_source: 5 } : { urls });
 
       const results: WebScrapeOutput["results"] = [];
 

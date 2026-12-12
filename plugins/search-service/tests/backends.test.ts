@@ -73,6 +73,9 @@ describe("search backend tool names", () => {
     await backend.createScrapeTool?.().execute({ urls: ["https://example.com/a"] }, {} as never);
     expect(String(fetch.mock.lastCall?.[0])).toBe("https://api.tavily.com/extract");
     expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({ urls: ["https://example.com/a"] });
+
+    await backend.createScrapeTool?.().execute({ urls: ["https://example.com/a"], query: "supported runtimes" }, {} as never);
+    expect(JSON.parse(String(fetch.mock.lastCall?.[1]?.body))).toEqual({ urls: ["https://example.com/a"], query: "supported runtimes", chunks_per_source: 5 });
   });
 
   it("gives the model one registered sentence for an extraction failure and keeps Tavily's text in the log", async () => {
