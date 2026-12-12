@@ -110,6 +110,13 @@ for (const directory of workspaces) await rm(join(runtime, directory), { recursi
 const left = (await readdir(runtime, { recursive: true, withFileTypes: true })).filter((it) => it.isSymbolicLink() && !it.parentPath.endsWith(".bin"));
 if (left.length) throw new Error(`links left in the runtime: ${left.map((it) => join(it.parentPath, it.name)).join(", ")}`);
 
+// onnxruntime-node (plugins/privacy's local model) ships every system's library, about 240 MB more than the target's
+// own; v0.1.26's Windows installer carried them all (858 MB unpacked).
+const onnxBinaries = join(modules, "onnxruntime-node/bin/napi-v6");
+for (const system of await readdir(onnxBinaries).catch(() => []))
+  for (const arch of await readdir(join(onnxBinaries, system)))
+    if (system !== platform.os || arch !== values.arch) await rm(join(onnxBinaries, system, arch), { recursive: true });
+
 // The desktop driver beside the host, where agent-desktop has one for the target (not Linux or Windows on arm64).
 const driver = platform.driver[values.arch];
 if (driver) {
