@@ -1,4 +1,4 @@
-import type { AgentMessage } from "@yesimbot/agent-runtime";
+import { createCustomMessage, type AgentMessage } from "@yesimbot/agent-runtime";
 
 import type { ChannelContext } from "../channels/index.js";
 
@@ -72,6 +72,23 @@ export function captureTaskSource(scope: ChannelContext | undefined, messages: r
     messageIds: [...ids],
   };
   return taskSourceMatchesScope(source, scope) ? source : undefined;
+}
+
+/**
+ * The request messages of a recorded source, in the scoped form a worker's context holds (identities, no text): what
+ * tools authorize by when work is delegated from a turn with no chat message of its own.
+ */
+export function taskSourceCarriers(source: TaskSource): AgentMessage[] {
+  return source.actorIds.map((userId, index) =>
+    createCustomMessage("yesimbot.message", {
+      platform: source.platform,
+      selfId: source.selfId,
+      channel: { id: source.channelId, type: source.kind === "direct" ? 1 : 0 },
+      user: { id: userId },
+      messageId: source.messageIds[Math.min(index, source.messageIds.length - 1)]!,
+      parts: [],
+    }),
+  );
 }
 
 const identifier = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 1024;

@@ -46,7 +46,8 @@ export class WorkerActivity {
       const entry = { tool: call.toolName, detail: callDetail(call.args), outcome: callOutcome(call.result, call.isError) };
       this.recent.push(entry);
       if (this.recent.length > RECENT_CALLS) this.recent.shift();
-      if (!changes(call.toolName, call.args)) return;
+      // A refused call never ran: it changed nothing.
+      if (!changes(call.toolName, call.args) || (call.result as { status?: unknown } | undefined)?.status === "rejected") return;
       this.changeTotal++;
       this.recentChanges.push(entry);
       if (this.recentChanges.length > RECENT_CHANGES) this.recentChanges.shift();

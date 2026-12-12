@@ -69,7 +69,7 @@ import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAM
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { dangerousCommand } from "./shell-command.js";
-import { captureTaskSource } from "./source.js";
+import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
 import { mergeSteps, TranscriptSteps, type WorkStep } from "./steps.js";
 import { finishedTask, TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
 import { executionBoundary, executionKind, type ExecutionRole } from "./tool-execution.js";
@@ -535,6 +535,22 @@ export class Tasks {
       return record;
     }
     return this.resume(current, instruction, { voice, modelRef, asked, shown });
+  }
+  /**
+   * A turn opened by events about background tasks alone (an overtime notice, a result) has no chat message; work it
+   * delegates acts for whoever asked for those tasks, as their own further rounds do, and carries their requests in place
+   * of the events. Any other event lends nobody.
+   */
+  private async requestContext(origin: TaskOrigin, carriers: readonly AgentMessage[]): Promise<readonly AgentMessage[]> {
+    if (!origin.scope || !carriers.length || carriers.some((message) => message.role === "custom" && message.type === "yesimbot.message")) return carriers;
+    const sources: TaskSource[] = [];
+    for (const message of carriers) {
+      const id = (message as { data?: { task?: { id?: unknown } } }).data?.task?.id;
+      const task = typeof id === "string" ? await this.store.get(id) : undefined;
+      if (!task?.source || task.channel !== origin.channel || !taskSourceMatchesScope(task.source, origin.scope)) return carriers;
+      sources.push(task.source);
+    }
+    return sources.flatMap(taskSourceCarriers);
   }
   /**
    * Runs a stopped task again on its own transcript, whose next input is only the new work; a delegation that resumes a
@@ -1099,7 +1115,10 @@ export class Tasks {
           const agent = (await this.bots(origin.channel)).find((item) => item.name === name);
           if (!agent) throw taskError((await this.bot(name)) ? TASK_ERRORS.task_character_main : TASK_ERRORS.task_agent_unknown);
           if (input.kind === "computer" && !agent.character && !agent.computer) throw taskError(TASK_ERRORS.task_agent_no_computer);
-          const context = execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event"));
+          const context = await this.requestContext(
+            origin,
+            execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event")),
+          );
           const inherited = latest?.turnId === execution.turnId ? latest.messages : undefined;
           // An idle 子 bot carries on in its session of this conversation, however long it is (compaction keeps it within
           // the model's window); a busy one, other work now, a conversation archived since, or a fresh start asked for opens another.

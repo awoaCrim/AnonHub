@@ -129,6 +129,19 @@ describe("background task activity", () => {
     expect(summary).not.toMatch(/hunter2|npm_abc123/);
   });
 
+  it("does not list a refused command or write among what was changed", () => {
+    const activity = new WorkerActivity();
+    const refused = { status: "rejected", code: "policy_denied" };
+    activity.plugin.afterToolCall!({ toolCallId: "1", toolName: "computer_exec", args: { command: "date" }, result: refused, isError: false }, {} as never);
+    activity.plugin.afterToolCall!({ toolCallId: "2", toolName: "writeFile", args: { path: "a.txt" }, result: refused, isError: false }, {} as never);
+    expect(activity.summary()).not.toContain("执行过的改动");
+    activity.plugin.afterToolCall!(
+      { toolCallId: "3", toolName: "computer_exec", args: { command: "touch b" }, result: { ok: true }, isError: false },
+      {} as never,
+    );
+    expect(activity.summary()).toContain("执行过的改动（不是只读的命令和文件写入，共 1 项）");
+  });
+
   it("keeps only the latest calls", () => {
     const activity = new WorkerActivity();
     for (let index = 0; index < 20; index++)

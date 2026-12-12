@@ -430,3 +430,73 @@ it("authorizes a further segment's tools by the delegating request although that
     await manager.stop();
   }
 });
+
+it("authorizes work delegated from an event about a task by that task's requester, and lends no one otherwise", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
+  directories.push(path);
+  const seen = new Map<string, unknown>();
+  const execute = vi.fn(async (input: { tag: string }, context: { messages: readonly AgentMessage[] }) => {
+    seen.set(input.tag, toolActors(context.messages, "onebot"));
+    return { ok: true };
+  });
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      const prompt = JSON.stringify(options.prompt);
+      const done = prompt.includes("tool-result");
+      const tag = /TAG-(\w+)/.exec(prompt)?.[1] ?? "none";
+      return {
+        stream: convertArrayToReadableStream([
+          { type: "stream-start", warnings: [] },
+          {
+            type: "tool-call",
+            toolCallId: `call-${tag}-${done ? 2 : 1}`,
+            toolName: done ? "task_report" : "computer_exec",
+            input: JSON.stringify(done ? { status: "succeeded", result: "done" } : { tag }),
+          },
+          { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage: { inputTokens: { total: 10 }, outputTokens: { total: 1 } } },
+        ]),
+      };
+    },
+  });
+  const prepare = vi.fn(async () => ({
+    config: {
+      model,
+      plugins: [createModelInputPlugin()],
+      tools: [{ name: "computer_exec", inputSchema: jsonSchema({ type: "object", properties: { tag: { type: "string" } } }), execute }],
+    },
+  }));
+  const manager = new Tasks(path, { prepare, notify: async () => "delivered", diagnostic: vi.fn(), changed() {} });
+  await manager.start();
+  const taskEvent = (id: string) =>
+    createCustomMessage("yesimbot.event", {
+      eventType: "task.overtime",
+      platform: scope.platform,
+      selfId: scope.selfId,
+      channel: { id: scope.channelId, type: 1 },
+      task: { id, status: "running" },
+      text: "overtime",
+    } as never);
+  try {
+    const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
+    const delegate = async (tag: string, messages: AgentMessage[]) => {
+      const created = await create.execute({ kind: "computer", timeLimitMinutes: 30, instruction: `TAG-${tag}`, agent: tag, fresh: true }, {
+        turnId: `turn-${tag}`,
+        toolCallId: "delegate",
+        messages,
+      } as never);
+      await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+      return created;
+    };
+    for (const name of ["asked", "event", "stray"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
+    const asked = await delegate("asked", [parentMessage()]);
+    const followed = await delegate("event", [taskEvent(asked.id)]);
+    // It records the same requester, so an event about it lends that one on in turn.
+    expect((await manager.store.get(followed.id))?.source?.actorIds).toEqual(["owner"]);
+    await delegate("stray", [taskEvent("no-such-task")]);
+    expect(seen.get("asked")).toEqual([{ platform: "onebot", userId: "owner" }]);
+    expect(seen.get("event")).toEqual([{ platform: "onebot", userId: "owner" }]);
+    expect(seen.get("stray")).toEqual([]);
+  } finally {
+    await manager.stop();
+  }
+});
