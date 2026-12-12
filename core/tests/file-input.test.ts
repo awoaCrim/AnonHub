@@ -177,7 +177,8 @@ describe("pictures sent as files", () => {
     expect(String(formatInput(message(parts)).content)).toContain(`[图片：Screenshot 2026.PNG ${uri}]`);
     const input = await formatInputWithImages(message(parts), async () => ({ bytes: PNG, mediaType: "image/png" }));
     expect(input.content).toEqual(expect.arrayContaining([{ type: "image", image: PNG, mediaType: "image/png" }]));
-    expect(JSON.stringify(input.content)).toContain("[图片：Screenshot 2026.PNG]");
+    // Seen with its address, so the picture can be sent or handed on in the same turn.
+    expect(JSON.stringify(input.content)).toContain(`[图片：Screenshot 2026.PNG ${uri}]`);
     expect(JSON.stringify(input.content)).not.toMatch(/temporary-secret|platform-file-id/);
   });
 

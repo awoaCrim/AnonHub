@@ -45,16 +45,16 @@ export function formatParts(parts: readonly Part[]): string {
 }
 
 /**
- * `formatPart` for a request that carries image bytes: each stored picture becomes a placeholder (`nonce` + index)
- * that the request replaces with the image; its file name, when it was sent as a file, stays beside it.
+ * `formatPart` for a request that carries image bytes: each stored picture keeps its `asset://` label, followed by a
+ * placeholder (`nonce` + index) that the request replaces with the image. Without the label a picture of the current
+ * message could be seen but not sent or handed on (relay files, preview 2026-12-13).
  */
 export function formatPartWithImages(part: Part, quotedMessageId: string | undefined, imageIds: string[], nonce: string): string {
   if (repeatsQuote(part, quotedMessageId)) return "";
   if (part.type === "image") {
     if (!isAssetId(part.asset)) return formatPart(part, quotedMessageId);
     const index = imageIds.push(part.asset) - 1;
-    const title = part.title ? `[图片：${part.title}]` : "";
-    return `${title}${nonce}${index}${MARK}`;
+    return `${formatPart(part, quotedMessageId)}${nonce}${index}${MARK}`;
   }
   // Files and videos stay URI/text based even when image bytes are enabled: native video is on-demand.
   if (part.type === "text" || part.type === "file" || part.type === "video") return formatPart(part, quotedMessageId);

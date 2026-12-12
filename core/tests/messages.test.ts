@@ -726,7 +726,9 @@ describe("request-only image input", () => {
     ]);
     expect(resolver.mock.calls.map(([assetId]) => assetId)).toEqual([TEST_ASSET_ONE, TEST_ASSET_TWO]);
     expect(input.data).toEqual(before);
-    expect(JSON.stringify(projected.content)).not.toContain("asset://");
+    // Each picture keeps its address beside it, so it can be sent or handed on in the same turn.
+    expect(JSON.stringify(projected.content)).toContain(`[图片：asset://${TEST_ASSET_ONE}]`);
+    expect(JSON.stringify(projected.content)).toContain(`当前[图片：asset://${TEST_ASSET_TWO}]`);
   });
 
   it("resolves images nested inside message elements in source order", async () => {

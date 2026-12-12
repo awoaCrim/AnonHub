@@ -296,8 +296,8 @@
         "m-2": "[图片：asset://0123456789abcdef0123456789abcdef]",
         "m-3": "[图片：asset://0123456789abcdef0123456789abcdef]"
       },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -309,8 +309,8 @@
         "m-2": "[图片：photo.png asset://0123456789abcdef0123456789abcdef]",
         "m-3": "[图片：photo.png asset://0123456789abcdef0123456789abcdef]"
       },
-      "images": { "out": "[图片：photo.png]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：photo.png]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：photo.png asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：photo.png asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -322,8 +322,8 @@
         "m-2": "[图片： asset://0123456789abcdef0123456789abcdef]",
         "m-3": "[图片： asset://0123456789abcdef0123456789abcdef]"
       },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片： asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片： asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -501,8 +501,14 @@
         "m-2": "<face id=\"14\" name=\"微笑\" platform=\"onebot\">[图片：asset://0123456789abcdef0123456789abcdef]</face>",
         "m-3": "<face id=\"14\" name=\"微笑\" platform=\"onebot\">[图片：asset://0123456789abcdef0123456789abcdef]</face>"
       },
-      "images": { "out": "<face id=\"14\" name=\"微笑\" platform=\"onebot\">#n#0\u0000</face>", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "<face id=\"14\" name=\"微笑\" platform=\"onebot\">#0\u0000</face>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": {
+        "out": "<face id=\"14\" name=\"微笑\" platform=\"onebot\">[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000</face>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
+      "images2": {
+        "out": "<face id=\"14\" name=\"微笑\" platform=\"onebot\">[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000</face>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
       "compact": "[图片]",
       "markup": null
     },
@@ -701,8 +707,8 @@
         "m-2": "[图片：asset://0123456789abcdef0123456789abcdef]",
         "m-3": "[图片：asset://0123456789abcdef0123456789abcdef]"
       },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -756,11 +762,11 @@
       "format": "<b>&lt;reply id=\"m-1\"&gt;&amp;lt;web-file uri=\"workspace:///\" title=\"&amp;amp;amp;lt;\" kind=\"image\"/&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]&lt;/reply&gt;</b>",
       "quoted": { "m-1": "<b/>" },
       "images": {
-        "out": "<b>&lt;reply id=\"m-1\"&gt;&amp;lt;web-file uri=\"workspace:///\" title=\"&amp;amp;amp;lt;\" kind=\"image\"/&amp;gt;#n#0\u0000&lt;/reply&gt;</b>",
+        "out": "<b>&lt;reply id=\"m-1\"&gt;&amp;lt;web-file uri=\"workspace:///\" title=\"&amp;amp;amp;lt;\" kind=\"image\"/&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000&lt;/reply&gt;</b>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "images2": {
-        "out": "<b>&lt;reply id=\"m-1\"&gt;&amp;lt;web-file uri=\"workspace:///\" title=\"&amp;amp;amp;lt;\" kind=\"image\"/&amp;gt;#0\u0000&lt;/reply&gt;</b>",
+        "out": "<b>&lt;reply id=\"m-1\"&gt;&amp;lt;web-file uri=\"workspace:///\" title=\"&amp;amp;amp;lt;\" kind=\"image\"/&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000&lt;/reply&gt;</b>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]",
@@ -1032,8 +1038,14 @@
       },
       "format": "<face>[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef][图片：读取超时]</face>",
       "quoted": { "m-1": "<face>[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef][图片：读取超时]</face>" },
-      "images": { "out": "<face>[图片：&lt;i&gt;]#n#0\u0000[图片：读取超时]</face>", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "<face>[图片：&lt;i&gt;]#0\u0000[图片：读取超时]</face>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": {
+        "out": "<face>[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]#n#0\u0000[图片：读取超时]</face>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
+      "images2": {
+        "out": "<face>[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]#0\u0000[图片：读取超时]</face>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
       "compact": "[图片][图片]",
       "markup": null
     },
@@ -1454,7 +1466,7 @@
       "format": "<quote id=\"m-2\">[图片：asset://0123456789abcdef0123456789abcdef]</quote>",
       "quoted": { "m-1": "<quote id=\"m-2\">[图片：asset://0123456789abcdef0123456789abcdef]</quote>" },
       "images": { "out": "", "ids": [] },
-      "images2": { "out": "<quote id=\"m-2\">#0\u0000</quote>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "<quote id=\"m-2\">[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000</quote>", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -1588,8 +1600,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "<i>" }, "children": [] },
       "format": "[图片：<i> asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：<i> asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：<i>]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：<i>]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -1651,8 +1663,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2018,8 +2030,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "<i>" }, "children": [] },
       "format": "[图片：<i> asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：<i> asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：<i>]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：<i>]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2089,8 +2101,8 @@
       },
       "format": "<quote id=\"m-1\">[图片： asset://0123456789abcdef0123456789abcdef]</quote>",
       "quoted": { "m-1": "" },
-      "images": { "out": "<quote id=\"m-1\">#n#0\u0000</quote>", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "<quote id=\"m-1\">#0\u0000</quote>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "<quote id=\"m-1\">[图片： asset://0123456789abcdef0123456789abcdef]#n#0\u0000</quote>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "<quote id=\"m-1\">[图片： asset://0123456789abcdef0123456789abcdef]#0\u0000</quote>", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2116,8 +2128,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "<i>" }, "children": [] },
       "format": "[图片：<i> asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：<i> asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：<i>]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：<i>]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2134,8 +2146,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2179,8 +2191,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "<i>" }, "children": [] },
       "format": "[图片：<i> asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：<i> asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：<i>]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：<i>]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2398,8 +2410,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "x" }, "children": [] },
       "format": "[图片：x asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：x asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：x]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：x]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：x asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：x asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2557,8 +2569,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -2616,11 +2628,11 @@
         "m-1": "<face>&lt;json id=\"x\" file-size=\"3\"&gt;&amp;lt;face&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]&amp;amp;lt;json/&amp;amp;gt;&amp;lt;/face&amp;gt;&lt;/json&gt;&amp;lt;i&amp;gt;</face>"
       },
       "images": {
-        "out": "<face>&lt;json id=\"x\" file-size=\"3\"&gt;&amp;lt;face&amp;gt;#n#0\u0000&amp;amp;lt;json/&amp;amp;gt;&amp;lt;/face&amp;gt;&lt;/json&gt;&amp;lt;i&amp;gt;</face>",
+        "out": "<face>&lt;json id=\"x\" file-size=\"3\"&gt;&amp;lt;face&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000&amp;amp;lt;json/&amp;amp;gt;&amp;lt;/face&amp;gt;&lt;/json&gt;&amp;lt;i&amp;gt;</face>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "images2": {
-        "out": "<face>&lt;json id=\"x\" file-size=\"3\"&gt;&amp;lt;face&amp;gt;#0\u0000&amp;amp;lt;json/&amp;amp;gt;&amp;lt;/face&amp;gt;&lt;/json&gt;&amp;lt;i&amp;gt;</face>",
+        "out": "<face>&lt;json id=\"x\" file-size=\"3\"&gt;&amp;lt;face&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000&amp;amp;lt;json/&amp;amp;gt;&amp;lt;/face&amp;gt;&lt;/json&gt;&amp;lt;i&amp;gt;</face>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]<i>",
@@ -2658,11 +2670,11 @@
         "m-1": "<b>&lt;web-choices options=\"&amp;lt;i&amp;gt;,&amp;lt;i&amp;gt;\"/&gt;[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]</b>"
       },
       "images": {
-        "out": "<b>&lt;web-choices options=\"&amp;lt;i&amp;gt;,&amp;lt;i&amp;gt;\"/&gt;[图片：&lt;i&gt;]#n#0\u0000</b>",
+        "out": "<b>&lt;web-choices options=\"&amp;lt;i&amp;gt;,&amp;lt;i&amp;gt;\"/&gt;[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]#n#0\u0000</b>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "images2": {
-        "out": "<b>&lt;web-choices options=\"&amp;lt;i&amp;gt;,&amp;lt;i&amp;gt;\"/&gt;[图片：&lt;i&gt;]#0\u0000</b>",
+        "out": "<b>&lt;web-choices options=\"&amp;lt;i&amp;gt;,&amp;lt;i&amp;gt;\"/&gt;[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]#0\u0000</b>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]",
@@ -2817,8 +2829,14 @@
       },
       "format": "<face>&lt;quote id=\"m-1\"/&gt;[图片：x asset://0123456789abcdef0123456789abcdef]</face>",
       "quoted": { "m-1": "<face>[图片：x asset://0123456789abcdef0123456789abcdef]</face>" },
-      "images": { "out": "<face>&lt;quote id=\"m-1\"/&gt;[图片：x]#n#0\u0000</face>", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "<face>&lt;quote id=\"m-1\"/&gt;[图片：x]#0\u0000</face>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": {
+        "out": "<face>&lt;quote id=\"m-1\"/&gt;[图片：x asset://0123456789abcdef0123456789abcdef]#n#0\u0000</face>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
+      "images2": {
+        "out": "<face>&lt;quote id=\"m-1\"/&gt;[图片：x asset://0123456789abcdef0123456789abcdef]#0\u0000</face>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
       "compact": "[图片]",
       "markup": null
     },
@@ -3004,8 +3022,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -3222,8 +3240,14 @@
       },
       "format": "<json id=\"a&amp;b\" file-size=\"3\">[图片：\"q\" asset://0123456789abcdef0123456789abcdef]</json>",
       "quoted": { "m-1": "<json id=\"a&amp;b\" file-size=\"3\">[图片：\"q\" asset://0123456789abcdef0123456789abcdef]</json>" },
-      "images": { "out": "<json id=\"a&amp;b\" file-size=\"3\">[图片：\"q\"]#n#0\u0000</json>", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "<json id=\"a&amp;b\" file-size=\"3\">[图片：\"q\"]#0\u0000</json>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": {
+        "out": "<json id=\"a&amp;b\" file-size=\"3\">[图片：\"q\" asset://0123456789abcdef0123456789abcdef]#n#0\u0000</json>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
+      "images2": {
+        "out": "<json id=\"a&amp;b\" file-size=\"3\">[图片：\"q\" asset://0123456789abcdef0123456789abcdef]#0\u0000</json>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
       "compact": "[图片]",
       "markup": null
     },
@@ -3257,7 +3281,7 @@
       },
       "images": { "out": "", "ids": [] },
       "images2": {
-        "out": "<reply id=\"m-2\">&lt;json id=\"x\" file-size=\"3\"&gt;#0\u0000&amp;lt;at id=\"1\" name=\"a&amp;amp;amp;b\"/&amp;gt;&lt;/json&gt;</reply>",
+        "out": "<reply id=\"m-2\">&lt;json id=\"x\" file-size=\"3\"&gt;[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000&amp;lt;at id=\"1\" name=\"a&amp;amp;amp;b\"/&amp;gt;&lt;/json&gt;</reply>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]@a&b",
@@ -3353,9 +3377,12 @@
       "quoted": {
         "m-1": "<json id=\"中文 \" file-size=\"3\">[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]&lt;quote id=\"m-2\"&gt;&amp;amp;lt;i&amp;amp;gt;&amp;lt;web-choices options=\"&amp;amp;amp;lt;,x\"/&amp;gt;&lt;/quote&gt;</json>"
       },
-      "images": { "out": "<json id=\"中文 \" file-size=\"3\">[图片：&lt;i&gt;]#n#0\u0000</json>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": {
+        "out": "<json id=\"中文 \" file-size=\"3\">[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]#n#0\u0000</json>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
       "images2": {
-        "out": "<json id=\"中文 \" file-size=\"3\">[图片：&lt;i&gt;]#0\u0000&lt;quote id=\"m-2\"&gt;&amp;amp;lt;i&amp;amp;gt;&amp;lt;web-choices options=\"&amp;amp;amp;lt;,x\"/&amp;gt;&lt;/quote&gt;</json>",
+        "out": "<json id=\"中文 \" file-size=\"3\">[图片：&lt;i&gt; asset://0123456789abcdef0123456789abcdef]#0\u0000&lt;quote id=\"m-2\"&gt;&amp;amp;lt;i&amp;amp;gt;&amp;lt;web-choices options=\"&amp;amp;amp;lt;,x\"/&amp;gt;&lt;/quote&gt;</json>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]<i>",
@@ -3478,8 +3505,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -3781,8 +3808,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "&lt;" }, "children": [] },
       "format": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：&lt;]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：&lt;]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -4031,8 +4058,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "&lt;" }, "children": [] },
       "format": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：&lt;]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：&lt;]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：&lt; asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -4174,7 +4201,7 @@
       },
       "images": { "out": "", "ids": [] },
       "images2": {
-        "out": "<reply id=\"m-2\">&lt;quote id=\"m-2\"&gt;#0\u0000&lt;/quote&gt;&lt;json id=\"&amp;amp;lt;\" file-size=\"3\"/&gt;</reply>",
+        "out": "<reply id=\"m-2\">&lt;quote id=\"m-2\"&gt;[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000&lt;/quote&gt;&lt;json id=\"&amp;amp;lt;\" file-size=\"3\"/&gt;</reply>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]",
@@ -4449,11 +4476,11 @@
       "format": "<reply id=\"m-1\">&lt;b&gt;&amp;lt;face&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]&amp;lt;/face&amp;gt;&amp;lt;json id=\"&amp;amp;amp;lt;\" file-size=\"3\"/&amp;gt;&lt;/b&gt;</reply>",
       "quoted": { "m-1": "" },
       "images": {
-        "out": "<reply id=\"m-1\">&lt;b&gt;&amp;lt;face&amp;gt;#n#0\u0000&amp;lt;/face&amp;gt;&amp;lt;json id=\"&amp;amp;amp;lt;\" file-size=\"3\"/&amp;gt;&lt;/b&gt;</reply>",
+        "out": "<reply id=\"m-1\">&lt;b&gt;&amp;lt;face&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000&amp;lt;/face&amp;gt;&amp;lt;json id=\"&amp;amp;amp;lt;\" file-size=\"3\"/&amp;gt;&lt;/b&gt;</reply>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "images2": {
-        "out": "<reply id=\"m-1\">&lt;b&gt;&amp;lt;face&amp;gt;#0\u0000&amp;lt;/face&amp;gt;&amp;lt;json id=\"&amp;amp;amp;lt;\" file-size=\"3\"/&amp;gt;&lt;/b&gt;</reply>",
+        "out": "<reply id=\"m-1\">&lt;b&gt;&amp;lt;face&amp;gt;[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000&amp;lt;/face&amp;gt;&amp;lt;json id=\"&amp;amp;amp;lt;\" file-size=\"3\"/&amp;gt;&lt;/b&gt;</reply>",
         "ids": ["0123456789abcdef0123456789abcdef"]
       },
       "compact": "[图片]",
@@ -4596,8 +4623,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "<i>" }, "children": [] },
       "format": "[图片：<i> asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：<i> asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：<i>]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：<i>]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -4794,8 +4821,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -4930,8 +4957,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -5114,8 +5141,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -5208,8 +5235,14 @@
       },
       "format": "<reply id=\"m-1\">[图片：中文  asset://0123456789abcdef0123456789abcdef]</reply>",
       "quoted": { "m-1": "" },
-      "images": { "out": "<reply id=\"m-1\">[图片：中文 ]#n#0\u0000</reply>", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "<reply id=\"m-1\">[图片：中文 ]#0\u0000</reply>", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": {
+        "out": "<reply id=\"m-1\">[图片：中文  asset://0123456789abcdef0123456789abcdef]#n#0\u0000</reply>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
+      "images2": {
+        "out": "<reply id=\"m-1\">[图片：中文  asset://0123456789abcdef0123456789abcdef]#0\u0000</reply>",
+        "ids": ["0123456789abcdef0123456789abcdef"]
+      },
       "compact": "[图片]",
       "markup": null
     },
@@ -5308,8 +5341,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef", "title": "<i>" }, "children": [] },
       "format": "[图片：<i> asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：<i> asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "[图片：<i>]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "[图片：<i>]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：<i> asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     },
@@ -5358,8 +5391,8 @@
       "input": { "type": "img", "attrs": { "id": "0123456789abcdef0123456789abcdef" }, "children": [] },
       "format": "[图片：asset://0123456789abcdef0123456789abcdef]",
       "quoted": { "m-1": "[图片：asset://0123456789abcdef0123456789abcdef]" },
-      "images": { "out": "#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
-      "images2": { "out": "#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#n#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
+      "images2": { "out": "[图片：asset://0123456789abcdef0123456789abcdef]#0\u0000", "ids": ["0123456789abcdef0123456789abcdef"] },
       "compact": "[图片]",
       "markup": null
     }
