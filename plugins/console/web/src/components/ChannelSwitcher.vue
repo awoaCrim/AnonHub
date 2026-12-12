@@ -56,10 +56,20 @@ const current = computed(() => props.groups.find((group) => group.id === props.s
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;
-  transition: background-color var(--t-fast) ease;
+  /* It floats over the messages: faint until pointed at, focused or open, so it does not hide the text under it. */
+  opacity: 0.55;
+  transition:
+    opacity var(--t-mid) ease,
+    background-color var(--t-fast) ease;
+}
+.switcher:hover,
+.switcher:focus-visible,
+.switcher[data-state="open"] {
+  opacity: 1;
 }
 .switcher:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
+  /* Mixed with the page, not with transparency: the messages scrolling under it stay hidden. */
+  background: color-mix(in srgb, var(--text) 8%, var(--bg));
 }
 .channel {
   gap: 8px;
