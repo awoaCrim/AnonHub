@@ -62,6 +62,20 @@ export function workerTaskHistory(): AgentPlugin {
 }
 
 /**
+ * The request messages a run acts for: the latest block of them, scoped like `workerTaskContext`. Tools authorize by the
+ * senders of their turn's messages, and a further segment or an outage resume opens a turn without any; given these, a
+ * group's sender limit judges every turn of the run by the request it serves.
+ */
+export function requestCarriers(messages: readonly AgentMessage[]): AgentMessage[] {
+  let end = messages.length - 1;
+  while (end >= 0 && !isMessage(messages[end]!)) end--;
+  if (end < 0) return [];
+  let start = end;
+  while (start > 0 && isMessage(messages[start - 1]!)) start--;
+  return workerTaskContext(messages.slice(start, end + 1));
+}
+
+/**
  * What a continuation's worker learns about the work it carries on: the first delegation of the chain and each earlier
  * round's report, the latest in full (`chain`, oldest first, ends with the task it continues). Without it each new task
  * spent its first steps finding the page or the files again (pipeline audit, 2026-11-20: 10 of 15 continuations), and

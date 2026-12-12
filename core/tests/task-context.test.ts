@@ -375,3 +375,58 @@ it("gives a worker the conversation of the turn that delegated it, before the de
     await manager.stop();
   }
 });
+
+it("authorizes a further segment's tools by the delegating request although that turn carries no request message", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
+  directories.push(path);
+  let requests = 0;
+  const seen: unknown[] = [];
+  const execute = vi.fn(async (_input: unknown, context: { messages: readonly AgentMessage[] }) => {
+    seen.push(toolActors(context.messages, "onebot"));
+    return { ok: true };
+  });
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      const segment = JSON.stringify(options.prompt).includes("接着上面的进展继续完成委派的工作");
+      const report = segment && ++requests > 1;
+      return {
+        stream: convertArrayToReadableStream([
+          { type: "stream-start", warnings: [] },
+          {
+            type: "tool-call",
+            toolCallId: `step-${seen.length}-${requests}`,
+            toolName: report ? "task_report" : "computer_exec",
+            input: JSON.stringify(report ? { status: "succeeded", result: "done" } : { n: seen.length }),
+          },
+          { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage: { inputTokens: { total: 10 }, outputTokens: { total: 1 } } },
+        ]),
+      };
+    },
+  });
+  const prepare = vi.fn(async () => ({
+    config: {
+      model,
+      plugins: [createModelInputPlugin()],
+      tools: [{ name: "computer_exec", inputSchema: jsonSchema({ type: "object", properties: { n: { type: "number" } } }), execute }],
+    },
+  }));
+  const manager = new Tasks(path, { prepare, notify: async () => "delivered", diagnostic: vi.fn(), changed() {} });
+  await manager.start();
+  try {
+    const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
+    await manager.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
+    const created = await create.execute({ agent: "电脑", kind: "computer", timeLimitMinutes: 30, instruction: "Copy every page" }, {
+      turnId: "turn",
+      toolCallId: "delegate",
+      messages: [parentMessage()],
+    } as never);
+    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+    const transcript = await createJsonlStorage(join(path, created.id + ".jsonl")).read();
+    // The later segment's turn holds no request message of its own.
+    expect(transcript.filter((entry) => entry.type === "message" && entry.data.role === "custom" && entry.data.type === "yesimbot.message")).toHaveLength(1);
+    expect(seen.length).toBeGreaterThan(50);
+    expect(seen.every((actors) => JSON.stringify(actors) === JSON.stringify([{ platform: "onebot", userId: "owner" }]))).toBe(true);
+  } finally {
+    await manager.stop();
+  }
+});

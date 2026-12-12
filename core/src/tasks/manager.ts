@@ -59,6 +59,7 @@ import {
   inheritedTaskContext,
   previousRunContext,
   previousTaskContext,
+  requestCarriers,
   workerTaskContext,
   workerTaskHistory,
 } from "./context.js";
@@ -1551,6 +1552,8 @@ export class Tasks {
         });
         this.changed();
       };
+      // The request this run serves, never an earlier one: a resume acts for whoever asked for it.
+      const carriers = requestCarriers(context);
       const recoveryGuard: AgentPlugin = {
         name: "core.task-recovery-guard",
         enforce: "post",
@@ -1566,7 +1569,8 @@ export class Tasks {
                   message: `这条命令${danger}，后台任务不直接执行。确实需要就调用 task_report（status 用 waiting），在 result 里写清要执行的命令和理由，由主对话决定。`,
                 };
               await work(tool.name, input);
-              const output = await tool.execute(input, context);
+              const identified = context.messages.some((message) => message.role === "custom" && message.type === "yesimbot.message");
+              const output = await tool.execute(input, identified ? context : { ...context, messages: [...carriers, ...context.messages] });
               if (observation || !computerOperationUnknown(tool.name, output)) return output;
               // Only a run that ends without its report is left unknown.
               unknownEffect = true;
