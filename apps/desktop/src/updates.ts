@@ -23,6 +23,8 @@ export type Checked = "latest" | "newer" | "busy" | Error;
 /** The app's own updates, from the GitHub releases: checked at start and every six hours, and from the tray. */
 export class Updates {
   state: UpdateState = { step: "idle" };
+  /** The download the last check started, settled either way. */
+  private download?: Promise<unknown>;
 
   constructor(private readonly changed: () => void) {}
 
@@ -46,6 +48,15 @@ export class Updates {
     const checked = await this.check();
     if (checked === "latest") await dialog.showMessageBox({ message: "已是最新版本", detail: `v${app.getVersion()}` });
     else if (checked instanceof Error) dialog.showErrorBox("没能检查更新", checked.message);
+  }
+
+  /**
+   * Before a restart into the downloaded version: a newer release may have come out since it was downloaded, so check
+   * once more and download that first. Whether a version is ready to install; a check that fails keeps the downloaded one.
+   */
+  async downloadNewest(): Promise<boolean> {
+    if ((await this.check()) === "newer") await this.download;
+    return this.state.step === "ready";
   }
 
   /** Runs the installer, silently, and starts the new version after it; the caller has already stopped the bot. */
@@ -75,7 +86,7 @@ export class Updates {
     try {
       const result = await autoUpdater.checkForUpdates();
       // Handled by the error listener; a failed download is not a failed check.
-      void result?.downloadPromise?.catch(() => undefined);
+      this.download = result?.downloadPromise?.catch(() => undefined);
       if (result?.isUpdateAvailable) return "newer";
       this.set(before.step === "checking" ? { step: "idle" } : before);
       return "latest";

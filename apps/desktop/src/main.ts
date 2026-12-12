@@ -690,7 +690,7 @@ async function quit(): Promise<void> {
 
 /** The bot and the device stop before the installer replaces their files. */
 async function restartToUpdate(): Promise<void> {
-  if (quitting) return;
+  if (quitting || !(await updates.downloadNewest()) || quitting) return;
   await shutdown();
   updates.install();
 }
