@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readFile, readdir, stat } from "node:fs/promises";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { MAX_FILE_TRANSFER_BYTES, type DeviceInvocation, type OperationResult } from "@yesimbot/contracts";
 import { AppError, isInside, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
@@ -93,8 +93,12 @@ export class LocalFilesDriver implements DeviceDriver {
     if (!parsed.success || signal.aborted) return { status: "rejected", code: "invalid_file_input" };
     const input = parsed.data as FileInput;
     try {
-      if (isAbsolute(input.path)) return await this.project(method, input, signal);
-      return await this.workspace(method, input, signal);
+      if (!isAbsolute(input.path)) return await this.workspace(method, input, signal);
+      // The command line and these tools report absolute paths: one inside the workspace is taken as its relative form.
+      const target = resolve(input.path);
+      for (const root of new Set([resolve(this.root), await resolveInside(this.root, "", { links: "within" }).catch(() => resolve(this.root))]))
+        if (isInside(root, target)) return await this.workspace(method, { ...input, path: relative(root, target).split(sep).join("/") }, signal);
+      return await this.project(method, input, signal);
     } catch (error) {
       // A missing file or parent is a known outcome: nothing was read or written.
       if ((error as NodeJS.ErrnoException).code === "ENOENT" || (error instanceof AppError && error.code === "path_missing"))

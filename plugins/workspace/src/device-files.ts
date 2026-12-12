@@ -34,7 +34,8 @@ const WRITE_FILE_SCHEMA = z.strictObject({
 /** One device write: a client takes a file of more than this in parts (`append`). */
 const WRITE_PART_BYTES = 8 * 1024 * 1024;
 
-const PATH_DESCRIPTION = "path：工作目录里的相对路径，或电脑主人在客户端设置里开放的项目目录下的绝对路径（其他位置不能用文件工具访问，只能用命令行）。";
+const PATH_DESCRIPTION =
+  "path：工作目录里的路径（相对路径从工作目录算起，不跟随命令行 cd 到的目录；工作目录内的绝对路径也可以），或电脑主人在客户端设置里开放的项目目录下的绝对路径（其他位置不能用文件工具访问，只能用命令行）。";
 
 const SYSTEMS: Record<DeviceView["platform"], string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 

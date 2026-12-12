@@ -137,3 +137,17 @@ it("accepts only absolute project directories in the client's settings", () => {
   expect(validateClientConfig(config(["/srv/app"])).capabilities.projectRoots).toEqual(["/srv/app"]);
   expect(() => validateClientConfig(config(["relative/app"]))).toThrow();
 });
+
+describe.skipIf(process.platform === "win32")("absolute paths inside the workspace", () => {
+  it("are taken as their relative form, as the command line reports them", async () => {
+    const { base, run } = await setup();
+    const workspace = join(base, "workspaces");
+    await expect(run("write", { path: join(workspace, "a.txt"), data: data("hi\n") })).resolves.toMatchObject({ status: "succeeded" });
+    await expect(run("read", { path: "a.txt" })).resolves.toMatchObject({ status: "succeeded", output: { data: data("hi\n") } });
+    await expect(run("read", { path: join(workspace, "a.txt") })).resolves.toMatchObject({ status: "succeeded", output: { data: data("hi\n") } });
+    await expect(run("list", { path: workspace })).resolves.toMatchObject({ status: "succeeded" });
+    // Still not past the workspace, and its root stays as it is.
+    await expect(run("read", { path: join(workspace, "..", "outside", "secret.txt") })).resolves.toEqual({ status: "rejected", code: "path_outside_roots" });
+    await expect(run("write", { path: workspace, data: data("x") })).resolves.toEqual({ status: "rejected", code: "workspace_root_immutable" });
+  });
+});
