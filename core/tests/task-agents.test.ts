@@ -856,8 +856,12 @@ it("says in the group only that a member's work failed, never what it wrote with
     const [task] = await manager.store.list();
     expect(task).toMatchObject({ status: "failed" });
     expect(task!.result).toContain("task_worker_report_missing");
-    const log = JSON.stringify(await manager.groupLog.read("g1"));
-    expect(log).toContain("task_worker_report_missing");
+    // The group hears of the failure after the task is saved as failed.
+    const log = await vi.waitFor(async () => {
+      const text = JSON.stringify(await manager.groupLog.read("g1"));
+      expect(text).toContain("task_worker_report_missing");
+      return text;
+    });
     expect(log).not.toContain("底牌");
   } finally {
     await manager.stop();
