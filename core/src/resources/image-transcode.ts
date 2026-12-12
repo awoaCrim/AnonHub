@@ -1,7 +1,10 @@
 import { spawn } from "node:child_process";
 
-/** The largest image handed to a model: model routes refuse bigger single images (some at about 5 MB). */
-export const MODEL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/**
+ * The largest image handed to a model. Routes count a picture by its base64 text, a third larger, and some refuse one
+ * above about 5 MB: a 5.0 MiB page screenshot (6.9 MB in base64) failed a background task with a 400 (preview, 2026-12-12).
+ */
+export const MODEL_IMAGE_MAX_BYTES = Math.floor(3.5 * 1024 * 1024);
 
 /** How long one shrinking of a picture for a model may take. */
 export const IMAGE_FIT_TIMEOUT_MS = 30_000;
