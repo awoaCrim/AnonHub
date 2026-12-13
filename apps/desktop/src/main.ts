@@ -24,7 +24,7 @@ import {
 } from "electron";
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
-import { BotBrowser } from "./browser.js";
+import { appExecutable, BotBrowser } from "./browser.js";
 import {
   CANCEL_URL,
   CONNECT_URL,
@@ -37,7 +37,17 @@ import {
   trustPage,
   UPDATE_URL,
 } from "./connect-page.js";
-import { consoleOrigin, type LocalInstance, localPaths, type LocalTools, prepareLocal, setWorkspace, USERNAME, workspaceDirectory } from "./local.js";
+import {
+  consoleOrigin,
+  type LocalInstance,
+  localPaths,
+  type LocalTools,
+  prepareLocal,
+  setBrowser,
+  setWorkspace,
+  USERNAME,
+  workspaceDirectory,
+} from "./local.js";
 import { appLog, keepOutput, logPath } from "./log.js";
 import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteMismatch, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
 import { Updates } from "./updates.js";
@@ -83,6 +93,7 @@ const MESSAGES: Record<string, string> = {
   device_gateway_unavailable: "这个网站没有开放电脑连接。",
   revocation_not_confirmed: "网站没有确认撤销。",
   host_not_ready: "bot 两分钟内没有启动。",
+  browser_not_started: "这个程序没能作为浏览器启动，仍用原来的浏览器。",
 };
 
 let instance: LocalInstance;
@@ -136,8 +147,13 @@ async function start(): Promise<void> {
   const paths = localPaths(root);
   tools = { agentDesktop: existsSync(agentDesktop) ? agentDesktop : undefined };
   instance = await prepareLocal(paths, tools);
-  browser = new BotBrowser(paths.browserProfile, instance.browserPort);
-  browser.start();
+  browser = new BotBrowser(
+    paths.browserProfile,
+    instance.browserPort,
+    () => instance.browser,
+    () => refreshTray(),
+  );
+  void browser.start();
   const link = await readRemote(root);
   site = link?.origin ?? "";
   trusted = link?.certificate;
@@ -519,6 +535,11 @@ function deviceChanged(status: DeviceStatus): void {
   refreshTray();
 }
 
+/** No browser for the bot: said first in the tray, as the settings page says it. */
+function browserItem(): MenuItemConstructorOptions[] {
+  return browser && !browser.executable ? [{ label: "没有找到 bot 能用的浏览器", enabled: false }] : [];
+}
+
 /** While connected to a website and the device is not online there: why, as the tray's first line. */
 function deviceItem(): MenuItemConstructorOptions[] {
   const status = device?.status;
@@ -551,6 +572,7 @@ function clientState(): DesktopClientState {
   return {
     autostart: autostartEnabled(),
     workspace: workspaceDirectory(localPaths(root), instance),
+    browser: { ...(browser?.executable ? { path: browser.executable } : {}), chosen: !!instance.browser },
     connection: mode,
     site,
     busy,
@@ -587,6 +609,11 @@ function answerPages(): void {
     await chooseWorkspace();
     return clientState();
   });
+  handle("client:browser", async (_event, auto) => {
+    if (typeof auto !== "boolean") throw new Error("client_input_invalid");
+    await chooseBrowser(auto);
+    return clientState();
+  });
   handle("client:connect", () => openConnect());
   handle("client:disconnect", () => disconnect());
   handle("client:update", async () => {
@@ -616,6 +643,7 @@ function refreshTray(): void {
   tray?.setContextMenu(
     Menu.buildFromTemplate([
       { label: "打开", click: () => show() },
+      ...browserItem(),
       ...deviceItem(),
       mode === "local" ? { label: "连接网页…", click: () => openConnect() } : { label: "断开网页", click: () => void disconnect() },
       {
@@ -625,6 +653,7 @@ function refreshTray(): void {
         click: (item) => void startWithSignIn(item.checked).then(refreshTray),
       },
       { label: "工作目录…", click: () => void chooseWorkspace() },
+      { label: "浏览器…", click: () => void chooseBrowser(false).catch((error: unknown) => report("没能换浏览器", error)) },
       ...updateItem(),
       { type: "separator" },
       { label: "退出", click: () => app.quit() },
@@ -659,6 +688,41 @@ async function chooseWorkspace(): Promise<void> {
     }
   } catch (error) {
     report("没能换工作目录", error);
+  } finally {
+    busy = false;
+    refreshTray();
+  }
+}
+
+/**
+ * 浏览器…: the program the bot's browser runs, picked by the person, or (`auto`) one found on this computer again. A
+ * picked program that does not answer as a browser is forgotten and the previous browser started again.
+ */
+async function chooseBrowser(auto: boolean): Promise<void> {
+  if (busy || !browser) return;
+  let chosen: string | undefined;
+  if (!auto) {
+    const options = {
+      title: "浏览器",
+      ...(browser.executable ? { defaultPath: browser.executable } : {}),
+      properties: ["openFile"] as "openFile"[],
+      ...(process.platform === "win32" ? { filters: [{ name: "程序", extensions: ["exe"] }] } : {}),
+    };
+    const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    if (canceled || !filePaths[0]) return;
+    chosen = appExecutable(filePaths[0]);
+    if (chosen === instance.browser) return;
+  } else if (!instance.browser) return;
+  busy = true;
+  refreshTray();
+  const previous = instance.browser;
+  try {
+    instance = await setBrowser(localPaths(root), instance, chosen);
+    if (!(await browser.restart()) && chosen) {
+      instance = await setBrowser(localPaths(root), instance, previous);
+      await browser.restart();
+      throw new Error("browser_not_started");
+    }
   } finally {
     busy = false;
     refreshTray();

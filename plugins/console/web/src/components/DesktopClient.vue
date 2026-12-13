@@ -6,6 +6,18 @@
     <GroupRow title="工作目录" :detail="state?.workspace" :icon="Folder" class="break-all">
       <Button variant="outline" size="sm" type="button" :disabled="locked" @click="chooseWorkspace">更改</Button>
     </GroupRow>
+    <GroupRow
+      v-if="browserState && client.chooseBrowser"
+      title="浏览器"
+      :detail="browserState.path"
+      :value="browserState.path ? undefined : '没有找到'"
+      tone="danger"
+      :icon="Compass"
+      class="break-all"
+    >
+      <Button v-if="browserState.chosen" variant="ghost" size="sm" type="button" :disabled="locked" @click="autoBrowser">自动查找</Button>
+      <Button variant="outline" size="sm" type="button" :disabled="locked" @click="chooseBrowser">更改</Button>
+    </GroupRow>
     <GroupRow title="连接网页" :detail="state && state.connection !== 'local' ? state.site : undefined" :icon="Global">
       <Button v-if="state?.connection === 'remote'" variant="outline" size="sm" type="button" :disabled="locked" @click="disconnect">断开</Button>
       <Button v-else variant="outline" size="sm" type="button" :disabled="locked" @click="connect">连接</Button>
@@ -19,7 +31,7 @@
 </template>
 <script setup lang="ts">
 import type { DesktopClientBridge, DesktopClientState } from "@yesimbot/contracts/platforms";
-import { Folder, Global, Power, Refresh } from "reicon-vue";
+import { Compass, Folder, Global, Power, Refresh } from "reicon-vue";
 import { computed, onBeforeUnmount, ref } from "vue";
 
 import { confirmDialog } from "../lib/dialog";
@@ -35,6 +47,7 @@ const state = ref<DesktopClientState>();
 const pending = ref(false);
 const locked = computed(() => !state.value || state.value.busy || pending.value);
 const update = computed(() => state.value?.update);
+const browserState = computed(() => state.value?.browser);
 const checking = ref(false);
 const versionDetail = computed(() => {
   const u = update.value;
@@ -68,6 +81,8 @@ async function run(action: () => Promise<DesktopClientState | void>, failure: st
 }
 const setAutostart = (on: boolean) => run(() => props.client.setAutostart(on), "没能更改开机时启动", "已保存");
 const chooseWorkspace = () => run(() => props.client.chooseWorkspace(), "没能更改工作目录");
+const chooseBrowser = () => run(() => props.client.chooseBrowser!(), "这个程序没能作为浏览器启动");
+const autoBrowser = () => run(() => props.client.chooseBrowser!(true), "没能换浏览器");
 const connect = () => run(() => props.client.connect(), "没能打开连接页面");
 async function runUpdate() {
   const run = props.client.update;

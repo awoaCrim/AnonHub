@@ -26,6 +26,8 @@ export interface LocalInstance {
   readonly password: string;
   /** The bot's working directory on this computer, chosen in the tray; absent: `workspace` beside the instance. */
   readonly workspace?: string;
+  /** The program of the bot's browser, chosen by the person; absent: one found on this computer. */
+  readonly browser?: string;
 }
 
 export interface LocalPaths {
@@ -77,6 +79,14 @@ export async function setWorkspace(paths: LocalPaths, instance: LocalInstance, d
   const next = { ...instance, workspace: directory };
   await writePrivate(join(paths.root, INSTANCE_FILE), next);
   await updateJson(join(paths.state, "local-device.json"), (device: Record<string, unknown>) => ({ ...device, workspaceRoot: directory }));
+  return next;
+}
+
+/** Saves the browser the person chose, or forgets it (`undefined`) so one is found again; the caller restarts the browser. */
+export async function setBrowser(paths: LocalPaths, instance: LocalInstance, browser: string | undefined): Promise<LocalInstance> {
+  const { browser: _previous, ...rest } = instance;
+  const next = browser ? { ...rest, browser } : rest;
+  await writePrivate(join(paths.root, INSTANCE_FILE), next);
   return next;
 }
 

@@ -49,6 +49,11 @@ export interface DesktopClientState {
   /** local: the bot runs here; connecting: the window is on `site` until the person signs in; remote: joined to `site`. */
   readonly connection: "local" | "connecting" | "remote";
   readonly site: string;
+  /**
+   * The program of the bot's browser (`path` absent while no Chromium browser is found; `chosen`: the person picked it).
+   * Missing in apps older than it.
+   */
+  readonly browser?: { readonly path?: string; readonly chosen: boolean };
   /** A change is under way; the others wait for it. */
   readonly busy: boolean;
   /** The app's own version and update; absent where the app does not update itself (a development build). */
@@ -73,6 +78,11 @@ export interface DesktopClientBridge {
   state(): Promise<DesktopClientState>;
   setAutostart(on: boolean): Promise<DesktopClientState>;
   chooseWorkspace(): Promise<DesktopClientState>;
+  /**
+   * Picks the bot's browser program, or with `auto` goes back to one found on this computer. Rejects when the picked
+   * program does not start as a browser the bot can drive; the previous one stays. Missing in apps older than it.
+   */
+  chooseBrowser?(auto?: boolean): Promise<DesktopClientState>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   /**
