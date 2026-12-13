@@ -11,6 +11,8 @@ vi.mock("@yesimbot/agent-runtime", async (original) => {
     createAgent: vi.fn((options: Parameters<typeof actual.createAgent>[0]) => ({
       init: vi.fn(async () => {}),
       getActiveTurnId: () => "turn",
+      // Idle for replacement: these tests replace runtimes on registration changes, not after a running turn.
+      isIdle: () => true,
       interrupt: vi.fn(async () => {}),
       stop: vi.fn(async () => {
         for (const plugin of [...(options.plugins ?? [])].reverse()) await plugin.stop?.();

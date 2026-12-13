@@ -1451,6 +1451,11 @@ describe("ChannelRuntime archive rotation", () => {
 // ---------------------------------------------------------------------------
 
 describe("Runtimes identity", () => {
+  // A busy Agent makes an outdated runtime wait for its turn instead of being replaced; no test leaves one behind.
+  beforeEach(() => {
+    state.active = null;
+    state.wait.mockReset().mockResolvedValue(undefined);
+  });
   it.each([
     { level: "high", auxiliary: true, expected: "low" },
     { level: "high", auxiliary: false, expected: "low" },
@@ -1941,6 +1946,99 @@ describe("Runtimes identity", () => {
       expect(replacement).not.toBe(first);
       await runtimes.stop();
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("lets a running turn deliver after plugin registrations change and replaces the runtime once it is idle", async () => {
+    const root = await mkdtemp(join(tmpdir(), "yesimbot-replace-after-turn-"));
+    let idle!: () => void;
+    state.wait.mockImplementation(() => new Promise<void>((resolve) => (idle = resolve)));
+    try {
+      const ctx = new TestEvents();
+      const channels = new Channels({ basePath: root });
+      const model = {
+        contextLimit: () => undefined,
+        outputLimit: () => undefined,
+        resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
+        resolveAuxiliaryModel: vi.fn(() => {
+          throw new Error("auxiliary unavailable");
+        }),
+      };
+      const agents = new Agents();
+      const dispose = agents.use({ setup: vi.fn(async () => ({ name: "old-tools" })) });
+      const runtimes = new Runtimes(ctx, channels, model as never, { ...config, basePath: root }, agents);
+      const channel = await channels.resolve({ type: "guild", platform: "test", channelId: "room", guildId: "room" });
+      const bot = { platform: "test", selfId: "bot", sendMessage: vi.fn(async () => ["receipt"]) };
+      const first = await runtimes.get(channel, bot as never);
+      const send = vi
+        .mocked(createAgent)
+        .mock.calls.at(-1)![0]
+        .tools?.find((tool) => tool.name === "send_message");
+      const firstAgent = vi.mocked(createAgent).mock.results.at(-1)?.value;
+      state.active = "running";
+
+      dispose();
+      agents.use({ setup: vi.fn(async () => ({ name: "new-tools" })) });
+      expect(await runtimes.get(channel, bot as never)).toBe(first);
+      expect(firstAgent?.stop).not.toHaveBeenCalled();
+
+      const result = await send?.execute?.(
+        { parts: [{ kind: "text", text: "made before the change" }], mode: "raw" },
+        { toolCallId: "send", turnId: "running", messages: [] },
+      );
+      expect(JSON.stringify(result)).not.toContain("DeliveryNotAllowed");
+      expect(bot.sendMessage).toHaveBeenCalledOnce();
+
+      state.active = null;
+      idle();
+      await vi.waitFor(() => expect(firstAgent?.stop).toHaveBeenCalledOnce());
+      expect(await runtimes.get(channel, bot as never)).not.toBe(first);
+      await runtimes.stop();
+    } finally {
+      state.active = null;
+      state.wait.mockReset().mockResolvedValue(undefined);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a busy runtime through a model registry change until its turn ends", async () => {
+    const root = await mkdtemp(join(tmpdir(), "yesimbot-replace-after-turn-"));
+    let idle!: () => void;
+    state.wait.mockImplementation(() => new Promise<void>((resolve) => (idle = resolve)));
+    try {
+      const ctx = new TestEvents();
+      const channels = new Channels({ basePath: root });
+      const model = {
+        revision: 1,
+        contextLimit: () => undefined,
+        outputLimit: () => undefined,
+        resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
+        resolveAuxiliaryModel: vi.fn(() => {
+          throw new Error("auxiliary unavailable");
+        }),
+      };
+      const runtimes = new Runtimes(ctx, channels, model as never, { ...config, basePath: root }, new Agents());
+      const channel = await channels.resolve({ type: "direct", platform: "test", selfId: "bot", userId: "user", channelId: "room" });
+      const bot = { platform: "test", selfId: "bot" };
+      const first = await runtimes.get(channel, bot as never);
+      const firstAgent = vi.mocked(createAgent).mock.results.at(-1)?.value;
+      state.active = "running";
+
+      model.revision = 2;
+      ctx.emit("yesimbot/model-registry-changed", 2);
+      await vi.waitFor(() => expect(state.wait).toHaveBeenCalled());
+      expect(firstAgent?.stop).not.toHaveBeenCalled();
+      expect(await runtimes.get(channel, bot as never)).toBe(first);
+
+      state.active = null;
+      idle();
+      await vi.waitFor(() => expect(firstAgent?.stop).toHaveBeenCalledOnce());
+      expect(await runtimes.get(channel, bot as never)).not.toBe(first);
+      await runtimes.stop();
+    } finally {
+      state.active = null;
+      state.wait.mockReset().mockResolvedValue(undefined);
       await rm(root, { recursive: true, force: true });
     }
   });

@@ -382,6 +382,11 @@ export class ChannelRuntime {
     return this.agent.wait();
   }
 
+  /** A turn is running or queued. */
+  public busy(): boolean {
+    return !this.stopped && !this.agent.isIdle();
+  }
+
   /** What this conversation's model receives, section by section, as frozen when its runtime started. */
   /** The user asked to stop: abort the running turn only. The runtime stays; the next message starts a new turn. */
   public async interruptActiveTurn(): Promise<boolean> {

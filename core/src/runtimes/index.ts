@@ -24,6 +24,8 @@ export class Runtimes {
   private readonly agentRevisions = new Map<string, number>();
   private readonly messageRevisions = new Map<string, number>();
   private readonly modelRevisions = new Map<string, number | undefined>();
+  /** Outdated runtimes left to finish their turns before they are replaced. */
+  private readonly retiring = new Set<ChannelRuntime>();
   private stopped = false;
   private stopTask: Promise<void> | undefined;
   private readonly messageRevisionDisposer: () => void;
@@ -64,6 +66,13 @@ export class Runtimes {
       const currentModelRevision = this.modelRevisions.get(key);
       const sameBot = current ? this.sameAccount(current.account, bot) && current.account.selfId === bot.selfId : false;
       if (current && sameBot && currentRevision === agentRevision && currentMessageRevision === messageRevision && currentModelRevision === modelRevision) {
+        value = current;
+        return;
+      }
+      // Settings changed while a turn runs: that turn (and what is queued behind it) finishes in the runtime it
+      // started in and still delivers; the change takes effect once the runtime is idle. Another Bot cannot wait.
+      if (current && sameBot && current.busy()) {
+        this.replaceWhenIdle(key, current);
         value = current;
         return;
       }
@@ -194,7 +203,8 @@ export class Runtimes {
       frozen = true;
       const boundSticker = stickerProvider;
       const selectedProviderGeneration = providerGeneration;
-      const stillCurrent = () => registriesCurrent() && providerGeneration === selectedProviderGeneration && stickerProvider === boundSticker;
+      const providerCurrent = () => providerGeneration === selectedProviderGeneration && stickerProvider === boundSticker;
+      const stillCurrent = () => registriesCurrent() && providerCurrent();
       // Setup may await while any owning registry changes. Retire before init can write history.
       if (!stillCurrent()) {
         for (const plugin of plugins.reverse()) {
@@ -228,7 +238,8 @@ export class Runtimes {
         plugins,
         skills,
         roleProfile,
-        replyStillCurrent: stillCurrent,
+        // A registered runtime keeps delivering after a settings change until it is replaced (`replaceWhenIdle`).
+        replyStillCurrent: () => !this.stopped && providerCurrent(),
         ...(stickerProvider ? { sticker: stickerProvider } : {}),
         channelOutputTools,
         messageBatch: this.messageBatches.select(channel.context),
@@ -417,6 +428,7 @@ export class Runtimes {
           const currentRevision = this.messageRevisions.get(key);
           if (currentRevision === undefined || currentRevision >= revision) return;
           const runtime = this.runtimes.get(key);
+          if (runtime?.busy()) return this.replaceWhenIdle(key, runtime);
           if (runtime) {
             this.logger.warn("runtimes.invalidate_message", { key, currentRevision, newRevision: revision });
             await runtime.stop();
@@ -438,6 +450,7 @@ export class Runtimes {
           const currentRevision = this.modelRevisions.get(key);
           if (currentRevision === undefined || currentRevision >= revision) return;
           const runtime = this.runtimes.get(key);
+          if (runtime?.busy()) return this.replaceWhenIdle(key, runtime);
           if (runtime) {
             this.logger.warn("runtimes.invalidate_model", { key, currentRevision, newRevision: revision });
             await runtime.stop();
@@ -453,6 +466,40 @@ export class Runtimes {
 
   private assertOpen(): void {
     if (this.stopped) throw new AppError(RUNTIME_ERRORS.runtime_stopped, { effect: "none" });
+  }
+
+  /** Whether the runtime registered under `key` was built before the current agent, message-batch or model registry. */
+  private outdated(key: string): boolean {
+    return (
+      this.agentRevisions.get(key) !== this.agents.revision ||
+      this.messageRevisions.get(key) !== this.messageBatches.revision ||
+      this.modelRevisions.get(key) !== this.model.revision
+    );
+  }
+
+  /** Retires an outdated runtime once its turns have ended; the next input builds its replacement. */
+  private replaceWhenIdle(key: string, runtime: ChannelRuntime): void {
+    if (this.retiring.has(runtime)) return;
+    this.retiring.add(runtime);
+    this.logger.info("runtimes.replace_after_turn", { key });
+    void runtime
+      .wait()
+      .catch(() => undefined)
+      .then(() =>
+        serialize(key, async () => {
+          this.retiring.delete(runtime);
+          if (this.stopped || this.runtimes.get(key) !== runtime || !this.outdated(key)) return;
+          // A turn started between going idle and this check: wait for that one too.
+          if (runtime.busy()) return this.replaceWhenIdle(key, runtime);
+          this.logger.warn("runtimes.replaced_after_turn", { key });
+          await runtime.stop();
+          this.runtimes.delete(key);
+          this.agentRevisions.delete(key);
+          this.messageRevisions.delete(key);
+          this.modelRevisions.delete(key);
+        }),
+      )
+      .catch((cause: unknown) => this.logger.warn("runtimes.replace_after_turn_failed", { key, cause }));
   }
 
   private runtimeCount(): number {
