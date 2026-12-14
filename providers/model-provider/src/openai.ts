@@ -110,11 +110,12 @@ export function createOpenAIProvider(config: Config): ModelProvider {
       );
       const entry = modelConfig ?? config.chatModels.find((item) => item.id === modelId);
       const resolution = entry ? resolveOpenAIThinkingOptions(entry) : undefined;
+      const options = { ...(config.format === "responses" ? responsesOptions(entry) : {}), ...resolution?.providerOptions };
       const model = wrapLanguageModel({
         model: base,
         middleware: [
           leakedToolCallsMiddleware(config.id, modelId),
-          ...(resolution?.providerOptions ? [defaultSettingsMiddleware({ settings: { providerOptions: { openai: resolution.providerOptions } } })] : []),
+          ...(Object.keys(options).length ? [defaultSettingsMiddleware({ settings: { providerOptions: { openai: options } } })] : []),
         ],
       });
 
@@ -134,6 +135,15 @@ export function createOpenAIProvider(config: Config): ModelProvider {
     chatCapabilities: () => ({ imageToolResult: imageToolResultSupport }),
     tools: (): ToolSet => (config.format === "responses" && config.webSearch ? { web_search: client.tools.webSearch({}) } : {}),
   };
+}
+
+/**
+ * Responses requests carry the whole conversation and keep nothing on the server. With the SDK default (`store: true`)
+ * a later step names earlier reasoning by ID only; a gateway that spreads requests over upstream accounts cannot find
+ * it, and the request hangs until it fails. A model configured as reasoning gets its reasoning back encrypted to send.
+ */
+function responsesOptions(entry: ChatModelConfig | undefined) {
+  return { store: false, ...(entry?.reasoning ? { forceReasoning: true } : {}) };
 }
 
 function isOpenAIReasoningEffort(value: string | undefined): value is OpenAIReasoningEffort {

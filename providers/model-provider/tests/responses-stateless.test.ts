@@ -1,0 +1,79 @@
+import type { LanguageModelV3, LanguageModelV3Prompt } from "@ai-sdk/provider";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { reasoningRoute } from "../src/reasoning-origin.js";
+import { registerWith } from "./register.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+function registeredModel(format: "chat" | "responses", model: Record<string, unknown>) {
+  const register = vi.fn(() => () => undefined);
+  registerWith({ id: "relay", apiKey: "test", baseURL: "https://fixture.invalid/v1", format, chatModels: [model], embeddingModels: [] }, register as never);
+  return (register.mock.calls[0]![0] as { chat(id: string): LanguageModelV3 }).chat(String(model.id));
+}
+
+async function captured(model: LanguageModelV3, prompt: LanguageModelV3Prompt): Promise<Record<string, unknown>> {
+  let body: Record<string, unknown> = {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input, init) => {
+      body = JSON.parse(await new Response(init?.body ?? null).text());
+      throw new Error("captured request");
+    }),
+  );
+  await expect(model.doStream({ prompt })).rejects.toThrow();
+  return body;
+}
+
+/** A step after a tool call: the earlier reasoning and the call, as this connection returned them, and the result. */
+function afterToolCall(model: string): LanguageModelV3Prompt {
+  const yesimbot = {
+    connection: "relay",
+    protocol: "openai:responses",
+    model,
+    route: reasoningRoute({ baseURL: "https://fixture.invalid/v1", apiKey: "test" }),
+  };
+  return [
+    { role: "user", content: [{ type: "text", text: "hi" }] },
+    {
+      role: "assistant",
+      content: [
+        { type: "reasoning", text: "", providerOptions: { yesimbot, openai: { itemId: "rs_earlier", reasoningEncryptedContent: "ENCRYPTED" } } },
+        {
+          type: "tool-call",
+          toolCallId: "call_1",
+          toolName: "send_message",
+          input: { messages: ["ok"] },
+          providerOptions: { yesimbot, openai: { itemId: "fc_1" } },
+        },
+      ],
+    },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "call_1", toolName: "send_message", output: { type: "json", value: { ok: true } } }] },
+  ];
+}
+
+describe("Responses requests keep nothing on the server", () => {
+  it("sends earlier reasoning encrypted instead of naming it by ID", async () => {
+    const body = await captured(
+      registeredModel("responses", { id: "relay-reasoner", reasoning: true, thinkingLevel: "medium" }),
+      afterToolCall("relay-reasoner"),
+    );
+    expect(body.store).toBe(false);
+    expect(body.include).toContain("reasoning.encrypted_content");
+    expect(body.reasoning).toMatchObject({ effort: "medium" });
+    const input = body.input as Array<Record<string, unknown>>;
+    expect(input.some((item) => item.type === "item_reference")).toBe(false);
+    expect(input.find((item) => item.type === "reasoning")).toMatchObject({ id: "rs_earlier", encrypted_content: "ENCRYPTED" });
+  });
+
+  it("does not store a model that is not configured as reasoning either", async () => {
+    const body = await captured(registeredModel("responses", { id: "relay-plain" }), afterToolCall("relay-plain"));
+    expect(body.store).toBe(false);
+    expect((body.input as Array<Record<string, unknown>>).some((item) => item.type === "item_reference")).toBe(false);
+  });
+
+  it("leaves Chat Completions requests as they were", async () => {
+    const body = await captured(registeredModel("chat", { id: "relay-chat" }), afterToolCall("relay-chat"));
+    expect(body.store).toBeUndefined();
+  });
+});
