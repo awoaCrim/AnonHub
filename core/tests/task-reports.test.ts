@@ -74,7 +74,6 @@ it("rejects malformed report values and oversize fields as correctable local err
     { input: { status: "failed", result: " " }, code: "task_report_result_invalid" },
     { input: { status: "failed", result: "x".repeat(30_001) }, code: "task_report_result_invalid" },
     { input: { status: "waiting", result: "draft", handoff: 123 }, code: "task_report_handoff_invalid" },
-    { input: { status: "waiting", result: "draft", handoff: " " }, code: "task_report_handoff_invalid" },
     { input: { status: "waiting", result: "draft", handoff: "x".repeat(2001) }, code: "task_report_handoff_invalid" },
     { input: { status: "failed", result: "draft", artifacts: "not an array" }, code: "task_report_artifacts_invalid" },
     { input: { status: "failed", result: "draft", artifacts: [123] }, code: "task_report_artifacts_invalid" },
@@ -104,6 +103,27 @@ it("rejects malformed report values and oversize fields as correctable local err
     expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "corrected report", artifacts: ["asset://existing-resource"] });
     expect(requests).toBe(bad.length + 1);
     expect(await readFile(join(path, task.id + ".jsonl"), "utf8")).not.toContain("execution_unknown");
+    expect(diagnostic).not.toHaveBeenCalled();
+  } finally {
+    await manager.stop();
+  }
+});
+
+// Responses task a8b5688a, 2026-12-14: shown handoff as a required non-empty string, the worker sent "," "无" and " "
+// with a succeeded report and was refused nine times. An empty handoff is no handoff.
+it.each([null, "", "  "])("accepts a succeeded report whose handoff is %j as one without a handoff", async (handoff) => {
+  let requests = 0;
+  const model = new MockLanguageModelV3({
+    doStream: async () => toolStream("task_report", { status: "succeeded", result: "整理完成", handoff }, "report-" + ++requests),
+  });
+  const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
+  try {
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "summarize", "empty-handoff");
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    const record = (await manager.store.get(task.id))!;
+    expect(record).toMatchObject({ status: "succeeded", result: "整理完成" });
+    expect(record.handoff).toBeUndefined();
+    expect(requests).toBe(1);
     expect(diagnostic).not.toHaveBeenCalled();
   } finally {
     await manager.stop();

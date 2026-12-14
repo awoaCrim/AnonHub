@@ -106,3 +106,42 @@ describe("Responses prompt cache key", () => {
     expect(body.prompt_cache_key).toBeUndefined();
   });
 });
+
+describe("Responses function tools", () => {
+  const prompt: LanguageModelV3Prompt = [{ role: "user", content: [{ type: "text", text: "hi" }] }];
+  const report = {
+    type: "function" as const,
+    name: "task_report",
+    inputSchema: { type: "object", properties: { result: { type: "string" }, handoff: { type: "string", minLength: 1 } }, required: ["result"] },
+  };
+
+  async function sentTools(format: "chat" | "responses", tools: unknown[]) {
+    let body: Record<string, unknown> = {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input, init) => {
+        body = JSON.parse(await new Response(init?.body ?? null).text());
+        throw new Error("captured request");
+      }),
+    );
+    await expect(registeredModel(format, { id: "relay-tools" }).doStream({ prompt, tools: tools as never })).rejects.toThrow();
+    return body.tools as Array<Record<string, unknown>>;
+  }
+
+  // Task a8b5688a, 2026-12-14: left to the server, task_report's optional handoff was shown as required.
+  it("say they are not strict, so optional fields stay optional", async () => {
+    const [tool] = await sentTools("responses", [report]);
+    expect(tool).toMatchObject({ type: "function", name: "task_report", strict: false });
+    expect((tool!.parameters as { required: string[] }).required).toEqual(["result"]);
+  });
+
+  it("keep a strict mode a tool sets itself", async () => {
+    const [tool] = await sentTools("responses", [{ ...report, strict: true }]);
+    expect(tool!.strict).toBe(true);
+  });
+
+  it("leave Chat Completions tools as they were", async () => {
+    const [tool] = await sentTools("chat", [report]);
+    expect((tool!.function as Record<string, unknown>).strict).toBeUndefined();
+  });
+});

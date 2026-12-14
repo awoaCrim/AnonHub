@@ -1393,7 +1393,7 @@ export class Tasks {
         status: "succeeded" | "failed" | "waiting";
         result: string;
         artifacts?: string[];
-        handoff?: string;
+        handoff?: string | null;
         notify?: boolean;
       }> = {
         name: "task_report",
@@ -1412,7 +1412,8 @@ export class Tasks {
             properties: {
               status: { type: "string", enum: ["succeeded", "failed", "waiting"] },
               result: { type: "string", minLength: 1, maxLength: REPORT_RESULT_MAX },
-              handoff: { type: "string", minLength: 1, maxLength: 2000 },
+              // Null or blank means no handoff: a model that must fill every field can still say there is none.
+              handoff: { type: ["string", "null"], maxLength: 2000 },
               artifacts: { type: "array", items: { type: "string", maxLength: 2048 }, maxItems: 30 },
               ...(chooses ? { notify: { type: "boolean" } } : {}),
             },
@@ -1445,14 +1446,15 @@ export class Tasks {
               "task_report_result_invalid",
               `result 必须是 1 至 ${REPORT_RESULT_MAX} 字符的真实结果文本，不能只填空白；请修正后重新调用 task_report。`,
             );
-          if (input.handoff !== undefined && (typeof input.handoff !== "string" || !input.handoff.trim() || input.handoff.length > 2000))
-            return reject("task_report_handoff_invalid", "handoff 必须是 1 至 2000 字符的实际人工操作说明；不需要人工操作时请移除此字段。");
+          if (input.handoff != null && (typeof input.handoff !== "string" || input.handoff.length > 2000))
+            return reject("task_report_handoff_invalid", "handoff 必须是不超过 2000 字符的实际人工操作说明；不需要人工操作时请移除此字段或填 null。");
+          const handoff = input.handoff?.trim() || undefined;
           if (
             input.artifacts !== undefined &&
             (!Array.isArray(input.artifacts) || input.artifacts.length > 30 || input.artifacts.some((item) => typeof item !== "string" || item.length > 2048))
           )
             return reject("task_report_artifacts_invalid", "artifacts 必须是最多 30 项的资源位置文本数组，每项最多 2048 字符；请修正后重新调用 task_report。");
-          if (input.handoff && input.status !== "waiting")
+          if (handoff && input.status !== "waiting")
             return reject(
               "handoff_requires_waiting",
               "handoff 只用于确实需要用户执行操作的 waiting 报告。普通失败请保留 status/result 并移除 handoff；确实需要人工操作才改为 waiting。请修正后重新调用 task_report。",
@@ -1462,7 +1464,7 @@ export class Tasks {
             status: input.status,
             result: input.result,
             artifacts: input.artifacts ?? [],
-            ...(input.handoff ? { handoff: input.handoff.trim() } : {}),
+            ...(handoff ? { handoff } : {}),
             ...(chooses ? { notify: input.notify } : {}),
           };
           return { ok: true };

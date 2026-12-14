@@ -37,6 +37,20 @@ const promptCacheKeyMiddleware: LanguageModelMiddleware = {
   },
 };
 
+/**
+ * Our tool schemas are not written for strict mode: optional fields stay out of `required` and strings keep `minLength`.
+ * A Responses function tool that says nothing about `strict` is left to the server, and one held strict was shown every
+ * optional field as required, so the model could neither leave out task_report's handoff nor fill it validly. Each
+ * function tool states `strict: false`; a tool that sets it itself keeps its own.
+ */
+const nonStrictToolsMiddleware: LanguageModelMiddleware = {
+  specificationVersion: "v3",
+  transformParams: async ({ params }) =>
+    params.tools?.some((tool) => tool.type === "function" && tool.strict === undefined)
+      ? { ...params, tools: params.tools.map((tool) => (tool.type === "function" && tool.strict === undefined ? { ...tool, strict: false } : tool)) }
+      : params,
+};
+
 type OpenAIReasoningEffort = NonNullable<OpenAIChatLanguageModelOptions["reasoningEffort"]>;
 
 export interface Config extends BaseProviderConfig {
@@ -131,7 +145,7 @@ export function createOpenAIProvider(config: Config): ModelProvider {
         model: base,
         middleware: [
           leakedToolCallsMiddleware(config.id, modelId),
-          ...(config.format === "responses" ? [promptCacheKeyMiddleware] : []),
+          ...(config.format === "responses" ? [promptCacheKeyMiddleware, nonStrictToolsMiddleware] : []),
           ...(Object.keys(options).length ? [defaultSettingsMiddleware({ settings: { providerOptions: { openai: options } } })] : []),
         ],
       });
