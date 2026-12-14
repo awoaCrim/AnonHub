@@ -90,6 +90,28 @@ function outputText(output: unknown): string {
   return block.text;
 }
 describe("mcp-client tool registry", () => {
+  it("offers a server limited to some conversations only in those conversations", async () => {
+    const shared = createClient([["search"]]);
+    const limited = createClient([["order"]]);
+    const { ctx, plugins } = createContext();
+    mocks.connectMcpServer
+      .mockResolvedValueOnce({ client: shared.client, transport: { close: vi.fn<() => Promise<void>>() } })
+      .mockResolvedValueOnce({ client: limited.client, transport: { close: vi.fn<() => Promise<void>>() } });
+
+    const plugin = createService(ctx as never, {
+      mcpServers: {
+        docs: { type: "http", url: "https://example.test/docs" },
+        shop: { type: "http", url: "https://example.test/shop", conversations: ["direct-onebot-owner-bot"] },
+      },
+    });
+    await plugin.start();
+
+    const here = await plugins[0]!.setup(privateScope, {} as never);
+    expect(await resolveToolNames(here!)).toEqual(["docs-search", "shop-order"]);
+    const elsewhere = await plugins[0]!.setup({ ...privateScope, channelId: "private:guest", userId: "guest" }, {} as never);
+    expect(await resolveToolNames(elsewhere!)).toEqual(["docs-search"]);
+    expect((elsewhere as { skills?: Array<{ name: string }> }).skills?.map((skill) => skill.name)).toEqual(["docs"]);
+  });
   it("refreshes stable tools when a server reports tool list changes", async () => {
     const { client, emitToolListChanged } = createClient([["beta", "alpha"], ["gamma"]]);
     const { ctx, disposers, plugins } = createContext();

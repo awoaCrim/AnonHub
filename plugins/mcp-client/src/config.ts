@@ -21,6 +21,8 @@ const mcpServer = z.intersection(
     enable: z.boolean().default(true).meta({ title: "启用" }),
     /** Defaults to true; false bypasses confirmation for this server's tools. */
     requireConfirmation: z.boolean().default(true).meta({ title: "调用前确认\n有外部影响或风险未知的工具，先问你再执行；关掉则直接执行" }),
+    /** Conversation keys (`channelStorageDirectory`) that see this server's tools; absent or empty means every conversation. */
+    conversations: z.array(z.string()).optional().meta({ title: "只在这些会话可用（留空为全部会话）", widget: "table" }),
     type: z
       .union([
         z.literal("stdio").meta({ title: "本地命令" }),

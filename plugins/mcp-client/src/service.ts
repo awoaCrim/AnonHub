@@ -1,6 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { jsonSchema, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
+import { channelStorageDirectory } from "@yesimbot/contracts";
 import { AppError, decodeBase64, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
 import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS } from "koishi-plugin-yesimbot/kernel";
 import type { ArtifactStore, ChannelContext, ChatAccount, ModuleSkill, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
@@ -103,6 +104,8 @@ export class McpService {
   public async setup(scope: ChannelContext, account: ChatAccount): Promise<SkillfulPlugin> {
     const accessScope = scope.selfId === undefined ? { ...scope, selfId: account.selfId } : scope;
     const conversation = await this.host.conversation(accessScope);
+    const here = conversationKey(scope);
+    const offered = this.registeredTools.filter((entry) => this.servesHere(entry.serverName, here));
     // Same check as the tool gate: platform settings, chat kind and the enabled switch.
     const anyAllowed = (names: readonly string[]) =>
       hasAllowedTools(
@@ -111,18 +114,16 @@ export class McpService {
           name,
           pluginId: this.id,
           contexts: ["direct", "group"],
-          capability: this.registeredTools.find((entry) => entry.tool.name === name)?.tool.capability,
+          capability: offered.find((entry) => entry.tool.name === name)?.tool.capability,
         })),
       );
-    if (!anyAllowed(this.registeredTools.map((entry) => entry.tool.name))) return { name: "mcp-client", tools: [] };
+    if (!anyAllowed(offered.map((entry) => entry.tool.name))) return { name: "mcp-client", tools: [] };
 
     const resources = await this.host.resources(accessScope);
     const scopeKey = deriveChannelScopeKey(accessScope);
     const confirmations = new ConfirmationStore(() => this.clock.now());
     this.confirmationStores.add(confirmations);
-    const channelTools = this.registeredTools.map((entry) =>
-      wrapToolWithArtifacts(this.withConfirmationGate(entry, scopeKey, confirmations), resources.artifacts),
-    );
+    const channelTools = offered.map((entry) => wrapToolWithArtifacts(this.withConfirmationGate(entry, scopeKey, confirmations), resources.artifacts));
     const descriptors: ToolDescriptor[] = channelTools.map((tool) => ({
       name: tool.name,
       pluginId: this.id,
@@ -140,6 +141,12 @@ export class McpService {
         this.confirmationStores.delete(confirmations);
       },
     } satisfies SkillfulPlugin;
+  }
+
+  /** A server limited to some conversations offers its tools only there; one without a list offers them everywhere. */
+  private servesHere(server: string, conversation: string | undefined): boolean {
+    const only = this.config.mcpServers[server]?.conversations;
+    return !only?.length || (conversation !== undefined && only.includes(conversation));
   }
 
   /** One skill per server with a tool this conversation may use: its tools, and what the server says about itself. */
@@ -439,6 +446,15 @@ function confirmationUnavailableOutput(toolName: string, reason: ConfirmationBlo
     "本次调用没有执行，上游未被请求；不要重复尝试该调用。",
   ];
   return [{ type: "text", text: lines.join("\n").slice(0, MCP_MAX_OUTPUT_CHARS) }];
+}
+
+/** The conversation's key as the instance tools show it; a scope without one matches no limited server. */
+function conversationKey(scope: ChannelContext): string | undefined {
+  try {
+    return channelStorageDirectory(scope);
+  } catch {
+    return undefined;
+  }
 }
 
 function safeToolName(name: string): string {

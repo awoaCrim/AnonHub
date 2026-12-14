@@ -6392,6 +6392,7 @@ __metadata:
   dependencies:
     "@modelcontextprotocol/sdk": "npm:^1.29.0"
     "@yesimbot/agent-runtime": "workspace:^"
+    "@yesimbot/contracts": "workspace:^"
     "@yesimbot/foundation": "workspace:^"
     koishi-plugin-yesimbot: "workspace:^"
     vitest: "npm:^4.0.18"

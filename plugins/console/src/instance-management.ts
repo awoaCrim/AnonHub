@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import type { GoogleConnector } from "@yesimbot/contracts";
+import { channelStorageDirectory, type GoogleConnector } from "@yesimbot/contracts";
 import { AppError, errorEntry, newId } from "@yesimbot/foundation";
 import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
 import { PLATFORMS, sensitiveCheckSkipped, toolActors, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
@@ -60,6 +60,7 @@ recall 只检索当前会话获授权的相关记忆，空结果不代表全库�
 MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加、修改、停用。
 - http/sse 填地址。
 - stdio 是在宿主程序所在的服务器上运行的命令，不在用户电脑上，电脑上的文件路径服务器看不到。自己写的 Node 脚本先在电脑上测好，再用 instance_mcp_script_install 复制到服务器，按它返回的 stdio（command 为 node，args 为返回的路径）配置；现成的包也可以用 npx 等方式获取。
+- conversations 不填时本实例所有会话都能用它的工具；填了就只有列出的会话能用。只给当前会话用时，填 instance_config_read 返回的 conversation。
 - 已有的 env、headers 读回时是隐藏标记，原样传回即保留；整体替换时要给出完整的新值。
 - 加完读一次配置，并看工具是否出现，以此核实。`,
 };
@@ -181,7 +182,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     ),
     tool(
       "instance_config_read",
-      "读取本实例可自行管理的插件配置（只读）。action=list 读取配置目录与当前 revision，宿主基础设施不在可修改范围；action=read 读取单个插件的配置和 schema，需要 path，秘密字段返回保留标记。修改配置用 instance_config_write，携带本次 revision。",
+      "读取本实例可自行管理的插件配置（只读）。action=list 读取配置目录与当前 revision，宿主基础设施不在可修改范围；action=read 读取单个插件的配置和 schema，需要 path，秘密字段返回保留标记，conversation 是当前会话的标识。修改配置用 instance_config_write，携带本次 revision。",
       false,
       { action: z.enum(["list", "read"]), path: CONFIG.path.optional() },
       async (value) => {
@@ -191,7 +192,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
         const path = string(value.path);
         const schema = await editable(path);
         const snapshot = await store.read(path);
-        return { ...snapshot, ...schema };
+        return { ...snapshot, ...schema, conversation: channelStorageDirectory(scope) };
       },
     ),
     tool(

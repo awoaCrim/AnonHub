@@ -190,6 +190,7 @@ it("reads projected schemas and masked config while preserving fields and reject
   const f = await fixture();
   const read = await f.call("instance_config_read", { action: "read", path: "yesimbot:main" });
   expect(read.config).toEqual({ password: { $secret: true, sourcePath: ["password"] }, future: { retained: true } });
+  expect(read.conversation).toMatch(/^(guild|channel|direct)-/);
   expect(JSON.stringify(read.schema)).not.toContain("basePath");
   const result = await f.call("instance_config_write", {
     action: "update",
