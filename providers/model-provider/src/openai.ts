@@ -1,6 +1,7 @@
 import { createOpenAI, type OpenAIChatLanguageModelOptions } from "@ai-sdk/openai";
+import { currentModelRequestContext, modelDiagnosticId } from "@yesimbot/agent-runtime";
 import { logger, modelFetch } from "@yesimbot/foundation";
-import { defaultSettingsMiddleware, wrapLanguageModel, type ToolSet } from "ai";
+import { defaultSettingsMiddleware, wrapLanguageModel, type LanguageModelMiddleware, type ToolSet } from "ai";
 import {
   type BaseProviderConfig,
   type ChatModelConfig,
@@ -20,6 +21,21 @@ import { modelTransport, diagnosticObserver } from "./transport.js";
 const OPENAI_DEFAULT_THINKING_LEVELS: ThinkingLevelMap = { off: "none", minimal: "minimal", low: "low", medium: "medium", high: "high" };
 
 const log = logger("yesimbot.provider");
+
+/**
+ * The requests of one background task, or else of one conversation, share a `prompt_cache_key`, so a server or gateway
+ * sends them where their prompt prefix is already cached. Only a one-way hash of the ID leaves the process.
+ */
+const promptCacheKeyMiddleware: LanguageModelMiddleware = {
+  specificationVersion: "v3",
+  transformParams: async ({ params }) => {
+    const context = currentModelRequestContext();
+    const owner = context?.taskId ?? context?.sessionId;
+    const openai = params.providerOptions?.openai ?? {};
+    if (!owner || openai.promptCacheKey !== undefined) return params;
+    return { ...params, providerOptions: { ...params.providerOptions, openai: { ...openai, promptCacheKey: modelDiagnosticId(owner) } } };
+  },
+};
 
 type OpenAIReasoningEffort = NonNullable<OpenAIChatLanguageModelOptions["reasoningEffort"]>;
 
@@ -115,6 +131,7 @@ export function createOpenAIProvider(config: Config): ModelProvider {
         model: base,
         middleware: [
           leakedToolCallsMiddleware(config.id, modelId),
+          ...(config.format === "responses" ? [promptCacheKeyMiddleware] : []),
           ...(Object.keys(options).length ? [defaultSettingsMiddleware({ settings: { providerOptions: { openai: options } } })] : []),
         ],
       });

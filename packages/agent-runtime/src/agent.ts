@@ -163,7 +163,7 @@ export interface AgentConfig {
    */
   stepLimitReportTools?: readonly string[];
   maxRetries?: number;
-  /** Correlation metadata only; never included in provider input or headers. */
+  /** Correlation metadata; the runtime never adds it to provider input or headers (a provider may send a one-way hash as a cache key). */
   modelRequestContext?: { readonly sessionId?: string; readonly taskId?: string };
   /**
    * Provider request hint forwarded to `streamText()`. Callers must gate this on a resolved model

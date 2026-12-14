@@ -49,7 +49,7 @@ export function modelDiagnosticContext(context = requests.getStore()) {
   return result;
 }
 
-/** No request data is added to model messages or headers. Each SDK attempt gets a request ID. */
+/** No request data is added to model messages or headers (a provider may send a one-way hash as a cache key). Each SDK attempt gets a request ID. */
 export function modelRequestContextMiddleware(context: ModelRequestContext): LanguageModelMiddleware {
   const scope = () => ({ requestId: requests.getStore()?.requestId ?? randomUUID(), ...context });
   return {

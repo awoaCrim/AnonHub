@@ -1,4 +1,5 @@
 import type { LanguageModelV3, LanguageModelV3Prompt } from "@ai-sdk/provider";
+import { modelDiagnosticId, withModelRequestContext } from "@yesimbot/agent-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { reasoningRoute } from "../src/reasoning-origin.js";
@@ -73,7 +74,35 @@ describe("Responses requests keep nothing on the server", () => {
   });
 
   it("leaves Chat Completions requests as they were", async () => {
-    const body = await captured(registeredModel("chat", { id: "relay-chat" }), afterToolCall("relay-chat"));
+    const model = registeredModel("chat", { id: "relay-chat" });
+    const body = await withModelRequestContext({ sessionId: "conversation-key" }, () => captured(model, afterToolCall("relay-chat")));
     expect(body.store).toBeUndefined();
+    expect(body.prompt_cache_key).toBeUndefined();
+  });
+});
+
+describe("Responses prompt cache key", () => {
+  const prompt: LanguageModelV3Prompt = [{ role: "user", content: [{ type: "text", text: "hi" }] }];
+
+  it("gives the requests of one conversation one key, a hash of its ID", async () => {
+    const model = registeredModel("responses", { id: "relay-plain" });
+    const first = await withModelRequestContext({ sessionId: "conversation-a" }, () => captured(model, prompt));
+    const again = await withModelRequestContext({ sessionId: "conversation-a" }, () => captured(model, prompt));
+    const other = await withModelRequestContext({ sessionId: "conversation-b" }, () => captured(model, prompt));
+    expect(first.prompt_cache_key).toBe(modelDiagnosticId("conversation-a"));
+    expect(again.prompt_cache_key).toBe(first.prompt_cache_key);
+    expect(other.prompt_cache_key).not.toBe(first.prompt_cache_key);
+    expect(JSON.stringify(first)).not.toContain("conversation-a");
+  });
+
+  it("keys a background task by the task, not by the conversation it came from", async () => {
+    const model = registeredModel("responses", { id: "relay-plain" });
+    const body = await withModelRequestContext({ sessionId: "conversation-a", taskId: "task-1" }, () => captured(model, prompt));
+    expect(body.prompt_cache_key).toBe(modelDiagnosticId("task-1"));
+  });
+
+  it("sends no key outside a conversation or task", async () => {
+    const body = await captured(registeredModel("responses", { id: "relay-plain" }), prompt);
+    expect(body.prompt_cache_key).toBeUndefined();
   });
 });
