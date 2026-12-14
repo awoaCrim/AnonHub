@@ -387,7 +387,7 @@ describe("mandatory role workflow (actual Core and provider SDKs; stub HTTP only
     expect(JSON.stringify(await f.channel.conversation.storage.read())).not.toContain(reminderHeading);
   });
 
-  it.each(matrix)("reinjects one reminder after direct-channel supersession ($provider, Magic=$magic)", async ({ provider, magic }) => {
+  it.each(matrix)("reinjects one reminder after a direct message joins the running turn ($provider, Magic=$magic)", async ({ provider, magic }) => {
     const entered = deferred();
     const release = deferred();
     const f = await fixture(
@@ -406,19 +406,18 @@ describe("mandatory role workflow (actual Core and provider SDKs; stub HTTP only
       },
     );
     const first = await f.enqueue(currentQuestion);
-    let replacement: Awaited<ReturnType<typeof f.enqueue>> | undefined;
+    let joined: Awaited<ReturnType<typeof f.enqueue>> | undefined;
     try {
       await entered.promise;
-      replacement = await f.enqueue("JOINED_REAL_CURRENT");
+      joined = await f.enqueue("JOINED_REAL_CURRENT");
       expect(f.requests).toHaveLength(1);
     } finally {
       release.resolve();
     }
-    if (first.kind !== "run" || replacement?.kind !== "run") throw new Error("expected_superseding_turns");
-    await Promise.all([first.done, replacement.done]);
+    if (first.kind !== "run" || joined?.kind !== "join") throw new Error("expected_joined_turn");
+    await first.done;
     await f.runtime.wait();
-    expect(await first.outcome).toMatchObject({ status: "aborted", delivered: false });
-    expect(await replacement.outcome).toMatchObject({ status: "done", delivered: true });
+    expect(await first.outcome).toMatchObject({ status: "done", delivered: true });
     expect(f.requests).toHaveLength(4);
     expectFocus(f.requests[0]!, currentQuestion);
     for (const request of f.requests.slice(1)) expectFocus(request, "JOINED_REAL_CURRENT");

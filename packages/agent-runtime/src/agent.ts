@@ -224,6 +224,8 @@ export interface Agent {
   setModel(model: LanguageModel): void;
   clear(): Promise<void>;
   getActiveTurnId(): string | null;
+  /** An input sent now with `ifBusy: "join"` reaches the active turn's next model request. */
+  canJoin(): boolean;
   isIdle(): boolean;
 }
 
@@ -1040,7 +1042,7 @@ export function createAgent(config: AgentConfig): Agent {
           throw createAbortError();
         }
 
-        currentBatch = await request.drainJoined();
+        currentBatch = await request.drainJoined({ final: true });
         // The request ran out of steps while it still had work going.
         const hitStepLimit = !isTerminalRecovery && requestSteps >= maxSteps && lastStepUnfinished;
         if (hitStepLimit) config.onStepLimit?.({ turnId: request.turnId, steps: requestSteps });
@@ -1133,6 +1135,8 @@ export function createAgent(config: AgentConfig): Agent {
     },
     send(message, options = {}) {
       const activeTurnId = turnQueue.activeTurnId;
+      // A turn that already took its last inputs cannot answer a join; the input waits for its own turn.
+      const ifBusy = options.ifBusy === "join" && !turnQueue.canJoin() ? "defer" : (options.ifBusy ?? "defer");
       let persistence: Promise<void> | undefined;
 
       if (options.contextMessages)
@@ -1140,20 +1144,20 @@ export function createAgent(config: AgentConfig): Agent {
           message,
           options.contextMessages.filter((context) => context !== message),
         );
-      if (activeTurnId && (options.ifBusy ?? "defer") === "defer") {
+      if (activeTurnId && ifBusy === "defer") {
         for (const input of [message, ...(submittedContexts.get(message) ?? [])]) {
           for (const entry of submittedMessageEntries.get(input) ?? []) deferredEntryIds.add(entry.id);
         }
       }
 
-      if (options.ifBusy === "join" && activeTurnId && !submittedMessageEntries.has(message)) {
+      if (ifBusy === "join" && activeTurnId && !submittedMessageEntries.has(message)) {
         persistence = appendEntries([createMessageEntry(message)], { turnId: activeTurnId }).then((entries) => {
           const messageEntries = entries.filter((entry): entry is Extract<AgentEntry, { type: "message" }> => entry.type === "message");
           rememberSubmittedEntries([message], messageEntries);
         });
       }
 
-      const turnId = turnQueue.enqueue([message], options.ifBusy, persistence, options.historyMode);
+      const turnId = turnQueue.enqueue([message], ifBusy, persistence, options.historyMode);
       if (turnId !== activeTurnId) {
         void emitInternal({ type: "turn.queued", turnId });
       }
@@ -1193,6 +1197,9 @@ export function createAgent(config: AgentConfig): Agent {
     },
     getActiveTurnId() {
       return turnQueue.activeTurnId ?? null;
+    },
+    canJoin() {
+      return turnQueue.canJoin();
     },
     isIdle() {
       return turnQueue.isIdle();

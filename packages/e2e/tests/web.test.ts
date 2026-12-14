@@ -25,7 +25,9 @@ afterAll(async () => {
   await model?.close();
 });
 
-beforeEach(() => {
+// A message sent while the previous turn still finishes joins that turn; each scenario starts a turn of its own.
+beforeEach(async () => {
+  await waitUntil(() => owner.idle(), 20_000, debug);
   model.requests.length = 0;
 });
 

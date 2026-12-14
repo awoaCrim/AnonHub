@@ -97,6 +97,39 @@ describe("busy behavior", () => {
     expect(messages.map((entry) => entry.data)).toEqual(expect.arrayContaining([joinedMessage]));
   });
 
+  it("starts its own turn for a join that arrives after the active turn took its last inputs", async () => {
+    const model = createBlockingModel();
+    const prompts: unknown[] = [];
+    const doStream = model.doStream.bind(model);
+    model.doStream = async (options) => {
+      prompts.push(options.prompt);
+      return doStream(options);
+    };
+    let late: { turnId: string; canJoin: boolean } | undefined;
+    const agent = createAgent({
+      model,
+      plugins: [
+        {
+          name: "late-join",
+          init: ({ channel }) => {
+            channel.subscribe("internal", (event) => {
+              if (event.type !== "turn.done" || late) return;
+              const canJoin = agent.canJoin();
+              late = { canJoin, turnId: agent.send(createUserMessage("LATE"), { ifBusy: "join" }) };
+            });
+          },
+        },
+      ],
+    });
+    const firstTurnId = agent.send(createUserMessage("FIRST"));
+    await agent.wait();
+
+    expect(late?.canJoin).toBe(false);
+    expect(late?.turnId).not.toBe(firstTurnId);
+    expect(prompts).toHaveLength(2);
+    expect(JSON.stringify(prompts[1])).toContain("LATE");
+  });
+
   it("defaults to defer with a new top-level turn", async () => {
     const agent = createAgent({ model: createBlockingModel() });
     const firstTurnId = agent.send(createUserMessage("first"));

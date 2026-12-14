@@ -29,6 +29,7 @@ vi.mock("@yesimbot/agent-runtime", async (original) => {
       send: state.send,
       run: state.run,
       getActiveTurnId: () => state.active,
+      canJoin: () => state.active !== null,
       wait: state.wait,
       interrupt: vi.fn(),
       stop: vi.fn(),

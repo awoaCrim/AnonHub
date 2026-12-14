@@ -50,10 +50,15 @@ export class WebChatClient {
     return (await this.snapshot()).failure?.text;
   }
 
-  private async snapshot(): Promise<{ messages: WebChatMessage[]; failure?: { text: string } }> {
+  /** The bot is not working on the conversation, as the page shows it (no typing indicator). */
+  async idle(): Promise<boolean> {
+    return !(await this.snapshot()).typing;
+  }
+
+  private async snapshot(): Promise<{ messages: WebChatMessage[]; typing?: boolean; failure?: { text: string } }> {
     const response = await fetch(`${this.url}/yesimbot/api/v1/chat`, { headers: { cookie: this.cookie } });
     if (!response.ok) throw new Error(`snapshot failed: ${response.status} ${await response.text()}`);
-    return (await response.json()) as { messages: WebChatMessage[]; failure?: { text: string } };
+    return (await response.json()) as { messages: WebChatMessage[]; typing?: boolean; failure?: { text: string } };
   }
 
   async botMessages(): Promise<WebChatMessage[]> {

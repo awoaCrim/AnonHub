@@ -3,7 +3,7 @@ import { AppError, retry, type Logger } from "@yesimbot/foundation";
 
 import type { WillEngine, WillReservationOutcome } from "../agents/will.js";
 import type { MessageBatchInput } from "../message-batches/index.js";
-import { isEvent, type Event, type Message } from "../messages/index.js";
+import type { Message } from "../messages/index.js";
 import { RUNTIME_ERRORS } from "./errors.js";
 import type { ChannelRuntimeOptions, RuntimeResult } from "./types.js";
 
@@ -11,12 +11,12 @@ export interface TurnDeliveryTracker {
   readonly reservationId?: string;
   /** User input may only join a visible conversation containing user messages. */
   readonly acceptsUserInput: boolean;
-  /** Only Will-admitted, unbatched handle messages may supersede another ordinary chat. */
-  chatInputs?: readonly MessageBatchInput[];
-  needsStepCommit?: boolean;
-  interruptRequested?: boolean;
   turnId?: string;
   delivered: boolean;
+  /** User input that joined the running turn and no model request that saw it has delivered a reply to yet. */
+  readonly awaiting: Set<string>;
+  /** The inputs the turn's latest model request saw, while some joined input awaits a reply. */
+  seen?: ReadonlySet<string>;
   /** A tool that posts to the channel was called, whether or not it got through. */
   sendAttempted?: boolean;
   active: boolean;
@@ -26,14 +26,12 @@ export interface TurnDeliveryTracker {
 }
 
 /**
- * Per-turn delivery state of one channel: which tracker belongs to which turn, which turns were superseded by newer
- * user input or are silent, the one queued ordinary chat turn that newer input may still join, and the Will
- * reservation each turn settles exactly once.
+ * Per-turn delivery state of one channel: which tracker belongs to which turn, which turns are silent, the one queued
+ * ordinary chat turn that newer input may still join, and the Will reservation each turn settles exactly once.
  */
 export class TurnLedger {
   private readonly trackers = new Map<string, TurnDeliveryTracker>();
   private pending: { readonly turnId: string; readonly tracker: TurnDeliveryTracker } | undefined;
-  private readonly superseded = new Set<string>();
   /** Turns started by a silent post; authored `send_message` is blocked for them. */
   private readonly silent = new Set<string>();
 
@@ -43,8 +41,6 @@ export class TurnLedger {
       readonly agent: () => Agent;
       readonly will: WillEngine;
       readonly logger: Logger;
-      readonly abortReply: (turnId: string) => void;
-      readonly announceEnd: (turnId: string) => void;
       readonly channelOutputTools: ChannelRuntimeOptions["channelOutputTools"];
     },
   ) {}
@@ -56,10 +52,6 @@ export class TurnLedger {
   public activeTracker(): TurnDeliveryTracker | undefined {
     const active = this.deps.agent().getActiveTurnId();
     return active === null ? undefined : this.trackers.get(active);
-  }
-
-  public isSuperseded(turnId: string): boolean {
-    return this.superseded.has(turnId);
   }
 
   public isSilent(turnId: string): boolean {
@@ -96,17 +88,22 @@ export class TurnLedger {
     this.trackers.set(turnId, tracker);
   }
 
-  /** Forgets a finished turn's tracker, silence and supersession. */
+  /** Forgets a finished turn's tracker and silence. */
   public release(tracker: TurnDeliveryTracker): void {
     if (!tracker.turnId) return;
     this.silent.delete(tracker.turnId);
     if (this.trackers.get(tracker.turnId) === tracker) this.trackers.delete(tracker.turnId);
-    this.superseded.delete(tracker.turnId);
   }
 
-  /** Records the first delivered message of an active turn and commits its Will reservation. */
+  /** Whether the turn owes a reply: it delivered nothing, or input that joined it has not been answered. */
+  public unanswered(tracker: TurnDeliveryTracker): boolean {
+    return !tracker.delivered || tracker.awaiting.size > 0;
+  }
+
+  /** Records a delivered message: it answers the joined input its request saw; the first one commits the Will reservation. */
   public recordDelivered(turnId: string, messageId: string): void {
     const tracker = this.trackers.get(turnId);
+    for (const id of tracker?.seen ?? []) tracker?.awaiting.delete(id);
     if (!tracker?.active || tracker.settled || tracker.delivered) return;
     tracker.delivered = true;
     tracker.deliveredMessageId = messageId;
@@ -153,12 +150,13 @@ export class TurnLedger {
     );
   }
 
-  /** Lets a newer ordinary chat input replace the queued turn's input; undefined when no queued turn took it. */
+  /**
+   * Makes a newer ordinary chat input the queued turn's current one, its earlier inputs kept as context, so the turn
+   * starts on the latest message; undefined when no queued turn took it.
+   */
   public async joinPending(input: Message, batchInputs: readonly MessageBatchInput[], reservationId?: string): Promise<RuntimeResult | undefined> {
     const pending = this.pending;
     if (pending && this.deps.agent().replaceQueued(pending.turnId, input, { contextMessages: batchInputs.filter((candidate) => candidate !== input) })) {
-      pending.tracker.chatInputs = [...new Set([...(pending.tracker.chatInputs ?? []), ...batchInputs, input])];
-      this.supersede(pending.turnId);
       if (reservationId) {
         await this.settleReservation(reservationId, { kind: "release", turnId: pending.turnId, reason: "coalesced-pending-turn" });
       }
@@ -168,69 +166,14 @@ export class TurnLedger {
     return undefined;
   }
 
-  /** Supersedes every other active ordinary chat turn; returns the events they had joined, to carry into the new turn. */
-  public supersede(exceptTurnId?: string): Event[] {
-    const agent = this.deps.agent();
-    const joinedEvents: Event[] = [];
-    for (const [turnId, tracker] of this.trackers) {
-      if (turnId === exceptTurnId || !tracker.active || !tracker.chatInputs) continue;
-      const first = !this.superseded.has(turnId);
-      this.superseded.add(turnId);
-      // Release even an input interrupted before admission as history. Re-submitting old inputs
-      // as new live context would reserve visible history again and move it after its tool result.
-      // A late web consumer may outlive its Agent turn; never add its input to another turn's live
-      // collector. Only the active owner can still have joined inputs awaiting admission.
-      if (first && agent.getActiveTurnId() === turnId) {
-        for (const input of tracker.chatInputs) agent.observe(input);
-        // Unprocessed joined events are omitted by historical projection, so retain them as live
-        // replacement context. prepareStep removes events once their owning turn admitted them.
-        joinedEvents.push(...tracker.chatInputs.filter(isEvent));
-      }
-      this.deps.abortReply(turnId);
-      this.deps.announceEnd(turnId);
-      if (!tracker.needsStepCommit) this.interruptSuperseded(turnId, tracker);
-    }
-    return [...new Set(joinedEvents)];
-  }
-
-  private interruptSuperseded(turnId: string, tracker: TurnDeliveryTracker): void {
-    const agent = this.deps.agent();
-    if (tracker.interruptRequested || agent.getActiveTurnId() !== turnId || !this.superseded.has(turnId)) return;
-    tracker.interruptRequested = true;
-    void agent.interrupt("new-user-message").catch((cause) => this.deps.logger.warn("runtime.input_interrupt_failed", { turnId, cause }));
-  }
-
-  public supersessionPlugin(): AgentPlugin {
-    let dispose: (() => void) | undefined;
+  /** Notes which inputs each model request saw, so a delivery answers only the joined input its request had. */
+  public joinedInputPlugin(): AgentPlugin {
     return {
-      name: "core.input-supersession",
-      init: ({ channel }) => {
-        dispose = channel.subscribe("internal", (event) => {
-          if (event.type === "turn.start" && this.pending?.turnId === event.turnId) this.pending = undefined;
-          if (event.type === "tool.start") {
-            const tracker = this.trackers.get(event.turnId);
-            if (tracker?.chatInputs) tracker.needsStepCommit = true;
-          }
-          if (event.type !== "turn.step") return;
-          const tracker = this.trackers.get(event.turnId);
-          if (!tracker) return;
-          // afterToolCall runs before the journal and SDK pair are stored. turn.step is emitted
-          // only after the complete native step is durable, so a replacement can safely read it.
-          tracker.needsStepCommit = false;
-          if (this.superseded.has(event.turnId)) this.interruptSuperseded(event.turnId, tracker);
-        });
-      },
-      beforeToolCall: (_call, context) => {
-        if (this.superseded.has(context.turnId)) return { type: "block", reason: "本轮已有新的用户消息，停止旧回复和后续工具调用。", retry: false };
-        return { type: "allow" };
-      },
+      name: "core.joined-input",
       prepareStep: (_messages, context) => {
         const tracker = this.trackers.get(context.turnId);
-        if (!tracker?.chatInputs || !context.messages) return;
-        const admitted = new Set(context.messages.map((message) => message.id));
-        tracker.chatInputs = tracker.chatInputs.filter((input) => !isEvent(input) || !admitted.has(input.id));
+        if (tracker?.awaiting.size && context.messages) tracker.seen = new Set(context.messages.map((message) => message.id));
       },
-      stop: () => dispose?.(),
     };
   }
 

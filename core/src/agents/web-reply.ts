@@ -38,7 +38,7 @@ export interface WebReplyToolsOptions {
   /** Where a message that is one `<file>`/`<img>` reads its bytes (user, 2026-11-17: the web bot sends any kind of file). */
   readonly resources?: ChannelResources;
   readonly innerThought: boolean;
-  /** Current-turn admission, rechecked before every message: silent, superseded, stale or stopped turns never send. */
+  /** Current-turn admission, rechecked before every message: silent, stale or stopped turns never send. */
   readonly allowed: (turnId: string) => boolean;
   readonly onDelivered: (notice: ReplyDeliveryNotice) => void;
   readonly onFailed?: (notice: ReplySendFailureNotice) => void;

@@ -20,8 +20,11 @@ export interface TurnRequest {
   readonly messages: AgentMessage[];
   readonly signal: AbortSignal;
   readonly historyMode: AgentHistoryMode;
+  /** False once the turn has taken its last joined inputs; later inputs start their own turn. */
+  readonly joinable: boolean;
   addJoined(messages: AgentMessage[], persistence?: Promise<void>): void;
-  drainJoined(): Promise<AgentMessage[]>;
+  /** Takes the joined inputs; `final` closes the turn to joins when there are none. */
+  drainJoined(options?: { final?: boolean }): Promise<AgentMessage[]>;
 }
 
 export interface TurnQueueOptions {
@@ -114,12 +117,13 @@ export function createTurnQueue(options: TurnQueueOptions) {
       return active?.request.turnId;
     },
     isIdle,
+    canJoin: () => active?.request.joinable === true,
     enqueue(messages: AgentMessage[], behavior: BusyBehavior = "defer", persistence?: Promise<void>, historyMode: AgentHistoryMode = "conversation") {
       if (active && behavior === "reject") {
         throw new AgentBusyError();
       }
 
-      if (active && behavior === "join") {
+      if (active && behavior === "join" && active.request.joinable) {
         active.request.addJoined(messages, persistence);
         return active.request.turnId;
       }
@@ -179,6 +183,7 @@ function createQueuedTurn(messages: AgentMessage[], historyMode: AgentHistoryMod
   const controller = new AbortController();
   const joined: AgentMessage[] = [];
   const joinedPersistence: Promise<void>[] = [];
+  let joinable = true;
 
   const request: TurnRequest = {
     turnId: createRandomId(),
@@ -186,18 +191,24 @@ function createQueuedTurn(messages: AgentMessage[], historyMode: AgentHistoryMod
     messages: [...messages],
     signal: controller.signal,
     historyMode,
+    get joinable() {
+      return joinable;
+    },
     addJoined(nextMessages, persistence) {
       joined.push(...nextMessages);
       if (persistence) {
         joinedPersistence.push(persistence);
       }
     },
-    async drainJoined() {
-      if (joinedPersistence.length > 0) {
+    async drainJoined({ final = false } = {}) {
+      while (joinedPersistence.length > 0) {
         const pending = joinedPersistence.splice(0, joinedPersistence.length);
         await Promise.all(pending);
       }
-      return joined.splice(0, joined.length);
+      const drained = joined.splice(0, joined.length);
+      // Synchronous with the check: no input can join between the last drain and the close.
+      if (final && drained.length === 0) joinable = false;
+      return drained;
     },
   };
 

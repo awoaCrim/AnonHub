@@ -14,7 +14,6 @@ interface ReplySender {
   finishTurn(turnId: string): Promise<void>;
   invalidate(): void;
   settle(): Promise<void>;
-  abortTurn(turnId: string): void;
 }
 
 /**
@@ -33,7 +32,7 @@ export class ReplyDelivery {
     readonly clock: Clock;
     readonly logger: Logger;
     readonly stopped: () => boolean;
-    /** Whether `turnId` may still reach the channel: not stopped, silent, superseded or replaced. */
+    /** Whether `turnId` may still reach the channel: not stopped, silent or replaced. */
     readonly turnAllowed: (turnId: string) => boolean;
     readonly onDelivered: (notice: DeliveredNotice) => void;
     readonly onFailed: (notice: SendFailedNotice) => void;
@@ -94,13 +93,8 @@ export class ReplyDelivery {
       finishTurn: (turnId) => set.finishTurn(turnId),
       invalidate: () => set.invalidate(),
       settle: () => set.coordinator.settle(),
-      abortTurn: (turnId) => set.coordinator.abortTurn(turnId),
     };
     this.tools = set.tools;
-  }
-
-  public abortTurn(turnId: string): void {
-    this.sender.abortTurn(turnId);
   }
 
   public invalidate(): void {

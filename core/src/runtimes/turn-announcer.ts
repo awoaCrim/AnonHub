@@ -18,13 +18,12 @@ export class TurnAnnouncer {
     private readonly events: CoreEventBus,
     private readonly context: ChannelContext,
     private readonly logger: Logger,
-    private readonly isSuperseded: (turnId: string) => boolean,
   ) {}
 
   /** `failure`: why an ending turn stopped without replying, in words for the person it was answering. */
   public announce(turnId: string, active: boolean, activity?: string, failure?: string): void {
     if (active) {
-      if (this.isSuperseded(turnId) || this.quiet.has(turnId)) return;
+      if (this.quiet.has(turnId)) return;
       this.announced.add(turnId);
     } else {
       this.webActivity.delete(turnId);

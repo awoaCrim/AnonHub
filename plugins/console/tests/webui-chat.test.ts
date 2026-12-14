@@ -639,19 +639,15 @@ it("keeps web chat fixed while allowing its own model to change", async () => {
   expect((await f.chat.snapshot()).conversations?.map((item) => item.id)).toEqual([""]);
 });
 
-it("interrupts the real Core request on a follow-up and publishes only the new web reply", async () => {
+it("keeps the running Core request on a follow-up and answers it in the same turn's next request", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
   cleanup.push(() => f.core.stop());
   let releaseFirst!: () => void;
-  let releaseAnswer!: () => void;
   let firstSignal: AbortSignal | undefined;
-  const answerGate = new Promise<void>((resolve) => (releaseAnswer = resolve));
-  cleanup.push(() => {
-    releaseFirst?.();
-    releaseAnswer();
-  });
+  const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));
+  cleanup.push(() => releaseFirst());
   const prompts: string[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (request) => {
@@ -662,18 +658,13 @@ it("interrupts the real Core request on a follow-up and publishes only the new w
       prompts.push(prompt);
       if (step === 0) {
         firstSignal = request.abortSignal;
-        await new Promise<void>((resolve, reject) => {
-          releaseFirst = resolve;
-          const aborted = () => reject(new DOMException("Superseded request", "AbortError"));
-          if (firstSignal?.aborted) aborted();
-          else firstSignal?.addEventListener("abort", aborted, { once: true });
-        });
-      } else await answerGate;
-      const answer = step === 0 ? "draft before follow-up" : prompt.includes("follow-up request") ? "reply to both" : "missing follow-up";
+        await firstGate;
+      }
+      const answer = step === 0 ? "answer to the first" : prompt.includes("follow-up request") ? "answer to the follow-up" : "missing follow-up";
       return {
         stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
           { type: "stream-start", warnings: [] },
-          webSend(request, `interrupt-reply-${step}`, answer),
+          webSend(request, `follow-up-reply-${step}`, answer),
           {
             type: "finish",
             finishReason: { unified: "tool-calls", raw: "tool-calls" },
@@ -697,26 +688,23 @@ it("interrupts the real Core request on a follow-up and publishes only the new w
   expect((await f.call(undefined, { text: "first request", clientId: randomUUID() })).status).toBe(202);
   await vi.waitFor(() => expect(prompts).toHaveLength(1));
   expect((await f.call(undefined, { text: "follow-up request", clientId: randomUUID() })).status).toBe(202);
-  await vi.waitFor(() => {
-    expect(firstSignal?.aborted).toBe(true);
-    expect(prompts).toHaveLength(2);
-  });
-  // The follow-up is admitted immediately; the old request is cancelled before the new answer.
   await vi.waitFor(async () => {
-    const snapshot = await f.chat.snapshot();
-    expect(snapshot.typing).toBe(true);
-    expect(snapshot.messages.map((message) => [message.text, message.status])).toEqual([
+    expect((await f.chat.snapshot()).messages.map((message) => [message.text, message.status])).toEqual([
       ["first request", "sent"],
       ["follow-up request", "sent"],
     ]);
   });
-  releaseAnswer();
+  // The follow-up waits for the next request; the running one is not cancelled.
+  expect(firstSignal?.aborted).toBe(false);
+  expect(prompts).toHaveLength(1);
+  releaseFirst();
   await vi.waitFor(async () => {
     const snapshot = await f.chat.snapshot();
     expect(snapshot.typing).toBe(false);
-    expect(snapshot.messages.map((message) => message.text)).toEqual(["first request", "follow-up request", "reply to both"]);
+    expect(snapshot.messages.map((message) => message.text)).toEqual(["first request", "follow-up request", "answer to the first", "answer to the follow-up"]);
   });
-  expect(new Set(turns).size).toBe(2);
+  expect(new Set(turns).size).toBe(1);
+  expect(prompts[0]).not.toContain("follow-up request");
   expect(prompts[1]).toContain("first request");
   expect(prompts[1]).toContain("[CURRENT_MESSAGE]\\nfollow-up request");
 });

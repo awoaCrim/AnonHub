@@ -124,9 +124,9 @@ it.each(["direct", "guild"] as const)("admits a busy %s batch once, after flushi
     gates[1].resolve();
     await runtime.wait();
 
-    expect(requests).toHaveLength(type === "direct" ? 3 : 4);
-    expect(new Set(finishedTurns).size).toBe(type === "direct" ? 1 : 2);
-    if (type === "guild") expect(JSON.stringify(requests[2].prompt)).not.toMatch(/BATCH_CONTEXT|BATCH_SELECTED/);
+    // Group and private chat alike: the batch reaches the running turn's next request, not a turn of its own.
+    expect(requests).toHaveLength(3);
+    expect(new Set(finishedTurns).size).toBe(1);
     const finalPrompt = JSON.stringify(requests.at(-1)!.prompt);
     expect(finalPrompt).toContain("BATCH_CONTEXT");
     expect(finalPrompt).toContain("[CURRENT_MESSAGE]\\nBATCH_SELECTED");

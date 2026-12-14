@@ -93,13 +93,11 @@ export class ChannelRuntime {
     );
     this.logger = conversationLogger("yesimbot.channel-runtime", deriveChannelKey(this.context));
     this.clock = options.clock ?? systemClock();
-    this.announcer = new TurnAnnouncer(events, this.context, this.logger, (turnId) => this.ledger.isSuperseded(turnId));
+    this.announcer = new TurnAnnouncer(events, this.context, this.logger);
     this.ledger = new TurnLedger({
       agent: () => this.agent,
       will: options.will,
       logger: this.logger,
-      abortReply: (turnId) => this.replies.abortTurn(turnId),
-      announceEnd: (turnId) => this.announcer.announce(turnId, false),
       channelOutputTools: options.channelOutputTools,
     });
     this.admission = new AdmissionGate({
@@ -122,11 +120,7 @@ export class ChannelRuntime {
       logger: this.logger,
       stopped: () => this.stopped,
       turnAllowed: (turnId) =>
-        !this.stopped &&
-        !this.ledger.isSilent(turnId) &&
-        !this.ledger.isSuperseded(turnId) &&
-        this.agent.getActiveTurnId() === turnId &&
-        (options.replyStillCurrent?.() ?? true),
+        !this.stopped && !this.ledger.isSilent(turnId) && this.agent.getActiveTurnId() === turnId && (options.replyStillCurrent?.() ?? true),
       onDelivered: (notice) => this.announceDelivered(notice),
       onFailed: (notice) => this.announceSendFailed(notice),
     });
@@ -208,7 +202,6 @@ export class ChannelRuntime {
                 this.stopped ||
                 this.ledger.isSilent(turnId) ||
                 this.announcer.isQuiet(turnId) ||
-                this.ledger.isSuperseded(turnId) ||
                 this.agent.getActiveTurnId() !== turnId ||
                 !(options.replyStillCurrent?.() ?? true)
               )
@@ -251,7 +244,7 @@ export class ChannelRuntime {
       ),
       plugins: [
         createReplyJournalHistoryPlugin(),
-        this.ledger.supersessionPlugin(),
+        this.ledger.joinedInputPlugin(),
         this.replies.plugin(),
         {
           name: "core.context-workspace",
@@ -447,29 +440,21 @@ export class ChannelRuntime {
     return input;
   }
 
+  /**
+   * A new message never cuts the running model request. It reaches the running conversation turn's next request; behind a
+   * background or event turn it waits in one queued turn, which later messages update so it starts on the latest ones.
+   */
   private async startAdmitted(input: MessageBatchInput, reservationId?: string, batchInputs: readonly MessageBatchInput[] = []): Promise<RuntimeResult> {
-    if (this.admission.batching || !isMessage(input)) {
-      const result = this.start(input, true, this.context.type === "direct" ? "join" : "defer", false, reservationId, undefined, batchInputs);
-      if (result.kind === "join" && reservationId) {
-        await this.ledger.settleReservation(reservationId, { kind: "release", turnId: result.turnId, reason: "joined-active-turn" });
-      }
-      return result;
-    }
-
-    const coalesced = await this.ledger.joinPending(input, batchInputs, reservationId);
+    const message = isMessage(input);
+    const coalesced = message ? await this.ledger.joinPending(input, batchInputs, reservationId) : undefined;
     if (coalesced) return coalesced;
-    const activeTracker = this.ledger.activeTracker();
-    // A visible post/whisper keeps its existing direct-chat join policy. It is not an ordinary
-    // handle turn, so this admission must neither supersede it nor change its source policy.
-    if (this.context.type === "direct" && activeTracker?.active && activeTracker.acceptsUserInput && !activeTracker.chatInputs) {
-      const result = this.start(input, true, "join", false, reservationId, undefined, batchInputs);
-      if (result.kind === "join" && reservationId) {
-        await this.ledger.settleReservation(reservationId, { kind: "release", turnId: result.turnId, reason: "joined-active-turn" });
-      }
-      return result;
+    // An event alone keeps its policy: it joins a private chat's turn and waits for its own turn in a group.
+    const ifBusy = message || this.context.type === "direct" ? "join" : "defer";
+    const result = this.start(input, true, ifBusy, false, reservationId, message ? "conversation" : undefined, batchInputs, undefined, message);
+    if (result.kind === "join" && reservationId) {
+      await this.ledger.settleReservation(reservationId, { kind: "release", turnId: result.turnId, reason: "joined-active-turn" });
     }
-    const joinedEvents = this.ledger.supersede();
-    return this.start(input, true, "defer", false, reservationId, "conversation", [...joinedEvents, ...batchInputs], undefined, true);
+    return result;
   }
 
   private announceDelivered(notice: DeliveredNotice): void {
@@ -531,12 +516,13 @@ export class ChannelRuntime {
     const activeTracker = activeTurnId === null ? undefined : this.ledger.trackerOf(activeTurnId);
     // A background/event turn owns its history and delivery policy. Keep user input out of it,
     // including while its finish hooks are still running after the output consumer has closed.
-    const canJoin = !this.ledger.isSuperseded(activeTurnId ?? "") && (!hasUserInput || (activeTracker?.active && activeTracker.acceptsUserInput));
+    // A turn that already took its last inputs cannot answer either; the input gets its own turn.
+    const canJoin = this.agent.canJoin() && (!hasUserInput || (activeTracker?.active && activeTracker.acceptsUserInput));
     let stream: AgentTurnStream;
     try {
       if (ifBusy === "join" && activeTurnId !== null && canJoin) {
         this.agent.send(input, { ifBusy: "join", ...batchOptions });
-        if (activeTracker?.chatInputs) activeTracker.chatInputs = [...new Set([...activeTracker.chatInputs, ...contextMessages, input])];
+        for (const joined of [input, ...contextMessages]) if (isMessage(joined)) activeTracker?.awaiting.add(joined.id);
         return { kind: "join", eventId: input.id, turnId: activeTurnId };
       }
       stream = this.agent.run(input, {
@@ -551,9 +537,9 @@ export class ChannelRuntime {
     const tracker: TurnDeliveryTracker = {
       acceptsUserInput: hasUserInput && !silent && turnHistoryMode === "conversation",
       delivered: false,
+      awaiting: new Set(),
       active: true,
       settled: false,
-      ...(ordinaryChat ? { chatInputs: [...new Set([input, ...contextMessages])] } : {}),
       ...(reservationId ? { reservationId } : {}),
     };
     if (stream.turnId) {
@@ -672,7 +658,7 @@ export class ChannelRuntime {
       this.logger.warn("runtime.turn.consume_failed", { turnId, cause });
     } finally {
       for (const id of started) {
-        this.announcer.announce(id, false, undefined, id === failure?.turnId && !tracker.delivered ? failure.text : undefined);
+        this.announcer.announce(id, false, undefined, id === failure?.turnId && this.ledger.unanswered(tracker) ? failure.text : undefined);
         this.announcer.clearQuiet(id);
       }
       tracker.active = false;

@@ -1,0 +1,393 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-sdk/provider";
+import { currentModelRequestContext, jsonSchema, type AgentInternalEvent, type AgentPlugin, type TurnResult } from "@yesimbot/agent-runtime";
+import { textPart } from "@yesimbot/contracts/parts";
+import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { WillEngine } from "../src/agents/will.js";
+import { Channel } from "../src/channels/index.js";
+import type { MessageBatchInput, MessageBatchPlugin } from "../src/message-batches/index.js";
+import type { EventRecord, MessageRecord } from "../src/messages/index.js";
+import { ChannelRuntime } from "../src/runtimes/channel.js";
+import { defaultConfig, TestEvents } from "./helpers/index.js";
+
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const dispose of cleanup.splice(0)) await dispose();
+  vi.restoreAllMocks();
+});
+
+function gate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+let stepNumber = 0;
+function step(text?: string, tools: { name: string; input?: object }[] = []) {
+  const stepId = ++stepNumber;
+  const parts: LanguageModelV3StreamPart[] = [{ type: "stream-start", warnings: [] }];
+  if (text) parts.push({ type: "text-start", id: "text" }, { type: "text-delta", id: "text", delta: text }, { type: "text-end", id: "text" });
+  for (const [index, tool] of tools.entries())
+    parts.push({ type: "tool-call", toolCallId: `call-${stepId}-${index}`, toolName: tool.name, input: JSON.stringify(tool.input ?? {}) });
+  parts.push({
+    type: "finish",
+    finishReason: { unified: tools.length ? "tool-calls" : "stop", raw: undefined },
+    usage: {
+      inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 1, text: 1, reasoning: 0 },
+    },
+  });
+  return { stream: convertArrayToReadableStream(parts) };
+}
+
+const sends = new WeakSet<object>();
+/** Web chat shows only what send_message sends. Sending does not end the turn; the fixture then finishes it. */
+function say(text: string) {
+  const result = step(undefined, [{ name: "send_message", input: { messages: [text] } }]);
+  sends.add(result);
+  return result;
+}
+
+/** The same on a chat platform, whose send_message takes parts. */
+function sayParts(text: string) {
+  const result = step(undefined, [{ name: "send_message", input: { parts: [{ kind: "text", text }] } }]);
+  sends.add(result);
+  return result;
+}
+
+type StreamResult = ReturnType<typeof step>;
+
+async function fixture(options: {
+  stream: (request: LanguageModelV3CallOptions, index: number) => StreamResult | Promise<StreamResult>;
+  plugin?: AgentPlugin;
+  platform?: string;
+  group?: boolean;
+  will?: WillEngine;
+  batch?: MessageBatchPlugin;
+  send?: (channel: string, content: unknown) => Promise<string[]>;
+}) {
+  const root = await mkdtemp(join(tmpdir(), "yesimbot-input-interrupt-"));
+  const platform = options.platform ?? "web";
+  const scope = options.group
+    ? { type: "guild" as const, platform, selfId: "bot", channelId: "room", guildId: "room" }
+    : { type: "direct" as const, platform, selfId: "bot", channelId: "owner", userId: "owner" };
+  const channel = new Channel(scope, root);
+  await channel.conversation.init();
+  const requests: { turnId?: string; options: LanguageModelV3CallOptions }[] = [];
+  const finished: TurnResult[] = [];
+  const events: AgentInternalEvent[] = [];
+  // Per turn: how many user messages the request that sent had. Nothing new since then means the turn is done.
+  const sentTurns = new Map<string | undefined, number>();
+  const model = new MockLanguageModelV3({
+    async doStream(request) {
+      const turnId = currentModelRequestContext()?.turnId;
+      const users = request.prompt.filter((message) => message.role === "user").length;
+      // The finish after a send is not one of the scripted requests.
+      if (sentTurns.get(turnId) === users) return step(undefined, [{ name: "finish" }]);
+      sentTurns.delete(turnId);
+      const index = requests.length;
+      requests.push({ turnId, options: request });
+      const result = await options.stream(request, index);
+      if (sends.has(result)) sentTurns.set(turnId, users);
+      return result;
+    },
+  });
+  const createMessage = vi.fn(async (_channel: string, _content: unknown) => [{ id: `web-${createMessage.mock.calls.length}` }]);
+  const sendMessage = vi.fn(options.send ?? (async (_channel: string, _content: unknown) => [`sent-${sendMessage.mock.calls.length}`]));
+  const activity = vi.fn();
+  const delivered = vi.fn();
+  const ctx = new TestEvents();
+  ctx.on("yesimbot/turn", activity);
+  ctx.on("yesimbot/delivered", delivered);
+  const runtime = new ChannelRuntime(ctx, {
+    channel,
+    bot: { platform, selfId: "bot", createMessage, sendMessage } as never,
+    model,
+    will: options.will ?? { decide: () => "trigger" },
+    config: defaultConfig({ basePath: root, modelRetries: 0, customInnerThought: false, pacing: { charactersPerSecond: 100, maxTotalDelayMs: 0 } }),
+    readImagePolicy: { mode: "unavailable" },
+    messageBatch: options.batch,
+    plugins: [
+      {
+        name: "interrupt-observer",
+        init: ({ channel }) => {
+          channel.subscribe("internal", (event) => {
+            events.push(event);
+          });
+        },
+        onTurnFinish: (result) => {
+          finished.push(result);
+        },
+      },
+      ...(options.plugin ? [options.plugin] : []),
+    ],
+  });
+  await runtime.init();
+  cleanup.push(async () => {
+    await runtime.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  let inputNumber = 0;
+  const input = (text: string): MessageRecord => ({
+    platform,
+    selfId: "bot",
+    timestamp: Date.now(),
+    channel: { id: scope.channelId, type: options.group ? 0 : 1 },
+    user: { id: "owner", name: "Owner" },
+    messageId: `input-${++inputNumber}`,
+    parts: [textPart(text)],
+  });
+  const event = (text: string): EventRecord<"task.result"> => ({
+    eventType: "task.result",
+    platform,
+    selfId: "bot",
+    timestamp: Date.now(),
+    channel: { id: scope.channelId, type: options.group ? 0 : 1 },
+    task: { id: text, status: "succeeded" },
+    text,
+  });
+  return { runtime, channel, requests, finished, events, createMessage, sendMessage, activity, delivered, input, event };
+}
+
+it.each([false, true])("keeps the running request and answers a newer message in the same turn's next request (group: %s)", async (group) => {
+  const entered = gate();
+  const release = gate();
+  const send = group ? sayParts : say;
+  const f = await fixture({
+    platform: group ? "test" : "web",
+    group,
+    stream: async (_request, index) => {
+      if (index === 0) {
+        entered.resolve();
+        await release.promise;
+        return send("FIRST_ANSWER");
+      }
+      return send("LATEST_ANSWER");
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  const first = await f.runtime.handle(f.input("USER_A_UNIQUE"));
+  await entered.promise;
+  const latest = await f.runtime.handle(f.input("USER_B_UNIQUE"));
+  expect(latest.kind).toBe("join");
+  expect(f.requests[0]!.options.abortSignal?.aborted).toBe(false);
+  release.resolve();
+  if (first.kind !== "run") throw Error("expected run");
+  expect(await first.outcome).toMatchObject({ status: "done", delivered: true });
+  await f.runtime.wait();
+  expect(f.requests).toHaveLength(2);
+  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
+  expect(JSON.stringify(f.requests[0]!.options.prompt)).not.toContain("USER_B_UNIQUE");
+  const prompt = JSON.stringify(f.requests[1]!.options.prompt);
+  for (const text of ["USER_A_UNIQUE", "USER_B_UNIQUE"]) expect(prompt.split(text)).toHaveLength(2);
+  expect(prompt).toContain("FIRST_ANSWER");
+  expect(prompt).toContain("[CURRENT_MESSAGE]\\nUSER_B_UNIQUE\\n[/CURRENT_MESSAGE]");
+  expect((group ? f.sendMessage : f.createMessage).mock.calls).toHaveLength(2);
+});
+
+it("says why a turn failed when a message that joined after its reply got no answer", async () => {
+  const entered = gate();
+  const release = gate();
+  const f = await fixture({
+    stream: async (_request, index) => {
+      if (index === 0) {
+        entered.resolve();
+        await release.promise;
+        return say("FIRST_ANSWER");
+      }
+      throw new Error("model service down");
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  const first = await f.runtime.handle(f.input("FAIL_A"));
+  await entered.promise;
+  expect((await f.runtime.handle(f.input("FAIL_B"))).kind).toBe("join");
+  release.resolve();
+  if (first.kind !== "run") throw Error("expected run");
+  expect(await first.outcome).toMatchObject({ status: "failed", delivered: true });
+  const ended = f.activity.mock.calls.map(([event]) => event as { active: boolean; failure?: string }).filter((event) => !event.active);
+  expect(ended).toHaveLength(1);
+  expect(ended[0]!.failure).toBeTruthy();
+});
+
+it("lets a running tool finish and gives a message sent meanwhile to the next step", async () => {
+  const entered = gate();
+  const release = gate();
+  const execute = vi.fn(async () => {
+    entered.resolve();
+    await release.promise;
+    return { found: "TOOL_RESULT_UNIQUE" };
+  });
+  const f = await fixture({
+    stream: (_request, index) => (index === 0 ? step(undefined, [{ name: "lookup" }]) : say("AFTER_TOOL")),
+    plugin: {
+      name: "slow-tool",
+      tools: [
+        {
+          name: "lookup",
+          capability: { platforms: ["web"], sensitive: false, executionKind: "read" },
+          inputSchema: jsonSchema({ type: "object" }),
+          execute,
+        },
+      ],
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  const first = await f.runtime.handle(f.input("TOOL_A"));
+  await entered.promise;
+  expect((await f.runtime.handle(f.input("TOOL_B"))).kind).toBe("join");
+  release.resolve();
+  if (first.kind !== "run") throw Error("expected run");
+  await first.done;
+  await f.runtime.wait();
+  expect(execute).toHaveBeenCalledOnce();
+  expect(f.finished.map((result) => result.status)).toEqual(["done"]);
+  const prompt = JSON.stringify(f.requests[1]!.options.prompt);
+  expect(prompt).toContain("TOOL_RESULT_UNIQUE");
+  expect(prompt).toContain("[CURRENT_MESSAGE]\\nTOOL_B\\n[/CURRENT_MESSAGE]");
+  expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("AFTER_TOOL")]]);
+});
+
+it("retains the existing join policy for a visible private post", async () => {
+  const entered = gate();
+  const release = gate();
+  const f = await fixture({
+    stream: async (_request, index) => {
+      if (index === 0) {
+        entered.resolve();
+        await release.promise;
+      }
+      return say("VISIBLE_PRIVATE_REPLY");
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  const original = await f.runtime.post(f.input("VISIBLE_PRIVATE_POST"));
+  await entered.promise;
+  const joined = await f.runtime.handle(f.input("NORMAL_USER_JOIN"));
+  expect(joined.kind).toBe("join");
+  expect(f.requests[0]!.options.abortSignal?.aborted).toBe(false);
+  release.resolve();
+  if (original.kind !== "run") throw Error("expected run");
+  await original.done;
+  await f.runtime.wait();
+  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
+  expect(f.requests).toHaveLength(2);
+});
+
+it("leaves background turns and FIFO positions intact while updating one queued user turn", async () => {
+  const entered = gate();
+  const release = gate();
+  const f = await fixture({
+    stream: async (_request, index) => {
+      if (index === 0) {
+        entered.resolve();
+        await release.promise;
+      }
+      // The silent background posts end with finish; this test only checks FIFO order and prompts.
+      return step(`FIFO_REPLY_${index}`, [{ name: "finish" }]);
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  await f.runtime.post(f.event("BACKGROUND_FIRST"), { delivery: "silent" });
+  await entered.promise;
+  await f.runtime.post(f.event("BACKGROUND_SECOND"), { delivery: "silent" });
+  const firstUser = await f.runtime.handle(f.input("QUEUED_USER_B"));
+  await f.runtime.post(f.event("BACKGROUND_LAST"), { delivery: "silent" });
+  expect((await f.runtime.handle(f.input("QUEUED_USER_C"))).kind).toBe("join");
+  expect(f.requests[0]!.options.abortSignal?.aborted).toBe(false);
+  release.resolve();
+  if (firstUser.kind !== "run") throw Error("expected queued run");
+  await firstUser.done;
+  await f.runtime.wait();
+  expect(f.finished.map((result) => result.status)).toEqual(["done", "done", "done", "done"]);
+  expect(f.requests).toHaveLength(4);
+  expect(JSON.stringify(f.requests[1]!.options.prompt)).toContain("BACKGROUND_SECOND");
+  expect(JSON.stringify(f.requests[2]!.options.prompt)).toContain("[CURRENT_MESSAGE]\\nQUEUED_USER_C\\n[/CURRENT_MESSAGE]");
+  expect(JSON.stringify(f.requests[3]!.options.prompt)).toContain("BACKGROUND_LAST");
+});
+
+it("does not interrupt an admitted group turn for a Will wait message", async () => {
+  const entered = gate();
+  const release = gate();
+  let decision = 0;
+  const f = await fixture({
+    platform: "test",
+    group: true,
+    will: { decide: () => (++decision === 1 ? "trigger" : "wait") },
+    stream: async () => {
+      entered.resolve();
+      await release.promise;
+      return step(undefined, [{ name: "finish" }]);
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  const first = await f.runtime.handle(f.input("GROUP_ADMITTED"));
+  await entered.promise;
+  expect((await f.runtime.handle(f.input("GROUP_WAIT"))).kind).toBe("wait");
+  expect(f.requests[0]!.options.abortSignal?.aborted).toBe(false);
+  release.resolve();
+  if (first.kind !== "run") throw Error("expected run");
+  await first.done;
+  await f.runtime.wait();
+  expect(f.finished[0]!.status).toBe("done");
+});
+
+it("keeps an enabled message batch on its existing joined-turn behavior", async () => {
+  const entered = gate();
+  const release = gate();
+  const pending: MessageBatchInput[] = [];
+  let flush!: (inputs: readonly MessageBatchInput[]) => Promise<void>;
+  const f = await fixture({
+    stream: async (_request, index) => {
+      if (index === 0) {
+        entered.resolve();
+        await release.promise;
+      }
+      return say("BATCH_REPLY");
+    },
+    batch: {
+      priority: 0,
+      match: () => true,
+      setup(_context, _callback, extension) {
+        flush = extension!.flushInputs;
+        return {
+          enqueue: (input) => {
+            pending.push(input);
+          },
+        };
+      },
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  await f.runtime.handle(f.input("BATCH_A"));
+  await flush(pending.splice(0));
+  await entered.promise;
+  await f.runtime.handle(f.input("BATCH_B"));
+  await flush(pending.splice(0));
+  expect(f.requests[0]!.options.abortSignal?.aborted).toBe(false);
+  release.resolve();
+  await f.runtime.wait();
+  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
+  expect(f.requests).toHaveLength(2);
+});

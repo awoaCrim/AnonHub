@@ -287,7 +287,7 @@ it("keeps a user confirmation and its history when a mixed batch selects a poke 
   expect(f.createMessage.mock.calls.map(([, body]) => body)).toEqual([[textPart(USER_REPLY)]]);
 });
 
-it("supersedes an ordinary direct message while retaining one visible web delivery", async () => {
+it("gives a newer direct message to the running turn's next request with one visible web delivery", async () => {
   const f = await fixture("tool");
   const ordinary = await f.runtime.handle(f.input("original-user", "先帮我查一下。"));
   if (ordinary.kind !== "run") throw new Error("ordinary_turn_not_started");
@@ -297,10 +297,10 @@ it("supersedes an ordinary direct message while retaining one visible web delive
   await f.runtime.wait();
   await ordinary.done;
 
-  expect(confirmation.kind).toBe("run");
+  expect(confirmation.kind).toBe("join");
   expect(f.requests).toHaveLength(2);
-  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(2);
-  expect(f.finished.map((turn) => turn.status)).toEqual(["aborted", "done"]);
+  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
+  expect(f.finished.map((turn) => turn.status)).toEqual(["done"]);
   expect(f.requests.at(-1)?.text).toContain(`[CURRENT_MESSAGE]\n${USER_CONFIRMATION}\n[/CURRENT_MESSAGE]`);
   expect(f.requests.at(-1)?.text).toContain(PREVIOUS_CONFIRMATION);
   expect(f.createMessage.mock.calls.map(([, body]) => body)).toEqual([[textPart(USER_REPLY)]]);
