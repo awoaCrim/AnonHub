@@ -128,10 +128,14 @@ let quitting = false;
 let busy = false;
 /** The website does not match this app (`siteMismatch`): its page is replaced by the mismatch page and the device stays off. */
 let blocked: "client" | "site" | undefined;
-const updates = new Updates(() => {
-  refreshTray();
-  showBlocked();
-});
+const updates = new Updates(
+  root,
+  () => {
+    refreshTray();
+    showBlocked();
+  },
+  () => void restartToUpdate(),
+);
 
 /**
  * local: the bot runs here with this computer's data. connecting: the window is on a website until the person signs
@@ -139,6 +143,8 @@ const updates = new Updates(() => {
  */
 type Mode = "local" | "connecting" | "remote";
 
+// Windows shows the app's notifications only under the ID its Start menu shortcut carries: `appId` in electron-builder.yml.
+if (process.platform === "win32") app.setAppUserModelId("io.github.awoacrim.anonhub.desktop");
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", () => show());
@@ -784,14 +790,16 @@ async function quit(): Promise<void> {
 async function restartToUpdate(): Promise<void> {
   if (quitting || !(await updates.downloadNewest()) || quitting) return;
   await shutdown();
-  updates.install();
+  await updates.install();
 }
 
 async function shutdown(): Promise<void> {
   quitting = true;
   browser?.stop();
   await Promise.all([device?.stop(), stopHost()]);
+  // The device process reports its exit after this; with no tray left, nothing is drawn on a destroyed one.
   tray?.destroy();
+  tray = undefined;
 }
 
 function fail(error: unknown): void {
