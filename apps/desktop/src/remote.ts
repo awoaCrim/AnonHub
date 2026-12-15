@@ -39,7 +39,9 @@ export class Device {
   private readonly waiting = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
   /** The connection to the website's gateway, as the device last reported it. */
   status: DeviceStatus = { state: "stopped" };
-  constructor(entry: string, client: string, root: string, onStatus: (status: DeviceStatus) => void) {
+  private stopping = false;
+  /** `onCrash`: the process ended without being stopped. */
+  constructor(entry: string, client: string, root: string, onStatus: (status: DeviceStatus) => void, onCrash: () => void) {
     this.child = utilityProcess.fork(entry, ["--client", client, "--state", deviceState(root)], { serviceName: "AnonHub device", stdio: "pipe" });
     keepOutput(this.child, "device");
     this.child.on("message", (reply: DeviceReply | DeviceStatusMessage) => {
@@ -58,6 +60,7 @@ export class Device {
       onStatus(this.status);
       for (const request of this.waiting.values()) request.reject(new Error("device_process_exited"));
       this.waiting.clear();
+      if (!this.stopping) onCrash();
     });
   }
   request(request: DistributiveOmit<DeviceRequest, "id">): Promise<void> {
@@ -68,6 +71,7 @@ export class Device {
     });
   }
   async stop(): Promise<void> {
+    this.stopping = true;
     await Promise.race([this.request({ type: "exit" }).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 10_000))]);
     this.child.kill();
   }

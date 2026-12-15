@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { partsFromElements } from "@yesimbot/contracts/parts";
+import { DESKTOP_CLIENT_GLOBAL } from "@yesimbot/contracts/platforms";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ChatConversations, MAX_REACTIONS } from "../src/webui/chat-conversations.js";
@@ -78,4 +79,21 @@ it("asks the server to stop the open conversation's reply and explains a failure
   chat.accept({ conversation: { platform: "web", channel: "c", session: "s", id: "0000abcd" }, messages: [], typing: true });
   expect(await chat.stop()).toBe("停止失败，请稍后重试。");
   expect(chat.state.stopping).toBe(false);
+});
+
+it("hands the desktop app each new bot reply of the open conversation, not what was already there", () => {
+  const notify = vi.fn(async () => {});
+  vi.stubGlobal(DESKTOP_CLIENT_GLOBAL, { notify });
+  try {
+    const chat = createWebChat(vi.fn() as never);
+    const conversation = { platform: "web" as const, channel: "c", session: "s", id: "" };
+    const earlier = { id: "1", role: "bot" as const, text: "早", at: 1 };
+    chat.accept({ conversation, messages: [earlier], typing: false });
+    const mine = { id: "2", role: "user" as const, text: "在吗", at: 2 };
+    chat.accept({ conversation, messages: [earlier, mine, { id: "3", role: "bot" as const, text: "在", at: 3 }], typing: false });
+    chat.accept({ conversation: { ...conversation, session: "t" }, messages: [{ id: "4", role: "bot" as const, text: "新对话", at: 4 }], typing: false });
+    expect(notify.mock.calls).toEqual([["AnonHub", "在"]]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

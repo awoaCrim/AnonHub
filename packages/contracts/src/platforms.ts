@@ -96,6 +96,11 @@ export interface DesktopClientBridge {
    * (macOS) opens its download page. Missing in apps older than it.
    */
   update?(): Promise<"latest" | "started">;
+  /**
+   * A bot reply arrived: the app shows it as a system notification (clicking it brings the window back) and flashes the
+   * taskbar button, unless its window is in front. Missing in apps older than it.
+   */
+  notify?(title: string, body: string): Promise<void>;
   /** Calls `listener` whenever the state changes (from the tray as well); returns how to stop. */
   onState(listener: (state: DesktopClientState) => void): () => void;
 }

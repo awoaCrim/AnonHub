@@ -19,7 +19,13 @@ const controller = import(pathToFileURL(values.client).href).then((module: { Cli
   }),
 );
 
-export type DeviceRequest = { id: number } & ({ type: "pair"; code: string; name: string } | { type: "start" } | { type: "unpair" } | { type: "exit" });
+export type DeviceRequest = { id: number } & (
+  | { type: "pair"; code: string; name: string }
+  | { type: "start" }
+  | { type: "reconnect" }
+  | { type: "unpair" }
+  | { type: "exit" }
+);
 
 export interface DeviceReply {
   id: number;
@@ -39,6 +45,7 @@ async function handle(request: DeviceRequest): Promise<void> {
     const client = await controller;
     if (request.type === "pair") await client.pair(request.code, request.name);
     else if (request.type === "start") await client.start();
+    else if (request.type === "reconnect") client.reconnect();
     else if (request.type === "unpair") await client.unpair();
     else await client.close();
   } catch (cause) {

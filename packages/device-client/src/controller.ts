@@ -182,6 +182,10 @@ export class ClientController {
   stop(): Promise<void> {
     return this.mutation(() => this.stopInternal());
   }
+  /** Drops the gateway connection and dials again at once, e.g. after the computer woke up on a connection that died. */
+  reconnect(): void {
+    this.runtime?.client.disconnect();
+  }
   /** Tells `onStatus` of a change; a retry failing the same way again is no change. */
   private report(status: DeviceStatus) {
     const key = JSON.stringify(status);

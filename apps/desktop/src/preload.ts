@@ -13,6 +13,7 @@ const bridge: DesktopClientBridge = {
   connect: () => ipcRenderer.invoke("client:connect"),
   disconnect: () => ipcRenderer.invoke("client:disconnect"),
   update: () => ipcRenderer.invoke("client:update"),
+  notify: (title, body) => ipcRenderer.invoke("client:notify", title, body),
   onState(listener) {
     const handler = (_event: IpcRendererEvent, state: DesktopClientState) => listener(state);
     ipcRenderer.on("client:state", handler);

@@ -2,6 +2,7 @@ import { computed, reactive } from "vue";
 
 import type { ChatAttachment, ChatConversationRequest, ChatMessage, ChatSendResponse, ChatSnapshot } from "../../../src/shared/chat";
 import { ApiError, api } from "../lib/api";
+import { announceReplies } from "../lib/desktop-client";
 
 /** A message this page sent that the server snapshot does not list yet. */
 interface Pending {
@@ -87,6 +88,8 @@ export function createWebChat(request: typeof api = api, options: { retryDelays?
     const previous = state.snapshot?.conversation;
     // A delayed SSE/read from before “new chat” must not restore its old bubbles.
     if (previous?.channel === snapshot.conversation.channel && snapshot.conversation.session < previous.session) return;
+    const same = previous?.channel === snapshot.conversation.channel && previous.session === snapshot.conversation.session;
+    announceReplies(same ? state.snapshot?.messages : undefined, snapshot.messages);
     state.snapshot = snapshot;
     state.loadError = "";
     state.unavailable = false;

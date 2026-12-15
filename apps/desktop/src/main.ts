@@ -16,6 +16,7 @@ import {
   type MenuItemConstructorOptions,
   nativeImage,
   nativeTheme,
+  powerMonitor,
   session,
   shell,
   Tray,
@@ -49,6 +50,7 @@ import {
   workspaceDirectory,
 } from "./local.js";
 import { appLog, keepOutput, logPath } from "./log.js";
+import { notify } from "./notices.js";
 import {
   Device,
   deviceGateway,
@@ -63,6 +65,7 @@ import {
   writeRemote,
 } from "./remote.js";
 import { Updates } from "./updates.js";
+import { rememberWindow, savedWindow } from "./window-state.js";
 
 /** How long the host may take to answer after it starts. */
 const READY_TIMEOUT_MS = 120_000;
@@ -183,6 +186,8 @@ async function start(): Promise<void> {
   appLog(`start mode=${mode}${site ? ` site=${site}` : ""}`);
   createTray();
   answerPages();
+  // After sleep the gateway connection is usually dead without either side knowing yet: dial again at once.
+  powerMonitor.on("resume", () => void device?.request({ type: "reconnect" }).catch(() => undefined));
   if (app.isPackaged) updates.start();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
   setInterval(() => void (mode === "local" ? signIn() : recheck()).catch(() => undefined), RENEW_MS).unref();
@@ -293,9 +298,9 @@ async function signIn(): Promise<void> {
 }
 
 function createWindow(visible: boolean, url: string): void {
+  const saved = savedWindow(root);
   window = new BrowserWindow({
-    width: 1280,
-    height: 840,
+    ...(saved?.bounds ?? { width: 1280, height: 840 }),
     minWidth: 360,
     minHeight: 480,
     show: false,
@@ -305,7 +310,15 @@ function createWindow(visible: boolean, url: string): void {
     autoHideMenuBar: true,
     webPreferences: { sandbox: true, contextIsolation: true, spellcheck: false, preload: join(__dirname, "preload.cjs") },
   });
+  if (saved?.maximized) window.maximize();
+  rememberWindow(window, root);
+  window.on("focus", () => window?.flashFrame(false));
   const page = window.webContents;
+  // A crashed page comes back by itself instead of leaving the window blank.
+  page.on("render-process-gone", (_event, details) => {
+    appLog(`page gone reason=${details.reason}`);
+    if (details.reason !== "clean-exit" && !page.isDestroyed()) page.reload();
+  });
   // The console's pages stay in the window; every other address opens in the person's browser.
   page.setWindowOpenHandler(({ url }) => {
     if (new URL(url).origin === allowedOrigin()) return { action: "allow" };
@@ -477,7 +490,7 @@ async function finishConnect(): Promise<void> {
   try {
     const { gateway, code } = await sitePairing(page);
     await writeDeviceConfig(root, site, gateway, tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
-    device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged);
+    device = openDevice();
     await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
     siteDevice = await pairedDevice(root);
     await device.request({ type: "start" });
@@ -504,8 +517,22 @@ async function finishConnect(): Promise<void> {
 async function startDevice(): Promise<void> {
   await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
   siteDevice = await pairedDevice(root);
-  device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged);
+  device = openDevice();
   await device.request({ type: "start" });
+}
+
+/** The device process; one that ends on its own is started again, so this computer does not stay offline. */
+function openDevice(): Device {
+  const opened: Device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged, () => {
+    if (device !== opened || mode !== "remote" || quitting) return;
+    appLog("device process ended, starting it again");
+    device = undefined;
+    setTimeout(() => {
+      if (device || mode !== "remote" || quitting || blocked) return;
+      void startDevice().catch((error: unknown) => appLog(`error device restart: ${error instanceof Error ? error.message : String(error)}`));
+    }, RESTART_MS);
+  });
+  return opened;
 }
 
 /** 断开网页: the website forgets this computer, and the window goes back to the local bot and its data. */
@@ -614,6 +641,13 @@ function clientState(): DesktopClientState {
   };
 }
 
+/** A reply while the window is not in front: a system notification that brings it back, and a flashing taskbar button. */
+function announce(title: string, body: string): void {
+  if (!window || (window.isVisible() && window.isFocused())) return;
+  if (window.isVisible()) window.flashFrame(true);
+  notify(title, body, show);
+}
+
 /** Whether a call comes from the page the window may show (the local console or the website), in its main frame. */
 function fromAllowedPage(event: IpcMainInvokeEvent): boolean {
   const frame = event.senderFrame;
@@ -647,6 +681,10 @@ function answerPages(): void {
     if (typeof auto !== "boolean") throw new Error("client_input_invalid");
     await chooseBrowser(auto);
     return clientState();
+  });
+  handle("client:notify", (_event, title, body) => {
+    if (typeof title !== "string" || typeof body !== "string") throw new Error("client_input_invalid");
+    announce(title.slice(0, 100), body.slice(0, 300));
   });
   handle("client:connect", () => openConnect());
   handle("client:disconnect", () => disconnect());
@@ -689,6 +727,7 @@ function refreshTray(): void {
       { label: "工作目录…", click: () => void chooseWorkspace() },
       { label: "浏览器…", click: () => void chooseBrowser(false).catch((error: unknown) => report("没能换浏览器", error)) },
       ...updateItem(),
+      { label: "打开日志文件夹", click: () => void shell.openPath(app.getPath("logs")) },
       { type: "separator" },
       { label: "退出", click: () => app.quit() },
     ]),
