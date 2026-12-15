@@ -196,11 +196,13 @@ export class DeviceClient extends EventEmitter {
     let heartbeat: ReturnType<typeof setTimeout>;
     const refreshHeartbeat = () => {
       clearTimeout(heartbeat);
-      // The gateway pings every 15 s: two missed pings mean the connection is gone, so the app stops showing online.
+      // The gateway pings every 15 s: two missed pings with nothing else from it mean the connection is gone, so the app
+      // stops showing online. A ping can wait behind a large frame on a slow line; the frame itself shows the gateway is there.
       heartbeat = setTimeout(() => socket.terminate(), 35_000);
       heartbeat.unref();
     };
     socket.on("ping", refreshHeartbeat);
+    socket.on("message", refreshHeartbeat);
     socket.on("upgrade", () => (answered = true));
     // E.g. 401 for a credential the gateway does not accept. With this listener
     // ws leaves the handshake open, so end it here; close then retries the same address.

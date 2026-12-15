@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DeviceInvocation, ToolPolicy } from "@yesimbot/contracts";
+import { manualClock, type Clock } from "@yesimbot/foundation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 
@@ -32,10 +33,11 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await new Promise<void>((resolve) => server.close(() => resolve()));
   for (const path of directories.splice(0)) await rm(path, { recursive: true, force: true });
 });
-async function fixture() {
+async function fixture(clock?: Clock) {
   const directory = await mkdtemp(join(tmpdir(), "device-transport-"));
   directories.push(directory);
   const gateway = await DeviceGateway.open({
+    ...(clock ? { clock } : {}),
     directory: join(directory, "gateway"),
     authenticate: async (req) => (["Bearer runtime-a", `Bearer ${runtimeToken}`].includes(req.headers.authorization ?? "") ? tenant : undefined),
     authorize: (invocation) => invocation.actors.every((actor) => actor.platform === "wechat" && actor.userId === "crimson"),
@@ -115,6 +117,43 @@ describe("real WebSocket device transport", () => {
     // The replaced connection is closed, so the old side learns it is no longer the one online.
     await dropped;
     socket.terminate();
+  });
+
+  it("keeps a device whose pongs are late while its frames keep coming, and drops one that has gone quiet", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const clock = manualClock(Date.parse("2026-12-15T04:14:00Z"));
+      const { gateway, url, enroll } = await fixture(clock);
+      const { client, credential } = await enroll(tenant, [driver()]);
+      await client.close();
+      // A device busy sending a large screenshot: its pong waits behind the data, but frames arrive all along.
+      const socket = new WebSocket(`${url.replace("http", "ws")}/v1/connect`, {
+        headers: { authorization: `Device ${credential.deviceId}:${credential.secret}` },
+        autoPong: false,
+      });
+      const welcome = new Promise<{ connectionId: string }>((resolve) => socket.once("message", (data) => resolve(JSON.parse(data.toString()))));
+      socket.once("open", () => socket.send(JSON.stringify({ type: "hello", version: 1, deviceId: credential.deviceId, capabilities: ["computer.shell"] })));
+      const { connectionId } = await welcome;
+      const online = () => gateway.list(tenant).find((device) => device.deviceId === credential.deviceId)?.online;
+      for (let tick = 0; tick < 6; tick++) {
+        socket.send(JSON.stringify({ type: "health", connectionId, health: {} }));
+        await vi.waitFor(() => expect(online()).toBe(true));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        clock.set(clock.now() + 15_000);
+        vi.advanceTimersByTime(15_000);
+      }
+      expect(online()).toBe(true);
+      // Nothing at all for longer than three pings: gone.
+      const closed = new Promise((resolve) => socket.once("close", resolve));
+      for (let tick = 0; tick < 4; tick++) {
+        clock.set(clock.now() + 15_000);
+        vi.advanceTimersByTime(15_000);
+      }
+      await closed;
+      expect(online()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists what a connected client announced, its project directories and workspace root, to the runtime", async () => {

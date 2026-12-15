@@ -32,10 +32,20 @@ import {
   type OperationResult,
 } from "@yesimbot/contracts";
 import { OperationStore, ResourceBindings } from "@yesimbot/device-store";
-import { type Clock, newId, systemClock } from "@yesimbot/foundation";
+import { type Clock, logger, newId, systemClock } from "@yesimbot/foundation";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { DeviceRegistry } from "./registry.js";
+
+const log = logger("device-gateway");
+/** How often each device is pinged. */
+const PING_MS = 15_000;
+/**
+ * How long a device may go unheard (no pong, ping or frame) before its connection counts as gone: three pings. A busy
+ * device's pong can wait behind megabytes of screenshots on a slow uplink; the frames it is sending meanwhile show it
+ * is there.
+ */
+const SILENT_MS = 45_000;
 
 export interface GatewayOptions {
   directory: string;
@@ -64,7 +74,8 @@ interface Connection {
   projectRoots?: string[];
   workspaceRoot?: string;
   ready: boolean;
-  alive: boolean;
+  /** When anything last came from the device. */
+  heard: number;
   health: DeviceView["health"];
   pending: Map<string, Pending>;
 }
@@ -87,15 +98,16 @@ export class DeviceGateway {
   ) {
     this.clock = options.clock ?? systemClock();
     this.heartbeat = setInterval(() => {
+      const now = this.clock.now();
       for (const connection of this.connections.values()) {
-        if (!connection.alive) {
+        if (now - connection.heard > SILENT_MS) {
+          log.warn("device.silent", { deviceId: connection.device.deviceId, silentMs: now - connection.heard, bufferedBytes: connection.socket.bufferedAmount });
           connection.socket.terminate();
           continue;
         }
-        connection.alive = false;
         connection.socket.ping();
       }
-    }, 15_000);
+    }, PING_MS);
     this.heartbeat.unref();
   }
 
@@ -468,7 +480,7 @@ export class DeviceGateway {
       ...(projectRoots ? { projectRoots } : {}),
       ...(workspaceRoot ? { workspaceRoot } : {}),
       ready: false,
-      alive: true,
+      heard: this.clock.now(),
       health: {},
       pending: new Map(),
     };
@@ -476,6 +488,7 @@ export class DeviceGateway {
     // here: the new one replaces it at once instead of being refused until the heartbeat finds the old one dead.
     const previous = this.connections.get(device.deviceId);
     if (previous) {
+      log.info("device.replaced", { deviceId: device.deviceId });
       this.disconnect(previous);
       previous.socket.terminate();
     }
@@ -484,9 +497,12 @@ export class DeviceGateway {
       if (!connection.ready) socket.terminate();
     }, 5000);
     timer.unref();
-    socket.on("pong", () => {
-      connection.alive = true;
-    });
+    const heard = () => {
+      connection.heard = this.clock.now();
+    };
+    socket.on("pong", heard);
+    socket.on("ping", heard);
+    socket.on("message", heard);
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
       clearTimeout(timer);
