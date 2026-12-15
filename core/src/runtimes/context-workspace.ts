@@ -61,6 +61,8 @@ export interface ContextWorkspaceOptions {
   readonly clock?: Clock;
   readonly model: LanguageModel;
   readonly historianModel?: LanguageModel;
+  /** The chat model, used for a summary the auxiliary model failed to write (its route gone, its output invalid). */
+  readonly historianFallbackModel?: LanguageModel;
   readonly modelLimit?: { context: number; output: number };
   readonly resolveModelLimit?: (model: LanguageModel) => { context: number; output: number } | undefined;
   /** The most one answer of a model may write, as its entry sets it. */
@@ -523,6 +525,8 @@ export class ContextWorkspace {
       delete metadata.finishReason;
       delete metadata.outputBytes;
     };
+    // Once the auxiliary model has failed in this job, its other batches go straight to the chat model.
+    let model = this.options.historianModel!;
     const run = async () => {
       for (;;) {
         this.checkGeneration(job.generation);
@@ -540,11 +544,12 @@ export class ContextWorkspace {
         }
         // Promotion can regroup already-admitted complete canonical units with new
         // ones. Exclude attempted sources, not the entire overlapping batch.
-        const ids = current.batches.map((batch) => batch.filter((id) => !job.attemptedSources.has(id))).find((batch) => batch.length > 0);
-        if (!ids) {
+        const next = current.batches.map((batch) => batch.filter((id) => !job.attemptedSources.has(id))).find((batch) => batch.length > 0);
+        if (!next) {
           metadata.reason = current.mode === "ordinary" && current.batches.length === 8 ? "batch-limit" : "exhausted";
           break;
         }
+        let ids: string[] = next;
         // Claim the in-flight batch for promotion deduplication, but retry the very
         // same frozen source here before recording a settled exact-source backoff.
         for (const id of ids) job.attemptedSources.add(id);
@@ -556,10 +561,32 @@ export class ContextWorkspace {
         resetFailure();
         let frozen;
         try {
-          frozen = await this.conversation.freezeContextRegion(ids);
+          for (;;) {
+            try {
+              frozen = await this.conversation.freezeContextRegion(ids);
+              break;
+            } catch (cause) {
+              this.checkGeneration(job.generation);
+              // The plan sizes sources from the request's view of history; the stored source can render larger.
+              // Freeze the leading half of the whole units and hand the rest back to the next batch.
+              const head: string[] | undefined = isConversationError(cause, CONVERSATION_ERRORS.context_region_source_too_large)
+                ? this.leadingUnits(ids)
+                : undefined;
+              if (!head) throw cause;
+              for (const id of ids.slice(head.length)) job.attemptedSources.delete(id);
+              metadata.attemptedSources -= ids.length - head.length;
+              ids = head;
+              activeSourceKey = JSON.stringify(ids);
+            }
+          }
         } catch (cause) {
           this.checkGeneration(job.generation);
-          if (!isConversationError(cause, CONVERSATION_ERRORS.context_region_source_unavailable)) throw cause;
+          // One whole unit still too large stays raw, like an unavailable source; other batches can still help.
+          if (
+            !isConversationError(cause, CONVERSATION_ERRORS.context_region_source_unavailable) &&
+            !isConversationError(cause, CONVERSATION_ERRORS.context_region_source_too_large)
+          )
+            throw cause;
           // An unavailable public source is local to this fixed batch. No retry, no raw
           // eviction, and no private-tool fallback; other admitted sources can still help.
           metadata.unavailableBatches += 1;
@@ -580,8 +607,8 @@ export class ContextWorkspace {
           metadata.generationAttempts += 1;
           try {
             draft = await generateContextRegionDraft({
-              model: this.options.historianModel!,
-              outputLimit: this.historianOutputLimit(),
+              model,
+              outputLimit: this.historianOutputLimit(model),
               records: frozen.records,
               signal: job.controller.signal,
               onOutput: (output) => {
@@ -596,7 +623,14 @@ export class ContextWorkspace {
             const failure = classifyContextRegionFailure(cause, phase, job.controller.signal);
             Object.assign(metadata, failure);
             phase = failure.phase;
-            if (!failure.retryable || metadata.attempt >= HISTORIAN_MAX_GENERATION_ATTEMPTS) throw cause;
+            if (!failure.retryable || metadata.attempt >= HISTORIAN_MAX_GENERATION_ATTEMPTS) {
+              const fallback = this.options.historianFallbackModel;
+              if (!fallback || model === fallback || (phase !== "model" && phase !== "output")) throw cause;
+              model = fallback;
+              metadata.attempt = 1;
+              diagnose("historian.fallback");
+              continue;
+            }
             metadata.reason = "retrying";
             metadata.retriedBatches += 1;
             diagnose("historian.retry");
@@ -709,6 +743,17 @@ export class ContextWorkspace {
       for (const source of unit.ids) ids.add(source);
     }
     return [...ids];
+  }
+
+  /** The first half of a batch's whole units (a protocol chain is never split), or nothing for a single unit. */
+  private leadingUnits(batch: readonly string[]): string[] | undefined {
+    const units: string[][] = [];
+    for (const id of batch) {
+      const last = units.at(-1);
+      if (last && this.canonicalUnits.get(last[0]!)?.ids.includes(id)) last.push(id);
+      else units.push([id]);
+    }
+    return units.length < 2 ? undefined : units.slice(0, Math.ceil(units.length / 2)).flat();
   }
 
   private messageTokenCosts(messages: readonly ModelMessage[]): number[] {
@@ -868,8 +913,7 @@ export class ContextWorkspace {
       ...(this.historianProgress ? { historianProgress: { ...this.historianProgress } } : {}),
     };
   }
-  private historianOutputLimit(): number | undefined {
-    const model = this.options.historianModel!;
+  private historianOutputLimit(model: LanguageModel): number | undefined {
     const set = this.options.resolveModelOutput?.(model);
     if (set !== undefined) return set;
     return this.options.resolveModelLimit

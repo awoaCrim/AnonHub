@@ -78,6 +78,8 @@ export interface ChannelRuntimeOptions {
   readonly messageBatch?: MessageBatchPlugin;
   /** Summarizes regions in the background; the main model when absent. Never used by the main agent. */
   readonly historianModel?: LanguageModel;
+  /** The chat model for a summary the historian model failed to write; absent when the historian is the chat model. */
+  readonly historianFallbackModel?: LanguageModel;
   readonly archiveMaxBytes?: number;
   /** Optional reply-delivery capability collected before runtime construction. */
   readonly sticker?: ReplyStickerProvider;

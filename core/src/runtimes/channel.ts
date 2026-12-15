@@ -154,6 +154,7 @@ export class ChannelRuntime {
       config: options.config.session.magicContext,
       model: options.model,
       historianModel: options.historianModel ?? options.model,
+      historianFallbackModel: options.historianFallbackModel,
       modelLimit: options.contextModelLimit,
       resolveModelLimit: options.resolveContextModelLimit,
       resolveModelOutput: options.resolveModelOutput,

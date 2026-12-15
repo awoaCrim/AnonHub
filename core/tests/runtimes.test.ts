@@ -1504,8 +1504,11 @@ describe("Runtimes identity", () => {
       await runtimes.get(channel, { selfId: "bot", sendMessage: vi.fn() } as never);
       expect(model.resolveAuxiliaryModel.mock.calls.map((call) => call[0])).toEqual(auxiliary ? ["history-summary"] : []);
       const overrideCalls = resolveChatModel.mock.calls.filter((call) => call[2] !== undefined);
-      expect(overrideCalls).toHaveLength(1);
-      expect(overrideCalls[0]).toEqual([selectedId, channel.context, { thinkingLevel: expected }]);
+      // With an auxiliary model, the chat model is resolved at the same scoped level for summaries it fails to write.
+      expect(overrideCalls).toEqual([
+        [selectedId, channel.context, { thinkingLevel: expected }],
+        ...(auxiliary ? [["test:main", channel.context, { thinkingLevel: expected }]] : []),
+      ]);
       const ordinaryIds = resolveChatModel.mock.calls.filter((call) => call[2] === undefined).map((call) => call[0]);
       expect(ordinaryIds).toEqual(auxiliary ? ["test:main", "test:aux"] : ["test:main"]);
       expect(vi.mocked(createAgent).mock.calls.at(-1)![0].model).toBe(main);

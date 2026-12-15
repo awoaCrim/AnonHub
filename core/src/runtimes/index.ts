@@ -110,10 +110,14 @@ export class Runtimes {
         });
       }
       const summarizer = this.resolveHistorianModel(chat, channel.context);
-      const configuredThinking = summarizer.entry.thinkingLevel;
-      const historianModel = this.model.resolveChatModel(summarizer.fullId, channel.context, {
-        thinkingLevel: configuredThinking === "off" || configuredThinking === "minimal" || configuredThinking === "low" ? configuredThinking : "low",
-      }).model;
+      const summaryThinking = (entry: typeof chat.entry) =>
+        entry.thinkingLevel === "off" || entry.thinkingLevel === "minimal" || entry.thinkingLevel === "low" ? entry.thinkingLevel : "low";
+      const historianModel = this.model.resolveChatModel(summarizer.fullId, channel.context, { thinkingLevel: summaryThinking(summarizer.entry) }).model;
+      // A configured auxiliary model whose route fails (gone, refused, invalid output) hands the summary to the chat model.
+      const historianFallbackModel =
+        summarizer.fullId === chat.fullId
+          ? undefined
+          : this.model.resolveChatModel(chat.fullId, channel.context, { thinkingLevel: summaryThinking(chat.entry) }).model;
       const vision = this.resolveVision(channel.context);
       const imageProjection = new EphemeralImageProjectionStore();
       const readImagePolicy = resolveReadImagePolicy(chat, vision, this.config.imageInput);
@@ -227,6 +231,7 @@ export class Runtimes {
         directImageInput: this.config.imageInput && resolvePrimaryImageInput(chat),
         toolChoice,
         historianModel,
+        historianFallbackModel,
         providerTools: chat.tools,
         visionModel: vision?.model,
         readImagePolicy,

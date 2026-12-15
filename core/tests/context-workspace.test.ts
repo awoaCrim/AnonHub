@@ -6,13 +6,14 @@ import type { LanguageModelV3, LanguageModelV3CallOptions, LanguageModelV3Stream
 import { AgentRequestProjection, createAgent, createEntry, createUserMessage, type AgentModelRequestContext } from "@yesimbot/agent-runtime";
 import { textPart } from "@yesimbot/contracts/parts";
 import { parseConfig } from "@yesimbot/foundation";
-import { jsonSchema, type ModelMessage } from "ai";
+import { APICallError, jsonSchema, type ModelMessage } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
 import { createContextWorkspaceTools, createFinishTool } from "../src/agents/tools.js";
 import { Channel } from "../src/channels/index.js";
 import { moduleConfig } from "../src/config.js";
+import { CONVERSATION_ERRORS, conversationError } from "../src/conversations/errors.js";
 import { Conversation } from "../src/conversations/index.js";
 import { createInternalHistoryProjectionPlugin } from "../src/conversations/internal-history.js";
 import { createMessage } from "../src/messages/index.js";
@@ -264,6 +265,49 @@ describe("asynchronous Magic workspace", () => {
     expect(JSON.stringify(await f.workspace.guard(context(f, "turn", 1)))).toContain("历史0:");
     expect(aux.generate).toHaveBeenCalledTimes(2);
     expect(f.workspace.status().historianProgress).toMatchObject({ reason: "retry-exhausted", generationAttempts: 2, attemptedBatches: 1 });
+  });
+  it("summarizes a smaller part when a batch's stored source renders larger than planned", async () => {
+    const aux = historian();
+    const f = await fixture(many(), { historianModel: aux.model });
+    const freeze = f.conversation.freezeContextRegion.bind(f.conversation);
+    const tooLarge = () => Promise.reject(conversationError(CONVERSATION_ERRORS.context_region_source_too_large));
+    const spy = vi.spyOn(f.conversation, "freezeContextRegion").mockImplementation((ids) => (ids.length > 4 ? tooLarge() : freeze(ids)));
+    await f.workspace.guard(context(f));
+    f.workspace.observeUsage("turn", 0, 100000);
+    await settled(f);
+    const regions = await f.conversation.contextRegions();
+    expect(regions.length).toBeGreaterThan(0);
+    expect(regions[0]!.data.sourceEntryIds[0]).toBe("old_0");
+    expect(regions.every((region) => region.data.sourceEntryIds.length <= 4)).toBe(true);
+    expect(f.workspace.status().historianProgress?.reason).not.toBe("non-retryable");
+    // A single message still too large stays raw; the job goes on instead of failing for good.
+    spy.mockImplementation(tooLarge);
+    await f.workspace.guard(context(f, "turn", 1));
+    f.workspace.observeUsage("turn", 1, 100000);
+    await settled(f);
+    expect(f.workspace.status().historianProgress).toMatchObject({ code: "source-too-large" });
+    expect(f.workspace.status().historianProgress?.reason).not.toBe("non-retryable");
+  });
+  it("hands the summary to the chat model when the auxiliary route is gone", async () => {
+    const gone = historian();
+    gone.generate.mockImplementation(async () => {
+      throw new APICallError({ message: "The model does not exist", url: "https://example.test", requestBodyValues: {}, statusCode: 503, isRetryable: false });
+    });
+    const chat = historian();
+    const events: string[] = [];
+    const f = await fixture(many(), {
+      historianModel: gone.model,
+      historianFallbackModel: chat.model,
+      onDiagnostic: (event) => void events.push(String(event.event)),
+    });
+    await f.workspace.guard(context(f));
+    f.workspace.observeUsage("turn", 0, 100000);
+    await settled(f);
+    expect(gone.generate).toHaveBeenCalledTimes(1);
+    expect(chat.generate).toHaveBeenCalled();
+    expect((await f.conversation.contextRegions()).length).toBeGreaterThan(0);
+    expect(events).toContain("historian.fallback");
+    expect(events).not.toContain("historian.failed");
   });
   it("admits fixed mandatory overflow without waiting for an impossible summary", async () => {
     const f = await fixture([], { modelLimit: { context: 10000, output: 1000 } });
