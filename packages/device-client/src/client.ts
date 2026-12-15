@@ -196,12 +196,13 @@ export class DeviceClient extends EventEmitter {
     let heartbeat: ReturnType<typeof setTimeout>;
     const refreshHeartbeat = () => {
       clearTimeout(heartbeat);
-      heartbeat = setTimeout(() => socket.terminate(), 45_000);
+      // The gateway pings every 15 s: two missed pings mean the connection is gone, so the app stops showing online.
+      heartbeat = setTimeout(() => socket.terminate(), 35_000);
       heartbeat.unref();
     };
     socket.on("ping", refreshHeartbeat);
     socket.on("upgrade", () => (answered = true));
-    // E.g. 401 while the gateway still holds this device's previous connection. With this listener
+    // E.g. 401 for a credential the gateway does not accept. With this listener
     // ws leaves the handshake open, so end it here; close then retries the same address.
     socket.on("unexpected-response", (_request, response) => {
       answered = true;

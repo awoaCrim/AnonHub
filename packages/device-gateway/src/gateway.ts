@@ -360,7 +360,7 @@ export class DeviceGateway {
       if (this.stopped || request.url !== "/v1/connect" || request.headers.origin) return deny();
       const match = /^Device ([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(request.headers.authorization ?? "");
       const device = match && this.registry.authenticate(match[1]!, match[2]!);
-      if (!device || this.connections.has(device.deviceId)) return deny();
+      if (!device) return deny();
       const features = parseDeviceFeatures(request.headers[DEVICE_FEATURES_HEADER]);
       const version = parseDeviceVersion(request.headers[DEVICE_VERSION_HEADER]);
       const projectRoots = parseDeviceRoots(request.headers[DEVICE_ROOTS_HEADER]);
@@ -472,6 +472,13 @@ export class DeviceGateway {
       health: {},
       pending: new Map(),
     };
+    // The device came back (after sleep, a network change, another route) while its old connection still looks open
+    // here: the new one replaces it at once instead of being refused until the heartbeat finds the old one dead.
+    const previous = this.connections.get(device.deviceId);
+    if (previous) {
+      this.disconnect(previous);
+      previous.socket.terminate();
+    }
     this.connections.set(device.deviceId, connection);
     const timer = setTimeout(() => {
       if (!connection.ready) socket.terminate();

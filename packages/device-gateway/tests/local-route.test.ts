@@ -110,7 +110,7 @@ it.skipIf(!privateAddress)(
   "keeps to the local address while the gateway there answers, even with a refusal",
   async () => {
     const { open } = await setup();
-    // E.g. 401 while the gateway still holds this device's previous connection.
+    // E.g. a 401 for a credential the gateway there does not accept.
     let attempts = 0;
     const refusing = createServer();
     refusing.on("upgrade", (_request, socket) => {

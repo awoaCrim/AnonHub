@@ -6,6 +6,7 @@ import { join } from "node:path";
 
 import type { DeviceInvocation, ToolPolicy } from "@yesimbot/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
 
 import { LocalFilesDriver } from "../../device-client/src/drivers/files.js";
 import { DeviceClient, type DeviceDriver } from "../../device-client/src/index.js";
@@ -96,6 +97,26 @@ function driver(execute = vi.fn(async () => ({ status: "succeeded" as const, out
 }
 
 describe("real WebSocket device transport", () => {
+  it("lets a device that comes back replace the connection the gateway still holds for it", async () => {
+    const { gateway, url, enroll } = await fixture();
+    const { client, credential } = await enroll(tenant, [driver()]);
+    const dropped = new Promise((resolve) => client.once("offline", resolve));
+    // E.g. after sleep: the device dials again while its old connection still looks open to the gateway.
+    const socket = new WebSocket(`${url.replace("http", "ws")}/v1/connect`, {
+      headers: { authorization: `Device ${credential.deviceId}:${credential.secret}` },
+    });
+    const welcome = new Promise<{ type: string }>((resolve, reject) => {
+      socket.once("message", (data) => resolve(JSON.parse(data.toString()) as { type: string }));
+      socket.once("unexpected-response", (_request, response) => reject(new Error(`http_${response.statusCode}`)));
+    });
+    socket.once("open", () => socket.send(JSON.stringify({ type: "hello", version: 1, deviceId: credential.deviceId, capabilities: ["computer.shell"] })));
+    expect((await welcome).type).toBe("welcome");
+    expect(gateway.list(tenant).find((device) => device.deviceId === credential.deviceId)?.online).toBe(true);
+    // The replaced connection is closed, so the old side learns it is no longer the one online.
+    await dropped;
+    socket.terminate();
+  });
+
   it("lists what a connected client announced, its project directories and workspace root, to the runtime", async () => {
     const { url, enroll, directory } = await fixture();
     const workspaceRoot = join(directory, "workspace");
