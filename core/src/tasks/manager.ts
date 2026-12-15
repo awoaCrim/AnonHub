@@ -68,6 +68,7 @@ import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
+import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
 import { mergeSteps, TranscriptSteps, type WorkStep } from "./steps.js";
@@ -99,7 +100,7 @@ const TRANSCRIPTS_KEPT = 20;
 const TRANSCRIPT_READ_BYTES = 32 * 1024 * 1024;
 
 /** The tools a worker ends a turn with: they set this run's state, and save the lessons they carry. */
-const WORKER_OWN_TOOLS: readonly string[] = ["task_report", "task_lessons", "group_say", "group_history"];
+const WORKER_OWN_TOOLS: readonly string[] = ["task_report", "task_plan", "task_lessons", "group_say", "group_history"];
 /** A bot's worker reads its earlier tasks with it; any kind of work may. */
 const WORKER_HISTORY_TOOL = "task_history";
 /**
@@ -1498,6 +1499,20 @@ export class Tasks {
           return { ok: true };
         },
       };
+      const planTool: AgentTool<{ items: TaskPlan }> = {
+        name: "task_plan",
+        description:
+          "写下或更新这个任务的计划，整份重写：每步一项，status 为 pending（没做）、in_progress（正在做）或 done（做完并核实）。步骤多的任务开始时先写，每做完一步就更新。计划随任务保存，较早的经过被省去或服务重启后仍在，主对话也能看到做到哪一步。不结束任务。",
+        inputSchema: z.strictObject({ items: taskPlanSchema }),
+        execute: async ({ items }) => {
+          await this.store.update(id, (row) => {
+            if (items.length) row.plan = items;
+            else delete row.plan;
+          });
+          this.changed();
+          return { ok: true };
+        },
+      };
       // Written to disk at once; this session's prompt keeps the version it started with until its next compaction.
       const lessonsTool: AgentTool<{ text: string }> = {
         name: "task_lessons",
@@ -1649,7 +1664,12 @@ export class Tasks {
         ...(record.compaction ? { state: record.compaction } : {}),
         idle: idleDue(record, settings, this.clock.now()),
         now: () => this.clock.now(),
-        summarize: (older, signal) => this.summarize(setup!, learner, settings, older, signal),
+        // The plan goes with the handoff, as it stands: what the worker wrote it in is summarized away.
+        summarize: async (older, signal) => {
+          const handoff = await this.summarize(setup!, learner, settings, older, signal);
+          const plan = (await this.store.get(id))?.plan;
+          return handoff.trim() && plan?.length ? `${handoff}\n\n当前计划（task_plan 最近一次写下的）：\n${planText(plan)}` : handoff;
+        },
         compacted: async (state) => {
           await this.store.update(id, (row) => {
             row.compaction = state;
@@ -1671,7 +1691,7 @@ export class Tasks {
         tools: [
           ...(setup.config.tools ?? []),
           ...declareBuiltinTools(
-            [report, lessonsTool, ...(role ? [history] : []), ...(group && !scheduled ? [say] : []), ...(group ? [groupHistory] : [])],
+            [report, planTool, lessonsTool, ...(role ? [history] : []), ...(group && !scheduled ? [say] : []), ...(group ? [groupHistory] : [])],
             "core",
           ),
         ],
@@ -1752,7 +1772,8 @@ export class Tasks {
           }
           if (event.type === "tool.blocked" && event.executionStatus === "unknown") unknownEffect = true;
           if (event.type === "tool.failed") this.host.toolFailed?.(id, event.toolName, event.error.message);
-          if (event.type === "tool.start") usedTools = true;
+          // Its own bookkeeping (a plan, lessons) is no work on the task.
+          if (event.type === "tool.start" && !WORKER_OWN_TOOLS.includes(event.toolName)) usedTools = true;
           if (event.type === "tool.start" && event.toolCallId) activity.live.started(event.toolCallId, event.toolName, event.args);
           if (event.type === "tool.done" && event.toolCallId) activity.live.ended(event.toolCallId, event.result, operationFailed(event.result));
           if (event.type === "tool.failed" && event.toolCallId) activity.live.ended(event.toolCallId, event.error.message, true);
@@ -1953,6 +1974,7 @@ export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskA
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       ...(row.progress ? { progress: clipText(row.progress) } : {}),
+      ...(row.plan?.length ? { plan: clipText(planSummary(row.plan)) } : {}),
       ...(row.result ? { result: clipText(row.result) } : {}),
       ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
       ...(row.pauseReason ? { pauseReason: row.pauseReason } : {}),

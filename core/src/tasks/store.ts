@@ -5,6 +5,7 @@ import { newId, readJson, systemClock, writeFileAtomic, type Clock } from "@yesi
 
 import { TASK_ERRORS, taskError } from "./errors.js";
 import { MAX_TASK_AFTER, MIN_TASK_MINUTES } from "./limits.js";
+import { taskPlanSchema, type TaskPlan } from "./plan.js";
 import { isTaskSource, type TaskSource } from "./source.js";
 
 export type TaskKind = "computer" | "content" | "service" | "schedule";
@@ -103,6 +104,8 @@ export interface TaskRecord {
    * it is no longer carried on by itself.
    */
   interruptions?: number;
+  /** The worker's plan (`task_plan`), kept across compactions and restarts. */
+  plan?: TaskPlan;
 }
 
 /**
@@ -170,6 +173,7 @@ export class TaskStore {
         if (row.interruptions !== undefined && !Number.isSafeInteger(row.interruptions))
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "interruptions" });
         if (row.prefix !== undefined && typeof row.prefix !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "prefix" });
+        if (row.plan !== undefined && !taskPlanSchema.safeParse(row.plan).success) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "plan" });
         const c = row.compaction;
         if (c !== undefined && (typeof c.summary !== "string" || typeof c.keepFrom !== "string" || !Number.isSafeInteger(c.at)))
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "compaction" });

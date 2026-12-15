@@ -1,4 +1,4 @@
-import { ClipboardCheck, DocumentText as FileText, Globe, Monitor, Search, TerminalSquare as SquareTerminal, Gear as Wrench } from "reicon-vue";
+import { Checklist, ClipboardCheck, DocumentText as FileText, Globe, Monitor, Search, TerminalSquare as SquareTerminal, Gear as Wrench } from "reicon-vue";
 import type { Component } from "vue";
 
 import type { WorkStep } from "../../../src/shared/work";
@@ -18,6 +18,7 @@ const LABELS: Record<string, string> = {
   read_tool_output: "翻看输出",
   render_html: "生成页面",
   task_report: "提交结果",
+  task_plan: "更新计划",
   git: "Git",
   bash: "终端",
   search_web: "网页搜索",
@@ -36,6 +37,7 @@ const LABELS: Record<string, string> = {
 /** Input fields that say what a call was about, most telling first. */
 const SUBJECT_KEYS = ["query", "q", "url", "path", "command", "title", "name", "instruction", "prompt", "id", "jobId"];
 const JOB_ACTIONS: Record<string, string> = { read: "查看输出", stop: "停止", list: "列出后台命令" };
+const PLAN_MARKS: Record<string, string> = { done: "✓", in_progress: "→", pending: "○" };
 /** Actions whose text is what was typed. */
 const TYPED = new Set(["fill", "type", "type_text", "setValue"]);
 /** Characters one block shows; the server already keeps a long value's start and end. */
@@ -73,6 +75,7 @@ export function stepIcon(tool: string): Component {
   if (tool === "computer_browser" || tool === "read_webpage") return Globe;
   if (tool.startsWith("computer_")) return Monitor;
   if (tool === "task_report") return ClipboardCheck;
+  if (tool === "task_plan") return Checklist;
   if (/search/.test(tool)) return Search;
   if (/file|read|directory/i.test(tool)) return FileText;
   return Wrench;
@@ -95,6 +98,12 @@ export function describeStep(step: WorkStep): StepView {
   } else if (step.tool === "computer_browser") {
     view.line = browserLine(input);
     browserOutput(step.output, view);
+  } else if (step.tool === "task_plan" && Array.isArray(input.items)) {
+    const items = input.items.map(record);
+    const done = items.filter((item) => item.status === "done").length;
+    const current = items.find((item) => item.status === "in_progress");
+    view.line = `${done}/${items.length} 步完成${typeof current?.text === "string" ? `，正在：${current.text}` : ""}`;
+    view.outputs.push({ label: "计划", text: items.map((item) => `${PLAN_MARKS[String(item.status)] ?? "○"} ${String(item.text ?? "")}`).join("\n") });
   } else if (step.tool === "task_report") {
     view.line = `状态：${String(input.status ?? "")}`;
     if (typeof input.result === "string" && input.result.trim()) view.outputs.push({ label: "报告", text: clip(input.result) });

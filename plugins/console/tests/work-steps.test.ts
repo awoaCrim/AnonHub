@@ -126,3 +126,26 @@ it("heads a command with what it was for and keeps the command below", () => {
     outputs: [{ label: "输出", text: "a.txt" }],
   });
 });
+
+it("shows a plan update as how far the task is and its checklist", () => {
+  const view = describeStep({
+    id: "p",
+    tool: "task_plan",
+    input: {
+      items: [
+        { text: "登录后台", status: "done" },
+        { text: "核对三处配置", status: "in_progress" },
+        { text: "写结论", status: "pending" },
+      ],
+    },
+    status: "ok",
+    output: { ok: true },
+  });
+  expect(view).toEqual({
+    label: "更新计划",
+    summary: "1/3 步完成，正在：核对三处配置",
+    line: "1/3 步完成，正在：核对三处配置",
+    meta: [],
+    outputs: [{ label: "计划", text: "✓ 登录后台\n→ 核对三处配置\n○ 写结论" }],
+  });
+});
