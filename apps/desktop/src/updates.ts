@@ -9,7 +9,7 @@ import { logFile } from "./log.js";
 import { notify } from "./notices.js";
 
 /** Where the releases are, as `publish` in electron-builder.yml says. */
-const RELEASES = "https://github.com/awoaCrim/AnonHub/releases";
+export const RELEASES = "https://github.com/awoaCrim/AnonHub/releases";
 const CHECK_MS = 6 * 3600_000;
 /**
  * macOS installs an update only into an app signed with a Developer ID; this one is signed ad hoc, so a newer version

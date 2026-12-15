@@ -38,6 +38,7 @@ import {
   trustPage,
   UPDATE_URL,
 } from "./connect-page.js";
+import { missingFiles } from "./install-check.js";
 import {
   consoleOrigin,
   type LocalInstance,
@@ -64,7 +65,7 @@ import {
   writeDeviceConfig,
   writeRemote,
 } from "./remote.js";
-import { Updates } from "./updates.js";
+import { RELEASES, Updates } from "./updates.js";
 import { rememberWindow, savedWindow } from "./window-state.js";
 
 /** How long the host may take to answer after it starts. */
@@ -189,6 +190,7 @@ async function start(): Promise<void> {
   // After sleep the gateway connection is usually dead without either side knowing yet: dial again at once.
   powerMonitor.on("resume", () => void device?.request({ type: "reconnect" }).catch(() => undefined));
   if (app.isPackaged) updates.start();
+  if (app.isPackaged) void checkInstall();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
   setInterval(() => void (mode === "local" ? signIn() : recheck()).catch(() => undefined), RENEW_MS).unref();
   if (mode === "remote") {
@@ -211,6 +213,22 @@ function nameThisComputer(): void {
     if (!id || !details.url.startsWith(`${allowedOrigin()}/`)) return callback({ requestHeaders: details.requestHeaders });
     callback({ requestHeaders: { ...details.requestHeaders, [DESKTOP_DEVICE_HEADER]: id } });
   });
+}
+
+/** Files an update left out: said at once, with the installer that sets it right, instead of the bot failing quietly. */
+async function checkInstall(): Promise<void> {
+  const missing = await missingFiles(runtime);
+  if (!missing.length) return;
+  appLog(`install incomplete: ${missing.length} files missing, e.g. ${missing[0]}`);
+  const { response } = await dialog.showMessageBox({
+    type: "error",
+    message: "AnonHub 安装不完整",
+    detail: `缺少 ${missing.length} 个文件，bot 或这台电脑的连接会用不了。重新安装 v${app.getVersion()} 可以修好，数据不受影响。`,
+    buttons: ["下载安装包", "关闭"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) void shell.openExternal(`${RELEASES}/tag/v${app.getVersion()}`);
 }
 
 /** The address the window may show: the local console, or the website while connecting or connected. */

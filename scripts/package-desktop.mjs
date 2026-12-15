@@ -129,6 +129,18 @@ if (driver) {
   }
 }
 
+// Every file of the runtime, which the app checks at start: an update that left some out says so instead of failing quietly.
+const files = (await readdir(runtime, { recursive: true, withFileTypes: true }))
+  .filter((it) => it.isFile())
+  .map((it) =>
+    join(it.parentPath, it.name)
+      .slice(runtime.length + 1)
+      .split(sep)
+      .join("/"),
+  )
+  .sort();
+await writeFile(join(runtime, "files.json"), JSON.stringify(files));
+
 // The shell, with the runtime as its resources.
 execFileSync(process.execPath, ["build.mjs"], { cwd: "apps/desktop", stdio: "inherit" });
 // Through the API: the command line takes `extraResources` as one string, and the runtime would be left out.
