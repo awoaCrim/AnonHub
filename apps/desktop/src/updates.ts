@@ -1,11 +1,12 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { app, dialog, Notification, shell } from "electron";
+import { app, dialog, shell } from "electron";
 import { autoUpdater } from "electron-updater";
 
 import { writePrivate } from "./local.js";
 import { logFile } from "./log.js";
+import { notify } from "./notices.js";
 
 /** Where the releases are, as `publish` in electron-builder.yml says. */
 const RELEASES = "https://github.com/awoaCrim/AnonHub/releases";
@@ -77,18 +78,16 @@ export class Updates {
   }
 
   /**
-   * Runs the installer, silently, and starts the new version after it; the caller has already stopped the bot. The
-   * person is told now that the app comes back by itself, and on its next start whether the update took.
+   * Runs the installer in view, the caller having stopped the bot: on Windows its progress, an administrator prompt
+   * where the installation needs one, any error, and its last page that starts the new version. The next start says
+   * whether the update took.
    */
   async install(): Promise<void> {
-    if (this.state.step === "ready") {
-      await writePrivate(join(this.root, PENDING_FILE), { from: app.getVersion(), to: this.state.version });
-      notify(`正在更新到 v${this.state.version}`, "完成后 AnonHub 会自己打开");
-    }
+    if (this.state.step === "ready") await writePrivate(join(this.root, PENDING_FILE), { from: app.getVersion(), to: this.state.version });
     let failed = false;
     const fail = () => (failed = true);
     autoUpdater.once("error", fail);
-    autoUpdater.quitAndInstall(true, true);
+    autoUpdater.quitAndInstall(false, true);
     autoUpdater.off("error", fail);
     // The installer did not start: the old version starts again rather than leave the app without its bot.
     if (failed) {
@@ -139,12 +138,4 @@ export class Updates {
     this.state = state;
     this.changed();
   }
-}
-
-/** A system notification; where the system has none, nothing. */
-function notify(title: string, body: string, click?: () => void): void {
-  if (!Notification.isSupported()) return;
-  const notification = new Notification({ title, body });
-  if (click) notification.on("click", click);
-  notification.show();
 }

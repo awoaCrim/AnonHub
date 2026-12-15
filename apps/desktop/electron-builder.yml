@@ -20,6 +20,8 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   shortcutName: AnonHub
+  # An update keeps the earlier installation's mode instead of asking again (customInstallMode).
+  include: build/installer.nsh
   artifactName: AnonHub-${version}-windows-${arch}-setup.${ext}
   # The installer's blockmap: an update downloads only the blocks that changed.
   differentialPackage: true
