@@ -119,6 +119,32 @@ describe("real WebSocket device transport", () => {
     socket.terminate();
   });
 
+  it("holds a call for a device that just dropped until it is back, and turns one long gone away at once", async () => {
+    const clock = manualClock(Date.now());
+    const { gateway, enroll } = await fixture(clock);
+    const { client, credential } = await enroll(tenant, [driver()]);
+    const online = () => gateway.list(tenant).find((device) => device.deviceId === credential.deviceId)?.online;
+    // A drop on a slow line: the call waits for the device, which comes back on its own, and runs once.
+    const dropped = new Promise((resolve) => client.once("offline", resolve));
+    client.disconnect();
+    await dropped;
+    await vi.waitFor(() => expect(online()).toBe(false));
+    expect(await gateway.invoke(tenant, credential.deviceId, invocation({ expiresAt: clock.now() + 60_000 }))).toMatchObject({
+      status: "succeeded",
+      output: "done",
+    });
+    // A device gone for minutes (switched off): no wait.
+    await client.close();
+    await vi.waitFor(() => expect(online()).toBe(false));
+    clock.set(clock.now() + 3 * 60_000);
+    const started = Date.now();
+    expect(await gateway.invoke(tenant, credential.deviceId, invocation({ expiresAt: clock.now() + 60_000 }))).toMatchObject({
+      status: "rejected",
+      code: "device_unavailable",
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it("keeps a device whose pongs are late while its frames keep coming, and drops one that has gone quiet", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {

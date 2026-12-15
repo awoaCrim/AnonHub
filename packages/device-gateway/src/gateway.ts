@@ -46,6 +46,13 @@ const PING_MS = 15_000;
  * is there.
  */
 const SILENT_MS = 45_000;
+/**
+ * A call for a device that just dropped (or right after the gateway started) waits this long for it to come back before
+ * it is turned away: a slow line or a restart takes a few seconds, and the call has not reached the device yet.
+ */
+const RECONNECT_WAIT_MS = 30_000;
+/** A device gone longer than this is likely switched off: its calls are turned away at once. */
+const RECENT_DROP_MS = 2 * 60_000;
 
 export interface GatewayOptions {
   directory: string;
@@ -87,6 +94,11 @@ export class DeviceGateway {
   private readonly clock: Clock;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private stopped = false;
+  private readonly startedAt: number;
+  /** When each device's connection last went away. */
+  private readonly dropped = new Map<string, number>();
+  /** Calls waiting for a device to come back, woken when it is ready again. */
+  private readonly arrivals = new Map<string, Set<() => void>>();
   private readonly desktops = new Map<string, { connection: Connection; socket: WebSocket; close: () => void }>();
   private readonly servers: Server[] = [];
 
@@ -97,11 +109,16 @@ export class DeviceGateway {
     private readonly options: GatewayOptions,
   ) {
     this.clock = options.clock ?? systemClock();
+    this.startedAt = this.clock.now();
     this.heartbeat = setInterval(() => {
       const now = this.clock.now();
       for (const connection of this.connections.values()) {
         if (now - connection.heard > SILENT_MS) {
-          log.warn("device.silent", { deviceId: connection.device.deviceId, silentMs: now - connection.heard, bufferedBytes: connection.socket.bufferedAmount });
+          log.warn("device.silent", {
+            deviceId: connection.device.deviceId,
+            silentMs: now - connection.heard,
+            bufferedBytes: connection.socket.bufferedAmount,
+          });
           connection.socket.terminate();
           continue;
         }
@@ -259,9 +276,8 @@ export class DeviceGateway {
         : operationResultSchema.parse(claim.operation.result);
     if (invocation.expiresAt <= this.clock.now() || invocation.expiresAt > this.clock.now() + 10 * 60_000)
       return this.finish(tenantId, deviceId, invocation.operationId, rejected("invalid_deadline"));
-    const connection = this.connections.get(deviceId);
-    if (!connection?.ready || !connection.capabilities.has(invocation.capability))
-      return this.finish(tenantId, deviceId, invocation.operationId, rejected("device_unavailable"));
+    const connection = await this.reachable(deviceId, invocation, signal);
+    if (!connection) return this.finish(tenantId, deviceId, invocation.operationId, rejected("device_unavailable"));
     const result = await this.request(connection, { type: "invoke", invocation }, invocation.operationId, invocation.expiresAt, signal);
     return this.finish(tenantId, deviceId, invocation.operationId, result);
   }
@@ -271,8 +287,8 @@ export class DeviceGateway {
    * they never receive one. */
   private async view(tenantId: string, deviceId: string, invocation: DeviceInvocation, signal?: AbortSignal): Promise<OperationResult> {
     if (invocation.expiresAt <= this.clock.now() || invocation.expiresAt > this.clock.now() + 10 * 60_000) return rejected("invalid_deadline");
-    const connection = this.connections.get(deviceId);
-    if (!connection?.ready || !connection.capabilities.has(invocation.capability)) return rejected("device_unavailable");
+    const connection = await this.reachable(deviceId, invocation, signal);
+    if (!connection) return rejected("device_unavailable");
     if (!connection.features.includes(invocation.capability === "computer.browser" ? "browser-view" : "screen-view")) return rejected("client_update_required");
     // Never share an ID with a journaled operation: the device cancels by operation ID.
     if (this.operations.get(operationKey(tenantId, deviceId, invocation.operationId))) return rejected("operation_id_conflict");
@@ -300,6 +316,7 @@ export class DeviceGateway {
     if (this.stopped) return;
     this.stopped = true;
     clearInterval(this.heartbeat);
+    for (const waiters of this.arrivals.values()) for (const arrive of [...waiters]) arrive();
     for (const server of this.servers) server.off("upgrade", this.upgrade);
     for (const connection of this.connections.values()) {
       this.disconnect(connection);
@@ -312,6 +329,37 @@ export class DeviceGateway {
     this.operations.close();
     this.bindings.close();
     await this.registry.close();
+  }
+
+  /**
+   * The device's connection for this call; when the device just dropped, after waiting up to `RECONNECT_WAIT_MS` (and
+   * within the call's deadline) for it to come back. Nothing was sent yet, so sending after the wait does it once.
+   */
+  private async reachable(deviceId: string, invocation: DeviceInvocation, signal?: AbortSignal): Promise<Connection | undefined> {
+    const usable = () => {
+      const connection = this.connections.get(deviceId);
+      return connection?.ready && connection.capabilities.has(invocation.capability) ? connection : undefined;
+    };
+    const now = this.clock.now();
+    if (usable() || now - (this.dropped.get(deviceId) ?? this.startedAt) > RECENT_DROP_MS) return usable();
+    const until = Math.min(now + RECONNECT_WAIT_MS, invocation.expiresAt - 5_000);
+    while (!usable() && this.clock.now() < until && !signal?.aborted && !this.stopped) {
+      await new Promise<void>((resolve) => {
+        const waiters = this.arrivals.get(deviceId) ?? new Set<() => void>();
+        this.arrivals.set(deviceId, waiters);
+        const done = () => {
+          clearTimeout(timer);
+          waiters.delete(done);
+          if (!waiters.size) this.arrivals.delete(deviceId);
+          signal?.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, Math.max(0, until - this.clock.now()));
+        waiters.add(done);
+        signal?.addEventListener("abort", done, { once: true });
+      });
+    }
+    return usable();
   }
 
   private finish(tenant: string, device: string, id: string, result: OperationResult): OperationResult {
@@ -523,6 +571,7 @@ export class DeviceGateway {
           connection.capabilities = new Set(frame.capabilities);
           clearTimeout(timer);
           send(socket, { type: "welcome", version: 1, connectionId: connection.id, device });
+          for (const arrive of [...(this.arrivals.get(device.deviceId) ?? [])]) arrive();
           return;
         }
         if (frame.type === "hello" || frame.connectionId !== connection.id) throw new Error("stale_connection");
@@ -549,7 +598,10 @@ export class DeviceGateway {
 
   private disconnect(connection: Connection): void {
     for (const desktop of this.desktops.values()) if (desktop.connection === connection) desktop.close();
-    if (this.connections.get(connection.device.deviceId) === connection) this.connections.delete(connection.device.deviceId);
+    if (this.connections.get(connection.device.deviceId) === connection) {
+      this.connections.delete(connection.device.deviceId);
+      if (connection.ready) this.dropped.set(connection.device.deviceId, this.clock.now());
+    }
     connection.ready = false;
     for (const pending of [...connection.pending.values()]) pending.resolve(unknown("connection_lost"));
   }
