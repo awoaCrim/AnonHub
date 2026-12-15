@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
-import type { DesktopClientState } from "@yesimbot/contracts/platforms";
+import { DESKTOP_DEVICE_HEADER, type DesktopClientState } from "@yesimbot/contracts/platforms";
 import type { DeviceStatus } from "@yesimbot/device-client";
 import { httpFetch, systemClock } from "@yesimbot/foundation";
 import {
@@ -49,7 +49,19 @@ import {
   workspaceDirectory,
 } from "./local.js";
 import { appLog, keepOutput, logPath } from "./log.js";
-import { Device, deviceGateway, readRemote, retireDevice, signedIn, siteMismatch, siteOrigin, sitePairing, writeDeviceConfig, writeRemote } from "./remote.js";
+import {
+  Device,
+  deviceGateway,
+  pairedDevice,
+  readRemote,
+  retireDevice,
+  signedIn,
+  siteMismatch,
+  siteOrigin,
+  sitePairing,
+  writeDeviceConfig,
+  writeRemote,
+} from "./remote.js";
 import { Updates } from "./updates.js";
 
 /** How long the host may take to answer after it starts. */
@@ -107,6 +119,8 @@ let trusted: string | undefined;
 let offered: string | undefined;
 let host: UtilityProcess | undefined;
 let device: Device | undefined;
+/** This computer's device ID on the website while connected (`DESKTOP_DEVICE_HEADER`). */
+let siteDevice: string | undefined;
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
 let browser: BotBrowser | undefined;
@@ -158,6 +172,7 @@ async function start(): Promise<void> {
   site = link?.origin ?? "";
   trusted = link?.certificate;
   trustSiteCertificate();
+  nameThisComputer();
   if (link?.connected) mode = "remote";
   appLog(`start mode=${mode}${site ? ` site=${site}` : ""}`);
   createTray();
@@ -176,6 +191,15 @@ async function start(): Promise<void> {
   await ready();
   await signIn();
   createWindow(!process.argv.includes(HIDDEN), consoleOrigin(instance));
+}
+
+/** Tells the page's site which of its account's computers this is, so the bot knows where the person writes from. */
+function nameThisComputer(): void {
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const id = mode === "local" ? instance.deviceId : mode === "remote" ? siteDevice : undefined;
+    if (!id || !details.url.startsWith(`${allowedOrigin()}/`)) return callback({ requestHeaders: details.requestHeaders });
+    callback({ requestHeaders: { ...details.requestHeaders, [DESKTOP_DEVICE_HEADER]: id } });
+  });
 }
 
 /** The address the window may show: the local console, or the website while connecting or connected. */
@@ -449,6 +473,7 @@ async function finishConnect(): Promise<void> {
     await writeDeviceConfig(root, site, gateway, tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
     device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged);
     await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
+    siteDevice = await pairedDevice(root);
     await device.request({ type: "start" });
     await writeRemote(root, { version: 1, origin: site, connected: true, ...(trusted ? { certificate: trusted } : {}) });
     setMode("remote");
@@ -458,6 +483,7 @@ async function finishConnect(): Promise<void> {
     await device?.request({ type: "unpair" }).catch(() => undefined);
     await device?.stop();
     device = undefined;
+    siteDevice = undefined;
     await retireDevice(root);
     setMode("local");
     refreshTray();
@@ -471,6 +497,7 @@ async function finishConnect(): Promise<void> {
 /** A later start of the app on a connected website: the device comes back with its pairing. */
 async function startDevice(): Promise<void> {
   await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
+  siteDevice = await pairedDevice(root);
   device = new Device(join(__dirname, "device.cjs"), deviceClient, root, deviceChanged);
   await device.request({ type: "start" });
 }
@@ -507,6 +534,7 @@ async function disconnect(): Promise<void> {
       await device.stop();
       device = undefined;
     }
+    siteDevice = undefined;
     await retireDevice(root);
     await writeRemote(root, { version: 1, origin: site, connected: false, ...(trusted ? { certificate: trusted } : {}) });
     setMode("local");

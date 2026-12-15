@@ -34,6 +34,8 @@ export type MessageRecord = Readonly<
     readonly whisper?: true;
     /** The app the account holder wrote a web chat message from. */
     readonly client?: WebChatClient;
+    /** The account's paired computer that app runs on (the desktop app), by its name at the time. */
+    readonly computer?: Readonly<{ id: string; name: string }>;
   }
 >;
 
@@ -329,7 +331,8 @@ function formatInputText(input: Message | Event, formatter: PartFormatter = form
     const current = input.data.parts.map((part) => formatter(part, quotedMessageId)).join("");
     const time = formatObservedTime(input.timestamp) ?? "未知";
     const client = input.data.client ? ` client=${JSON.stringify(WEB_CHAT_CLIENTS[input.data.client])}` : "";
-    return `[time=${JSON.stringify(time)} sender=${JSON.stringify(sender)}${client} id=${JSON.stringify(input.data.messageId)}]\n${quote}${current}`;
+    const computer = input.data.computer ? ` computer=${JSON.stringify(input.data.computer.name)} computerId=${JSON.stringify(input.data.computer.id)}` : "";
+    return `[time=${JSON.stringify(time)} sender=${JSON.stringify(sender)}${client}${computer} id=${JSON.stringify(input.data.messageId)}]\n${quote}${current}`;
   }
   return [
     "[SYSTEM_NOTIFICATION]",

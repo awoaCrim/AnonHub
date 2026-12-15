@@ -158,6 +158,16 @@ export async function deviceGateway(root: string): Promise<string> {
   return (JSON.parse(await readFile(join(deviceState(root), "config.json"), "utf8")) as { gateway: string }).gateway;
 }
 
+/** This computer's device ID on the website, from the pairing's credential; absent before pairing. */
+export async function pairedDevice(root: string): Promise<string | undefined> {
+  try {
+    return (JSON.parse(await readFile(join(deviceState(root), "credential.json"), "utf8")) as { deviceId: string }).deviceId;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
 /** The device's state is set aside whole (credential and ledgers, revoked or not), so a new pairing starts clean. */
 export async function retireDevice(root: string): Promise<void> {
   try {

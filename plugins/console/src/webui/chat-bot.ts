@@ -30,6 +30,12 @@ export interface SentMessage {
   readonly parts: readonly Part[];
 }
 
+/** Where the account holder wrote a web chat message: the app, and the paired computer it runs on. */
+export interface WebChatSource {
+  readonly client: WebChatClient;
+  readonly computer?: Readonly<{ id: string; name: string }>;
+}
+
 /** The web chat's account in Core: the only way a console message becomes an inbound message. */
 export interface WebChatTransport {
   readonly [WEB_CHAT_TRANSPORT]: true;
@@ -43,7 +49,7 @@ export interface WebChatTransport {
     conversation?: string,
     files?: readonly { uri?: string; asset?: string; name: string; kind: string }[],
     authenticated?: () => boolean,
-    client?: WebChatClient,
+    source?: WebChatSource,
   ): Promise<void>;
   /** The account holder's login behind their latest word, in the conversation or in a group worked from it. */
   authenticate(conversation: string, authenticated: () => boolean): void;

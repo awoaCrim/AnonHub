@@ -30,6 +30,12 @@ describe("private word rendering", () => {
     expect(formatInput(createMessage(record())).content as string).not.toContain("client=");
   });
 
+  it("names the computer a desktop app message was written on", () => {
+    const computer = { id: "6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f", name: "书房电脑" };
+    const desktop = createMessage(record({ platform: "web", client: "desktop", computer }));
+    expect(formatInput(desktop).content as string).toContain(`client="桌面客户端" computer="书房电脑" computerId="${computer.id}" id=`);
+  });
+
   it("leaves an ordinary message with the same user untouched", () => {
     const ordinary = createMessage(record());
     expect(formatInput(ordinary).content as string).toContain(`sender=${JSON.stringify("主人 (owner)")}`);

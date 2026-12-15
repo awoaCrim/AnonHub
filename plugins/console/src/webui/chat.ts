@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
-import { WEB_CHAT, WEB_CONVERSATION_ID, webChatClient, webChatConversation } from "@yesimbot/contracts/platforms";
+import { SANDBOX_DEVICE_ID, uuid } from "@yesimbot/contracts";
+import { DESKTOP_DEVICE_HEADER, WEB_CHAT, WEB_CONVERSATION_ID, webChatClient, webChatConversation } from "@yesimbot/contracts/platforms";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
@@ -9,7 +10,7 @@ import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
 import type { ChatAttachment, ChatConversation, ChatMessage, ChatSendRequest, ChatSnapshot } from "../shared/chat.js";
 import { assetUrl, computerFileUrl, computerPath, installChatAttachments } from "./chat-attachments.js";
-import { webConversationContext, type ProjectedChat, type SentMessage, type WebChatTransport } from "./chat-bot.js";
+import { webConversationContext, type ProjectedChat, type SentMessage, type WebChatSource, type WebChatTransport } from "./chat-bot.js";
 import { ChatConversations, type StoredConversation } from "./chat-conversations.js";
 import { sentByUser, webReactionPlugin } from "./chat-reactions.js";
 import { installChatUploads } from "./chat-uploads.js";
@@ -345,6 +346,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     void conversations.touch(conversation, request.text).catch(() => {});
     pending++;
     const username = relayChatUsername(http, session.username);
+    const client = webChatClient(http.get("user-agent"));
+    const device = client === "desktop" ? http.get(DESKTOP_DEVICE_HEADER) : "";
     // Ingress is serial only until Core saves each message, preserving order without waiting for
     // the whole reply. Core owns batching and interruption when later user messages arrive.
     tail = tail.then(async () => {
@@ -360,7 +363,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
             conversation,
             files,
             () => auth.sessionFromCookie(cookie) === session,
-            webChatClient(http.get("user-agent")),
+            await chatSource(current.core, client, device),
           );
           message.status = "sent";
         } catch {
@@ -575,4 +578,14 @@ function sameChannel(context: ChannelContext) {
 function fail(http: HttpContext, status: number, message: string) {
   http.status = status;
   http.body = { message };
+}
+
+/** The app a message came from and, for the desktop app, the account's paired computer it names (any other is ignored). */
+async function chatSource(core: Core, client: WebChatSource["client"], device: string): Promise<WebChatSource> {
+  if (!device || device === SANDBOX_DEVICE_ID || !uuid.safeParse(device).success) return { client };
+  const computer = await core.devices
+    .list()
+    .then((devices) => devices.find((item) => item.deviceId === device && !item.revokedAt))
+    .catch(() => undefined);
+  return computer ? { client, computer: { id: computer.deviceId, name: computer.name } } : { client };
 }

@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import type { LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-sdk/provider";
 import { createEntry, currentModelRequestContext, jsonSchema } from "@yesimbot/agent-runtime";
 import { partsFromElements } from "@yesimbot/contracts/parts";
+import { DESKTOP_DEVICE_HEADER } from "@yesimbot/contracts/platforms";
 import { defineModuleConfig, systemClock } from "@yesimbot/foundation";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
@@ -737,6 +738,20 @@ it("records which app the account holder wrote from", async () => {
   await f.call(undefined, { text: "从客户端发的", clientId: randomUUID() }, { "user-agent": "Mozilla/5.0 AnonHub/0.1.14 Chrome/140.0 Electron/45.4.1" });
   await vi.waitFor(() => expect(f.handle).toHaveBeenCalledOnce());
   expect(f.handle.mock.calls[0][0]).toMatchObject({ platform: "web", client: "desktop" });
+  f.finish();
+});
+
+it("records the paired computer the desktop app names, and ignores one the account does not have", async () => {
+  const f = await fixture();
+  const paired = randomUUID();
+  vi.spyOn(f.core.devices, "list").mockResolvedValue([{ deviceId: paired, name: "书房电脑" }] as never);
+  const desktop = "Mozilla/5.0 AnonHub/0.1.14 Chrome/140.0 Electron/45.4.1";
+  await f.call(undefined, { text: "这台电脑上", clientId: randomUUID() }, { "user-agent": desktop, [DESKTOP_DEVICE_HEADER]: paired });
+  await f.call(undefined, { text: "别的电脑", clientId: randomUUID() }, { "user-agent": desktop, [DESKTOP_DEVICE_HEADER]: randomUUID() });
+  await vi.waitFor(() => expect(f.handle).toHaveBeenCalledTimes(2));
+  expect(f.handle.mock.calls[0][0]).toMatchObject({ client: "desktop", computer: { id: paired, name: "书房电脑" } });
+  expect(f.handle.mock.calls[1][0]).toMatchObject({ client: "desktop" });
+  expect(f.handle.mock.calls[1][0]).not.toHaveProperty("computer");
   f.finish();
 });
 

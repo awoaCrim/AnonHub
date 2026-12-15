@@ -32,13 +32,19 @@ export function webChatUser(conversation: string): string {
   if (conversation && !WEB_CONVERSATION_ID.test(conversation)) throw new Error("invalid_web_conversation");
   return conversation ? `${WEB_CHAT.userId}.${conversation}` : WEB_CHAT.userId;
 }
-/** The app the account holder writes to the web chat from, as the bot is told it. */
 /**
  * What the desktop app and a website it connects to must agree on: the routes the app calls on the site (session,
  * pairing, download manifest) and the device protocol. Raised by one with any change that leaves one side unable to
  * work with the other; the app connects only to a site whose \`/yesimbot/admin/session\` reports the same number.
  */
 export const DESKTOP_COMPATIBILITY = 1;
+
+/**
+ * The header the desktop app adds to its window's requests to the site it shows: this computer's device ID there, so
+ * the bot is told which computer a web chat message was written on. The site trusts it only for a computer the account
+ * has paired.
+ */
+export const DESKTOP_DEVICE_HEADER = "x-anonhub-device";
 
 /** The desktop app's own settings, as its window shows them to the page (`window.anonhubClient`). */
 export interface DesktopClientState {
@@ -97,6 +103,7 @@ export interface DesktopClientBridge {
 /** The global the desktop app's preload script defines for its window's pages. */
 export const DESKTOP_CLIENT_GLOBAL = "anonhubClient";
 
+/** The app the account holder writes to the web chat from, as the bot is told it. */
 export const WEB_CHAT_CLIENTS = Object.freeze({ desktop: "桌面客户端", android: "安卓 App", browser: "浏览器" } as const);
 
 export type WebChatClient = keyof typeof WEB_CHAT_CLIENTS;
