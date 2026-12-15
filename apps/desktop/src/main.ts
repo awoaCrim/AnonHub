@@ -23,6 +23,7 @@ import {
   utilityProcess,
   type UtilityProcess,
 } from "electron";
+import { promises as originalFs } from "original-fs";
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
 import { appExecutable, BotBrowser } from "./browser.js";
@@ -82,10 +83,14 @@ const ICON = join(__dirname, "..", "build", "icon.png");
 /** Where the instance lives: the local application data on Windows (it can grow large), the app's own folder elsewhere. */
 const root = process.platform === "win32" && process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "AnonHub") : join(app.getPath("userData"), "local");
 
-/** The host and the tools beside it: the packaged runtime, or this repository's build while developing. */
-const runtime = app.isPackaged ? join(process.resourcesPath, "runtime") : join(app.getAppPath(), "..", "..");
+/** The host and its dependencies: the packaged archive (Electron reads it as a folder), or this repository's build while developing. */
+const runtime = app.isPackaged ? join(process.resourcesPath, "runtime.asar") : join(app.getAppPath(), "..", "..");
 /** The desktop driver for this system and processor, where agent-desktop ships one. */
-const agentDesktop = join(runtime, "agent-desktop", `agent-desktop-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`);
+const agentDesktop = join(
+  app.isPackaged ? process.resourcesPath : runtime,
+  "agent-desktop",
+  `agent-desktop-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
+);
 const server = join(runtime, "node_modules", "@yesimbot", "server", "dist", "main.js");
 const deviceClient = join(runtime, "node_modules", "@yesimbot", "device-client", "dist", "index.js");
 
@@ -217,7 +222,7 @@ function nameThisComputer(): void {
 
 /** Files an update left out: said at once, with the installer that sets it right, instead of the bot failing quietly. */
 async function checkInstall(): Promise<void> {
-  const missing = await missingFiles(runtime);
+  const missing = await missingFiles(process.resourcesPath, originalFs.stat);
   if (!missing.length) return;
   appLog(`install incomplete: ${missing.length} files missing, e.g. ${missing[0]}`);
   const { response } = await dialog.showMessageBox({

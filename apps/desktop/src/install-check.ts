@@ -1,33 +1,37 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-/** How many files are looked at together. */
-const BATCH = 256;
+/** The list of installed files, beside them in the app's resources. */
+export const INSTALL_LIST = "install-files.json";
+/** The runtime archive, whose size is checked too: an installer stopped while writing it leaves it cut short. */
+const ARCHIVE = "runtime.asar";
+
+interface InstallList {
+  /** Paths under the resources: the archive, the files unpacked beside it, the desktop driver. */
+  readonly files: readonly string[];
+  readonly archiveSize: number;
+}
 
 /**
- * The runtime's files that are missing, against the list the package was built with (`files.json`); empty when all
- * are there or the package has no list. An update interrupted half way leaves files out, and the bot or this computer
- * then fails without a clear reason.
+ * The installed files that are missing (or the archive cut short), against the list the package was built with; the
+ * list itself when it is gone. An update interrupted half way leaves files out, and the bot or this computer then fails
+ * without a clear reason. `stat` must see real files: Electron's own `fs` answers for an archive's unpacked entries
+ * from the archive and calls the archive a folder.
  */
-export async function missingFiles(runtime: string): Promise<string[]> {
-  let files: string[];
+export async function missingFiles(resources: string, stat: (path: string) => Promise<{ size: number }>): Promise<string[]> {
+  let list: InstallList;
   try {
-    files = JSON.parse(await readFile(join(runtime, "files.json"), "utf8")) as string[];
+    list = JSON.parse(await readFile(join(resources, INSTALL_LIST), "utf8")) as InstallList;
   } catch {
-    return [];
+    return [INSTALL_LIST];
   }
-  const missing: string[] = [];
-  for (let at = 0; at < files.length; at += BATCH) {
-    const batch = files.slice(at, at + BATCH);
-    const found = await Promise.all(
-      batch.map((file) =>
-        stat(join(runtime, file)).then(
-          () => true,
-          () => false,
-        ),
+  const found = await Promise.all(
+    list.files.map((file) =>
+      stat(join(resources, file)).then(
+        (stats) => file !== ARCHIVE || stats.size === list.archiveSize,
+        () => false,
       ),
-    );
-    batch.forEach((file, index) => found[index] || missing.push(file));
-  }
-  return missing;
+    ),
+  );
+  return list.files.filter((_, index) => !found[index]);
 }

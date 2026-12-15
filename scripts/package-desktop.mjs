@@ -117,29 +117,41 @@ for (const system of await readdir(onnxBinaries).catch(() => []))
   for (const arch of await readdir(join(onnxBinaries, system)))
     if (system !== platform.os || arch !== values.arch) await rm(join(onnxBinaries, system, arch), { recursive: true });
 
-// The desktop driver beside the host, where agent-desktop has one for the target (not Linux or Windows on arm64).
+// What goes into the app's resources beside the shell: the runtime archive and the files that must stay real.
+const resources = join(output, "resources");
+// The desktop driver beside the runtime, where agent-desktop has one for the target (not Linux or Windows on arm64): a
+// program the system starts, so a real file outside the archive.
 const driver = platform.driver[values.arch];
+const drivers = join(resources, "agent-desktop");
 if (driver) {
-  await mkdir(join(runtime, "agent-desktop"));
+  await mkdir(drivers, { recursive: true });
   const work = await mkdtemp(join(tmpdir(), "anonhub-desktop-"));
   try {
-    await extractAgentDesktop(values["agent-desktop"] ?? (await downloadAgentDesktop(work)), join(runtime, "agent-desktop"), driver);
+    await extractAgentDesktop(values["agent-desktop"] ?? (await downloadAgentDesktop(work)), drivers, driver);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
 }
 
-// Every file of the runtime, which the app checks at start: an update that left some out says so instead of failing quietly.
-const files = (await readdir(runtime, { recursive: true, withFileTypes: true }))
+// The runtime as one archive, which Electron reads as a folder: an installer writing some 14,000 small files took
+// minutes on Windows. Native libraries stay real files beside it (runtime.asar.unpacked), as the system loads them.
+const archive = join(resources, "runtime.asar");
+const { createPackageWithOptions } = await import("@electron/asar");
+await createPackageWithOptions(runtime, archive, { unpack: "*.{node,dll,dylib,so,so.*}" });
+const unpacked = join(`${archive}.unpacked`, "node_modules");
+
+// Every installed file, which the app checks at start: an update that left one out or cut the archive short says so
+// instead of failing quietly. Only the archive's size is kept: signing on macOS changes the other files.
+const installed = (await readdir(resources, { recursive: true, withFileTypes: true }))
   .filter((it) => it.isFile())
   .map((it) =>
     join(it.parentPath, it.name)
-      .slice(runtime.length + 1)
+      .slice(resources.length + 1)
       .split(sep)
       .join("/"),
   )
   .sort();
-await writeFile(join(runtime, "files.json"), JSON.stringify(files));
+await writeFile(join(resources, "install-files.json"), JSON.stringify({ files: installed, archiveSize: (await stat(archive)).size }));
 
 // The shell, with the runtime as its resources.
 execFileSync(process.execPath, ["build.mjs"], { cwd: "apps/desktop", stdio: "inherit" });
@@ -152,10 +164,12 @@ await builder.build({
   config: {
     extends: resolve("apps/desktop/electron-builder.yml"),
     directories: { output: join(output, "dist") },
-    // electron-builder skips a node_modules at the root of what it copies: the host's dependencies go on their own.
+    // electron-builder skips a node_modules at the root of what it copies: the unpacked libraries' one goes on its own.
     extraResources: [
-      { from: runtime, to: "runtime" },
-      { from: join(runtime, "node_modules"), to: join("runtime", "node_modules") },
+      { from: archive, to: "runtime.asar" },
+      { from: join(resources, "install-files.json"), to: "install-files.json" },
+      ...((await exists(unpacked)) ? [{ from: unpacked, to: "runtime.asar.unpacked/node_modules" }] : []),
+      ...(driver ? [{ from: drivers, to: "agent-desktop" }] : []),
     ],
     ...(values.version ? { extraMetadata: { version: values.version } } : {}),
   },

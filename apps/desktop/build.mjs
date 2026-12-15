@@ -9,6 +9,6 @@ for (const entry of ["main", "preload", "host", "device"])
     platform: "node",
     format: "cjs",
     target: "node22",
-    external: ["electron"],
+    external: ["electron", "original-fs"],
     logLevel: "warning",
   });
