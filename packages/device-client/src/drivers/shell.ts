@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, stat } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve, win32 } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 import { uuid, workspaceOwnerKey, type DeviceInvocation, type OperationResult } from "@yesimbot/contracts";
@@ -36,9 +37,13 @@ const STOP_GRACE_MS = 3_000;
 const DRAIN_GRACE_MS = 1_000;
 /**
  * Progress records reach a redirected stderr as CLIXML, and a Chinese Windows writes native output in GBK: the
- * command runs with progress off and the console on UTF-8 (no BOM), which is how the output is read.
+ * command runs with progress off and the console on UTF-8 (no BOM), which is how the output is read. PowerShell 7
+ * writes its errors without colour codes.
  */
-const WINDOWS_PRELUDE = "$ProgressPreference='SilentlyContinue';[Console]::OutputEncoding=$OutputEncoding=New-Object System.Text.UTF8Encoding $false;";
+const WINDOWS_PRELUDE =
+  "$ProgressPreference='SilentlyContinue';if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' };[Console]::OutputEncoding=$OutputEncoding=New-Object System.Text.UTF8Encoding $false;";
+/** The Windows shell found on first use (`windowsShell`). */
+let windowsShellFound: string | undefined;
 
 const commandField = z
   .string()
@@ -202,7 +207,7 @@ export class LocalShellDriver implements DeviceDriver {
   }
 
   private spawn(command: string, cwd: string, workspace: string): ShellProcess {
-    const shell = process.platform === "win32" ? "powershell.exe" : "/bin/sh";
+    const shell = process.platform === "win32" ? (windowsShellFound ??= windowsShell(process.env, existsSync)) : "/bin/sh";
     const args =
       process.platform === "win32"
         ? [
@@ -219,7 +224,8 @@ export class LocalShellDriver implements DeviceDriver {
       this.clock,
       spawn(shell, args, {
         cwd,
-        env: { ...process.env, WORKSPACE: workspace },
+        // NO_COLOR: tools and a nested PowerShell write no colour codes into the output the bot reads.
+        env: { ...process.env, WORKSPACE: workspace, NO_COLOR: "1" },
         windowsHide: true,
         detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],
@@ -391,6 +397,42 @@ class ShellProcess {
 type ShellSession = { env: string; cwd: string };
 
 /**
+ * The shell Windows commands run in: PowerShell 7 when it is installed, else Windows PowerShell 5.1. With 7 a command
+ * needs no `pwsh -Command` around it (bots wrapped one, and fought its nested quotes and CLIXML errors), and quoted
+ * arguments reach programs as written (`python -c "…"`).
+ */
+export function windowsShell(env: NodeJS.ProcessEnv, exists: (path: string) => boolean): string {
+  const programFiles = env.ProgramFiles ?? env.PROGRAMFILES ?? "C:\\Program Files";
+  const directories = [...(env.Path ?? env.PATH ?? "").split(";"), win32.join(programFiles, "PowerShell", "7")];
+  for (const directory of directories) {
+    const file = directory.trim() && win32.join(directory.trim().replace(/^"|"$/g, ""), "pwsh.exe");
+    if (file && exists(file)) return file;
+  }
+  return "powershell.exe";
+}
+
+/**
+ * A PowerShell run inside the command writes its errors to the redirected stderr as CLIXML (`#< CLIXML` and XML with
+ * `_x000D__x000A_` for line ends): shown as the plain text the records hold.
+ */
+export function plainClixml(text: string): string {
+  if (!text.includes("#< CLIXML")) return text;
+  return text.replace(/#< CLIXML\r?\n?(<Objs[\s\S]*?(?:<\/Objs>|$))/g, (_whole, xml: string) =>
+    [...xml.matchAll(/<S S="[^"]*">([\s\S]*?)<\/S>/g)]
+      .map((match) =>
+        match[1]!
+          .replace(/_x([0-9A-Fa-f]{4})_/g, (_code, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+          .replaceAll("&lt;", "<")
+          .replaceAll("&gt;", ">")
+          .replaceAll("&quot;", '"')
+          .replaceAll("&apos;", "'")
+          .replaceAll("&amp;", "&"),
+      )
+      .join(""),
+  );
+}
+
+/**
  * The command inside the conversation's session: the variables it exported before are back, and (`keep`) on exit,
  * however it exits, its exported variables and its directory are saved for the next command. The same `sh` writes and
  * reads the variables, so `export -p` reads back as it was written.
@@ -433,7 +475,7 @@ function scopeOf(invocation: DeviceInvocation): string {
 function streams(running: ShellProcess) {
   const stdout = running.stdout.text(),
     stderr = running.stderr.text();
-  return { stdout: stdout.text, stderr: stderr.text, truncated: stdout.omitted + stderr.omitted > 0 };
+  return { stdout: stdout.text, stderr: plainClixml(stderr.text), truncated: stdout.omitted + stderr.omitted > 0 };
 }
 
 /** Output the bot has not seen yet; when there is more than `limit`, the latest part. The cursor moves to the end. */

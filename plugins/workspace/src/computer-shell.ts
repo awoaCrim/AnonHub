@@ -110,6 +110,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
       concurrent: true,
       description:
         "在当前工作区明确绑定的用户电脑上执行命令。文件工作区也在这台电脑上；执行后检查返回的 cwd、退出码和输出。" +
+        "Windows 上命令由 PowerShell 执行（装了 PowerShell 7 就用 7，否则是系统自带的 5.1）：直接写 PowerShell 命令，不要再套一层 pwsh 或 powershell -Command，多一层引号容易出错。" +
         "电脑客户端支持时，命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE（Windows 上 $env:WORKSPACE）是电脑的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
         "互不依赖的命令（读几个文件、查几台主机、几项检查）在同一步里一起调用，它们同时执行；后一条要用前一条的结果时再分步。同时执行的命令都从此前的目录和变量出发，看不到彼此的 cd 和 export：用到的目录写进命令（cd /path && …）或用 cwd。" +
         "timeoutMs 是前台最多等待的时间（默认 60000，最多 300000）。电脑客户端支持后台命令时，到时还没结束的命令转到后台继续运行并返回 jobId，之后用 computer_job 查看输出、等它结束或停止它；" +
