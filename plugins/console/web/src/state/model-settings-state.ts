@@ -49,6 +49,7 @@ export const capabilityFailureMessages: Record<ModelCapabilityFailure, string> =
   invalid_response: "响应格式无效",
   network: "连接失败",
   timeout: "请求超时",
+  refused: "发出前被本地拦下",
   cancelled: "已取消",
   invalid_result: "未得到预期结果",
 };

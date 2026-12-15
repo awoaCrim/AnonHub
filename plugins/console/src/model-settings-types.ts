@@ -11,6 +11,7 @@ export type ModelCapabilityFailure =
   | "invalid_response"
   | "network"
   | "timeout"
+  | "refused"
   | "cancelled"
   | "invalid_result";
 

@@ -1,3 +1,4 @@
+import { AppError } from "@yesimbot/foundation";
 import { APICallError } from "ai";
 
 const tagged = new WeakMap<object, ModelFailureInfo>();
@@ -13,6 +14,7 @@ export type ModelFailure =
   | "invalid_response"
   | "network"
   | "timeout"
+  | "refused"
   | "cancelled";
 
 export interface ModelFailureInfo {
@@ -68,6 +70,8 @@ export function classifyModelError(error: unknown): ModelFailureInfo {
       const message = object(detail) && typeof detail.message === "string" ? detail.message : error.message;
       if (status !== undefined) return { kind: classifyModelFailure(status, code, message), status };
     }
+    // Held back before it was sent (privacy guard): retrying the same request is refused the same way.
+    if (error instanceof AppError && !error.retryable) return { kind: "refused", cause: error.code };
     if (error.name === "AbortError" || error.name === "ResponseAborted") return { kind: "cancelled" };
     if (error.name === "TimeoutError" || error.code === "ETIMEDOUT" || (typeof error.code === "string" && /_TIMEOUT$/.test(error.code)))
       return { kind: "timeout" };
@@ -123,6 +127,7 @@ export function modelFailureMessage(info: ModelFailureInfo): string {
     invalid_response: "模型服务返回了无效响应。",
     network: "模型服务连接失败。",
     timeout: "模型请求超时。",
+    refused: "请求在发出前被本地拦下。",
     cancelled: "模型请求已取消。",
   };
   return `${messages[info.kind]} [${info.kind}${info.status === undefined ? "" : `:${info.status}`}]`;

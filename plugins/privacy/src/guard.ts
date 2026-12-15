@@ -272,9 +272,12 @@ export class Guard {
       while (at < normal.length && /\s/.test(normal[at]!)) at++;
       let end: number;
       if (id === UNK) {
+        // An unknown piece ends where the next known piece starts, never past whitespace (the tokenizer splits there).
+        // Two unknown pieces before the same known one (binary output: `߮ Ǵ 3`) leave the second one empty.
         const next = encoded.tokens.slice(t + 1).find((token, k) => encoded.ids[t + 1 + k]! > UNK && token.replace(/▁/g, ""));
-        end = next ? normal.indexOf(next.replace(/▁/g, ""), at + 1) : normal.length;
-        if (end < 0) return undefined;
+        const found = next ? normal.indexOf(next.replace(/▁/g, ""), at + 1) : normal.length;
+        const space = normal.slice(at + 1).search(/\s/);
+        end = Math.min(found < 0 ? at : found, space < 0 ? normal.length : at + 1 + space);
       } else {
         const piece = encoded.tokens[t]!.replace(/▁/g, "");
         if (!normal.startsWith(piece, at)) return undefined;

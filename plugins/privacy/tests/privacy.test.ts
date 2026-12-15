@@ -273,6 +273,9 @@ describe.skipIf(!guardDir || !existsSync(`${guardDir}/astrlink-guard-7216b6a3b89
       "x".repeat(3000),
       '<at id="123"/> [CURRENT_MESSAGE] {{API_KEY_abcdefgh}}',
       "\ud800 lone surrogate",
+      // Binary log bytes read as text: unknown pieces in a row, before the same known one.
+      "G\"߮ Ǵ   3     6' /ݦ Z",
+      "ﾊ߮߮�ݦӴӴ\u0007 ߮ZZ�",
     ])
       expect(await guard.find(odd)).toBeInstanceOf(Array);
   }, 60_000);

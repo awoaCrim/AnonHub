@@ -1,3 +1,4 @@
+import { AppError } from "@yesimbot/foundation";
 import { APICallError } from "ai";
 import { describe, expect, it } from "vitest";
 
@@ -40,5 +41,14 @@ describe("safe model failure categories", () => {
     const part = { code: 500, status: "INTERNAL", message: "secret provider prose" };
     expect(classifyModelError(part)).toEqual({ kind: "network", cause: "Error(500 INTERNAL)" });
     expect(formatErrorCause(markModelError(part))).toBe("模型服务连接失败。 [network]");
+  });
+  it("tells a request held back before sending from a broken connection", () => {
+    // A privacy guard that cannot read the text refuses the same request every time: no outage to wait out.
+    const refused = new AppError("privacy_text_unreadable", { status: 500, retryable: false });
+    expect(classifyModelError(refused)).toEqual({ kind: "refused", cause: "privacy_text_unreadable" });
+    expect(formatErrorCause(markModelError(refused))).toBe("请求在发出前被本地拦下。 [refused]");
+    // A local error that may pass (model still loading, transport down) keeps its outage category.
+    const loading = new AppError("privacy_model_unavailable", { status: 503, retryable: true });
+    expect(classifyModelError(loading).kind).toBe("network");
   });
 });
