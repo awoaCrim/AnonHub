@@ -245,11 +245,27 @@ it("keeps the worker's last words and what it did when it still never reports", 
   await vi.waitFor(async () => expect(await w.manager.store.get(w.task.id)).toMatchObject({ status: "failed", notification: "delivered" }), {
     timeout: 30000,
   });
-  // One reminder, then the run ends instead of asking again and again.
-  expect(w.prompts).toHaveLength(3);
+  // Two reminders while it only writes, then the run ends instead of asking again and again.
+  expect(w.prompts).toHaveLength(4);
   const result = (await w.manager.store.get(w.task.id))!.result!;
   expect(result).toContain("[task_worker_report_missing]");
   expect(result).toContain("停止前代理一共调用了 1 次工具（probe ×1）");
-  expect(result).toContain("代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n第 3 次：页面正常，komari 已上报。");
+  expect(result).toContain("代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n第 4 次：页面正常，komari 已上报。");
+  await w.manager.stop();
+});
+
+it("keeps reminding a task that stops to write but goes on working, until it reports", async () => {
+  // Work, a note, more work, a note, more work, a note, then the report: three stops, none of them idle twice in a row.
+  const w = await worker(async (request) =>
+    request === 7
+      ? streamOf(toolCall("task_report", { status: "succeeded", result: "三处都核对过" }, "report"))()
+      : request % 2 === 1
+        ? streamOf(toolCall("probe", { target: `page-${request}` }, `look-${request}`))()
+        : streamOf(...words(`第 ${request} 次：这一处核对完了。`, "a"))(),
+  );
+  await vi.waitFor(async () => expect(await w.manager.store.get(w.task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }), {
+    timeout: 30000,
+  });
+  expect((await w.manager.store.get(w.task.id))?.result).toBe("三处都核对过");
   await w.manager.stop();
 });

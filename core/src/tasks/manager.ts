@@ -144,6 +144,12 @@ const OUTAGE_LONGEST_WAIT_MS = 5 * 60_000;
 const INTERRUPTED_RESUMED =
   "（执行提示，不是新的要求）服务刚才重启，任务被打断了。打断时还在执行的操作没有重新执行，结果未知：先核实它的实际状态，已经生效的不重做，没生效的再做；然后接着上面的进展完成委派的工作，做完或确实卡住时调用 task_report。";
 
+/**
+ * A run ends without a report only after this many segments in a row stopped early with no tool call: a worker that
+ * writes its progress and stops is reminded, and one still working in between is never given up on.
+ */
+const QUIET_STOPS = 3;
+
 /** The input after a segment ended without a report and without running out of steps. */
 const REPORT_MISSING =
   "（执行提示，不是新的要求）你还没有调用 task_report，结果没有提交，主对话收不到。已经做完就现在调用 task_report 提交结果；还没做完就接着做。";
@@ -1722,14 +1728,16 @@ export class Tasks {
         ...(previous ? [previous] : []),
         ...(before ? [before] : []),
       ];
-      // One reminder after a segment that ended without a report although steps were left; a second such end fails.
-      let reminded = false;
+      // Segments in a row that ended without a report although steps were left, the last ones without a tool call.
+      let quietStops = 0;
+      let usedTools = false;
       let interrupted = Boolean(record.interruptions);
       // How long the model service has kept the task waiting since its last step, and the next wait.
       let outageWaited = 0;
       let outageWait = OUTAGE_FIRST_WAIT_MS;
       for (;;) {
         segmentFull = false;
+        usedTools = false;
         let outage = false;
         let text = "";
         for await (const event of agent.run(input, { contextMessages })) {
@@ -1744,6 +1752,7 @@ export class Tasks {
           }
           if (event.type === "tool.blocked" && event.executionStatus === "unknown") unknownEffect = true;
           if (event.type === "tool.failed") this.host.toolFailed?.(id, event.toolName, event.error.message);
+          if (event.type === "tool.start") usedTools = true;
           if (event.type === "tool.start" && event.toolCallId) activity.live.started(event.toolCallId, event.toolName, event.args);
           if (event.type === "tool.done" && event.toolCallId) activity.live.ended(event.toolCallId, event.result, operationFailed(event.result));
           if (event.type === "tool.failed" && event.toolCallId) activity.live.ended(event.toolCallId, event.error.message, true);
@@ -1781,8 +1790,10 @@ export class Tasks {
           contextMessages = [];
           continue;
         }
-        if (!segmentFull && reminded) break;
-        reminded = !segmentFull;
+        if (!segmentFull) {
+          quietStops = usedTools ? 1 : quietStops + 1;
+          if (quietStops >= QUIET_STOPS) break;
+        }
         input = createUserMessage(segmentFull ? CONTINUE_SEGMENT : REPORT_MISSING);
         contextMessages = [];
       }
