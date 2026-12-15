@@ -7,7 +7,7 @@ import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Tasks } from "../src/tasks/manager.js";
-import { TaskStore } from "../src/tasks/store.js";
+import { MAX_AUTO_RESUMES, TaskStore } from "../src/tasks/store.js";
 
 // Pipeline audit of the 雨云 komari-agent tasks, 2026-11-20: reports lost on cancel, continuations starting blind,
 // and a report that left out what it changed.
@@ -144,6 +144,8 @@ it("tells where a task cut off by a process loss had got to, from its transcript
   const { record } = await store.create({ ...origin, key: "lost", kind: "computer", instruction: "装 komari-agent" });
   await store.update(record.id, (row) => {
     row.status = "running";
+    // Cut off too often to carry on by itself: the main conversation is told how far it got.
+    row.interruptions = MAX_AUTO_RESUMES;
   });
   const message = (role: string, content: unknown[]) => JSON.stringify({ type: "message", id: role + content.length, data: { role, content } });
   await writeFile(

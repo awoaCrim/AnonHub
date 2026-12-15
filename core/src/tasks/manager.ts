@@ -140,6 +140,10 @@ const PASSING_MODEL_FAILURES: ReadonlySet<string> = new Set(["rate_limit", "unav
 const OUTAGE_FIRST_WAIT_MS = 30_000;
 const OUTAGE_LONGEST_WAIT_MS = 5 * 60_000;
 
+/** The input after a process loss cut the task off and the host came back (`resumeInterrupted`). */
+const INTERRUPTED_RESUMED =
+  "（执行提示，不是新的要求）服务刚才重启，任务被打断了。打断时还在执行的操作没有重新执行，结果未知：先核实它的实际状态，已经生效的不重做，没生效的再做；然后接着上面的进展完成委派的工作，做完或确实卡住时调用 task_report。";
+
 /** The input after a segment ended without a report and without running out of steps. */
 const REPORT_MISSING =
   "（执行提示，不是新的要求）你还没有调用 task_report，结果没有提交，主对话收不到。已经做完就现在调用 task_report 提交结果；还没做完就接着做。";
@@ -341,6 +345,20 @@ export class Tasks {
     this.sweep.unref?.();
     this.overtimeSweep = setInterval(() => void this.checkOvertime().catch((error) => this.host.diagnostic(error)), OVERTIME_SWEEP_MS);
     this.overtimeSweep.unref?.();
+  }
+  /**
+   * Carries on the tasks a process loss cut off (`TaskStore.resumable`), on their own transcripts, once the model
+   * providers are loaded. One that was running is told its last call's effect is unknown; one still queued just starts.
+   */
+  resumeInterrupted(): void {
+    for (const { id, running } of this.store.resumable.splice(0))
+      void (async () => {
+        const record = running ? await this.store.update(id, (row) => void (row.followUp = INTERRUPTED_RESUMED)) : await this.owned(id);
+        const controller = new AbortController();
+        this.controllers.set(id, controller);
+        this.schedule(id, () => this.run(record, [], controller));
+        this.changed();
+      })().catch((error) => this.host.diagnostic(error));
   }
   /**
    * Tells the main conversation about each running task past its time limit, then again after every further limit while
@@ -1706,6 +1724,7 @@ export class Tasks {
       ];
       // One reminder after a segment that ended without a report although steps were left; a second such end fails.
       let reminded = false;
+      let interrupted = Boolean(record.interruptions);
       // How long the model service has kept the task waiting since its last step, and the next wait.
       let outageWaited = 0;
       let outageWait = OUTAGE_FIRST_WAIT_MS;
@@ -1733,6 +1752,11 @@ export class Tasks {
             activity.live.written();
             outageWaited = 0;
             outageWait = OUTAGE_FIRST_WAIT_MS;
+            // A step after a process loss: the task gets somewhere, so earlier losses no longer count against it.
+            if (interrupted) {
+              interrupted = false;
+              void this.store.update(id, (row) => void delete row.interruptions).catch((error) => this.host.diagnostic(error));
+            }
           }
           if (event.type === "turn.failed") {
             // A request that does not fit the window even after compaction ends the run. A passing outage of the model

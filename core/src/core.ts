@@ -200,9 +200,12 @@ export class YesImBotCore implements CoreService {
     await this.tasks.start();
   }
 
-  /** Every module has registered: the model registry loads its providers. */
+  /** Every module has registered: the model registry loads its providers, then the tasks a restart cut off carry on. */
   public ready(): void {
-    this.model.start();
+    void this.model
+      .start()
+      .then(() => this.tasks.resumeInterrupted())
+      .catch((error: unknown) => log.warn("core.ready_failed", { ...errorFields(error) }));
   }
 
   public async stop(): Promise<void> {

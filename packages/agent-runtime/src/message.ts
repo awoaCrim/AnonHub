@@ -4,6 +4,7 @@ import type { AssistantContent, LanguageModelUsage, ModelMessage, ToolContent, U
 
 import { createRandomId } from "./id.js";
 import type { ModelMessageContext, PluginHost } from "./plugin.js";
+import { ToolJournalNotice } from "./tool-journal.js";
 
 /** Default time for callers that pass none; Core passes its own. */
 const clock = systemClock();
@@ -110,7 +111,48 @@ export async function buildModelMessages(options: {
     }
   }
 
-  return result;
+  return answerInterruptedCalls(result);
+}
+
+/**
+ * Tool calls the history holds no result for (the process stopped while they ran) answered as unknown, as the tool
+ * journal answers a call it cannot vouch for: the model checks before acting again, and the provider takes the request
+ * (it refuses a call without a result, so a session cut off mid-call could never carry on).
+ */
+function answerInterruptedCalls(messages: readonly ModelMessage[]): ModelMessage[] {
+  const answered = new Set<string>();
+  for (const message of messages)
+    if ((message.role === "tool" || message.role === "assistant") && typeof message.content !== "string")
+      for (const part of message.content) if (part.type === "tool-result") answered.add(part.toolCallId);
+  const notice = new ToolJournalNotice("execution_unknown");
+  const output: ModelMessage[] = [];
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index]!;
+    output.push(message);
+    if (message.role !== "assistant" || typeof message.content === "string") continue;
+    const results: ToolContent = message.content
+      .filter((part) => part.type === "tool-call" && part.providerExecuted !== true && !answered.has(part.toolCallId))
+      .map((part) => {
+        const call = part as Extract<typeof part, { type: "tool-call" }>;
+        return {
+          type: "tool-result",
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          output: {
+            type: "json",
+            value: { automaticReplayBlocked: true, executionStatus: notice.executionStatus, code: notice.code, message: notice.message },
+          },
+        };
+      });
+    if (!results.length) continue;
+    // Right after the calls: in the tool message that answers the others, or in one of their own.
+    const next = messages[index + 1];
+    if (next?.role === "tool") {
+      output.push({ ...next, content: [...next.content, ...results] });
+      index++;
+    } else output.push({ role: "tool", content: results });
+  }
+  return output;
 }
 
 function createMessageBase(options: CreateMessageOptions = {}): AgentMessageBase {

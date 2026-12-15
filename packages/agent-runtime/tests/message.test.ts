@@ -77,6 +77,34 @@ describe("message constructors", () => {
 });
 
 describe("model conversion", () => {
+  it("answers a tool call the history holds no result for as unknown, beside the results it has", async () => {
+    const { pluginHost, context } = createModelContext();
+    await pluginHost.init();
+    // The process stopped while `b` ran: `a` has its result, `b` none.
+    const history = [
+      createUserMessage("装 agent"),
+      createAssistantMessage([
+        { type: "tool-call", toolCallId: "a", toolName: "exec", input: { command: "cp" } },
+        { type: "tool-call", toolCallId: "b", toolName: "exec", input: { command: "curl" } },
+      ]),
+      createToolMessage([{ type: "tool-result", toolCallId: "a", toolName: "exec", output: { type: "json", value: { exitCode: 0 } } }]),
+      createAssistantMessage([{ type: "tool-call", toolCallId: "c", toolName: "exec", input: { command: "tar" } }]),
+    ];
+    const result = await buildModelMessages({ history, current: [createUserMessage("接着做")], pluginHost, context });
+    expect(result.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "user"]);
+    const answers = result.filter((message) => message.role === "tool").flatMap((message) => message.content as Array<{ toolCallId: string; output: unknown }>);
+    expect(answers.map((part) => part.toolCallId)).toEqual(["a", "b", "c"]);
+    expect(answers[1]?.output).toMatchObject({ type: "json", value: { executionStatus: "unknown", automaticReplayBlocked: true } });
+    // A complete history is left as it is.
+    const complete = [
+      createAssistantMessage([{ type: "tool-call", toolCallId: "a", toolName: "exec", input: { command: "cp" } }]),
+      createToolMessage([{ type: "tool-result", toolCallId: "a", toolName: "exec", output: { type: "json", value: { exitCode: 0 } } }]),
+    ];
+    expect(await buildModelMessages({ history: complete, current: [], pluginHost, context })).toEqual(
+      complete.map((message) => ({ role: message.role, content: message.content })),
+    );
+  });
+
   it("exposes one frozen conversion boundary for transformed history and current input", async () => {
     const history = [createCustomMessage("custom.visible", { text: "history" })];
     const current = [createCustomMessage("custom.visible", { text: "current" })];

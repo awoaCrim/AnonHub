@@ -98,12 +98,26 @@ export interface TaskRecord {
    * When the owner archived this finished task: the console no longer lists it, task_status still does.
    */
   archivedAt?: number;
+  /**
+   * How many times in a row a process loss cut it off while it ran, without a step in between; past `MAX_AUTO_RESUMES`
+   * it is no longer carried on by itself.
+   */
+  interruptions?: number;
 }
+
+/**
+ * A task a process loss cut off carries on by itself after the restart (a deploy restarts the host), at most this many
+ * times in a row without getting a step further: a task that keeps bringing the process down is handed to the main
+ * conversation instead.
+ */
+export const MAX_AUTO_RESUMES = 3;
 
 /** One instance-owned journal. Serialize every mutation; publish only after the atomic write. */
 export class TaskStore {
   /** Tasks this load found cut off by a process loss (running or queued before), for their result to say how far they got. */
   readonly interrupted: string[] = [];
+  /** Tasks this load found cut off that carry on by themselves, queued again; `running` when one may have acted already. */
+  readonly resumable: { id: string; running: boolean }[] = [];
   private records = new Map<string, TaskRecord>();
   private tail: Promise<unknown> = Promise.resolve();
   private loaded?: Promise<void>;
@@ -153,6 +167,8 @@ export class TaskStore {
         if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });
         if (row.ranAt !== undefined && !Number.isSafeInteger(row.ranAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "ranAt" });
+        if (row.interruptions !== undefined && !Number.isSafeInteger(row.interruptions))
+          throw taskError(TASK_ERRORS.task_store_invalid, { detail: "interruptions" });
         if (row.prefix !== undefined && typeof row.prefix !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "prefix" });
         const c = row.compaction;
         if (c !== undefined && (typeof c.summary !== "string" || typeof c.keepFrom !== "string" || !Number.isSafeInteger(c.at)))
@@ -178,15 +194,24 @@ export class TaskStore {
       }
       this.records = new Map(rows.map((row) => [row.id, row]));
       for (const record of this.records.values()) {
-        // Never replay operations automatically after a process loss. The main conversation is told instead and checks
-        // what happened itself; a task that was
-        // still running had not handed anything over yet, so this is its only result.
+        // A task cut off by a process loss carries on on its own transcript once the host is ready (`Tasks.resumeInterrupted`).
+        // Nothing is replayed: a call still running at the loss is not run again, the worker is told its effect is
+        // unknown and checks it first. One that ran is queued again; one cut off too often goes to the main conversation.
         if (["running", "queued"].includes(record.status)) {
-          this.interrupted.push(record.id);
-          record.status = "unknown";
-          record.result = "进程中断，执行结果需要核实；未自动重新执行。";
-          // A silent schedule's run tells the main conversation only what it chose to; its schedule records the interruption.
-          record.notification ??= record.kind === "schedule" ? "skipped" : "pending";
+          const running = record.status === "running";
+          if (running) record.interruptions = (record.interruptions ?? 0) + 1;
+          if ((record.interruptions ?? 0) <= MAX_AUTO_RESUMES) {
+            this.resumable.push({ id: record.id, running });
+            record.status = "queued";
+          } else {
+            // Cut off too often: the main conversation is told instead and checks what happened itself; the task had not
+            // handed anything over yet, so this is its only result.
+            this.interrupted.push(record.id);
+            record.status = "unknown";
+            record.result = "进程中断，执行结果需要核实；未自动重新执行。";
+            // A silent schedule's run tells the main conversation only what it chose to; its schedule records the interruption.
+            record.notification ??= record.kind === "schedule" ? "skipped" : "pending";
+          }
         }
         if (record.notification === "claimed") record.notification = "unknown";
       }

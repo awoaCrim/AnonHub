@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { TaskStore, type TaskRecord } from "../src/tasks/store.js";
+import { MAX_AUTO_RESUMES, TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { executionAllowed, executionKind } from "../src/tasks/tool-execution.js";
 const dirs: string[] = [];
 afterEach(async () => {
@@ -43,6 +43,8 @@ it("does not replay unfinished effects or claimed notifications after restart", 
   await store.update(record.id, (row) => {
     row.status = "running";
     row.notification = "claimed";
+    // Cut off too often to carry on by itself.
+    row.interruptions = MAX_AUTO_RESUMES;
   });
   const reopened = new TaskStore(path);
   const task = await reopened.get(record.id);

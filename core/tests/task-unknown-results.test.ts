@@ -2,12 +2,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChannelContext } from "../src/channels/index.js";
 import { YesImBotCore } from "../src/core.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
-import { TaskStore, type TaskRecord } from "../src/tasks/store.js";
+import { MAX_AUTO_RESUMES, TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
 
 const directories: string[] = [];
@@ -23,13 +24,79 @@ async function directory() {
 
 const input = { key: "turn:call", channel: "channel-a", session: "first.jsonl", kind: "computer" as const, instruction: "检查服务器上报" };
 
-it("hands a task cut off by a process loss to the main conversation once, without running it again", async () => {
+function reportStream(id: string) {
+  return {
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
+      { type: "tool-call" as const, toolCallId: id, toolName: "task_report", input: JSON.stringify({ status: "succeeded", result: "核实过，做完了。" }) },
+      {
+        type: "finish" as const,
+        finishReason: { unified: "tool-calls" as const, raw: "tool-calls" },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+      },
+    ]),
+  };
+}
+
+it("carries a task cut off by a process loss on by itself once the host is ready, checking its last call first", async () => {
   const path = await directory();
   const store = new TaskStore(path);
   const running = (await store.create(input)).record;
   const queued = (await store.create({ ...input, key: "queued" })).record;
   await store.update(running.id, (row) => {
     row.status = "running";
+    row.interruptions = 1;
+  });
+  // The process stopped while `curl` ran: the transcript has the call and no result.
+  const message = (role: string, content: unknown[]) => JSON.stringify({ type: "message", id: `${role}-${content.length}`, data: { role, content } });
+  await writeFile(
+    join(path, running.id + ".jsonl"),
+    [
+      message("user", [{ type: "text", text: "检查服务器上报" }]),
+      message("assistant", [{ type: "tool-call", toolCallId: "curl", toolName: "computer_exec", input: { command: "curl -I https://example.com" } }]),
+    ].join("\n") + "\n",
+  );
+  const requests: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(JSON.stringify(options.prompt));
+      return reportStream(`report-${requests.length}`);
+    },
+  });
+  const notify = vi.fn(async (_record: TaskRecord) => "delivered" as const);
+  const manager = new Tasks(path, { prepare: async () => ({ config: { model } }), notify, diagnostic: vi.fn(), changed: vi.fn() });
+  await manager.start();
+  // Nothing goes to the main conversation, and nothing runs before the host is ready.
+  expect(await manager.store.get(running.id)).toMatchObject({ status: "queued", interruptions: 2 });
+  expect(await manager.store.get(queued.id)).toMatchObject({ status: "queued" });
+  expect(requests).toHaveLength(0);
+  manager.resumeInterrupted();
+  await vi.waitFor(async () => {
+    for (const id of [running.id, queued.id]) expect(await manager.store.get(id)).toMatchObject({ status: "succeeded" });
+  });
+  const resumed = requests.filter((request) => request.includes("服务刚才重启"));
+  expect(resumed).toHaveLength(1);
+  // The call cut off is answered as unknown, not run again, so the model checks it first.
+  expect(resumed[0]).toContain('"toolCallId":"curl"');
+  expect(resumed[0]).toContain("execution_unknown");
+  // It got a step further: earlier losses no longer count against it.
+  expect((await manager.store.get(running.id))?.interruptions).toBeUndefined();
+  expect(notify.mock.calls.every(([record]) => record.status === "succeeded")).toBe(true);
+  await manager.stop();
+});
+
+it("hands a task cut off too often in a row to the main conversation once, without running it again", async () => {
+  const path = await directory();
+  const store = new TaskStore(path);
+  const running = (await store.create(input)).record;
+  const queued = (await store.create({ ...input, key: "queued" })).record;
+  await store.update(running.id, (row) => {
+    row.status = "running";
+    row.interruptions = MAX_AUTO_RESUMES;
+  });
+  await store.update(queued.id, (row) => {
+    row.status = "running";
+    row.interruptions = MAX_AUTO_RESUMES;
   });
   const notify = vi.fn(async (_record: TaskRecord) => "delivered" as const),
     prepare = vi.fn();
@@ -97,6 +164,7 @@ it("writes nothing after stop: a result answered later stays claimed", async () 
   const { record } = await store.create(input);
   await store.update(record.id, (row) => {
     row.status = "running";
+    row.interruptions = MAX_AUTO_RESUMES;
   });
   let answer: (status: "delivered") => void = () => {};
   const notify = vi.fn(() => new Promise<"delivered">((resolve) => (answer = resolve)));
