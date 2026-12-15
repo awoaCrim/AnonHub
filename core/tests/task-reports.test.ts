@@ -10,6 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Instructions } from "../src/agents/instructions.js";
 import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
+import { DEFAULT_TASK_LIMITS, type TaskLimits } from "../src/tasks/limits.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { taskDelegation } from "../src/tasks/store.js";
 
@@ -17,12 +18,19 @@ const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
-async function fixture(prepare: TaskHost["prepare"]) {
+async function fixture(prepare: TaskHost["prepare"], limits?: Partial<TaskLimits>) {
   const path = await mkdtemp(join(tmpdir(), "yib-task-report-"));
   directories.push(path);
   const diagnostic = vi.fn(),
     toolFailed = vi.fn();
-  const manager = new Tasks(path, { prepare, notify: async () => "delivered", diagnostic, toolFailed, changed() {} });
+  const manager = new Tasks(path, {
+    prepare,
+    notify: async () => "delivered",
+    diagnostic,
+    toolFailed,
+    changed() {},
+    ...(limits ? { limits: { ...DEFAULT_TASK_LIMITS, ...limits } } : {}),
+  });
   await manager.start();
   return { path, diagnostic, toolFailed, manager };
 }
@@ -412,13 +420,13 @@ it("keeps a session's prompt from run to run, and its delegation beside later wo
   }
 });
 
-it("waits out a passing outage of the model service once and carries on in the same session", async () => {
+it("waits out a passing outage of the model service, longer each time, and carries on in the same session", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const requests: string[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       requests.push(requestText(options));
-      if (requests.length === 1)
+      if (requests.length <= 2)
         throw new APICallError({ message: "down", url: "https://model.invalid/v1", statusCode: 503, requestBodyValues: {}, isRetryable: false });
       return toolStream("task_report", { status: "succeeded", result: "恢复后做完了。" }, `report-${requests.length}`);
     },
@@ -428,10 +436,38 @@ it("waits out a passing outage of the model service once and carries on in the s
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage");
     await vi.waitFor(() => expect(requests).toHaveLength(1));
     expect((await manager.store.get(task.id))?.status).toBe("running");
-    await vi.advanceTimersByTimeAsync(60_000);
+    // The first wait is 30 s, the next twice that.
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(requests).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1_000);
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
-    expect(requests[1]).toContain("模型服务刚才中断了一次");
-    expect(requests[1]).toContain("整理资料");
+    expect(requests[2]).toContain("模型服务刚才中断了一次");
+    expect(requests[2]).toContain("整理资料");
+  } finally {
+    vi.useRealTimers();
+    await manager.stop();
+  }
+});
+
+it("fails a task the model service has kept waiting longer than its outage limit without a step", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const requests: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(requestText(options));
+      throw new APICallError({ message: "down", url: "https://model.invalid/v1", statusCode: 503, requestBodyValues: {}, isRetryable: false });
+    },
+  });
+  // One minute: a wait of 30 s fits, the next 60 s would not.
+  const { manager } = await fixture(async () => ({ config: { model, maxRetries: 0 } }), { outageMinutes: 1 });
+  try {
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage-limit");
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("failed"));
+    expect(requests).toHaveLength(2);
   } finally {
     vi.useRealTimers();
     await manager.stop();

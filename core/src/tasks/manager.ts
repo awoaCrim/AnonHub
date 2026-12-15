@@ -132,9 +132,13 @@ const CONTINUE_SEGMENT = "（执行提示，不是新的要求）接着上面的
 const OUTAGE_RESUMED =
   "（执行提示，不是新的要求）模型服务刚才中断了一次，现在恢复了。接着上面的进展继续，已经完成的操作不要重做；做完或确实卡住时调用 task_report。";
 
-/** Model failures that pass by themselves: a run they cut off waits this long and carries on, once. */
+/**
+ * Model failures that pass by themselves: a run they cut off waits and carries on, the first wait this long and each
+ * next one twice the last up to the longest, until the task has waited `outageMinutes` without getting anywhere.
+ */
 const PASSING_MODEL_FAILURES: ReadonlySet<string> = new Set(["rate_limit", "unavailable", "network", "timeout"]);
-const OUTAGE_WAIT_MS = 60_000;
+const OUTAGE_FIRST_WAIT_MS = 30_000;
+const OUTAGE_LONGEST_WAIT_MS = 5 * 60_000;
 
 /** The input after a segment ended without a report and without running out of steps. */
 const REPORT_MISSING =
@@ -1702,7 +1706,9 @@ export class Tasks {
       ];
       // One reminder after a segment that ended without a report although steps were left; a second such end fails.
       let reminded = false;
-      let outageResumed = false;
+      // How long the model service has kept the task waiting since its last step, and the next wait.
+      let outageWaited = 0;
+      let outageWait = OUTAGE_FIRST_WAIT_MS;
       for (;;) {
         segmentFull = false;
         let outage = false;
@@ -1723,19 +1729,29 @@ export class Tasks {
           if (event.type === "tool.done" && event.toolCallId) activity.live.ended(event.toolCallId, event.result, operationFailed(event.result));
           if (event.type === "tool.failed" && event.toolCallId) activity.live.ended(event.toolCallId, event.error.message, true);
           if (event.type === "tool.blocked" && event.toolCallId) activity.live.ended(event.toolCallId, event.reason ?? "没有执行", true);
-          if (event.type === "turn.step") activity.live.written();
+          if (event.type === "turn.step") {
+            activity.live.written();
+            outageWaited = 0;
+            outageWait = OUTAGE_FIRST_WAIT_MS;
+          }
           if (event.type === "turn.failed") {
             // A request that does not fit the window even after compaction ends the run. A passing outage of the model
-            // service with nothing of unknown effect carries on once, after a wait.
-            if (!requestBudgetFailure && !outageResumed && PASSING_MODEL_FAILURES.has(event.error.modelFailure ?? "")) outage = true;
+            // service carries on after a wait, as long as the waits since the last step stay within `outageMinutes`.
+            if (
+              !requestBudgetFailure &&
+              PASSING_MODEL_FAILURES.has(event.error.modelFailure ?? "") &&
+              outageWaited + outageWait <= this.limits.outageMinutes * 60_000
+            )
+              outage = true;
             else throw requestBudgetFailure ?? workerTurnFailed(event.error, event.id);
           }
         }
         if (text.trim()) activity.lastWords = text.trim();
         if (controller.signal.aborted || outcome) break;
         if (outage) {
-          outageResumed = true;
-          await pause(OUTAGE_WAIT_MS, controller.signal);
+          await pause(outageWait, controller.signal);
+          outageWaited += outageWait;
+          outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
           if (controller.signal.aborted) break;
           input = createUserMessage(OUTAGE_RESUMED);
           contextMessages = [];

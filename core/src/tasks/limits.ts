@@ -17,9 +17,22 @@ export interface TaskLimits {
    * schedule kept creating new tasks).
    */
   readonly handoffHours: number;
+  /**
+   * While the model service is down (rate limit, unavailable, network, timeout) a task waits, longer each time, and
+   * carries on; it fails once it has waited this long without getting anywhere (minutes). One wait of 60 s used to be
+   * all: 500s and network drops that outlasted it failed tasks that had not run a single tool.
+   */
+  readonly outageMinutes: number;
 }
 
-export const DEFAULT_TASK_LIMITS: TaskLimits = { maxMinutes: 480, scheduleMinutes: 60, maxContinuations: 5, maxRunning: 4, handoffHours: 24 };
+export const DEFAULT_TASK_LIMITS: TaskLimits = {
+  maxMinutes: 480,
+  scheduleMinutes: 60,
+  maxContinuations: 5,
+  maxRunning: 4,
+  handoffHours: 24,
+  outageMinutes: 30,
+};
 
 /** The shortest time limit a task can have (minutes). */
 export const MIN_TASK_MINUTES = 5;

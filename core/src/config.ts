@@ -116,6 +116,7 @@ const moduleConfig = defineModuleConfig(
         maxContinuations: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxContinuations).meta({ title: "自动接续次数上限" }),
         maxRunning: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxRunning).meta({ title: "同时运行任务上限" }),
         handoffHours: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.handoffHours).meta({ title: "人工交接有效期", unit: "小时" }),
+        outageMinutes: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.outageMinutes).meta({ title: "模型故障时最长等待", unit: "分钟" }),
       })
       .prefault({})
       .meta({ title: "后台任务" }),
