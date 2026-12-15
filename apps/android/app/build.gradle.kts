@@ -72,4 +72,5 @@ dependencies {
   implementation("com.squareup.okhttp3:okhttp-sse:5.5.1")
   implementation("io.coil-kt.coil3:coil-compose:3.7.0")
   implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+  implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.46.0")
 }

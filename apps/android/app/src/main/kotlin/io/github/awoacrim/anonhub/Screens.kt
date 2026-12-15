@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -35,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -52,17 +55,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownColor
+import com.mikepenz.markdown.m3.markdownTypography
 import kotlinx.coroutines.launch
 
 /** The site's colours (plugins/console/web/src/styles/theme.css): black, white and greys; both chat sides share one bubble. */
@@ -158,7 +167,9 @@ fun ConnectScreen(site: Site, onSignIn: (String) -> Unit) {
 @Composable
 fun ChatScreen(model: ChatModel, onConsole: () -> Unit, onSignIn: () -> Unit, onDisconnect: () -> Unit) {
   val chat by model.chat.collectAsStateWithLifecycle()
-  Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+  // A surface, so every text and icon takes the theme's colour (dark mode included) unless it says otherwise.
+  Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+  Column(Modifier.fillMaxSize()) {
     TopBar(chat.title.ifEmpty { "对话" }, onConsole, onDisconnect)
     if (chat.offline && chat.loaded && !chat.signedOut) Notice("正在重新连接")
     when {
@@ -170,6 +181,7 @@ fun ChatScreen(model: ChatModel, onConsole: () -> Unit, onSignIn: () -> Unit, on
         Composer(chat.typing, onSend = model::send, onStop = model::stop)
       }
     }
+  }
   }
   chat.error?.let { message ->
     LaunchedEffect(message) {
@@ -217,15 +229,21 @@ private fun Center(text: String, action: String, onAction: () -> Unit) {
 @Composable
 private fun Messages(chat: ChatState, model: ChatModel, modifier: Modifier) {
   val newestFirst = remember(chat.messages) { chat.messages.asReversed() }
-  LazyColumn(modifier.fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    val status = chat.activity ?: if (chat.typing) "正在输入…" else chat.failure
-    if (status != null) item(key = "status") { Text(status, Modifier.padding(horizontal = 8.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    items(newestFirst, key = { it.id }) { message -> Bubble(message, onRetry = { model.retry(message.id) }, onChoice = model::send) }
+  BoxWithConstraints(modifier.fillMaxWidth()) {
+    // The person's words stay well to the right and the bot's to the left, also on a narrow phone.
+    val width = maxWidth - 32.dp
+    LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      val status = chat.activity ?: if (chat.typing) "正在输入…" else chat.failure
+      if (status != null) item(key = "status") { Text(status, Modifier.padding(horizontal = 8.dp), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+      items(newestFirst, key = { it.id }) { message ->
+        Bubble(message, if (message.fromBot) width * 0.92f else width * 0.8f, onRetry = { model.retry(message.id) }, onChoice = model::send)
+      }
+    }
   }
 }
 
 @Composable
-private fun Bubble(message: Message, onRetry: () -> Unit, onChoice: (String) -> Unit) {
+private fun Bubble(message: Message, maxWidth: Dp, onRetry: () -> Unit, onChoice: (String) -> Unit) {
   val context = LocalContext.current
   Column(Modifier.fillMaxWidth(), horizontalAlignment = if (message.fromBot) Alignment.Start else Alignment.End) {
     message.attachments.forEach { attachment ->
@@ -253,17 +271,14 @@ private fun Bubble(message: Message, onRetry: () -> Unit, onChoice: (String) -> 
     }
     if (message.text.isNotEmpty())
       SelectionContainer {
-        Text(
-          message.text,
-          Modifier
-            .widthIn(max = 320.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-          fontSize = 16.sp,
-          lineHeight = 24.sp,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+        val bubble = Modifier
+          .widthIn(max = maxWidth)
+          .clip(RoundedCornerShape(20.dp))
+          .background(MaterialTheme.colorScheme.surfaceVariant)
+          .padding(horizontal = 16.dp, vertical = 12.dp)
+        // The bot writes Markdown, as the website shows it; the person's words are shown as typed.
+        if (message.fromBot) BotText(message.text, bubble)
+        else Text(message.text, bubble, fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
       }
     message.reaction?.let { Text(it, Modifier.padding(top = 4.dp), fontSize = 16.sp) }
     if (message.failed)
@@ -278,14 +293,32 @@ private fun Bubble(message: Message, onRetry: () -> Unit, onChoice: (String) -> 
 @Composable
 private fun Composer(typing: Boolean, onSend: (String) -> Unit, onStop: () -> Unit) {
   var text by rememberSaveable { mutableStateOf("") }
-  Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.Bottom) {
-    TextField(
+  // One rounded field with the send button inside, as on the website: one line high until the words need more.
+  Row(
+    Modifier
+      .fillMaxWidth()
+      .navigationBarsPadding()
+      .imePadding()
+      .padding(horizontal = 16.dp, vertical = 12.dp)
+      .clip(RoundedCornerShape(24.dp))
+      .background(MaterialTheme.colorScheme.surfaceVariant)
+      .padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+    verticalAlignment = Alignment.Bottom,
+  ) {
+    val style = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+    BasicTextField(
       value = text,
       onValueChange = { text = it },
-      modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+      modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+      textStyle = style,
       maxLines = 6,
-      shape = RoundedCornerShape(24.dp),
-      colors = fieldColors(),
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+      decorationBox = { field ->
+        Box {
+          if (text.isEmpty()) Text("发送消息", style = style.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+          field()
+        }
+      },
     )
     Spacer(Modifier.size(8.dp))
     val stop = typing && text.isBlank()
@@ -298,12 +331,39 @@ private fun Composer(typing: Boolean, onSend: (String) -> Unit, onStop: () -> Un
         }
       },
       enabled = stop || text.isNotBlank(),
-      modifier = Modifier.size(48.dp),
+      modifier = Modifier.size(40.dp),
       shape = CircleShape,
       contentPadding = PaddingValues(0.dp),
       colors = ButtonDefaults.buttonColors(),
-    ) { Icon(painterResource(if (stop) R.drawable.ic_stop else R.drawable.ic_send), if (stop) "停止" else "发送", Modifier.size(24.dp)) }
+    ) { Icon(painterResource(if (stop) R.drawable.ic_stop else R.drawable.ic_send), if (stop) "停止" else "发送", Modifier.size(20.dp)) }
   }
+}
+
+/** A bot message's Markdown in the bubble's own text size and colours, code on a slightly lighter ground. */
+@Composable
+private fun BotText(text: String, modifier: Modifier) {
+  val body = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = MaterialTheme.colorScheme.onSurface)
+  val code = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+  Markdown(
+    content = text,
+    modifier = modifier,
+    colors = markdownColor(text = MaterialTheme.colorScheme.onSurface, codeBackground = code, inlineCodeBackground = code),
+    typography = markdownTypography(
+      text = body,
+      paragraph = body,
+      bullet = body,
+      list = body,
+      ordered = body,
+      code = body.copy(fontSize = 14.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+      inlineCode = body.copy(fontSize = 14.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+      h1 = body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+      h2 = body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+      h3 = body.copy(fontWeight = FontWeight.SemiBold),
+      h4 = body.copy(fontWeight = FontWeight.SemiBold),
+      h5 = body.copy(fontWeight = FontWeight.SemiBold),
+      h6 = body.copy(fontWeight = FontWeight.SemiBold),
+    ),
+  )
 }
 
 @Composable
