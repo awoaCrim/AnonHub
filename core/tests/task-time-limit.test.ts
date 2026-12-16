@@ -178,6 +178,14 @@ it("says in the time limit field that a task is never stopped for it", async () 
   expect(fields.timeLimitMinutes?.description).toContain("超过时任务不会被停下");
 });
 
+// Production, 2026-12: the bot told a group it had sent a background worker to look; outsiders hear only of its own work.
+it("tells the bot to keep other bots and background tasks to itself before anyone but the owner", async () => {
+  const path = await directory();
+  const manager = new Tasks(path, { prepare: vi.fn(), notify: vi.fn(), diagnostic: vi.fn(), changed: vi.fn() });
+  const create = manager.plugin(origin).tools!.find((tool) => tool.name === "task_create")!;
+  expect(create.description).toContain("对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号");
+});
+
 it("posts an overtime notice that is neither a user request nor a result, and only to the conversation that delegated", async () => {
   const path = await directory();
   await writeFile(join(path, "models.json"), "{}");

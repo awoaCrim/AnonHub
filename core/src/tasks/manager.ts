@@ -1176,7 +1176,7 @@ export class Tasks {
         name: "task_create",
         executionKind: "communication",
         description:
-          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置、所有会话共用，拿不准有哪些时先看 task_status；同一类事交给同一个 bot，它会接着本会话里之前的经过做。它们不直接对用户说话，结果回到你这里，核实后再转述。" +
+          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置、所有会话共用，拿不准有哪些时先看 task_status；同一类事交给同一个 bot，它会接着本会话里之前的经过做。它们不直接对用户说话，结果回到你这里，核实后再转述；对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号。" +
           "它能看到委派时的对话，instruction 写清要做什么、期望的结果和不明显的约束；长材料先写进工作目录，只给路径。后台不按只读拦工具：只该查看、或有不能碰的东西时写明。不重复创建正在运行的同一任务。" +
           `最多同时运行 ${limits.maxRunning} 个，多的排队；互不依赖的事分成几个任务一起委派。`,
         inputSchema: z.strictObject({
