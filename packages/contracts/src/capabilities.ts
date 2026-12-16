@@ -106,6 +106,8 @@ register("core", ["task_report", "task_plan", "task_lessons", "group_say"], "com
 register("core", ["task_history", "group_history"], "read");
 // A 子 bot's persona, tools and computer shape what later tasks do for anyone: only admins configure them.
 register("core", ["task_agent"], "communication", true);
+// The owner's Claude Code / Codex sessions on a connected computer: only admins read or drive them.
+register("core", ["coding_sessions", "coding_session_read", "coding_session_send"], "communication", true);
 // The main bot's AGENTS.md is in every conversation's prompt: only admins have it rewritten.
 register("core", ["update_instructions"], "communication", true);
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");

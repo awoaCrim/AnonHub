@@ -34,6 +34,9 @@ const LABELS: Record<string, string> = {
   schedule_list: "查看定时任务",
   schedule_create: "新建定时任务",
   schedule_update: "修改定时任务",
+  coding_sessions: "查看编程会话",
+  coding_session_read: "读取编程会话",
+  coding_session_send: "给编程会话发消息",
 };
 /** Input fields that say what a call was about, most telling first. */
 const SUBJECT_KEYS = ["query", "q", "url", "path", "command", "title", "name", "instruction", "prompt", "id", "jobId"];

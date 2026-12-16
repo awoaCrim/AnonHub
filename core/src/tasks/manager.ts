@@ -24,6 +24,7 @@ import { z } from "zod/v4";
 import { splitInstructions } from "../agents/instructions.js";
 import type { ChannelContext } from "../channels/index.js";
 import { operationFailed } from "../computer-activity.js";
+import { formatCompactTimestamp } from "../conversations/compact.js";
 import { createEvent, type EventRecord } from "../messages/index.js";
 import { declareBuiltinTools } from "../tools/capabilities.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
@@ -41,6 +42,7 @@ import {
   type TaskAgent,
   type TaskAgentChange,
 } from "./agents.js";
+import { codingReport, listedSessions, scriptResult, startScript, type CodingTarget } from "./coding.js";
 import {
   compactionRequest,
   compactionSettings,
@@ -64,6 +66,7 @@ import {
   workerTaskHistory,
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
+import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
@@ -259,6 +262,10 @@ export interface TaskHost {
   prepare(record: TaskRecord, signal: AbortSignal): Promise<WorkerSetup>;
   /** The computers a 子 bot can be given. Without it none can. */
   computers?(): Promise<readonly { id: string; name: string }[]>;
+  /** The computer a conversation's bot uses now (the owner's choice, or the one it switched to). Without it there is none. */
+  currentComputer?(origin: TaskOrigin): Promise<string | undefined>;
+  /** A computer's files and background commands for the coding sessions on it; throws when the computer cannot run them. Without it none can. */
+  shell?(on: Pick<TaskRecord, "channel" | "source">, deviceId: string, signal: AbortSignal): Promise<ComputerShell>;
   /** Reads a resource of the conversation a call comes from (`asset://`, `artifact://`). Without it no avatar can be set. */
   open?(origin: TaskOrigin, uri: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mediaType?: string }>;
   notify(record: TaskRecord): Promise<"delivered" | "obsolete" | "unknown">;
@@ -313,6 +320,8 @@ export class Tasks {
   private readonly activities = new Map<string, WorkerActivity>();
   /** Transcripts the console read lately, each parsed only as far as it grew since (`steps`). */
   private readonly transcripts = new Map<string, TranscriptSteps>();
+  /** The CLI runs under way, whose steps the console reads from here; a finished run's are in its steps file. */
+  private readonly executions = new Map<string, ExecutorStream>();
   private readonly listeners = new Set<() => void>();
   /** The console's groups, while it runs. */
   private groups?: TaskGroups;
@@ -400,7 +409,7 @@ export class Tasks {
       });
       if (!moved) continue;
       told++;
-      const progress = this.activities.get(record.id)?.progress() ?? "";
+      const progress = (this.activities.get(record.id) ?? this.executions.get(record.id))?.progress() ?? "";
       void Promise.resolve()
         .then(() => this.host.overtime?.(updated, progress))
         .catch((error) => this.host.diagnostic(error));
@@ -517,6 +526,43 @@ export class Tasks {
     }
     return result.record;
   }
+  /** The computer the conversation's bot uses now, ready for the coding script, and who the call acts for. */
+  private async codingShell(origin: TaskOrigin, execution: { messages: readonly AgentMessage[]; abortSignal?: AbortSignal }) {
+    const device = await this.host.currentComputer?.(origin);
+    if (!device || !this.host.shell) throw taskError(TASK_ERRORS.task_coding_no_computer);
+    const context = await this.requestContext(
+      origin,
+      execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event")),
+    );
+    const source = captureTaskSource(origin.scope, context);
+    const shell = await this.host.shell(
+      { channel: origin.channel, ...(source ? { source } : {}) },
+      device,
+      execution.abortSignal ?? new AbortController().signal,
+    );
+    return { shell, device, source };
+  }
+  /** A task that sends into or watches a coding session: no model, no time limit, and the report is how the turn ended. */
+  private async createCoding(origin: TaskOrigin, target: CodingTarget, key: string, source?: TaskSource) {
+    if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
+    const named = target.session ? `会话 ${target.session.slice(0, 8)}` : `新会话${target.name ? `「${target.name}」` : ""}`;
+    const result = await this.store.create({
+      channel: origin.channel,
+      session: origin.session,
+      kind: "computer",
+      key,
+      instruction: `${CLI_NAMES[target.cli]} ${named}：${target.message ? `发消息：${target.message}` : "监视它正在做的这一轮"}`,
+      coding: target,
+      ...(source ? { source } : {}),
+    });
+    if (result.created) {
+      const controller = new AbortController();
+      this.controllers.set(result.record.id, controller);
+      this.schedule(result.record.id, () => this.run(result.record, [], controller));
+      this.changed();
+    }
+    return result.record;
+  }
   async cancel(id: string, channel?: string, reason = "任务已取消") {
     const current = await this.owned(id, channel);
     if (terminalTask(current.status)) return current;
@@ -553,6 +599,7 @@ export class Tasks {
    */
   async update(id: string, instruction: string, channel?: string, voice: Voice = "main", asked?: string, shown?: string) {
     const current = await this.owned(id, channel);
+    if (current.coding) throw taskError(TASK_ERRORS.task_coding_update);
     const stopped = current.status !== "queued" && current.status !== "running";
     const handoffPending = current.status === "waiting" && current.handoff?.state === "pending";
     if (stopped && !handoffPending && !resumable(current)) throw taskError(TASK_ERRORS.task_already_finished);
@@ -1271,11 +1318,86 @@ export class Tasks {
               ),
       },
       {
+        name: "coding_sessions",
+        executionKind: "communication",
+        description:
+          "列出这台电脑上最近的 Claude Code 和 Codex 会话，新的在前：编号、名称、项目目录、状态（运行中、开在主人的终端里、后台空闲、已关闭）、最后活动，Claude 会话还有提示缓存的失效时间；另附两家当前的额度。要发消息、监视或读内容之前先看这个。" +
+          "cli 只看一家，project 只看某个目录。",
+        inputSchema: z.strictObject({
+          cli: z.enum(CODING_CLIS).optional(),
+          project: z.string().min(1).max(500).optional().describe("项目目录的绝对路径"),
+        }),
+        execute: async ({ cli, project }, execution) => {
+          const { shell } = await this.codingShell(origin, execution);
+          return listedSessions(await scriptResult(shell, { cmd: "list", ...(cli ? { cli } : {}), ...(project ? { project } : {}) }), this.clock.now());
+        },
+      },
+      {
+        name: "coding_session_read",
+        executionKind: "communication",
+        description:
+          "读电脑上一个 Claude Code 或 Codex 会话最近的内容：主人和它说的原话，它调用的工具每个一行。从最新往前翻：limit 条，before 跳过最近多少条。编号取自 coding_sessions。",
+        inputSchema: z.strictObject({
+          id: z.string().min(1).max(80),
+          cli: z.enum(CODING_CLIS),
+          before: z.int().min(0).max(100000).optional(),
+          limit: z.int().min(1).max(50).optional(),
+        }),
+        execute: async ({ id, cli, before, limit }, execution) => {
+          const { shell } = await this.codingShell(origin, execution);
+          const result = await scriptResult(shell, { cmd: "read", cli, id, ...(before ? { before } : {}), ...(limit ? { limit } : {}) });
+          if (result.error)
+            return {
+              status: "rejected",
+              code: "coding_session_not_found",
+              message: "没有找到这个会话；先用 coding_sessions 看编号。",
+              executionStatus: "not_started",
+              changed: false,
+            };
+          return {
+            ...result,
+            messages: (result.messages as { at?: string }[]).map((message) => ({
+              ...message,
+              at: message.at ? formatCompactTimestamp(Date.parse(message.at)) : undefined,
+            })),
+          };
+        },
+      },
+      {
+        name: "coding_session_send",
+        executionKind: "communication",
+        description:
+          "给电脑上的 Claude Code 或 Codex 会话发消息，让它接着做；不带 id 就新开一个会话（要写 cli 和 project）。权限全开，用主人自己的设置、MCP 和技能。后台进行，立即返回任务编号；这一轮结束、被中止、出错、额度用完、或它向主人提问时，结果会自己回到这里，不用轮询。" +
+          "不写 message 只监视：跟着会话正在做的这一轮（比如主人在终端里开的），结束时报告；会话没在运行就立刻告知。开在主人终端里或正在运行的会话不能发消息，只能监视。会话在等主人回答它的问题时，把主人的回答写成 message 发给它。task_control 的 cancel 会停下发出去的这一轮。",
+        inputSchema: z.strictObject({
+          id: z.string().min(1).max(80).optional().describe("接着哪个会话；不写是新会话"),
+          cli: z.enum(CODING_CLIS).optional().describe("写了 id 或新会话时必填"),
+          project: z.string().min(1).max(500).optional().describe("新会话的项目目录（绝对路径）"),
+          message: z.string().min(1).max(32000).optional().describe("发给它的话；不写只监视"),
+          name: z.string().min(1).max(80).optional().describe("新会话的名字"),
+        }),
+        execute: async (input, execution) => {
+          const message = input.message?.trim() || undefined;
+          const send = input.id ? !!input.cli : !!input.cli && !!input.project && !!message;
+          if (!send) throw taskError(TASK_ERRORS.task_coding_target);
+          const { device, source } = await this.codingShell(origin, execution);
+          const target: CodingTarget = {
+            cli: input.cli!,
+            project: input.project ?? "",
+            deviceId: device,
+            ...(input.id ? { session: input.id } : {}),
+            ...(input.name ? { name: input.name } : {}),
+            ...(message ? { message } : {}),
+          };
+          return this.createCoding(origin, target, `${execution.turnId}:${execution.toolCallId}`, source);
+        },
+      },
+      {
         name: "task_control",
         executionKind: "communication",
         description:
           "操作本会话已有的后台任务：" +
-          "cancel 取消，已发生的外部操作不会撤销；" +
+          "cancel 取消，已发生的外部操作不会撤销（编程会话的任务：停下发出去的那一轮，会话本身保留）；" +
           "extend 超时提醒后它还在有效推进时再给 minutes 分钟；" +
           "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的带着之前的经过接着做，同一件事的后续用它，不另建任务；" +
           "resolve_handoff 只在用户明确说人工处理已完成时用，继续那个任务。",
@@ -1337,7 +1459,8 @@ export class Tasks {
         "- 自己已经开始做，到第三次工具调用还没做完，就停下来，把已经查明的情况和剩余步骤写进委派说明交给后台，不要一路自己做下去。\n" +
         "委派后用一句话告诉对方交给后台在做什么，然后继续聊；不要自己再同时做同一件事。" +
         "后台任务正在用电脑时，不要同时操作同一个页面或窗口。电脑工具返回 computer_user_controlled 表示用户正在接管电脑，不要重试或绕过，等用户交还。\n" +
-        "委派成功只表示任务已受理，不代表完成。",
+        "委派成功只表示任务已受理，不代表完成。\n" +
+        "电脑上的 Claude Code / Codex 会话用 coding_sessions、coding_session_read、coding_session_send 管：看它们的状态和额度、读内容、发消息或监视，不要自己建后台任务去开终端操作。",
     };
   }
   /**
@@ -1353,7 +1476,10 @@ export class Tasks {
       this.transcripts.set(id, transcript);
       for (const old of this.transcripts.keys()) if (this.transcripts.size > TRANSCRIPTS_KEPT) this.transcripts.delete(old);
     }
-    const steps = mergeSteps(await transcript.read(), this.activities.get(id)?.live.list() ?? []);
+    const executing = this.executions.get(id);
+    const steps = executing ? executing.steps.map((step) => ({ ...step })) : mergeSteps(await transcript.read(), this.activities.get(id)?.live.list() ?? []);
+    // A finished CLI run has no transcript: its steps were saved when it ended.
+    if (!executing && !steps.length) steps.push(...((await readJson(this.executorStepsPath(id), { parse: (value) => value as WorkStep[] })) ?? []));
     return { steps: steps.slice(Math.max(0, from)), total: steps.length };
   }
   /** Adds to a task cut off by a process loss what it had done by then, from its transcript; nothing when it never ran. */
@@ -1387,6 +1513,117 @@ export class Tasks {
     return row;
   }
   private async run(initial: TaskRecord, context: readonly AgentMessage[], controller: AbortController, inherited?: readonly ModelMessage[]) {
+    if (initial.coding) return this.runCoding(initial, controller);
+    return this.runWorker(initial, context, controller, inherited);
+  }
+  /**
+   * A task that sends a message into a Claude Code / Codex session on a computer, or only watches its turn: one script
+   * job on the computer does it and prints the session's events, which become the task's steps; the way the turn ended
+   * is its report. Nothing of Core's worker runs: no model, tools, plan or lessons.
+   */
+  private async runCoding(initial: TaskRecord, controller: AbortController) {
+    const id = initial.id;
+    const target = initial.coding!;
+    const stream = new ExecutorStream(target.cli, () => this.clock.now());
+    let shell: ComputerShell | undefined;
+    let job: string | undefined;
+    const finish = (row: TaskRecord) => {
+      row.ranAt = this.clock.now();
+      delete row.codingJob;
+      delete row.followUp;
+      delete row.interruptions;
+      if (row.coding && stream.session) row.coding.session = stream.session;
+    };
+    try {
+      if (controller.signal.aborted || this.stopped) return;
+      let record = await this.owned(id);
+      if (record.status !== "queued") return;
+      record = await this.store.update(id, (row) => {
+        row.status = "running";
+        row.startedAt = this.clock.now();
+      });
+      this.changed();
+      if (!this.host.shell) throw taskError(TASK_ERRORS.task_coding_unavailable);
+      shell = await this.host.shell(record, target.deviceId, controller.signal);
+      this.executions.set(id, stream);
+      // A task cut off by a restart finds its job still on the computer: it is followed again from the start of its output.
+      job = record.codingJob;
+      if (!job) {
+        // Cut off before the job was known: whether the message went out is not known either, so it is not sent again.
+        if (record.followUp !== undefined) throw new Error("coding_job_lost");
+        job = await startScript(shell, {
+          cmd: "run",
+          cli: target.cli,
+          ...(target.session ? { id: target.session } : {}),
+          ...(target.project ? { project: target.project } : {}),
+          ...(target.name ? { name: target.name } : {}),
+          ...(target.message ? { message: target.message } : {}),
+        });
+        const started = job;
+        record = await this.store.update(id, (row) => {
+          row.codingJob = started;
+        });
+      }
+      const view = await followJob(shell, job, stream);
+      // Written before the result shows, so a task seen finished has its steps.
+      await this.saveExecutorSteps(id, stream);
+      await this.store.update(id, (row) => {
+        finish(row);
+        if (row.status === "cancelled") return;
+        const report = codingReport({ ...target, ...(stream.session ? { session: stream.session } : {}) }, stream, view, this.clock.now());
+        row.status = report.status;
+        row.result = report.result;
+        row.pauseReason = undefined;
+        row.notification = "pending";
+      });
+    } catch (error) {
+      if (this.stopped || controller.signal.reason === "shutdown") {
+        // The job goes on on the computer; the task stays running, and the restart follows it again.
+        return;
+      }
+      if (controller.signal.aborted) await this.stopCoding(initial, stream, shell, job);
+      await this.saveExecutorSteps(id, stream).catch((cause) => this.host.diagnostic(cause));
+      await this.store.update(id, (row) => {
+        finish(row);
+        if (row.status === "cancelled") return;
+        row.status = "failed";
+        row.result =
+          error instanceof Error && (error.message === "executor_job_gone" || error.message === "coding_job_lost")
+            ? `${CLI_NAMES[target.cli]} 会话的后台命令已经不在了（电脑客户端或服务重启过），不知道这一轮是否已经发出或做完；会话还在，先用 coding_session_read 看它的最新内容。`
+            : taskFailureReason(error, undefined);
+        row.notification = "pending";
+      });
+      if (!controller.signal.aborted) this.host.diagnostic(error);
+    } finally {
+      this.controllers.delete(id);
+      this.executions.delete(id);
+      await this.announce(id);
+    }
+    await this.notifyPending(id);
+  }
+  /** Cancelled: the script's job stops, and a message that was sent stops the turn it started (Claude `claude stop`; Codex ends with the job). */
+  private async stopCoding(record: TaskRecord, stream: ExecutorStream, shell: ComputerShell | undefined, job: string | undefined) {
+    const target = record.coding!;
+    if (shell && job) await shell.stop(job).catch((cause) => this.host.diagnostic(cause));
+    const session = stream.session ?? target.session;
+    if (target.cli !== "claude" || !target.message || !session || !this.host.shell) return;
+    try {
+      const fresh = await this.host.shell(record, target.deviceId, AbortSignal.timeout(60_000));
+      await scriptResult(fresh, { cmd: "stop", cli: "claude", id: session });
+    } catch (cause) {
+      this.host.diagnostic(cause);
+    }
+  }
+  private executorStepsPath(id: string) {
+    return join(this.directory, `${id}.steps.json`);
+  }
+  private saveExecutorSteps(id: string, stream: ExecutorStream) {
+    return writeJsonAtomic(
+      this.executorStepsPath(id),
+      stream.steps.map((step) => (step.status === "running" ? { ...step, status: "unknown" } : step)),
+    );
+  }
+  private async runWorker(initial: TaskRecord, context: readonly AgentMessage[], controller: AbortController, inherited?: readonly ModelMessage[]) {
     let agent: Agent | undefined, setup: WorkerSetup | undefined, workerActivity: WorkerActivity | undefined;
     let unknownEffect = false;
     let contextFill: number | undefined;
@@ -1908,16 +2145,19 @@ export class Tasks {
       this.active.delete(id);
       this.controllers.delete(id);
       this.activities.delete(id);
-      // What this run came to, for whoever follows the 子 bot's work; a run cut off by shutdown has nothing to say yet.
-      const ended = await this.store.get(id).catch(() => undefined);
-      const told = ended?.kind === "schedule" ? ended.notification === "delivered" : ended?.notification !== "skipped";
-      if (told && ended?.result && ended.status !== "queued" && ended.status !== "running") {
-        const word = await this.tellGroup(ended, ended.result);
-        if (word && !this.stopped && ended.status !== "cancelled") await this.relay(ended.group!, word).catch((error) => this.host.diagnostic(error));
-      }
-      this.changed();
+      await this.announce(id);
     }
     await this.notifyPending(id);
+  }
+  /** What a run came to, for whoever follows the 子 bot's work; a run cut off by shutdown has nothing to say yet. */
+  private async announce(id: string) {
+    const ended = await this.store.get(id).catch(() => undefined);
+    const told = ended?.kind === "schedule" ? ended.notification === "delivered" : ended?.notification !== "skipped";
+    if (told && ended?.result && ended.status !== "queued" && ended.status !== "running") {
+      const word = await this.tellGroup(ended, ended.result);
+      if (word && !this.stopped && ended.status !== "cancelled") await this.relay(ended.group!, word).catch((error) => this.host.diagnostic(error));
+    }
+    this.changed();
   }
   private async groupBrief(task: TaskRecord, id: string): Promise<string> {
     const group = await this.groups?.get(id);
@@ -1986,6 +2226,7 @@ export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskA
     tasks: [...open, ...closed.slice(0, TASK_OVERVIEW_FINISHED)].map((row) => ({
       id: row.id,
       ...(row.agent ? { agent: row.agent } : { kind: row.kind }),
+      ...(row.coding ? { coding: `${CLI_NAMES[row.coding.cli]} ${row.coding.project}`.trim() } : {}),
       status: row.status,
       instruction: clipText(row.instruction),
       createdAt: row.createdAt,

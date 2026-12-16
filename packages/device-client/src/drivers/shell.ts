@@ -225,7 +225,7 @@ export class LocalShellDriver implements DeviceDriver {
       spawn(shell, args, {
         cwd,
         // NO_COLOR: tools and a nested PowerShell write no colour codes into the output the bot reads.
-        env: { ...process.env, WORKSPACE: workspace, NO_COLOR: "1" },
+        env: { ...process.env, WORKSPACE: workspace, NO_COLOR: "1", YESIMBOT_NODE: process.execPath },
         windowsHide: true,
         detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],

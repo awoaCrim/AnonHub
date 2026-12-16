@@ -75,6 +75,8 @@ export const DEVICE_FEATURES = [
   "browser-zoom",
   // Invocations may carry `everyone`: the chat skips sensitive-tool checks, so a group's sender list does not apply.
   "everyone",
+  // Shell commands find the client's own Node in `$YESIMBOT_NODE`, so Core can run its small scripts there.
+  "node-scripts",
 ] as const;
 
 export type DeviceFeature = (typeof DEVICE_FEATURES)[number];

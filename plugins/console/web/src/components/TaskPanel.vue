@@ -45,6 +45,9 @@
                       task.agent
                     }}</span
                     ><span aria-hidden="true">·</span></template
+                  ><template v-else-if="task.coding"
+                    ><span class="truncate">{{ CODING_NAMES[task.coding.cli] }}</span
+                    ><span aria-hidden="true">·</span></template
                   ><span v-if="task.status !== 'succeeded'" class="shrink-0">{{ statusLabel(task) }}</span
                   ><span v-if="task.status !== 'succeeded'" aria-hidden="true">·</span><time class="shrink-0">{{ formatTime(task.updatedAt) }}</time></span
                 >
@@ -179,6 +182,7 @@ import WorkStepView from "./WorkStepView.vue";
 
 /** How often an open running task's steps are read again. */
 const STEPS_REFRESH_MS = 3000;
+const CODING_NAMES = { claude: "Claude Code", codex: "Codex" };
 
 type Status = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
 interface Task {
@@ -192,6 +196,8 @@ interface Task {
   session: string;
   /** The 子 bot it was given to. */
   agent?: string;
+  /** The Claude Code / Codex session it sends into or watches. */
+  coding?: { cli: "claude" | "codex" };
   /** The group it was handed over in. */
   group?: string;
   handoff?: { id: string; state: "pending" | "resolved" | "cancelled"; instruction: string; deviceId?: string };

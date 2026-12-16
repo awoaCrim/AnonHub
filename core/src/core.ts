@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
@@ -14,7 +15,7 @@ import { Channels, contextFromRecord, type ChannelContext } from "./channels/ind
 import { moduleConfig, type Config } from "./config.js";
 import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.js";
 import type { ConversationReadOptions } from "./conversations/index.js";
-import { Devices, RuntimeIdentity } from "./devices.js";
+import { Devices, RuntimeIdentity, type OperationResult } from "./devices.js";
 import type { CoreEventBus } from "./events.js";
 import { MessageBatchRegistry } from "./message-batches/index.js";
 import { CHANNEL_TYPE, type MessageRecord } from "./messages/index.js";
@@ -34,10 +35,10 @@ import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
 import { taskRole, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
-import { taskSourceMatchesScope } from "./tasks/source.js";
+import { taskSourceCarriers, taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
 import { runtimeToolBoundary } from "./tasks/tool-execution.js";
-import { declareBuiltinTools } from "./tool-policy.js";
+import { declareBuiltinTools, toolActors } from "./tool-policy.js";
 import { adminSource } from "./tools/admins.js";
 
 const SYSTEM_CLOCK = systemClock();
@@ -291,6 +292,51 @@ export class YesImBotCore implements CoreService {
         (this.devices.available ? await this.devices.list() : [])
           .filter((device) => !device.revokedAt)
           .map((device) => ({ id: device.deviceId, name: device.name })),
+      currentComputer: async (origin) => {
+        const scope = origin.scope ?? (await this.channels.storedContext(origin.channel));
+        return scope ? this.devices.workspaceDevice(scope) : undefined;
+      },
+      shell: async (record, deviceId, signal) => {
+        const scope = await this.channels.storedContext(record.channel);
+        if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
+        const device = (await this.devices.list()).find((item) => item.deviceId === deviceId && !item.revokedAt);
+        if (!device?.online || !device.features?.includes("shell-jobs")) throw taskError(TASK_ERRORS.task_coding_unavailable);
+        if (!device.features.includes("node-scripts")) throw taskError(TASK_ERRORS.task_coding_client_old);
+        const actors = toolActors(record.source ? taskSourceCarriers(record.source) : [], scope.platform);
+        // Each call is its own operation: the gateway keeps every result, and one operation ID would answer from it.
+        const call = (capability: "computer.shell" | "workspace.files", method: string, input: unknown, waitMs: number, aborts = signal) =>
+          this.devices.invoke(
+            deviceId,
+            { scope, actors, operationId: randomUUID(), capability, method, input, expiresAt: SYSTEM_CLOCK.now() + waitMs + 30_000 },
+            aborts,
+          );
+        const succeeded = (result: OperationResult) => {
+          if (result.status === "succeeded") return result.output as Record<string, unknown>;
+          throw taskError(TASK_ERRORS.task_coding_unavailable, { detail: result.code });
+        };
+        return {
+          platform: device.platform,
+          write: async (path, text) => void succeeded(await call("workspace.files", "write", { path, data: Buffer.from(text, "utf8").toString("base64") }, 0)),
+          start: async (command) => String(succeeded(await call("computer.shell", "start", { command }, 0)).jobId),
+          read: async (job, offset, waitMs) => {
+            const result = await call("computer.shell", "job", { action: "read", id: job, offset, limit: 65_536, ...(waitMs ? { waitMs } : {}) }, waitMs);
+            if (result.status === "rejected" && result.code === "shell_job_not_found") return undefined;
+            const view = succeeded(result);
+            return {
+              state: view.state as "running" | "exited" | "stopped",
+              ...(typeof view.exitCode === "number" || view.exitCode === null ? { exitCode: view.exitCode as number | null } : {}),
+              ...(typeof view.stopReason === "string" ? { stopReason: view.stopReason } : {}),
+              output: String(view.output ?? ""),
+              from: Number(view.outputFrom),
+              to: Number(view.outputTo),
+              omitted: Number(view.omittedBytes ?? 0),
+              total: Number(view.totalBytes),
+            };
+          },
+          // The run was aborted: stopping the job must not be.
+          stop: async (job) => void (await call("computer.shell", "job", { action: "stop", id: job }, 0, AbortSignal.timeout(30_000))),
+        };
+      },
       open: async (origin, uri, signal) => {
         const scope = origin.scope ?? (await this.channels.storedContext(origin.channel));
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
@@ -374,6 +420,19 @@ export class YesImBotCore implements CoreService {
             historyMode: "conversation",
             quiet: true,
           });
+          return posted.kind === "run" && posted.outcome?.delivered ? "delivered" : "unknown";
+        }
+        // A coding session's report is read, not carried on: the session itself goes on only when it is sent a message.
+        if (record.coding) {
+          const posted = await this.messenger.postAndReport(
+            {
+              ...taskEventBase(scope),
+              eventType: "task.result",
+              task: { id: record.id, status: record.status },
+              text: `电脑上编程会话的报告（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result })}。把结果告诉用户；会话在向主人提问时，把问题和选项原样转给用户，等用户回答后用 coding_session_send 带 message 回答它，不要替用户选。`,
+            },
+            { trigger: true, ifBusy: "defer", historyMode: "event" },
+          );
           return posted.kind === "run" && posted.outcome?.delivered ? "delivered" : "unknown";
         }
         const posted = await this.messenger.postAndReport(

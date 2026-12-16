@@ -96,6 +96,31 @@ export const TASK_ERRORS = defineErrors({
     user: "这个子 bot 没有配电脑。",
     status: 409,
   },
+  task_coding_no_computer: {
+    model: "没有当前可用的电脑，没有执行。先用 computer_switch 看有哪些电脑、是否在线。",
+    user: "没有可用的电脑。",
+    status: 409,
+  },
+  task_coding_client_old: {
+    model: "这台电脑的客户端需要更新才能管理 Claude Code / Codex 会话，没有执行；请主人更新电脑客户端。",
+    user: "电脑客户端需要更新。",
+    status: 409,
+  },
+  task_coding_target: {
+    model: "没有执行：接着已有会话要写 id 和 cli；新会话要写 cli、project（项目目录）和 message。",
+    user: "缺少会话信息。",
+    status: 400,
+  },
+  task_coding_unavailable: {
+    model: "电脑上的后台命令没有跑起来（电脑不在线，或客户端拒绝了），没有执行。",
+    user: "电脑不在线，或客户端不能运行后台命令。",
+    status: 503,
+  },
+  task_coding_update: {
+    model: "这是 Claude Code / Codex 会话的任务，不能用 update 补充；要给会话发消息用 coding_session_send。",
+    user: "这个任务是电脑上的编程会话，不能补充说明。",
+    status: 409,
+  },
   task_after_invalid: {
     model: `after 只能填本会话已有任务的编号，最多 ${MAX_TASK_AFTER} 个，没有创建任务。先用 task_status 查编号再试。`,
     user: "要等待的任务不存在。",
@@ -146,6 +171,10 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_avatar_unavailable,
   TASK_ERRORS.task_agent_computer_unknown,
   TASK_ERRORS.task_agent_no_computer,
+  TASK_ERRORS.task_coding_no_computer,
+  TASK_ERRORS.task_coding_client_old,
+  TASK_ERRORS.task_coding_update,
+  TASK_ERRORS.task_coding_target,
   TASK_ERRORS.task_model_not_allowed,
   TASK_ERRORS.task_model_unavailable,
 ]);
@@ -159,6 +188,7 @@ const REPORTED: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_session_archived,
   TASK_ERRORS.task_worker_report_missing,
   TASK_ERRORS.task_worker_turn_failed,
+  TASK_ERRORS.task_coding_unavailable,
 ]);
 
 export type TaskErrorCode = (typeof TASK_ERRORS)[keyof typeof TASK_ERRORS];

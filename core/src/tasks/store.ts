@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { newId, readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
+import type { CodingTarget } from "./coding.js";
 import { TASK_ERRORS, taskError } from "./errors.js";
 import { MAX_TASK_AFTER, MIN_TASK_MINUTES } from "./limits.js";
 import { taskPlanSchema, type TaskPlan } from "./plan.js";
@@ -106,6 +107,10 @@ export interface TaskRecord {
   interruptions?: number;
   /** The worker's plan (`task_plan`), kept across compactions and restarts. */
   plan?: TaskPlan;
+  /** A task that sends into or watches a Claude Code / Codex session on a computer; no worker of Core's runs for it. */
+  coding?: CodingTarget;
+  /** The script's background job on the computer, while it runs: a task cut off by a restart follows it again. */
+  codingJob?: string;
 }
 
 /**
@@ -244,7 +249,7 @@ export class TaskStore {
   }
   async create(
     input: Pick<TaskRecord, "key" | "channel" | "session" | "kind" | "instruction"> &
-      Pick<Partial<TaskRecord>, "agent" | "group" | "heard" | "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after">,
+      Pick<Partial<TaskRecord>, "agent" | "group" | "heard" | "source" | "modelRef" | "continues" | "timeLimitMinutes" | "after" | "coding">,
   ): Promise<{ record: TaskRecord; created: boolean }> {
     await this.load();
     return this.mutate((rows) => {

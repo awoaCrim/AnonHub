@@ -108,6 +108,7 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
         "shell-session",
         "browser-zoom",
         "everyone",
+        "node-scripts",
       ],
     }),
   ]);

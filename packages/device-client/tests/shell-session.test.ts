@@ -61,3 +61,10 @@ describe.skipIf(process.platform === "win32")("shell session", () => {
     expect(await exec({ command: 'echo "[$TOKEN_HINT]"' })).toMatchObject({ stdout: "[]\n", cwd: root });
   });
 });
+
+describe.skipIf(process.platform === "win32")("shell environment", () => {
+  it("hands commands the client's own Node, so Core's scripts run without a Node install", async () => {
+    const { exec } = await shell();
+    expect(await exec({ command: 'echo "$YESIMBOT_NODE"' })).toMatchObject({ stdout: `${process.execPath}\n`, exitCode: 0 });
+  });
+});

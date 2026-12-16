@@ -122,3 +122,12 @@ it("opens Xiaoheihe reading to everyone and publishing to admins, in every conve
   expect(builtinToolCapability("third-party", "xiaoheihe")).toBeUndefined();
   expect(authorizeToolCapability(scope("xiaoheihe", "direct"), builtinToolCapability("yesimbot-xiaoheihe", "xiaoheihe")!).allowed).toBe(false);
 });
+
+it("keeps the coding sessions of the owner's computer for admins", () => {
+  for (const name of ["coding_sessions", "coding_session_read", "coding_session_send"]) {
+    const capability = builtinToolCapability("core", name)!;
+    expect(capability).toMatchObject({ executionKind: "communication", sensitive: true });
+    expect(authorizeToolCapability({ ...scope("onebot", "direct"), admin: true }, capability).allowed).toBe(true);
+    expect(authorizeToolCapability({ ...scope("onebot", "direct"), admin: false }, capability)).toEqual({ allowed: false, reason: "admin-only" });
+  }
+});

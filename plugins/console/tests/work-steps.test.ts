@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { describeStep } from "../web/src/lib/work-steps";
+import { describeStep, stepLabel } from "../web/src/lib/work-steps";
 
 it("shows a command in full with its exit code, output and errors", () => {
   const view = describeStep({
@@ -147,5 +147,13 @@ it("shows a plan update as how far the task is and its checklist", () => {
     line: "1/3 步完成，正在：核对三处配置",
     meta: [],
     outputs: [{ label: "计划", text: "✓ 登录后台\n→ 核对三处配置\n○ 写结论" }],
+  });
+});
+
+it("names the main bot's coding session tools, and the coding CLIs' own tool calls as the console's steps", () => {
+  expect(["coding_sessions", "coding_session_read", "coding_session_send"].map(stepLabel)).toEqual(["查看编程会话", "读取编程会话", "给编程会话发消息"]);
+  expect(describeStep({ id: "c", tool: "edit_file", input: { path: "/work/app/a.ts" }, status: "ok" })).toMatchObject({
+    label: "改文件",
+    summary: "/work/app/a.ts",
   });
 });
