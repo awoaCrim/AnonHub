@@ -1390,7 +1390,7 @@ const archiveConfig: Config = {
   },
 };
 
-async function createArchiveRuntime(archiveMaxBytes = 0) {
+async function createArchiveRuntime(archiveMaxBytes = 0, tasks?: unknown) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-periodic-"));
   const channel = new Channel({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, root);
   await channel.conversation.init();
@@ -1403,6 +1403,7 @@ async function createArchiveRuntime(archiveMaxBytes = 0) {
     archiveMaxBytes,
     config: archiveConfig,
     plugins: [],
+    ...(tasks ? { tasks: tasks as never } : {}),
   });
   await value.init();
   return { value, channel, root };
@@ -1423,6 +1424,35 @@ describe("ChannelRuntime archive rotation", () => {
     try {
       await value.post(event, { trigger: false });
       expect(archive).toHaveBeenCalledWith(1);
+    } finally {
+      await value.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("takes the conversation's tasks along when an oversized file rotates, and opens new ones in the new file", async () => {
+    let origin: { session: string } | undefined;
+    const tasks = {
+      plugin: (value: { session: string }) => {
+        origin = value;
+        return { name: "tasks" };
+      },
+      followRotation: vi.fn(async () => {}),
+    };
+    const { value, channel, root } = await createArchiveRuntime(1, tasks);
+    try {
+      const before = `${channel.conversation.currentSessionId()}.jsonl`;
+      expect(origin?.session).toBe(before);
+      await channel.conversation.storage.append(createEntry("note", { text: "x" }));
+      vi.spyOn(channel.conversation, "archiveIfOversize").mockImplementation(async () => {
+        await channel.conversation.archive(true);
+        return true;
+      });
+      await value.post({ ...event, timestamp: 3 }, { trigger: false });
+      const after = `${channel.conversation.currentSessionId()}.jsonl`;
+      expect(after).not.toBe(before);
+      expect(tasks.followRotation).toHaveBeenCalledWith("guild-test-room", before, after);
+      expect(origin?.session).toBe(after);
     } finally {
       await value.stop();
       await rm(root, { recursive: true, force: true });

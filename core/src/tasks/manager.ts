@@ -709,6 +709,11 @@ export class Tasks {
   async cancelOrigin(channel: string, session: string) {
     for (const task of await this.store.list(channel)) if (task.session === session && !terminalTask(task.status)) await this.cancel(task.id, channel);
   }
+  /** An oversized session file rotated on its own: the conversation goes on in the new file, and so do its tasks. */
+  async followRotation(channel: string, from: string, to: string) {
+    await this.store.moveSession(channel, from, to);
+    this.changed();
+  }
   async stop() {
     this.stopped = true;
     if (this.sweep) clearInterval(this.sweep);

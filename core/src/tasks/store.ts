@@ -291,6 +291,14 @@ export class TaskStore {
       return changed;
     });
   }
+  /** Moves every task of a conversation's session file to the file that continues it, in one write. */
+  async moveSession(channel: string, from: string, to: string): Promise<void> {
+    await this.load();
+    if (![...this.records.values()].some((row) => row.channel === channel && row.session === from)) return;
+    await this.mutate((rows) => {
+      for (const row of rows.values()) if (row.channel === channel && row.session === from) row.session = to;
+    });
+  }
   /** Waits for every write already queued; any later mutation is refused, so nothing touches the directory afterwards. */
   async close(): Promise<void> {
     this.closed = true;

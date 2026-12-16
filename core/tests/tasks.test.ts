@@ -436,6 +436,23 @@ it("archives finished tasks only, keeps them for task_status, and brings back a 
   await expect(new TaskStore(path).load()).rejects.toThrow("task_store_invalid");
 });
 
+it("moves a conversation's tasks, open or finished, to the session file that continues it", async () => {
+  const { path, store } = await fixture();
+  const open = (await store.create({ ...input, key: "open" })).record;
+  const done = (await store.create({ ...input, key: "done" })).record;
+  await store.update(done.id, (row) => {
+    row.status = "succeeded";
+  });
+  const other = (await store.create({ ...input, key: "other", channel: "channel-b" })).record;
+  const older = (await store.create({ ...input, key: "older", session: "zero.jsonl" })).record;
+  await store.moveSession("channel-a", "first.jsonl", "second.jsonl");
+  const reloaded = new TaskStore(path);
+  expect((await reloaded.get(open.id))?.session).toBe("second.jsonl");
+  expect((await reloaded.get(done.id))?.session).toBe("second.jsonl");
+  expect((await reloaded.get(other.id))?.session).toBe("first.jsonl");
+  expect((await reloaded.get(older.id))?.session).toBe("zero.jsonl");
+});
+
 it("task_status without an id lists short rows: every open task, the newest finished ones, full detail by id", async () => {
   const { taskOverview, TASK_OVERVIEW_FINISHED } = await import("../src/tasks/manager.js");
   const long = "很长的说明".repeat(4000);

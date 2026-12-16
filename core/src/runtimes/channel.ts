@@ -275,7 +275,10 @@ export class ChannelRuntime {
               options.tasks.plugin({
                 scope: this.context,
                 channel: channelStorageDirectory(this.context),
-                session: `${options.channel.conversation.currentSessionId()}.jsonl`,
+                // Read on each use: an oversized file rotates under this runtime.
+                get session() {
+                  return `${options.channel.conversation.currentSessionId()}.jsonl`;
+                },
               }),
             ]
           : []),
@@ -714,7 +717,10 @@ export class ChannelRuntime {
     const maxBytes = this.options.archiveMaxBytes ?? 0;
     // Web chat keeps its session until the user explicitly starts a new conversation.
     if (this.webOutput || this.stopped || maxBytes <= 0 || this.contextWorkspace.status().backgroundActive) return;
-    await this.options.channel.conversation.archiveIfOversize(maxBytes);
+    const conversation = this.options.channel.conversation;
+    const from = `${conversation.currentSessionId()}.jsonl`;
+    if (await conversation.archiveIfOversize(maxBytes))
+      await this.options.tasks?.followRotation(channelStorageDirectory(this.context), from, `${conversation.currentSessionId()}.jsonl`);
   }
 }
 
