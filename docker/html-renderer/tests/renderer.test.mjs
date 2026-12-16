@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { launchBrowser, LIMITS, preparePage, renderHtml, validateInput } from "../renderer.mjs";
+import { markdownDocument } from "../markdown.mjs";
+import { launchBrowser, LIMITS, preparePage, render, validateInput } from "../renderer.mjs";
 import { createServer } from "../server.mjs";
 
 let browser;
@@ -20,7 +21,7 @@ after(async () => {
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXYsAAAAASUVORK5CYII=", "base64");
 
 test("renders Chinese HTML into a bounded PNG without depending on a desktop", async () => {
-  const bytes = await renderHtml(browser, {
+  const bytes = await render(browser, {
     html: "<style>body{font-family:sans-serif;background:#fcf6eb}h1{color:#123456}</style><h1>昨日 AI 资讯早报</h1><p>用于静态渲染验收的合成内容</p>",
     width: 800,
   });
@@ -35,10 +36,10 @@ test("renders Chinese HTML into a bounded PNG without depending on a desktop", a
 test("captures the complete long document beyond the initial viewport at the requested width", async () => {
   const html =
     "<style>body{margin:0}article{height:1700px;background:linear-gradient(#fff,#ddd)}footer{height:80px;background:#f00}aside{width:5000px;height:10px}</style><article>长文顶部</article><footer>底部完整标记</footer><aside></aside>";
-  const { context, height } = await preparePage(browser, { html, width: 800 });
+  const { context, height } = await preparePage(browser, validateInput({ html, width: 800 }));
   await context.close();
   assert.equal(height, 1790);
-  const bytes = await renderHtml(browser, { html, width: 800 });
+  const bytes = await render(browser, { html, width: 800 });
   assert.equal(bytes.readUInt32BE(16), 800);
   assert.equal(bytes.readUInt32BE(20), height);
   assert.equal(browser.contexts().length, 0);
@@ -56,8 +57,10 @@ test("blocks scripts, handlers, frames, stylesheets and HTTP/file resource reads
   const directory = await mkdtemp(path.join(os.tmpdir(), "renderer-proof-"));
   const file = path.join(directory, "secret.png");
   await writeFile(file, PNG);
-  const { context, page } = await preparePage(browser, {
-    html: `
+  const { context, page } = await preparePage(
+    browser,
+    validateInput({
+      html: `
     <meta http-equiv="Content-Security-Policy" content="default-src * data: 'unsafe-inline'">
     <script>globalThis.executed=true;fetch('${url}/script')</script>
     <link rel="stylesheet" href="${url}/sheet">
@@ -71,8 +74,9 @@ test("blocks scripts, handlers, frames, stylesheets and HTTP/file resource reads
     <object data="file://${file}"></object>
     <svg><image href="${url}/svg"/></svg>
   `,
-    width: 700,
-  });
+      width: 700,
+    }),
+  );
   try {
     assert.equal(await page.evaluate(() => globalThis.executed), undefined);
     assert.equal(await page.locator("#title").textContent(), "静态内容");
@@ -97,9 +101,12 @@ test("does not follow document redirects or retain data between requests", async
   try {
     // Chromium may reject this document while aborting its main-frame navigation.
     // A failed render is acceptable; opening the supplied URL is not.
-    const prepared = await preparePage(browser, {
-      html: `<meta http-equiv="refresh" content="0;url=http://127.0.0.1:${trap.address().port}/"><script>localStorage.setItem('leak','yes')</script><p>safe</p>`,
-    }).catch(() => undefined);
+    const prepared = await preparePage(
+      browser,
+      validateInput({
+        html: `<meta http-equiv="refresh" content="0;url=http://127.0.0.1:${trap.address().port}/"><script>localStorage.setItem('leak','yes')</script><p>safe</p>`,
+      }),
+    ).catch(() => undefined);
     if (prepared) {
       try {
         await prepared.page.waitForTimeout(100);
@@ -113,7 +120,7 @@ test("does not follow document redirects or retain data between requests", async
   } finally {
     trap.close();
   }
-  const next = await preparePage(browser, { html: "<p>fresh</p>" });
+  const next = await preparePage(browser, validateInput({ html: "<p>fresh</p>" }));
   try {
     assert.equal(await next.page.evaluate(() => globalThis.executed), undefined);
   } finally {
@@ -131,14 +138,14 @@ test("rejects oversized content and invalid dimensions, and closes contexts on e
   ]) {
     assert.throws(() => validateInput(input));
   }
-  await assert.rejects(() => renderHtml(browser, { html: "<div style='height:9000px'>too tall</div>" }), /document_too_tall/);
+  await assert.rejects(() => render(browser, { html: "<div style='height:9000px'>too tall</div>" }), /document_too_tall/);
   assert.equal(browser.contexts().length, 0);
 });
 
 test("serves only the existing render contract and health endpoint over a Unix socket", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "renderer-http-"));
   const socketPath = path.join(directory, "http.sock");
-  const server = createServer(browser);
+  const server = createServer({ idleMs: 50 });
   server.listen(socketPath);
   await once(server, "listening");
   async function request(method, requestPath, body, contentType = "application/json") {
@@ -173,6 +180,90 @@ test("serves only the existing render contract and health endpoint over a Unix s
     assert.equal(result.bytes.readUInt32BE(16), 640);
   } finally {
     server.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("renders Markdown with its tables, code and formulas through the same static page", async () => {
+  const markdown = [
+    "# 周报 🎉",
+    "",
+    "| 项目 | 状态 |",
+    "| --- | --- |",
+    "| 渲染 | **完成** |",
+    "",
+    "```ts",
+    "const answer: number = 42;",
+    "```",
+    "",
+    "行内公式 $E = mc^2$，块级公式：",
+    "",
+    "$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$",
+  ].join("\n");
+  const document = markdownDocument(markdown);
+  assert.match(document, /<table>/);
+  assert.match(document, /class="hljs-keyword"/);
+  assert.match(document, /class="katex/);
+  // KaTeX's fonts travel inside the page, which loads nothing.
+  assert.match(document, /data:font\/woff2;base64,/);
+  assert.doesNotMatch(document, /url\(fonts\//);
+  const bytes = await render(browser, { markdown, width: 720 });
+  assert.equal(bytes.readUInt32BE(16), 720);
+  assert.equal(browser.contexts().length, 0);
+});
+
+test("shows HTML and outside pictures in Markdown as text, and keeps formulas inside their bounds", () => {
+  const document = markdownDocument(
+    '<img src=x onerror="alert(1)"> ![远程图](https://example.com/a.png) [链接](javascript:alert(1)) $\\href{https://example.com}{x}$',
+  );
+  assert.doesNotMatch(document, /<img src=x/);
+  assert.match(document, /&lt;img src=x/);
+  assert.doesNotMatch(document, /https:\/\/example\.com\/a\.png/);
+  assert.match(document, /远程图/);
+  assert.doesNotMatch(document, /href="javascript:/);
+  assert.doesNotMatch(document, /href="https:\/\/example\.com"/);
+  // No formula is set without the theme's stylesheet: a page with none carries no KaTeX fonts.
+  assert.doesNotMatch(markdownDocument("没有公式"), /woff2/);
+  for (const input of [{ markdown: "" }, { markdown: "x".repeat(LIMITS.markdownBytes + 1) }, { markdown: "x", html: "<p>x</p>" }, {}])
+    assert.throws(() => validateInput(input));
+  assert.equal(validateInput({ markdown: "x" }).width, 800);
+});
+
+test("starts the browser for the first render and closes it once idle", async () => {
+  const launched = [];
+  const directory = await mkdtemp(path.join(os.tmpdir(), "renderer-idle-"));
+  const socketPath = path.join(directory, "http.sock");
+  const server = createServer({
+    idleMs: 50,
+    launch: async () => {
+      const value = await launchBrowser();
+      launched.push(value);
+      return value;
+    },
+  });
+  server.listen(socketPath);
+  await once(server, "listening");
+  const post = (body) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ socketPath, method: "POST", path: "/render", headers: { "content-type": "application/json" } }, (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode));
+      });
+      req.on("error", reject);
+      req.end(JSON.stringify(body));
+    });
+  try {
+    assert.equal(launched.length, 0);
+    assert.equal(await post({ markdown: "# 一" }), 200);
+    assert.equal(await post({ markdown: "# 二" }), 200);
+    assert.equal(launched.length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(launched[0].isConnected(), false);
+    assert.equal(await post({ html: "<p>三</p>" }), 200);
+    assert.equal(launched.length, 2);
+  } finally {
+    server.close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
     await rm(directory, { recursive: true, force: true });
   }
 });

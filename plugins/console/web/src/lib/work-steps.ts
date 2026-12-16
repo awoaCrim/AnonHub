@@ -17,7 +17,7 @@ const LABELS: Record<string, string> = {
   list_files: "列文件",
   search_files: "搜索文件",
   read_tool_output: "翻看输出",
-  render_html: "生成页面",
+  render: "生成图片",
   task_report: "提交结果",
   task_plan: "更新计划",
   git: "Git",

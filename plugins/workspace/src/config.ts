@@ -15,7 +15,7 @@ const moduleConfig = defineModuleConfig(
   "yesimbot-workspace",
   z.looseObject({
     computer,
-    htmlRendererUrl: z.string().optional().meta({ title: "HTML 渲染服务地址" }),
+    rendererUrl: z.string().optional().meta({ title: "渲染服务地址" }),
     bash: z
       .looseObject({
         mounts: z

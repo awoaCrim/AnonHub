@@ -333,17 +333,17 @@ it("hands files from the web conversation to the target as its own pictures and 
   const own = await f.core.resource.get(web);
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
   const html = new TextEncoder().encode("<!doctype html><style>.a{color:red}</style><p class=a>hi</p>");
-  const picture = await own.artifacts.forTool("render_html").put(png, { mediaType: "image/png" });
-  const page = await own.artifacts.forTool("render_html").put(html, { mediaType: "text/html", filename: "card.html" });
+  const picture = await own.artifacts.forTool("render").put(png, { mediaType: "image/png" });
+  const page = await own.artifacts.forTool("render").put(html, { mediaType: "text/html", filename: "card.html" });
   const whisper = vi.spyOn(f.core.messenger, "whisper");
   const signal = new AbortController().signal;
 
   expect(
-    await relay.execute({ conversation: f.key, text: "发到群里", files: [picture, "artifact://render_html/missing"] }, { abortSignal: signal } as never),
+    await relay.execute({ conversation: f.key, text: "发到群里", files: [picture, "artifact://render/missing"] }, { abortSignal: signal } as never),
   ).toEqual({
     ok: false,
     error: "resource_not_found",
-    file: "artifact://render_html/missing",
+    file: "artifact://render/missing",
   });
   expect(whisper).not.toHaveBeenCalled();
 

@@ -327,14 +327,14 @@ describe("WorkspacePlugin", () => {
   });
 
   it("exposes HTML rendering to scheduled turns and never offers the Anon command tool", async () => {
-    const fixture = await createWorkspace({ htmlRendererUrl: "http://renderer.internal/render", bash: { mounts: [] } });
+    const fixture = await createWorkspace({ rendererUrl: "http://renderer.internal/render", bash: { mounts: [] } });
     try {
       await fixture.plugin.start();
       const plugin = await fixture.plugin.setup({ type: "direct", platform: "onebot", channelId: "private:alice", userId: "alice", selfId: "bot" });
       if (!plugin || typeof plugin.tools !== "function") throw new Error("Workspace tools missing");
       const tools = (await plugin.tools({} as never)) ?? [];
       const filtered = (await plugin.filterTools?.(tools, { messages: [] } as never)) ?? tools;
-      expect(filtered.map((tool) => tool.name)).toContain("render_html");
+      expect(filtered.map((tool) => tool.name)).toContain("render");
       expect(filtered.map((tool) => tool.name)).not.toContain("hostExec");
     } finally {
       await fixture.plugin.stop();
@@ -343,9 +343,9 @@ describe("WorkspacePlugin", () => {
   });
 
   it("renders a conversation workspace file by path and refuses anything outside that workspace", async () => {
-    const fixture = await createWorkspace({ htmlRendererUrl: "http://renderer.internal/render", bash: { enableNetwork: false, mounts: [] } });
+    const fixture = await createWorkspace({ rendererUrl: "http://renderer.internal/render", bash: { enableNetwork: false, mounts: [] } });
     const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXYsAAAAASUVORK5CYII=", "base64"));
-    const put = vi.fn(async () => "artifact://render_html/report.png");
+    const put = vi.fn(async () => "artifact://render/report.png");
     (fixture.ctx.yesimbot.resource.get as ReturnType<typeof vi.fn>).mockResolvedValue({
       path: fixture.baseDir,
       assets: {},
@@ -359,7 +359,7 @@ describe("WorkspacePlugin", () => {
       await fixture.plugin.start();
       const plugin = await fixture.plugin.setup({ type: "direct", platform: "onebot", channelId: "private:alice", userId: "alice", selfId: "bot" });
       if (!plugin || typeof plugin.tools !== "function") throw new Error("Workspace tools missing");
-      const render = ((await plugin.tools({} as never)) ?? []).find((tool) => tool.name === "render_html")!;
+      const render = ((await plugin.tools({} as never)) ?? []).find((tool) => tool.name === "render")!;
       const workspaces = join(fixture.baseDir, "data/yesimbot/workspaces");
       const [namespace] = await readdir(workspaces);
       const root = join(workspaces, namespace!);
@@ -372,7 +372,7 @@ describe("WorkspacePlugin", () => {
       const run = (path: string) => render.execute({ path }, { turnId: "turn", toolCallId: "call", messages: [] } as never);
 
       for (const path of ["reports/daily.html", "/home/workspace/reports/daily.html", "workspace:///reports/daily.html"])
-        expect(await run(path)).toMatchObject({ ok: true, uri: "artifact://render_html/report.png" });
+        expect(await run(path)).toMatchObject({ ok: true, uri: "artifact://render/report.png" });
       expect(request).toHaveBeenCalledTimes(3);
       expect(request.mock.calls.every((call) => (call as unknown[])[1] && JSON.parse(((call as unknown[])[1] as { body: string }).body).html === html)).toBe(
         true,
@@ -382,7 +382,7 @@ describe("WorkspacePlugin", () => {
         expect(await run(path)).toMatchObject({ ok: false, error: "invalid_path" });
       expect(await run("missing.html")).toEqual({ ok: false, error: "file_not_found" });
       expect(await run("reports")).toEqual({ ok: false, error: "file_not_found" });
-      expect(await run("big.html")).toEqual({ ok: false, error: "html_file_too_large" });
+      expect(await run("big.html")).toEqual({ ok: false, error: "file_too_large" });
       expect(request).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

@@ -20,7 +20,7 @@ export interface SandboxBashConfig {
 
 export interface WorkspacePluginConfig {
   readonly computer?: WorkspaceComputerConfig;
-  readonly htmlRendererUrl?: string;
+  readonly rendererUrl?: string;
   readonly bash?: SandboxBashConfig;
 }
 

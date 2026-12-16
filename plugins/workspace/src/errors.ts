@@ -1,7 +1,7 @@
 import { defineErrors } from "@yesimbot/foundation";
 
 /**
- * Workspace's own failures. Tools keep reporting their documented `error` strings (`invalid_path`, `html_file_too_large`
+ * Workspace's own failures. Tools keep reporting their documented `error` strings (`invalid_path`, `file_too_large`
  * and so on); these codes cover what is thrown to the host: startup configuration, resource reads and device calls.
  */
 export const WORKSPACE_ERRORS = defineErrors({
@@ -14,9 +14,9 @@ export const WORKSPACE_ERRORS = defineErrors({
   workspace_resource_too_large: { model: "文件超过读取上限。", user: "文件超过读取上限。", status: 413 },
   workspace_skill_mount_reserved: { model: "/skills 是技能保留的挂载点。", user: "/skills 是技能保留的挂载点，请换一个目录。", status: 500 },
   workspace_mount_invalid: { model: "沙箱挂载配置不正确。", user: "沙箱挂载配置不正确，详见日志。", status: 500 },
-  workspace_html_renderer_url_invalid: {
-    model: "HTML 渲染服务地址必须是不带账号密码的 HTTP(S) 地址。",
-    user: "HTML 渲染服务地址必须是不带账号密码的 HTTP(S) 地址。",
+  workspace_renderer_url_invalid: {
+    model: "渲染服务地址必须是不带账号密码的 HTTP(S) 地址。",
+    user: "渲染服务地址必须是不带账号密码的 HTTP(S) 地址。",
     status: 500,
   },
   workspace_desktop_screenshot_invalid: { model: "桌面返回的截图格式不对。", user: "桌面返回的截图格式不对。", status: 502 },

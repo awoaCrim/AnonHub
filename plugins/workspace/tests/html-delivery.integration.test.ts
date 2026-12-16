@@ -10,7 +10,7 @@ import { ChannelResources } from "../../../core/src/resources/index.js";
 import { ChannelRuntime } from "../../../core/src/runtimes/channel.js";
 import { TestEvents } from "../../../core/tests/helpers/events.js";
 import { defaultConfig, defaultMessageRecord } from "../../../core/tests/helpers/index.js";
-import { createHtmlRenderTool } from "../src/html-render.js";
+import { createRenderTool } from "../src/render.js";
 
 const roots: string[] = [];
 const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXYsAAAAASUVORK5CYII=", "base64"));
@@ -31,7 +31,7 @@ it("delivers the renderer artifact through the active Core parts protocol as an 
     "fetch",
     vi.fn(async () => new Response(PNG, { headers: { "Content-Type": "image/png" } })),
   );
-  const rendered = await createHtmlRenderTool("http://renderer.internal/render", resources).execute(
+  const rendered = await createRenderTool("http://renderer.internal/render", resources).execute(
     { html: '<!doctype html><meta charset="utf-8"><h1>AI 每日早报</h1>' },
     { toolCallId: "render", turnId: "turn" } as never,
   );

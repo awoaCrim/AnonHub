@@ -39,10 +39,10 @@ import {
   readDeviceFile,
 } from "./device-files.js";
 import { WORKSPACE_ERRORS } from "./errors.js";
-import { createHtmlRenderTool, RenderFileError, type WorkspaceFileReader } from "./html-render.js";
 import { normalizeMounts, type NormalizedMountSpec } from "./mounts.js";
 import { formatBashInstructions, formatWorkspacePrompt } from "./prompt.js";
 import { realPath } from "./real-path.js";
+import { createRenderTool, RenderFileError, type WorkspaceFileReader } from "./render.js";
 import { sandboxDevice } from "./sandbox-device.js";
 import type { MountSpec, SandboxBashConfig, WorkspacePluginConfig } from "./types.js";
 import { type SandboxWorkspaceConfig, Workspace } from "./workspace.js";
@@ -230,7 +230,7 @@ export class WorkspaceService implements ChannelPlugin {
         createDeviceEditTool(this.deps.host.devices, accessScope, current, fileState),
         ...computerTools,
         ...switchTool,
-        ...(this.config.htmlRendererUrl ? [createHtmlRenderTool(this.config.htmlRendererUrl, resources, this.renderFileReader(resources))] : []),
+        ...(this.config.rendererUrl ? [createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources))] : []),
       ];
       const descriptors: ToolDescriptor[] = tools.map((tool) => ({ name: tool.name, pluginId: this.id, contexts: ["direct", "group"] }));
       return {
@@ -255,7 +255,7 @@ export class WorkspaceService implements ChannelPlugin {
       "read_file",
       "write_file",
       "edit_file",
-      ...(this.config.htmlRendererUrl ? ["render_html"] : []),
+      ...(this.config.rendererUrl ? ["render"] : []),
       ...computerTools.map((tool) => tool.name),
     ].map((name) => ({ name, pluginId: this.id, contexts: ["direct", "group"] }));
     const hooks = createToolPolicyHooks(conversation, descriptors);
@@ -271,7 +271,7 @@ export class WorkspaceService implements ChannelPlugin {
           destination: workspace.destination,
           instructions: formatBashInstructions(workspace),
         });
-        if (this.config.htmlRendererUrl) tools.push(createHtmlRenderTool(this.config.htmlRendererUrl, resources, this.renderFileReader(resources)));
+        if (this.config.rendererUrl) tools.push(createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources)));
         tools.push(...computerTools);
         return guardToolPolicy(tools, conversation, descriptors);
       },
@@ -411,7 +411,7 @@ export class WorkspaceService implements ChannelPlugin {
   }
 
   /**
-   * render_html's `path`: the same conversation workspace and permission as read_file (the bound device's
+   * render's `path`: the same conversation workspace and permission as read_file (the bound device's
    * isolated directory, or the cloud workspace root), never outside it.
    */
   private renderFileReader(resources: ChannelResources): WorkspaceFileReader {
@@ -428,7 +428,7 @@ export class WorkspaceService implements ChannelPlugin {
           });
         } catch (error) {
           signal.throwIfAborted();
-          throw new RenderFileError(error instanceof AppError && error.code === "workspace_device_file_too_large" ? "html_file_too_large" : "file_unavailable");
+          throw new RenderFileError(error instanceof AppError && error.code === "workspace_device_file_too_large" ? "file_too_large" : "file_unavailable");
         }
       }
       let realFile: string;
@@ -446,7 +446,7 @@ export class WorkspaceService implements ChannelPlugin {
       }
       const metadata = await stat(realFile);
       if (!metadata.isFile()) throw new RenderFileError("file_not_found");
-      if (metadata.size > maxBytes) throw new RenderFileError("html_file_too_large");
+      if (metadata.size > maxBytes) throw new RenderFileError("file_too_large");
       return readBoundedFile(realFile, { signal, maxBytes });
     };
   }

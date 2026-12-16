@@ -54,19 +54,19 @@ describe("one table decides which tools a conversation has, and prompts follow i
     const tool = (name: string): AgentTool => ({ name, description: name, inputSchema: { type: "object" } as never, execute: vi.fn() });
     const plugin: AgentPlugin = {
       name: "workspace",
-      tools: [tool("read_file"), tool("render_html")],
-      appendSystemPrompt: () => "用 readFile 读文件。用 render_html 渲染网页。也可以用 instance_memory_read 看实例记忆。",
+      tools: [tool("read_file"), tool("render")],
+      appendSystemPrompt: () => "用 readFile 读文件。用 render 渲染网页。也可以用 instance_memory_read 看实例记忆。",
     };
     const removed = vi.fn();
     const protectedPlugin = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "yesimbot-workspace", removed);
     const tools = (await (typeof protectedPlugin.tools === "function" ? protectedPlugin.tools({} as never) : protectedPlugin.tools)) ?? [];
-    expect(tools.map((item) => item.name)).toEqual(["read_file", "render_html"]);
-    expect(await protectedPlugin.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render_html 渲染网页。");
+    expect(tools.map((item) => item.name)).toEqual(["read_file", "render"]);
+    expect(await protectedPlugin.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render 渲染网页。");
     expect(removed).toHaveBeenCalledWith(["instance_memory_read"]);
     // A private chat prunes the same unavailable tool; the sensitive readFile stays in both.
     const direct = protectPluginTools(plugin, { platform: "onebot", kind: "direct" }, "yesimbot-workspace");
     await (typeof direct.tools === "function" ? direct.tools({} as never) : direct.tools);
-    expect(await direct.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render_html 渲染网页。");
+    expect(await direct.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render 渲染网页。");
   });
 
   it("offers a skill only where some of its tools can be used", () => {
@@ -102,12 +102,12 @@ describe("a background task gets its own kind's tools, and its prompt follows th
   it("lists, per kind of task, the built-in tools its prompt may not mention", () => {
     const computer = unavailableBuiltinTools(direct, "computer");
     expect(computer).toEqual(
-      expect.arrayContaining(["send_message", "sticker_search", "recall", "remember", "gmail", "xiaoheihe", "generate_image", "render_html", "schedule_list"]),
+      expect.arrayContaining(["send_message", "sticker_search", "recall", "remember", "gmail", "xiaoheihe", "generate_image", "render", "schedule_list"]),
     );
     for (const usable of ["read", "read_file", "bash", "computer_exec", "search_web"]) expect(computer).not.toContain(usable);
     const content = unavailableBuiltinTools(direct, "content");
     expect(content).toEqual(expect.arrayContaining(["computer_exec", "schedule_list", "gmail_send", "sticker_search", "recall"]));
-    for (const usable of ["gmail", "xiaoheihe", "onebot_get_forward_message", "generate_image", "render_html", "bash"]) expect(content).not.toContain(usable);
+    for (const usable of ["gmail", "xiaoheihe", "onebot_get_forward_message", "generate_image", "render", "bash"]) expect(content).not.toContain(usable);
     const service = unavailableBuiltinTools(direct, "service");
     expect(service).toEqual(expect.arrayContaining(["bash", "generate_image", "onebot_get_forward_message", "remember", "sticker_steal"]));
     for (const usable of ["gmail", "gmail_send", "schedule_list", "schedule_create", "xiaoheihe_publish", "read_file"]) expect(service).not.toContain(usable);
@@ -134,8 +134,8 @@ describe("a background task gets its own kind's tools, and its prompt follows th
   it("keeps the tools a task's kind may use and only the sentences about them", async () => {
     const workspace: AgentPlugin = {
       name: "workspace",
-      tools: [tool("read_file"), tool("bash"), tool("render_html"), tool("computer_exec")],
-      appendSystemPrompt: () => "用 readFile 读文件。用 bash 跑命令。用 render_html 渲染网页。用 computer_exec 在电脑上跑命令。",
+      tools: [tool("read_file"), tool("bash"), tool("render"), tool("computer_exec")],
+      appendSystemPrompt: () => "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。用 computer_exec 在电脑上跑命令。",
     };
     const run = async (role: "computer" | "content" | "service") => {
       const removed = vi.fn();
@@ -147,8 +147,8 @@ describe("a background task gets its own kind's tools, and its prompt follows th
       prompt: "用 readFile 读文件。用 bash 跑命令。用 computer_exec 在电脑上跑命令。",
     });
     expect(await run("content")).toEqual({
-      tools: ["read_file", "bash", "render_html"],
-      prompt: "用 readFile 读文件。用 bash 跑命令。用 render_html 渲染网页。",
+      tools: ["read_file", "bash", "render"],
+      prompt: "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。",
     });
     expect(await run("service")).toEqual({ tools: ["read_file"], prompt: "用 readFile 读文件。" });
   });

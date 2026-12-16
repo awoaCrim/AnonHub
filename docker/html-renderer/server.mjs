@@ -2,7 +2,7 @@ import { chmod, lstat, rm } from "node:fs/promises";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
 
-import { LIMITS, RenderError, launchBrowser, renderHtml, validateInput } from "./renderer.mjs";
+import { LIMITS, RenderError, draw, launchBrowser, validateInput } from "./renderer.mjs";
 
 const MAX_REQUEST_BYTES = LIMITS.htmlBytes * 6 + 1024;
 
@@ -27,25 +27,47 @@ async function readJson(request) {
   }
 }
 
-export function createServer(browser, render = renderHtml) {
+/**
+ * The browser runs only while there is work: the first render starts it and a minute without one closes it. A browser
+ * that failed or timed out is closed, and the next render starts a fresh one.
+ */
+export function createServer({ launch = launchBrowser, render = draw, idleMs = 60_000 } = {}) {
   let busy = false;
-  let ready = true;
-  browser.on("disconnected", () => {
-    ready = false;
-  });
+  let browser;
+  let idle;
+  const closeBrowser = () => {
+    clearTimeout(idle);
+    const current = browser;
+    browser = undefined;
+    void current?.then((value) => value.close()).catch(() => {});
+  };
+  const acquire = () => {
+    clearTimeout(idle);
+    if (!browser) {
+      const current = launch().then((value) => {
+        value.on("disconnected", () => {
+          if (browser === current) browser = undefined;
+        });
+        return value;
+      });
+      browser = current;
+      current.catch(() => {
+        if (browser === current) browser = undefined;
+      });
+    }
+    return browser;
+  };
   const server = http.createServer({ requestTimeout: 10_000, headersTimeout: 5000 }, async (request, response) => {
     if (request.url === "/health" && request.method === "GET")
-      return json(response, ready ? 200 : 503, { ok: ready, service: "yesimbot-html-renderer", isolation: "static-no-script-no-network" });
+      return json(response, 200, { ok: true, service: "yesimbot-html-renderer", isolation: "static-no-script-no-network" });
     if (request.url !== "/render" || request.method !== "POST") return json(response, 404, { error: "not_found" });
-    if (!ready) return json(response, 503, { error: "renderer_unavailable" });
     if (busy) return json(response, 503, { error: "renderer_busy" });
     busy = true;
     let timer;
     try {
-      const input = await readJson(request);
-      validateInput(input);
+      const document = validateInput(await readJson(request));
       const bytes = await Promise.race([
-        render(browser, input),
+        acquire().then((value) => render(value, document)),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new RenderError("renderer_timeout", 504)), LIMITS.timeoutMs);
         }),
@@ -60,17 +82,15 @@ export function createServer(browser, render = renderHtml) {
     } catch (error) {
       const known = error instanceof RenderError;
       json(response, known ? error.status : 500, { error: known ? error.message : "render_failed" });
-      // A timed-out browser may still be working. Do not admit another request;
-      // fail health and let the supervisor replace this process/container.
-      if (error instanceof RenderError && error.message === "renderer_timeout") {
-        ready = false;
-        void browser.close().catch(() => {});
-      }
+      // A timed-out browser may still be working: it goes, and the next render starts another.
+      if (known && error.message === "renderer_timeout") closeBrowser();
     } finally {
       clearTimeout(timer);
-      busy = !ready;
+      busy = false;
+      if (browser) idle = setTimeout(closeBrowser, idleMs).unref();
     }
   });
+  server.on("close", closeBrowser);
   return server;
 }
 
@@ -80,32 +100,15 @@ export async function start(socketPath = process.env.RENDERER_SOCKET || "/run/re
   });
   if (previous && !previous.isSocket()) throw new Error("renderer_socket_path_is_not_socket");
   if (previous) await rm(socketPath);
-  const browser = await launchBrowser();
-  const server = createServer(browser);
-  let stopping = false;
-  // A browser failure must also restart the process under Docker/systemd.
-  browser.on("disconnected", () => {
-    if (stopping) return;
-    server.close();
-    server.closeAllConnections();
-    process.exitCode = 1;
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(socketPath, resolve);
   });
-  try {
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(socketPath, resolve);
-    });
-  } catch (error) {
-    stopping = true;
-    await browser.close();
-    throw error;
-  }
   await chmod(socketPath, 0o660);
   const shutdown = async () => {
-    stopping = true;
     server.close();
     server.closeAllConnections();
-    await browser.close();
     await rm(socketPath, { force: true });
   };
   process.once("SIGTERM", () => {
@@ -114,7 +117,7 @@ export async function start(socketPath = process.env.RENDERER_SOCKET || "/run/re
   process.once("SIGINT", () => {
     void shutdown();
   });
-  return { server, browser, shutdown };
+  return { server, shutdown };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

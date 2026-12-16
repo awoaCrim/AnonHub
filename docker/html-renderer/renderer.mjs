@@ -1,6 +1,16 @@
 import { chromium } from "playwright-core";
 
-export const LIMITS = Object.freeze({ htmlBytes: 200_000, imageBytes: 5 * 1024 * 1024, minWidth: 480, maxWidth: 1440, maxHeight: 8000, timeoutMs: 20_000 });
+import { markdownDocument } from "./markdown.mjs";
+
+export const LIMITS = Object.freeze({
+  htmlBytes: 200_000,
+  markdownBytes: 100_000,
+  imageBytes: 5 * 1024 * 1024,
+  minWidth: 480,
+  maxWidth: 1440,
+  maxHeight: 8000,
+  timeoutMs: 20_000,
+});
 // This policy precedes all supplied markup. Additional policies can only restrict it.
 const CSP =
   "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
@@ -12,13 +22,18 @@ export class RenderError extends Error {
   }
 }
 
+/** `{html}` or `{markdown}`, and a width; Markdown becomes the themed page here. */
 export function validateInput(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !["html", "width"].includes(key)))
+  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !["html", "markdown", "width"].includes(key)))
     throw new RenderError("invalid_input");
-  if (typeof input.html !== "string" || !input.html.trim() || Buffer.byteLength(input.html) > LIMITS.htmlBytes) throw new RenderError("invalid_html");
-  const width = input.width ?? 1000;
+  if ((input.html === undefined) === (input.markdown === undefined)) throw new RenderError("invalid_input");
+  if (input.markdown !== undefined) {
+    if (typeof input.markdown !== "string" || !input.markdown.trim() || Buffer.byteLength(input.markdown) > LIMITS.markdownBytes)
+      throw new RenderError("invalid_markdown");
+  } else if (typeof input.html !== "string" || !input.html.trim() || Buffer.byteLength(input.html) > LIMITS.htmlBytes) throw new RenderError("invalid_html");
+  const width = input.width ?? (input.markdown === undefined ? 1000 : 800);
   if (!Number.isSafeInteger(width) || width < LIMITS.minWidth || width > LIMITS.maxWidth) throw new RenderError("invalid_width");
-  return { html: input.html, width };
+  return { html: input.markdown === undefined ? input.html : markdownDocument(input.markdown), width };
 }
 
 export async function launchBrowser(executablePath = process.env.CHROMIUM_PATH || "/usr/bin/chromium") {
@@ -40,9 +55,8 @@ export async function launchBrowser(executablePath = process.env.CHROMIUM_PATH |
   });
 }
 
-/** One fresh context per request; never navigate to supplied URLs. */
-export async function preparePage(browser, input) {
-  const { html, width } = validateInput(input);
+/** One fresh context per request, for a validated document; never navigate to supplied URLs. */
+export async function preparePage(browser, { html, width }) {
   const context = await browser.newContext({
     javaScriptEnabled: false,
     serviceWorkers: "block",
@@ -85,8 +99,14 @@ export async function preparePage(browser, input) {
   }
 }
 
-export async function renderHtml(browser, input) {
-  const { context, page, width, height } = await preparePage(browser, input);
+/** Renders `{html}` or `{markdown}` input. */
+export function render(browser, input) {
+  return draw(browser, validateInput(input));
+}
+
+/** The PNG of a validated document. */
+export async function draw(browser, document) {
+  const { context, page, width, height } = await preparePage(browser, document);
   try {
     // Full-page capture honors the bounded document clip beyond the initial
     // viewport without changing CSS viewport units or responsive layout.

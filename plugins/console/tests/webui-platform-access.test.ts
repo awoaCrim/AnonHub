@@ -75,7 +75,7 @@ it("shows who may use a capability exactly as its tools declare it", () => {
     }
     expect(tools.length, ability.plugin).toBeGreaterThan(0);
     // Open when anything in it is open to everyone (e.g. reading 小黑盒); admin when every tool is sensitive.
-    const open = tools.some((item) => !item.capability.sensitive && item.name !== "render_html");
+    const open = tools.some((item) => !item.capability.sensitive && item.name !== "render");
     expect(ability.level, ability.plugin).toBe(open ? "all" : "admin");
   }
 });

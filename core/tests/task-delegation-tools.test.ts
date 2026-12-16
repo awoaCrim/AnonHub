@@ -14,16 +14,16 @@ const tool = (plugin: string, name: string): AgentTool => ({
 const context = {} as never;
 
 it("lets the main agent use admitted content tools directly and still advertises them for delegation", async () => {
-  const tools = [tool("core", "task_create"), tool("yesimbot-workspace", "render_html"), tool("yesimbot-search-service", "search_web")];
+  const tools = [tool("core", "task_create"), tool("yesimbot-workspace", "render"), tool("yesimbot-search-service", "search_web")];
   const boundary = runtimeToolBoundary({ platform: "onebot", kind: "group" }, "main");
   const main = (await boundary.filterTools!(tools, context))!;
-  expect(main.map((item) => item.name)).toEqual(["task_create", "render_html", "search_web"]);
-  expect(main[0]!.description).toContain("content: render_html");
+  expect(main.map((item) => item.name)).toEqual(["task_create", "render", "search_web"]);
+  expect(main[0]!.description).toContain("content: render");
   expect(main[0]!.description).toContain("service: 无可用执行工具");
   expect(main[0]!.description).not.toContain("search_web");
-  expect((await boundary.beforeToolCall!({ toolName: "render_html" } as never, context))?.type).toBe("allow");
+  expect((await boundary.beforeToolCall!({ toolName: "render" } as never, context))?.type).toBe("allow");
   const worker = (await runtimeToolBoundary({ platform: "onebot", kind: "group" }, "content").filterTools!(tools, context))!;
-  expect(worker.map((item) => item.name)).toEqual(["render_html", "search_web"]);
+  expect(worker.map((item) => item.name)).toEqual(["render", "search_web"]);
 });
 
 it("offers sensitive group tools to the main agent but never unregistered tools, and refuses a non-admin's call", async () => {
@@ -51,10 +51,10 @@ it("offers sensitive group tools to the main agent but never unregistered tools,
 
 it("updates the delegation summary when the admitted tool catalog changes without accumulating copies", async () => {
   const boundary = runtimeToolBoundary({ platform: "onebot", kind: "group" }, "main");
-  const initial = (await boundary.filterTools!([tool("core", "task_create"), tool("yesimbot-workspace", "render_html")], context))!;
+  const initial = (await boundary.filterTools!([tool("core", "task_create"), tool("yesimbot-workspace", "render")], context))!;
   const later = (await boundary.filterTools!(initial, context))!;
   expect(later[0]!.description?.match(/当前会话可委派/g)).toHaveLength(1);
-  expect(later[0]!.description?.match(/content: render_html/g)).toHaveLength(1);
+  expect(later[0]!.description?.match(/content: render/g)).toHaveLength(1);
 });
 
 // Background tasks were seen carrying stickers, memory and mail tools.

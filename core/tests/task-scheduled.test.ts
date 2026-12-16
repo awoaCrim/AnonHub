@@ -269,7 +269,7 @@ it("gives a schedule task what the main conversation could do for it, except spe
   for (const [plugin, name] of [
     ["yesimbot-workspace", "computer_browser"],
     ["yesimbot-workspace", "bash"],
-    ["yesimbot-workspace", "render_html"],
+    ["yesimbot-workspace", "render"],
     ["yesimbot-google", "gmail"],
     ["yesimbot-google", "gmail_send"],
     ["yesimbot-schedule", "schedule_update"],

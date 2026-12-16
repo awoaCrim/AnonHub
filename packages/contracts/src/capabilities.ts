@@ -114,8 +114,8 @@ register("provider", ["web_search"], "read");
 register("yesimbot-search-service", ["search_web", "search_images", "read_webpage", "import_image_reference"], "read");
 register("yesimbot-workspace", ["read_file", "list_files"], "read", true);
 register("yesimbot-workspace", ["bash", "write_file", "edit_file"], "content", true);
-// Static HTML rendering uses an isolated service, without device/filesystem access.
-register("yesimbot-workspace", ["render_html"], "content");
+// Rendering uses an isolated service, without device/filesystem access.
+register("yesimbot-workspace", ["render"], "content");
 register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer", true);
 register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read", true);
 register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service", true);
@@ -156,7 +156,7 @@ register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service", true);
 onlyFor("core", ["list_conversations", "read_conversation"], ["content", "service", "schedule"]);
 onlyFor("yesimbot-console", ["list_conversations", "read_conversation"], ["content", "service", "schedule"]);
 onlyFor("yesimbot-search-service", ["import_image_reference"], ["content", "schedule"]);
-onlyFor("yesimbot-workspace", ["render_html"], ["content", "schedule"]);
+onlyFor("yesimbot-workspace", ["render"], ["content", "schedule"]);
 onlyFor("yesimbot-image-tools", ["generate_image", "edit_image"], ["content", "schedule"]);
 onlyFor("yesimbot-google", ["gmail", "google_calendar", "google_drive"], ["content", "service", "schedule"]);
 onlyFor("yesimbot-schedule", ["schedule_list"], ["service", "schedule"]);

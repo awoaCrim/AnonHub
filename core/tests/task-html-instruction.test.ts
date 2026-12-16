@@ -42,10 +42,10 @@ it("refuses a delegation that carries a whole HTML document and says how to rend
     expect(prepare).not.toHaveBeenCalled();
     // A file path, a tool name or a single tag is not a document.
     const created = await create.execute(
-      { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "用 render_html 渲染工作目录里的 briefing.html，标题保留 <h1>" },
+      { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "用 render 渲染工作目录里的 briefing.html，标题保留 <h1>" },
       execution("path"),
     );
-    expect(created).toMatchObject({ kind: "content", instruction: "用 render_html 渲染工作目录里的 briefing.html，标题保留 <h1>" });
+    expect(created).toMatchObject({ kind: "content", instruction: "用 render 渲染工作目录里的 briefing.html，标题保留 <h1>" });
   } finally {
     await manager.stop();
   }

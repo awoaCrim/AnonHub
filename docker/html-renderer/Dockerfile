@@ -9,7 +9,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && mkdir /run/renderer \
  && chown node:node /run/renderer
-COPY renderer.mjs server.mjs healthcheck.mjs ./
+COPY markdown.mjs renderer.mjs server.mjs healthcheck.mjs ./
 ENV CHROMIUM_PATH=/usr/bin/chromium RENDERER_SOCKET=/run/renderer/http.sock HOME=/tmp XDG_CONFIG_HOME=/tmp/config XDG_CACHE_HOME=/tmp/cache
 USER node
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 CMD ["node", "healthcheck.mjs"]
