@@ -130,8 +130,10 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
             const projected = await project(context);
             if (projected.type === "content") {
               const texts = projected.value.filter((part) => part.type === "text");
-              const serialized = JSON.stringify(texts.map((part) => ({ type: part.type, text: part.text })));
-              if (Buffer.byteLength(serialized) <= TOOL_OUTPUT_BYTES) return projected;
+              if (jsonBytes(texts.map((part) => ({ type: part.type, text: part.text }))) <= TOOL_OUTPUT_BYTES) return projected;
+              // The texts themselves are saved and previewed: JSON-encoding them first escaped every quote once more,
+              // and the preview, itself JSON, once again (production 2026-12-16).
+              const serialized = texts.map((part) => part.text).join("\n");
               const metadata = projectionMetadata(
                 context.output,
                 texts.map((part) => part.text),
@@ -152,8 +154,8 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
             if (projected.type === "execution-denied") return projected;
             // Structured media is never serialized into a text preview or archive.
             if ((projected.type === "json" || projected.type === "error-json") && containsMedia(projected.value)) return projected;
-            const serialized = JSON.stringify(projected.value);
             if (jsonBytes({ type: projected.type, value: projected.value }) <= TOOL_OUTPUT_BYTES) return projected;
+            const serialized = typeof projected.value === "string" ? projected.value : JSON.stringify(projected.value);
             const text = typeof projected.value === "string" ? [projected.value] : [];
             const metadata = projectionMetadata(context.output, text, projected.value);
             if (projected.type === "error-text" || projected.type === "error-json") metadata.isError = true;

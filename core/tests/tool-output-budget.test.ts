@@ -141,8 +141,20 @@ it.each(["text", "error-text", "json", "error-json"] as const)("bounds custom %s
     fullOutputSaved: true,
     metadata: { status: "failed", error: { code: "SCREEN_DENIED", message: "Screen recording access denied" } },
   });
-  expect(JSON.parse(await readFile(join(dir, preview.outputId + ".json"), "utf8"))).toEqual(value);
+  // A text result is saved as the text itself, not as a JSON string of it.
+  const saved = await readFile(join(dir, preview.outputId + ".json"), "utf8");
+  expect(type.endsWith("json") ? JSON.parse(saved) : saved).toEqual(value);
   expect(JSON.stringify(preview)).not.toContain("\ufffd");
+});
+
+it("previews a long text result as the text itself, quotes escaped only by the preview's own JSON", async () => {
+  const { plugin } = await fixture();
+  const text = JSON.stringify({ listings: "挂单".repeat(20000) });
+  const tools = (await plugin.extendTools!([{ name: "mcp", toModelOutput: () => ({ type: "text", value: text }) }] as AgentToolSet, {} as never))!;
+  const result = await tools[0]!.toModelOutput!({ toolCallId: "mcp", input: {}, output: text });
+  if (result.type !== "text") throw Error("text expected");
+  expect(JSON.parse(result.value).head).toMatch(/^\{"listings":"挂单/);
+  expect(result.value).not.toContain('\\\\\\"');
 });
 
 it("preserves an error projection even when its raw result has no structured error metadata", async () => {
@@ -193,7 +205,7 @@ it("bounds all projected text together while preserving native media and errors 
     metadata: { ...raw, projection: [{ error: { code: "AMBIGUOUS_TARGET", message: "目标不唯一" } }] },
   });
   const saved = await readFile(join(dir, preview.outputId + ".json"), "utf8");
-  expect(JSON.parse(saved)).toEqual(texts);
+  expect(saved).toBe(texts.map((part) => part.text).join("\n"));
   expect(saved).not.toContain(image.data);
   expect(original.value).toHaveLength(4);
 });
@@ -308,7 +320,7 @@ it.each([false, true])("bounds the real Agent projection without replay or media
         if (page.eof) break;
         offset = page.nextOffset;
       }
-      expect(JSON.parse(saved)).toEqual([{ type: "text", text: JSON.stringify(original) }]);
+      expect(JSON.parse(saved)).toEqual(original);
       expect(saved).not.toContain(png.toString("base64"));
     }
     expect(images.has("ui-call")).toBe(false);
