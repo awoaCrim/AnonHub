@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createRandomId, type AgentMessage } from "@yesimbot/agent-runtime";
 import { partsMarkup, textPart, type Part } from "@yesimbot/contracts/parts";
 import { replyChannelId } from "@yesimbot/contracts/platforms";
-import { AppError, systemClock, type Clock, isRecord } from "@yesimbot/foundation";
+import { AppError, errorEntry, systemClock, type Clock, isRecord } from "@yesimbot/foundation";
 
 import { withAbortSignal } from "../abort.js";
 import type { ChatAccount } from "../accounts.js";
@@ -104,6 +104,8 @@ export interface ReplyPreflightResult {
   readonly totalUnits: number;
   readonly failedUnitIndex: number;
   readonly errorName?: string;
+  /** Why, when the reason is the bot's to fix (a file that cannot be read). */
+  readonly message?: string;
   readonly units?: readonly PreparedReplyUnit[];
 }
 
@@ -240,7 +242,7 @@ export class ReplyCoordinator {
     if (!preflight.ok || !preflight.units)
       return replyPreflightFailure(
         preflight.errorName ?? "ReplyPreflightFailed",
-        "发送前校验失败，未发送任何内容",
+        preflight.message ? `${preflight.message}未发送任何内容` : "发送前校验失败，未发送任何内容",
         phaseId,
         parts.length,
         preflight.failedUnitIndex,
@@ -566,7 +568,13 @@ export async function preflightReplyPhase(options: {
   readonly signal?: AbortSignal;
   readonly verbatim?: readonly string[];
 }): Promise<ReplyPreflightResult> {
-  const fail = (index: number, errorName: string): ReplyPreflightResult => ({ ok: false, totalUnits: options.parts.length, failedUnitIndex: index, errorName });
+  const fail = (index: number, errorName: string, message?: string): ReplyPreflightResult => ({
+    ok: false,
+    totalUnits: options.parts.length,
+    failedUnitIndex: index,
+    errorName,
+    ...(message ? { message } : {}),
+  });
   const bounds = validateReplyParts(options.parts, { allowSticker: true });
   if (!bounds.ok) return fail(bounds.index, "ReplyLayoutInvalid");
   const units: PreparedReplyUnit[] = [];
@@ -590,7 +598,10 @@ export async function preflightReplyPhase(options: {
         units.push({ kind: "text", partIndex, segments: prepared.map((segment) => segment.parts), text: body });
         physical += prepared.length;
       } catch (cause) {
-        return fail(partIndex, options.signal?.aborted ? "AbortError" : (resourceErrorCode(cause) ?? "ResourceReadFailed"));
+        if (options.signal?.aborted) return fail(partIndex, "AbortError");
+        const code = resourceErrorCode(cause);
+        const file = cause instanceof AppError ? cause.detail : undefined;
+        return fail(partIndex, code ?? "ResourceReadFailed", code && file ? `文件 ${file} 发不出去：${errorEntry(code)!.model}` : undefined);
       }
     }
     if (physical > REPLY_MAX_SEGMENT_IDS) return fail(partIndex, "ReplyLayoutTooManySegments");

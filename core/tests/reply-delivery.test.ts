@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { createAssistantMessage, createMessageEntry, createToolMessage, type AgentEntry } from "@yesimbot/agent-runtime";
 import { partsMarkup, type Part } from "@yesimbot/contracts/parts";
-import { closeStateDb, configureStorage } from "@yesimbot/foundation";
+import { AppError, closeStateDb, configureStorage } from "@yesimbot/foundation";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/agents/tools.js", async (original) => ({ ...(await original<object>()), pacedDelay: () => 0 }));
@@ -308,6 +308,18 @@ describe("whole-phase preflight and strict proof", () => {
       ).errorName,
     ).toBe("VerbatimErased");
     expect((await preflightReplyPhase({ parts: [text("<text>echo <x></text>")], mode: "element", resources, verbatim: ["echo <x>"] })).ok).toBe(true);
+  });
+  it("fails a reply whose file cannot be read, naming the file and why, instead of sending it without the file", async () => {
+    const missing = {
+      open: async () => undefined,
+      openStrict: async () => {
+        throw new AppError("resource_not_found", { effect: "none" });
+      },
+    } as unknown as ChannelResources;
+    const result = await preflightReplyPhase({ parts: [text('看这个<file src="workspace:///guide.md"/>')], mode: "element", resources: missing });
+    expect(result).toMatchObject({ ok: false, errorName: "resource_not_found", failedUnitIndex: 0 });
+    expect(result.message).toContain("workspace:///guide.md");
+    expect(result.message).toContain("找不到这个资源");
   });
   it("checks required verbatim anchors after resource disappearance while allowing intentional protocol wrappers", async () => {
     const resource = '<img src="asset://0123456789abcdef0123456789abcdef"/>';

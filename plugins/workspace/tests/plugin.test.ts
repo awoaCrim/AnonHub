@@ -237,6 +237,32 @@ describe("WorkspacePlugin", () => {
       await rm(fixture.baseDir, { recursive: true, force: true });
     }
   });
+  it("reads the chat's files from the chat's computer even after a task on another computer sets up over the same channel", async () => {
+    const deviceId = "22222222-2222-4222-8222-222222222222";
+    const taskComputer = "33333333-3333-4333-8333-333333333333";
+    const fixture = await createWorkspace({ computer: { deviceId } });
+    try {
+      await fixture.plugin.start();
+      // One channel, one ChannelResources: the chat and the task get the same object.
+      const shared = { path: fixture.baseDir, assets: {}, artifacts: {} };
+      (fixture.ctx.yesimbot.resource.get as ReturnType<typeof vi.fn>).mockResolvedValue(shared);
+      const scope = { type: "direct", platform: "web", selfId: "bot", channelId: "alice", userId: "alice" } as const;
+      await fixture.plugin.setup(scope);
+      await fixture.plugin.setup(scope, undefined, {
+        executionRole: "computer",
+        computer: taskComputer,
+        imageProjection: new EphemeralImageProjectionStore(),
+      } as never);
+      const reader = fixture.readers[0] as unknown as Required<ResourceReader>;
+      const { invoke } = fixture.ctx.yesimbot.devices;
+      invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: Buffer.from("x").toString("base64") } } as never);
+      await reader.setup(shared as never, new URL("workspace:///guide.md"), { signal: new AbortController().signal, maxBytes: 1024 });
+      expect((invoke.mock.lastCall as unknown as [string])[0]).toBe(deviceId);
+    } finally {
+      await fixture.plugin.stop();
+      await rm(fixture.baseDir, { recursive: true, force: true });
+    }
+  });
   it("ignores retired hosted policy files while preserving sandbox and explicitly paired workspace choices", async () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
     const scope = { type: "direct" as const, platform: "onebot", selfId: "bot", channelId: "private:alice", userId: "alice" };

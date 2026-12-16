@@ -168,12 +168,18 @@ export class WorkspaceService implements ChannelPlugin {
     const resources = await this.deps.host.resource.get(accessScope);
     const conversation = await this.deps.host.identity.conversation(accessScope);
     const root = this.conversationRoot(conversation);
-    this.resourceBindings.set(resources, {
-      root,
-      conversation,
-      scope: accessScope,
-      ...(deviceId ? { device: current } : {}),
-    });
+    // The channel's files are read where its own chat works: a background task (a 子 bot on its own computer) sets up
+    // over the same channel and must not move them, or the chat's next file is looked for on the task's computer
+    // (production 2026-12-12). A task binds only a channel no chat has bound yet.
+    const main = !runtime?.executionRole || runtime.executionRole === "main";
+    if (main || !this.resourceBindings.has(resources)) {
+      this.resourceBindings.set(resources, {
+        root,
+        conversation,
+        scope: accessScope,
+        ...(deviceId ? { device: current } : {}),
+      });
+    }
     const imageProjection = runtime?.imageProjection ?? new EphemeralImageProjectionStore();
     // Eligibility does not imply that the selected computer implements every desktop method.
     const granted = (name: string) => toolAllowed(conversation, { name, pluginId: this.id, contexts: ["direct", "group"] });

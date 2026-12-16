@@ -360,10 +360,23 @@ async function preparePart(
   if (parsedSource?.protocol === "artifact:" && parsedSource.hostname === "sticker") {
     throw resourceError(RESOURCE_ERRORS.resource_delivery_restricted);
   }
-  const opened = await resources.open(src, signal, actorIds);
+  // A file the bot names must be sent: one that cannot be read fails the reply with the reason and the address, instead
+  // of leaving the reply without it (production 2026-12: a dropped file read as "nothing to send", and the bot guessed).
+  const opened = part.type === "file" ? await openNamed(resources, src, signal, actorIds) : await resources.open(src, signal, actorIds);
   if (!opened) return undefined;
   const materialized = materializeOutputPart(part, opened);
   return materialized ? { part: materialized, source: part } : undefined;
+}
+
+/** A strict read whose failure keeps its code and says which address it was. */
+async function openNamed(resources: ChannelResources, src: string, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceOpenResult> {
+  try {
+    return await resources.openStrict(src, signal, actorIds);
+  } catch (cause) {
+    const code = resourceErrorCode(cause);
+    if (!code) throw cause;
+    throw resourceError(code, { cause, detail: src });
+  }
 }
 
 function mediaTypeOfName(name: string | undefined): string | undefined {
