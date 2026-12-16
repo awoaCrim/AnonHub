@@ -13,7 +13,7 @@ import { Channel } from "../src/channels/index.js";
 import type { MessageBatchInput, MessageBatchPlugin } from "../src/message-batches/index.js";
 import type { EventRecord, MessageRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
-import { defaultConfig, TestEvents } from "./helpers/index.js";
+import { defaultConfig, TestEvents, currentBodies, promptTexts } from "./helpers/index.js";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -190,7 +190,7 @@ it.each([false, true])("keeps the running request and answers a newer message in
   const prompt = JSON.stringify(f.requests[1]!.options.prompt);
   for (const text of ["USER_A_UNIQUE", "USER_B_UNIQUE"]) expect(prompt.split(text)).toHaveLength(2);
   expect(prompt).toContain("FIRST_ANSWER");
-  expect(prompt).toContain("[CURRENT_MESSAGE]\\nUSER_B_UNIQUE\\n[/CURRENT_MESSAGE]");
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["USER_B_UNIQUE"]);
   expect((group ? f.sendMessage : f.createMessage).mock.calls).toHaveLength(2);
 });
 
@@ -257,7 +257,7 @@ it("lets a running tool finish and gives a message sent meanwhile to the next st
   expect(f.finished.map((result) => result.status)).toEqual(["done"]);
   const prompt = JSON.stringify(f.requests[1]!.options.prompt);
   expect(prompt).toContain("TOOL_RESULT_UNIQUE");
-  expect(prompt).toContain("[CURRENT_MESSAGE]\\nTOOL_B\\n[/CURRENT_MESSAGE]");
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["TOOL_B"]);
   expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("AFTER_TOOL")]]);
 });
 
@@ -319,7 +319,7 @@ it("leaves background turns and FIFO positions intact while updating one queued 
   expect(f.finished.map((result) => result.status)).toEqual(["done", "done", "done", "done"]);
   expect(f.requests).toHaveLength(4);
   expect(JSON.stringify(f.requests[1]!.options.prompt)).toContain("BACKGROUND_SECOND");
-  expect(JSON.stringify(f.requests[2]!.options.prompt)).toContain("[CURRENT_MESSAGE]\\nQUEUED_USER_C\\n[/CURRENT_MESSAGE]");
+  expect(currentBodies(promptTexts(f.requests[2]!.options.prompt))).toEqual(["QUEUED_USER_C"]);
   expect(JSON.stringify(f.requests[3]!.options.prompt)).toContain("BACKGROUND_LAST");
 });
 

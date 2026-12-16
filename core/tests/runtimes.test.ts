@@ -331,10 +331,13 @@ describe("ChannelRuntime scheduling", () => {
       const historicalContent = String((Array.isArray(historicalProjection) ? historicalProjection[0] : historicalProjection)?.content);
       const currentContent = String((Array.isArray(currentProjection) ? currentProjection[0] : currentProjection)?.content);
 
-      expect(historicalContent).not.toContain("[CURRENT_MESSAGE]");
-      expect(currentContent).toContain("[CURRENT_MESSAGE]");
+      expect(historicalContent).not.toContain("CURRENT_MESSAGE");
+      expect(currentContent).not.toContain("CURRENT_MESSAGE");
       expect(currentContent).toContain('sender="443306717 (443306717)"');
       expect(currentContent).toContain('id="jiang-1"');
+      // The current input is named once, at the end of the request.
+      const sent = await plugin!.prepareStep!([{ role: "user", content: currentContent }], { activeInputs: [current], turnId: "turn", stepNumber: 0 } as never);
+      expect((sent as { content: unknown }[]).at(-1)?.content).toBe('[CURRENT_MESSAGE id="jiang-1"]');
     } finally {
       await value.stop();
       await rm(root, { recursive: true, force: true });
@@ -354,9 +357,8 @@ describe("ChannelRuntime scheduling", () => {
     const continuationContent = (Array.isArray(continuation) ? continuation[0] : continuation)?.content;
 
     expect(firstContent).toEqual([
-      { type: "text", text: expect.stringContaining("[CURRENT_MESSAGE]") },
+      { type: "text", text: expect.stringContaining('id="image-1"') },
       { type: "image", image: new Uint8Array([1, 2, 3]), mediaType: "image/png" },
-      { type: "text", text: expect.stringContaining("[/CURRENT_MESSAGE]") },
     ]);
     expect(continuationContent).toEqual(firstContent);
     expect((Array.isArray(afterJoin) ? afterJoin[0] : afterJoin)?.content).toEqual([

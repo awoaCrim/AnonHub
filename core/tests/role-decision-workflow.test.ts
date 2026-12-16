@@ -22,7 +22,7 @@ import { createMessage } from "../src/messages/index.js";
 import { ContextWorkspace } from "../src/runtimes/context-workspace.js";
 import { createModelInputPlugin } from "../src/runtimes/model-input.js";
 import { createPostHistoryPlugin } from "../src/runtimes/prompt.js";
-import { defaultMessageRecord, h } from "./helpers/index.js";
+import { defaultMessageRecord, h, currentBodies, promptTexts } from "./helpers/index.js";
 
 function context(projection?: AgentRequestProjection): PrepareStepContext {
   return {
@@ -209,7 +209,7 @@ describe("request-only post-history guidance", () => {
             typeof message.content === "string" ? [message.content] : message.content.filter((part) => part.type === "text").map((part) => part.text),
           )
           .join("\n");
-        expect([...text.matchAll(/\[CURRENT_MESSAGE\]\n([\s\S]*?)\n\[\/CURRENT_MESSAGE\]/g)].map((match) => match[1])).toEqual(["GUARD_CURRENT"]);
+        expect(currentBodies(promptTexts(prompt))).toEqual(["GUARD_CURRENT"]);
         expect(text).toContain('id="guard-current"');
         expect(text).toContain("UNSCOPED_NOT_CURRENT");
         expect(text).not.toContain(workflowHeading);

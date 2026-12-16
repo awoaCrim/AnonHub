@@ -116,6 +116,8 @@ export interface TurnFinishContext extends HookContextBase {
 export interface PrepareStepContext extends HookContextBase {
   /** Trusted raw current-turn carriers for permission checks on injected context. */
   readonly messages?: readonly AgentMessage[];
+  /** The inputs this turn answers (`ModelMessageContext.activeInputs`), for a request-only note at the end. */
+  readonly activeInputs?: readonly AgentMessage[];
   readonly projection?: AgentRequestProjection;
   readonly turnId: string;
   readonly stepNumber: number;

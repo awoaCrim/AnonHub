@@ -869,6 +869,7 @@ export function createAgent(config: AgentConfig): Agent {
 
             const prepareContext = {
               messages: [...allMessages],
+              activeInputs,
               ...(config.requestProjection ? { projection: config.requestProjection } : {}),
               runtime: { id },
               channel,

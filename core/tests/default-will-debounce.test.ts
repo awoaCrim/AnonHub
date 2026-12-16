@@ -13,7 +13,7 @@ import { defaultWillEngine } from "../src/agents/will.js";
 import { Channel } from "../src/channels/index.js";
 import { createMessage, type Event, type MessageRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
-import { TestEvents, defaultConfig, defaultMessageRecord, h } from "./helpers/index.js";
+import { TestEvents, defaultConfig, defaultMessageRecord, h, currentBodies, promptTexts } from "./helpers/index.js";
 
 const roots: string[] = [];
 const runtimes: ChannelRuntime[] = [];
@@ -136,10 +136,7 @@ describe("retained Core default triggers", () => {
     await drain();
     expect(requests).toHaveLength(1);
     expect(JSON.stringify(requests[0]?.prompt)).toContain("ambient-chatter");
-    const prompt = requests[0]!.prompt
-      .flatMap((entry) => (typeof entry.content === "string" ? [entry.content] : entry.content.filter((part) => part.type === "text").map((part) => part.text)))
-      .join("\n");
-    expect(prompt.match(/\[CURRENT_MESSAGE\]\n([\s\S]*?)\n\[\/CURRENT_MESSAGE\]/)?.[1]).toContain("addressed-request");
+    expect(currentBodies(promptTexts(requests[0]!.prompt))).toEqual([expect.stringContaining("addressed-request")]);
   });
 
   it("does not let default-engine pokes refresh the message timer and cancels on stop", async () => {

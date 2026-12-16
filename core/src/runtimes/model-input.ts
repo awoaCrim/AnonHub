@@ -4,8 +4,7 @@ import type { ModelMessage } from "ai";
 import { compactSourceTimestamp } from "../conversations/compact.js";
 import type { ContextBlockDescriptor } from "../conversations/context-blocks.js";
 import {
-  formatCurrentInput,
-  formatCurrentInputWithImages,
+  formatCurrentNote,
   formatInput,
   formatInputWithImages,
   isEvent,
@@ -60,29 +59,37 @@ export function createModelInputPlugin(
   directImageInput?: DirectImageInputOptions,
   quotedHistory?: (message: Message, context: ModelMessageContext) => Promise<QuotedHistory | undefined>,
 ): AgentPlugin {
-  // One lookup per current input object across the turn's steps; history inputs are never annotated,
-  // so their request prefix stays byte-identical.
-  const quoted = new WeakMap<object, Promise<QuotedHistory | undefined>>();
+  // One lookup per current input across the turn's steps, by its entry ID; it goes into the note, never the message.
+  const quoted = new Map<string, Promise<QuotedHistory | undefined>>();
+  const notes = new WeakSet<ModelMessage>();
   return {
     name: "core.model-input",
     enforce: "pre",
     toModelMessages: async (message, context) => {
       if (!isMessage(message) && !isEvent(message)) return [];
       const isCurrent = (context.activeInputs ?? context.current).some((current) => current.id === message.id);
+      if (isCurrent && quotedHistory && isMessage(message) && message.data.quote && !quoted.has(message.id))
+        quoted.set(message.id, quotedHistory(message, context).catch(() => undefined));
       const isLive = directImageInput !== undefined && context.live?.some((live) => live.id === message.id) === true;
-      let origin: QuotedHistory | undefined;
-      if (isCurrent && quotedHistory && isMessage(message) && message.data.quote) {
-        let pending = quoted.get(message);
-        if (!pending) quoted.set(message, (pending = quotedHistory(message, context).catch(() => undefined)));
-        origin = await pending;
-      }
-      if (directImageInput && (isCurrent || isLive)) {
-        const resolve = (assetId: string) => directImageInput.resolveImage(assetId, context.signal);
-        return [isCurrent ? await formatCurrentInputWithImages(message, resolve, origin) : await formatInputWithImages(message, resolve)];
-      }
-      return [isCurrent ? formatCurrentInput(message, origin) : formatInput(message)];
+      if (directImageInput && (isCurrent || isLive)) return [await formatInputWithImages(message, (assetId) => directImageInput.resolveImage(assetId, context.signal))];
+      return [formatInput(message)];
     },
-    ...(mode === "gemini-native" && !deferMerge ? { prepareStep: (messages: readonly ModelMessage[]) => mergeAdjacentUserMessages(messages) } : {}),
+    // The current input is named at the end, where the request changes every step anyway: marking the message itself
+    // rewrote it once the next turn began, and the provider's cache lost everything from there on (production 2026-12-16).
+    prepareStep: async (messages, context) => {
+      const inputs = (context.activeInputs ?? []).flatMap((input) => (isMessage(input) || isEvent(input) ? [input] : []));
+      for (const id of quoted.keys()) if (!inputs.some((input) => input.id === id)) quoted.delete(id);
+      const retained = messages.filter((message) => !notes.has(message));
+      const text = formatCurrentNote(await Promise.all(inputs.map(async (input) => ({ input, quoted: await quoted.get(input.id) }))));
+      let result: ModelMessage[] = retained;
+      if (text) {
+        const note: ModelMessage = { role: "user", content: text };
+        notes.add(note);
+        context.projection?.register(note, { kind: "mandatory", sourceEntryIds: [] });
+        result = [...retained, note];
+      }
+      return mode === "gemini-native" && !deferMerge ? mergeAdjacentUserMessages(result) : result;
+    },
   };
 }
 

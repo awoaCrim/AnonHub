@@ -19,7 +19,7 @@ import { Agents } from "../src/agents/index.js";
 import { Channel, type ChannelContext } from "../src/channels/index.js";
 import { ModelService } from "../src/models/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
-import { defaultConfig, defaultMessageRecord, deferred, TestEvents, testScope } from "./helpers/index.js";
+import { currentBodies, defaultConfig, defaultMessageRecord, deferred, TestEvents, testScope } from "./helpers/index.js";
 
 /** Registers one Google connection, as the model-provider extension does for each. */
 const applyGoogle = (ctx: { yesimbot: { model: { register(provider: never): unknown } } }, config: unknown) =>
@@ -124,8 +124,11 @@ function text(request: WireRequest): string {
 }
 
 function expectFocus(request: WireRequest, expected: string): void {
-  const matches = [...text(request).matchAll(/\[CURRENT_MESSAGE\]\n?([\s\S]*?)\n?\[\/CURRENT_MESSAGE\]/g)];
-  expect(matches.map((match) => match[1]?.trim())).toEqual([expected]);
+  // Each part on its own: Gemini carries merged user messages as parts of one turn.
+  const texts = dialogue(request).flatMap((turn) =>
+    turn.parts || typeof turn.content !== "string" ? (turn.parts ?? turn.content ?? []).flatMap((part) => (part.text === undefined ? [] : [part.text])) : [turn.content],
+  );
+  expect(currentBodies(texts).map((current) => current.trim())).toEqual([expected]);
 }
 
 function occurrences(value: string, marker: string): number {

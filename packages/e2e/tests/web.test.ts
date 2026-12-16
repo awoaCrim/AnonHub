@@ -56,7 +56,7 @@ describe("web chat in the console", () => {
     model.script = callThenReport("read", () => ({ uri: "skill://instance-admin/SKILL.md" }));
     await owner.send("看看实例的设置");
     await waitUntil(async () => (await owner.botMessages()).some((message) => message.text.includes("moderationGroups")), 20_000, debug);
-    const turn = model.turns().filter((request) => request.prompt.includes("[CURRENT_MESSAGE]\\n看看实例的设置"));
+    const turn = model.turnsFor("看看实例的设置");
     const tools = (request: ModelRequest) => request.tools.map((tool) => tool.function.name);
     expect(turn[0]!.prompt).toContain("instance-admin：");
     expect(tools(turn[0]!)).not.toContain("instance_config_write");
@@ -68,7 +68,7 @@ describe("web chat in the console", () => {
     model.script = callThenReport("list_conversations", () => ({}));
     await owner.send("列一下各个会话");
     await waitUntil(async () => (await owner.botMessages()).length > before, 20_000, debug);
-    const turn = model.turns().filter((request) => request.prompt.includes("[CURRENT_MESSAGE]\\n列一下各个会话"));
+    const turn = model.turnsFor("列一下各个会话");
     const tools = (request: ModelRequest) => request.tools.map((tool) => tool.function.name);
     const calls = turn.at(-1)!.messages.flatMap((message) => (message.tool_calls ?? []).map((call) => call.function.name));
     // The first call became the read of the skill; the model called again once the tool was offered.

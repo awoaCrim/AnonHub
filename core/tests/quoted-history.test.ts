@@ -63,7 +63,7 @@ describe("quoted messages found in this conversation's history", () => {
     expect(await findQuotedHistory(quoting, { history: [elsewhere] })).toBeUndefined();
   });
 
-  it("annotates only the current input's quote; the same message in history keeps its exact text", async () => {
+  it("says where the current input's quote came from in the note at the end; the message reads the same either way", async () => {
     const { original, quoting, locator } = scene();
     const lookup = vi.fn((message: typeof quoting, context: Parameters<typeof findQuotedHistory>[1]) =>
       findQuotedHistory(message, context, locator("context-region")),
@@ -71,12 +71,14 @@ describe("quoted messages found in this conversation's history", () => {
     const plugin = createModelInputPlugin("default", false, undefined, lookup);
     const context = { history: [original, quoting], current: [quoting] } as never;
     const [current] = (await plugin.toModelMessages!(quoting, context)) as { content: string }[];
-    expect(current!.content).toContain('[QUOTED_MESSAGE id="m-2030" sender="40000" time="2026-11-16 周一 20:30（UTC+8）" history_block="block-1"]');
+    expect(current!.content).toContain('[QUOTED_MESSAGE id="m-2030" sender="40000"]');
     await plugin.toModelMessages!(quoting, context);
     expect(lookup).toHaveBeenCalledTimes(1); // Once per current input across steps.
+    const step = { activeInputs: [quoting], turnId: "turn", stepNumber: 0 } as never;
+    const sent = (await plugin.prepareStep!([current as never], step)) as { content: string }[];
+    expect(sent.at(-1)!.content).toBe('[CURRENT_MESSAGE id="m-0114" quoted_time="2026-11-16 周一 20:30（UTC+8）" quoted_history_block="block-1"]');
     const later = { history: [original, quoting], current: [] } as never;
     const [past] = (await plugin.toModelMessages!(quoting, later)) as { content: string }[];
-    expect(past!.content).toContain('[QUOTED_MESSAGE id="m-2030" sender="40000"]');
-    expect(past!.content).not.toContain("history_block");
+    expect(past!.content).toBe(current!.content);
   });
 });

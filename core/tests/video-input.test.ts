@@ -7,8 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createMessage,
-  formatCurrentInput,
-  formatCurrentInputWithImages,
   formatInput,
   formatInputWithImages,
   type MessageRecord,
@@ -60,12 +58,7 @@ describe("QQ native video source and formatting", () => {
     expect(http).toHaveBeenCalledTimes(2);
     const message = createMessage(record);
     const resolver = vi.fn();
-    const formatted = [
-      formatInput(message),
-      formatCurrentInput(message),
-      await formatInputWithImages(message, resolver),
-      await formatCurrentInputWithImages(message, resolver),
-    ];
+    const formatted = [formatInput(message), await formatInputWithImages(message, resolver)];
     for (const output of formatted) {
       const content = JSON.stringify(output.content);
       expect(content.split("asset://" + id)).toHaveLength(3);
@@ -74,8 +67,6 @@ describe("QQ native video source and formatting", () => {
       expect(content).not.toContain("<video");
       expect(content).not.toMatch(/private.example|secret|token=|file-data|data:video/);
     }
-    expect(JSON.stringify(formatted[1])).toContain("CURRENT_MESSAGE");
-    expect(JSON.stringify(formatted[3])).toContain("CURRENT_MESSAGE");
     expect(resolver).not.toHaveBeenCalled(); // video stays on-demand, even with imageInput enabled.
   });
 

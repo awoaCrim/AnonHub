@@ -14,7 +14,7 @@ import type { MessageBatchInput, MessageBatchPlugin } from "../src/message-batch
 import type { EventRecord, MessageRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import type { PostOptions } from "../src/runtimes/types.js";
-import { TestEvents, defaultConfig, h } from "./helpers/index.js";
+import { TestEvents, defaultConfig, h, currentBodies, promptTexts } from "./helpers/index.js";
 
 const PREVIOUS_CONFIRMATION = "DAILY_NEWS_READY: 请确认后把这份日报发送到群里。";
 const USER_CONFIRMATION = "ok捏";
@@ -51,7 +51,7 @@ async function fixture(blockAt: "tool" | "finish", batch?: "ordinary" | "will" |
   await channel.conversation.init();
   const entered = gate();
   const release = gate();
-  const requests: { turnId: string | undefined; text: string }[] = [];
+  const requests: { turnId: string | undefined; text: string; current: string[] }[] = [];
   const finished: TurnResult[] = [];
   let seeding = true;
   let callNumber = 0;
@@ -63,7 +63,7 @@ async function fixture(blockAt: "tool" | "finish", batch?: "ordinary" | "will" |
       // (also after a send refused in a silent turn). That finish is not one of the recorded requests.
       const turnId = currentModelRequestContext()?.turnId;
       const afterSend = sentTurns.has(turnId);
-      if (!seeding && !afterSend) requests.push({ turnId, text });
+      if (!seeding && !afterSend) requests.push({ turnId, text, current: currentBodies(promptTexts(options.prompt)) });
       const useTool = !seeding && !afterSend && requests.length === 1;
       const answer = seeding ? PREVIOUS_CONFIRMATION : text.includes(USER_CONFIRMATION) ? USER_REPLY : BACKGROUND_REPLY;
       if (!useTool && !afterSend) sentTurns.add(turnId);
@@ -246,7 +246,7 @@ it.each(backgroundCases.flatMap((background) => (["tool", "finish"] as const).ma
       origin === "message" ? options.historyMode !== "event" : options.historyMode === "conversation",
     );
     const userRequest = f.requests.find((request) => request.turnId !== backgroundTurnId);
-    expect(userRequest?.text).toContain(`[CURRENT_MESSAGE]\n${USER_CONFIRMATION}\n[/CURRENT_MESSAGE]`);
+    expect(userRequest?.current).toEqual([USER_CONFIRMATION]);
     expect(userRequest?.text).toContain(PREVIOUS_CONFIRMATION);
     const expectedBodies = options.delivery === "silent" ? [USER_REPLY] : [BACKGROUND_REPLY, USER_REPLY];
     expect(f.createMessage.mock.calls.map(([, body]) => body)).toEqual(expectedBodies.map((body) => [textPart(body)]));
@@ -264,7 +264,7 @@ it.each(["ordinary", "will"] as const)("starts a visible user turn when a %s bat
 
   expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(2);
   expect(f.finished.map((turn) => turn.status)).toEqual(["done", "done"]);
-  expect(f.requests.at(-1)?.text).toContain(`[CURRENT_MESSAGE]\n${USER_CONFIRMATION}\n[/CURRENT_MESSAGE]`);
+  expect(f.requests.at(-1)?.current).toEqual([USER_CONFIRMATION]);
   expect(f.requests.at(-1)?.text).toContain(PREVIOUS_CONFIRMATION);
   expect(f.createMessage.mock.calls.map(([, body]) => body)).toEqual([[textPart(USER_REPLY)]]);
 });
@@ -301,7 +301,7 @@ it("gives a newer direct message to the running turn's next request with one vis
   expect(f.requests).toHaveLength(2);
   expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
   expect(f.finished.map((turn) => turn.status)).toEqual(["done"]);
-  expect(f.requests.at(-1)?.text).toContain(`[CURRENT_MESSAGE]\n${USER_CONFIRMATION}\n[/CURRENT_MESSAGE]`);
+  expect(f.requests.at(-1)?.current).toEqual([USER_CONFIRMATION]);
   expect(f.requests.at(-1)?.text).toContain(PREVIOUS_CONFIRMATION);
   expect(f.createMessage.mock.calls.map(([, body]) => body)).toEqual([[textPart(USER_REPLY)]]);
   expect(f.delivered).toHaveBeenCalledOnce();

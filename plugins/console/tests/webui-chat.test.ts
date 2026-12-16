@@ -707,7 +707,9 @@ it("keeps the running Core request on a follow-up and answers it in the same tur
   expect(new Set(turns).size).toBe(1);
   expect(prompts[0]).not.toContain("follow-up request");
   expect(prompts[1]).toContain("first request");
-  expect(prompts[1]).toContain("[CURRENT_MESSAGE]\\nfollow-up request");
+  // The request names the follow-up as current, at its end.
+  const current = /\[CURRENT_MESSAGE id=\\"([^\\"]+)\\"\]/.exec(prompts[1]!)?.[1];
+  expect(prompts[1]).toContain(`id=\\"${current}\\"]\\nfollow-up request`);
 });
 
 it("hands Core one literal private input as the runtime owner and deduplicates retries during a running turn", async () => {

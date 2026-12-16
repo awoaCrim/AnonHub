@@ -49,13 +49,16 @@ export class FakeModel {
   }
 
   /**
-   * The prompt of the first conversation-turn request whose current message contains `text`. The previous turn's last
-   * step can still arrive after its reply, so a turn is told apart by its message, never by position.
+   * The prompt of the first conversation-turn request whose current message starts with `text`. The previous turn's
+   * last step can still arrive after its reply, so a turn is told apart by its message, never by position.
    */
   promptFor(text: string): string | undefined {
-    return this.turns()
-      .map((turn) => turn.prompt)
-      .find((prompt) => prompt.includes(`[CURRENT_MESSAGE]\\n${text}`));
+    return this.turnsFor(text)[0]?.prompt;
+  }
+
+  /** The conversation-turn requests whose current message starts with `text`, in order. */
+  turnsFor(text: string): ModelRequest[] {
+    return this.turns().filter((turn) => currentMessage(turn).includes(`]\n${text}`));
   }
 
   async close(): Promise<void> {
@@ -125,7 +128,7 @@ export class FakeModel {
   }
 }
 
-/** The input that started this turn, as the model saw it (the user message marked `[CURRENT_MESSAGE]`). */
+/** The input that started this turn, as the model saw it (the user message the request's `[CURRENT_MESSAGE id=…]` names). */
 export function currentMessage(request: ModelRequest): string {
   const index = currentIndex(request);
   if (index < 0) return "";
@@ -174,9 +177,16 @@ export function callThenReport(name: string, input: (request: ModelRequest) => R
 }
 
 function currentIndex(request: ModelRequest): number {
+  const text = (index: number) => {
+    const content = request.messages[index]!.content;
+    if (typeof content === "string") return content;
+    return Array.isArray(content) ? content.map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : "")).join("") : "";
+  };
+  const ids = request.messages.flatMap((_, index) => [...text(index).matchAll(/\[CURRENT_MESSAGE id=("(?:[^"\\]|\\.)*")\]/g)].map((match) => match[1]!));
+  const id = ids.at(-1);
+  if (!id) return -1;
   for (let index = request.messages.length - 1; index >= 0; index--) {
-    const message = request.messages[index]!;
-    if (message.role === "user" && JSON.stringify(message.content ?? "").includes("[CURRENT_MESSAGE]")) return index;
+    if (request.messages[index]!.role === "user" && text(index).startsWith("[time=") && text(index).includes(` id=${id}]\n`)) return index;
   }
   return -1;
 }

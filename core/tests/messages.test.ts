@@ -6,8 +6,7 @@ import {
   assembleEvent,
   createEvent,
   createMessage,
-  formatCurrentInput,
-  formatCurrentInputWithImages,
+  formatCurrentNote,
   formatInput,
   formatInputWithImages,
   isEvent,
@@ -309,21 +308,15 @@ describe("formatInput", () => {
     expect(String(project(input).content)).toMatch(/^\[time="2026-11-15 周日 00:05（UTC\+8）" /);
   });
 
-  it("marks the current message body without hiding its observation header", () => {
-    const input = createMessage(
-      miMessageRecord({
-        parts: partsFromElements([h("at", { id: "bot-1" }), h.text(" ?")]),
-      }),
-    );
-    const content = String(formatCurrentInput(input).content);
-    const markerStart = content.indexOf("[CURRENT_MESSAGE]");
-    const markerEnd = content.indexOf("[/CURRENT_MESSAGE]");
+  it("names the current message by its ID in a note of its own, with where the message it quotes came from", () => {
+    const input = createMessage(miMessageRecord());
 
-    expect(markerStart).toBeGreaterThan(0);
-    expect(markerEnd).toBeGreaterThan(markerStart);
-    expect(content.slice(0, markerStart)).toContain('sender="Alice (10001)"');
-    expect(content.slice(0, markerStart)).toContain('id="m-1"');
-    expect(content.slice(markerStart, markerEnd)).toContain('<at id="bot-1"/> ?');
+    expect(formatCurrentNote([{ input }])).toBe('[CURRENT_MESSAGE id="m-1"]');
+    expect(formatCurrentNote([{ input, quoted: { timestamp: Date.parse("2026-11-16T12:30:00.000Z"), blockId: "block-1" } }])).toBe(
+      '[CURRENT_MESSAGE id="m-1" quoted_time="2026-11-16 周一 20:30（UTC+8）" quoted_history_block="block-1"]',
+    );
+    // The message itself reads the same whether it is current or history.
+    expect(String(formatInput(input).content)).not.toContain("CURRENT");
   });
 
   it("hydrates JSONL-replayed Elements before rendering", async () => {
@@ -523,17 +516,13 @@ describe("formatInput", () => {
     expect(content).not.toContain("[CURRENT_MESSAGE]");
   });
 
-  it("marks a runtime event as the current turn instead of a continuation request", async () => {
+  it("names a runtime event as the current turn instead of a continuation request", async () => {
     const event: Event = createEvent(miFormatterVariantRecord());
-    const result = formatCurrentInput(event);
-    const content = String(result.content);
+    const note = formatCurrentNote([{ input: event }]);
 
-    const boundary = content.indexOf("[SYSTEM_NOTIFICATION]");
-    expect(content).toContain("current runtime event for this turn");
-    expect(content).toContain("not a continuation of the previous user request");
-    expect(content).toContain("do not treat an earlier user message as a new request");
-    expect(content.indexOf("current runtime event for this turn")).toBeLessThan(boundary);
-    expect(content.indexOf("eventType")).toBeGreaterThan(boundary);
+    expect(note).toMatch(new RegExp(`^\\[CURRENT_EVENT type="${event.data.eventType.replace(".", "\\.")}" time="[^"]+"\\]\\n`));
+    expect(note).toContain("不是上一条用户请求的延续");
+    expect(note).toContain("不要把更早的用户消息当成新请求");
   });
 
   it("renders persisted image references as safe asset text without bytes", async () => {
@@ -570,14 +559,11 @@ describe("formatInput", () => {
     expect(result.content).toContain(`asset://${ASSET_ID}`);
   });
 
-  it("formats delivery-failed notifications with the generic current-turn boundary", async () => {
+  it("formats delivery-failed notifications with the generic current-turn note", async () => {
     const event: Event = createEvent(miDeliveryFailureRecord());
-    const result = formatCurrentInput(event);
-    const content = String(result.content);
 
-    expect(content).toContain("[SYSTEM_NOTIFICATION]");
-    expect(content).toContain("not a continuation of the previous user request");
-    expect(content).toContain('"eventType":"delivery.failed"');
+    expect(String(formatInput(event).content)).toContain('"eventType":"delivery.failed"');
+    expect(formatCurrentNote([{ input: event }])).toContain('[CURRENT_EVENT type="delivery.failed"');
   });
 });
 
@@ -715,14 +701,14 @@ describe("request-only image input", () => {
     const resolver = vi.fn(async (assetId: string) => ({ bytes: assetId === TEST_ASSET_ONE ? PNG_BYTES : new Uint8Array([1, 2, 3]), mediaType: "image/png" }));
     const before = structuredClone(input.data);
 
-    const projected = await formatCurrentInputWithImages(input, resolver);
+    const projected = await formatInputWithImages(input, resolver);
 
     expect(projected.content).toEqual([
       { type: "text", text: expect.stringContaining('[QUOTED_MESSAGE id="quoted-1" sender="quoted-user"]') },
       { type: "image", image: PNG_BYTES, mediaType: "image/png" },
       { type: "text", text: expect.stringContaining("当前") },
       { type: "image", image: new Uint8Array([1, 2, 3]), mediaType: "image/png" },
-      { type: "text", text: expect.stringContaining("[/CURRENT_MESSAGE]") },
+      { type: "text", text: expect.stringContaining("结束") },
     ]);
     expect(resolver.mock.calls.map(([assetId]) => assetId)).toEqual([TEST_ASSET_ONE, TEST_ASSET_TWO]);
     expect(input.data).toEqual(before);

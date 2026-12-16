@@ -1,7 +1,7 @@
 import { partsFromElements } from "@yesimbot/contracts/parts";
 import { describe, expect, it } from "vitest";
 
-import { createMessage, formatCurrentInput, formatInput, WHISPER_SENDER, type MessageRecord } from "../src/messages/index.js";
+import { createMessage, formatInput, WHISPER_SENDER, type MessageRecord } from "../src/messages/index.js";
 import { h } from "./helpers/index.js";
 
 const record = (extra: Partial<MessageRecord> = {}): MessageRecord => ({
@@ -16,12 +16,11 @@ const record = (extra: Partial<MessageRecord> = {}): MessageRecord => ({
 });
 
 describe("private word rendering", () => {
-  it("tells the model the account holder said it privately, in history and as the current input", () => {
+  it("tells the model the account holder said it privately, whether current or history", () => {
     const whisper = createMessage(record({ whisper: true }));
     const history = formatInput(whisper).content as string;
     expect(history).toContain(`sender=${JSON.stringify(WHISPER_SENDER)}`);
     expect(history).toContain("少说点游戏的事");
-    expect(formatCurrentInput(whisper).content as string).toContain(WHISPER_SENDER);
   });
 
   it("names the app a web chat message was written from", () => {

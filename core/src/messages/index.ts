@@ -16,11 +16,8 @@ export const CHANNEL_TYPE = { text: 0, direct: 1, category: 2, voice: 3 } as con
 /** The private word's sender line tells the model who said it and that the chat never saw it. */
 export const WHISPER_SENDER = "主人（私下对你说，群里其他人看不到；私下回主人用 reply_owner）";
 
-/** Only the input that starts this turn says so; the same event replayed from history is just a past notification. */
-const CURRENT_EVENT_PREAMBLE = [
-  "This is the current runtime event for this turn, not a continuation of the previous user request.",
-  "For this turn, do not treat an earlier user message as a new request; use the event facts as the subject.",
-];
+/** Said after a current event only; the same event replayed from history is just a past notification. */
+const CURRENT_EVENT_NOTE = "这是本轮要处理的运行时事件，不是上一条用户请求的延续；本轮不要把更早的用户消息当成新请求，以事件内容为主题。";
 
 export type MessageRecord = Readonly<
   RecordBase & {
@@ -217,14 +214,27 @@ export function isEvent(message: AgentMessage): message is Event {
   return message.role === "custom" && message.type === "yesimbot.event";
 }
 
-export function formatInput(input: Message | Event, quoted?: QuotedHistory): UserModelMessage {
-  return { role: "user", content: formatInputText(input, formatPart, quoted) };
+/** An input reads the same whether it is current or history, so a request's prefix stays as the last one sent. */
+export function formatInput(input: Message | Event): UserModelMessage {
+  return { role: "user", content: formatInputText(input) };
 }
 
-export function formatCurrentInput(input: Message | Event, quoted?: QuotedHistory): UserModelMessage {
-  const formatted = formatInput(input, quoted);
-  const content = typeof formatted.content === "string" ? formatted.content : String(formatted.content);
-  return { ...formatted, content: wrapCurrentInput(content, input) };
+/**
+ * Which inputs this turn answers, said once at the end of each request (where the request changes anyway), with what
+ * only the current input carries: when a message it quotes was first seen, and the history block now holding it.
+ */
+export function formatCurrentNote(inputs: readonly { readonly input: Message | Event; readonly quoted?: QuotedHistory }[]): string {
+  return inputs
+    .map(({ input, quoted }) => {
+      if (!isMessage(input)) {
+        const time = formatObservedTime(input.timestamp);
+        return `[CURRENT_EVENT type=${JSON.stringify(input.data.eventType)}${time ? ` time=${JSON.stringify(time)}` : ""}]\n${CURRENT_EVENT_NOTE}`;
+      }
+      const time = quoted ? formatObservedTime(quoted.timestamp) : undefined;
+      const origin = `${time ? ` quoted_time=${JSON.stringify(time)}` : ""}${quoted?.blockId ? ` quoted_history_block=${JSON.stringify(quoted.blockId)}` : ""}`;
+      return `[CURRENT_MESSAGE id=${JSON.stringify(input.data.messageId)}${origin}]`;
+    })
+    .join("\n");
 }
 
 /**
@@ -232,18 +242,8 @@ export function formatCurrentInput(input: Message | Event, quoted?: QuotedHistor
  * only while building the request; the returned custom message and durable history stay URI/text
  * based. A failed resolution becomes a bounded reason instead of an exception or a bare marker.
  */
-export async function formatInputWithImages(input: Message | Event, resolveImage: InputImageResolver, quoted?: QuotedHistory): Promise<UserModelMessage> {
-  const marked = formatMarkedInput(input, quoted);
-  return { role: "user", content: await materializeImageMarkers(marked, resolveImage) };
-}
-
-export async function formatCurrentInputWithImages(
-  input: Message | Event,
-  resolveImage: InputImageResolver,
-  quoted?: QuotedHistory,
-): Promise<UserModelMessage> {
-  const marked = formatMarkedInput(input, quoted);
-  return { role: "user", content: await materializeImageMarkers({ ...marked, text: wrapCurrentInput(marked.text, input) }, resolveImage) };
+export async function formatInputWithImages(input: Message | Event, resolveImage: InputImageResolver): Promise<UserModelMessage> {
+  return { role: "user", content: await materializeImageMarkers(formatMarkedInput(input), resolveImage) };
 }
 
 /**
@@ -324,14 +324,14 @@ function formatObservedTime(timestamp: number): string | undefined {
   return Number.isFinite(timestamp) ? formatForModel(timestamp, DISPLAY_CLOCK) : undefined;
 }
 
-function formatInputText(input: Message | Event, formatter: PartFormatter = formatPart, quoted?: QuotedHistory): string {
+function formatInputText(input: Message | Event, formatter: PartFormatter = formatPart): string {
   if (isMessage(input)) {
     const sender = senderLabel(input);
     const normalizedQuote = input.data.quote;
     // Only suppress matching inline copies when the normalized quote preserves their content.
     const quotedMessageId = normalizedQuote?.parts.length ? normalizedQuote.messageId : undefined;
     // Quote first: an image-collecting formatter must see parts in document order.
-    const quote = normalizedQuote ? `${formatQuote(normalizedQuote, formatter, quoted)}\n` : "";
+    const quote = normalizedQuote ? `${formatQuote(normalizedQuote, formatter)}\n` : "";
     const current = input.data.parts.map((part) => formatter(part, quotedMessageId)).join("");
     const time = formatObservedTime(input.timestamp) ?? "未知";
     const client = input.data.client ? ` client=${JSON.stringify(WEB_CHAT_CLIENTS[input.data.client])}` : "";
@@ -346,30 +346,21 @@ function formatInputText(input: Message | Event, formatter: PartFormatter = form
   ].join("\n");
 }
 
-function formatMarkedInput(input: Message | Event, quoted?: QuotedHistory): MarkedInput {
+function formatMarkedInput(input: Message | Event): MarkedInput {
   if (!isMessage(input)) return { text: formatInputText(input), imageIds: [], nonce: "" };
   const imageIds: string[] = [];
   const nonce = `${MARK}yesimbot-image-${Math.random().toString(36).slice(2)}${MARK}`;
   const formatter: PartFormatter = (part, quotedMessageId) => formatPartWithImages(part, quotedMessageId, imageIds, nonce);
-  return { text: formatInputText(input, formatter, quoted), imageIds, nonce };
+  return { text: formatInputText(input, formatter), imageIds, nonce };
 }
 
-function formatQuote(quote: MessageQuote, formatter: PartFormatter = formatPart, quoted?: QuotedHistory): string {
+function formatQuote(quote: MessageQuote, formatter: PartFormatter = formatPart): string {
   const sender = quote.author?.id ? ` sender=${JSON.stringify(quote.author.id)}` : "";
-  const time = quoted ? formatObservedTime(quoted.timestamp) : undefined;
-  const origin = `${time ? ` time=${JSON.stringify(time)}` : ""}${quoted?.blockId ? ` history_block=${JSON.stringify(quoted.blockId)}` : ""}`;
   return [
-    `[QUOTED_MESSAGE id=${JSON.stringify(quote.messageId)}${sender}${origin}]`,
+    `[QUOTED_MESSAGE id=${JSON.stringify(quote.messageId)}${sender}]`,
     quote.parts.map((part) => formatter(part)).join(""),
     "[/QUOTED_MESSAGE]",
   ].join("\n");
-}
-
-function wrapCurrentInput(content: string, input: Message | Event): string {
-  if (!isMessage(input)) return ["[CURRENT_MESSAGE]", ...CURRENT_EVENT_PREAMBLE, content, "[/CURRENT_MESSAGE]"].join("\n");
-  const headerEnd = content.indexOf("\n");
-  if (headerEnd < 0) return ["[CURRENT_MESSAGE]", content, "[/CURRENT_MESSAGE]"].join("\n");
-  return [content.slice(0, headerEnd), "[CURRENT_MESSAGE]", content.slice(headerEnd + 1), "[/CURRENT_MESSAGE]"].join("\n");
 }
 
 async function materializeImageMarkers(marked: MarkedInput, resolveImage: InputImageResolver): Promise<UserContent> {

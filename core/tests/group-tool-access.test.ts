@@ -15,7 +15,7 @@ import type { MessageBatchInput, MessageBatchPlugin } from "../src/message-batch
 import { createMessage, isMessage, type MessageRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import { createToolAccessHooks, type ToolAccessDecision } from "../src/tool-access.js";
-import { TestEvents, defaultConfig, defaultMessageRecord, deliveryFailedEvent, h } from "./helpers/index.js";
+import { TestEvents, currentBodies as currentBodiesIn, defaultConfig, defaultMessageRecord, deliveryFailedEvent, h } from "./helpers/index.js";
 
 const scope: ChannelContext = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" };
 const guarded = ["lookup_operator", "lookup_detail", "lookup_reference"];
@@ -38,12 +38,11 @@ function message(id: string, userId: string, directed = false): MessageRecord {
 }
 
 function currentBodies(options: LanguageModelV3CallOptions): string[] {
-  const text = options.prompt
-    .flatMap((message) =>
+  return currentBodiesIn(
+    options.prompt.flatMap((message) =>
       typeof message.content === "string" ? [message.content] : message.content.filter((part) => part.type === "text").map((part) => part.text),
-    )
-    .join("\n");
-  return [...text.matchAll(/\[CURRENT_MESSAGE\]\n([\s\S]*?)\n\[\/CURRENT_MESSAGE\]/g)].map((match) => match[1]!);
+    ),
+  );
 }
 
 async function fixture(

@@ -11,7 +11,7 @@ import { Channel } from "../src/channels/index.js";
 import type { MessageBatchInput } from "../src/message-batches/index.js";
 import type { MessageRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
-import { TestEvents, defaultConfig } from "./helpers/index.js";
+import { TestEvents, defaultConfig, currentBodies, promptTexts } from "./helpers/index.js";
 
 function gate() {
   let resolve!: () => void;
@@ -129,8 +129,7 @@ it.each(["direct", "guild"] as const)("admits a busy %s batch once, after flushi
     expect(new Set(finishedTurns).size).toBe(1);
     const finalPrompt = JSON.stringify(requests.at(-1)!.prompt);
     expect(finalPrompt).toContain("BATCH_CONTEXT");
-    expect(finalPrompt).toContain("[CURRENT_MESSAGE]\\nBATCH_SELECTED");
-    expect(finalPrompt).not.toContain("[CURRENT_MESSAGE]\\nBATCH_CONTEXT");
+    expect(currentBodies(promptTexts(requests.at(-1)!.prompt))).toEqual([expect.stringContaining("BATCH_SELECTED")]);
     const stored = await channel.conversation.storage.read();
     for (const messageId of ["BATCH_CONTEXT", "BATCH_SELECTED"]) {
       expect(
