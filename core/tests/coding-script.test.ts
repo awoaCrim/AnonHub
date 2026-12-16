@@ -114,8 +114,11 @@ async function sandbox() {
   await writeFile(join(root, "coding.mjs"), CODING_SCRIPT);
   const setAgents = (rows: object[]) => writeFile(paths.agents, JSON.stringify(rows));
   let count = 0;
-  /** Runs the script; `during` plays the CLI's side while it runs. */
-  const script = async (args: object, during?: () => Promise<void> | void, env: Record<string, string> = {}) => {
+  /**
+   * Runs the script; `during` plays the CLI's side while it runs, and may first wait for the script to print a line
+   * holding `text` (a fixed wait raced a slow start on CI: the line was written before the script began to watch).
+   */
+  const script = async (args: object, during?: (printed: (text: string) => Promise<void>) => Promise<void> | void, env: Record<string, string> = {}) => {
     await rm(join(paths.state, "calls.log"), { force: true });
     const file = join(root, `args-${count++}.json`);
     await writeFile(file, JSON.stringify({ pollMs: 30, settleMs: 250, askSettleMs: 250, startGraceMs: 4000, ...args }));
@@ -136,7 +139,13 @@ async function sandbox() {
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
     const closed = new Promise<void>((resolve) => child.on("close", () => resolve()));
-    if (during) await during();
+    const printed = async (text: string) => {
+      for (let i = 0; i < 500 && !output.includes(text); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(output).toContain(text);
+      // What the script does right after printing (taking the transcript's size) is done by now.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    };
+    if (during) await during(printed);
     await closed;
     if (stderr) throw new Error(stderr);
     return output
@@ -148,8 +157,6 @@ async function sandbox() {
     for (let i = 0; i < 200 && !existsSync(file); i++) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(existsSync(file)).toBe(true);
   };
-  /** The script has looked at the agents once: what the test changes from now on happens during the run. */
-  const started = () => waitFor(join(paths.state, "calls.log"));
   const calls = () =>
     existsSync(join(paths.state, "calls.log"))
       ? readFileSync(join(paths.state, "calls.log"), "utf8")
@@ -157,7 +164,7 @@ async function sandbox() {
           .filter(Boolean)
           .map((line) => JSON.parse(line) as { args: string[]; cwd: string })
       : [];
-  return { ...paths, setAgents, script, waitFor, started, calls };
+  return { ...paths, setAgents, script, waitFor, calls };
 }
 
 const lastOf = (lines: Record<string, unknown>[]) => lines.at(-1) as Record<string, unknown>;
@@ -263,8 +270,9 @@ it("refuses a session open in a terminal or busy, and still lets it be watched",
   expect(box.calls().some((call) => call.args.includes("--bg") || call.args[0] === "stop")).toBe(false);
 
   // Watching the busy one follows its turn to the end.
-  const watched = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async () => {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  const watched = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
+    // The project line comes just before the script takes the transcript's size to watch from.
+    await printed('"project"');
     appendFileSync(box.transcript, jsonl(assistantLine("watched result")));
     await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "idle", startedAt: 1 }]);
   });
@@ -285,16 +293,16 @@ it("reports a turn the owner interrupted, and a turn that hit the quota", async 
   await writeFile(box.transcript, jsonl(userLine("a"), assistantLine("b")));
   const busy = [{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "busy", startedAt: 1 }];
   await box.setAgents(busy);
-  const stopped = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async () => {
-    await box.started();
+  const stopped = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
+    await printed('"project"');
     appendFileSync(box.transcript, jsonl(userLine("[Request interrupted by user]")));
     await box.setAgents([]);
   });
   expect(endOf(stopped)).toMatchObject({ reason: "stopped", detail: expect.stringContaining("打断") });
 
   await box.setAgents(busy);
-  const failed = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async () => {
-    await box.started();
+  const failed = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
+    await printed('"project"');
     appendFileSync(box.transcript, jsonl(assistantLine("You've hit your limit · resets 3pm", { isApiErrorMessage: true })));
     await box.setAgents([]);
   });
@@ -302,8 +310,8 @@ it("reports a turn the owner interrupted, and a turn that hit the quota", async 
 
   // The worker is gone and the turn was never finished.
   await box.setAgents(busy);
-  const lost = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async () => {
-    await box.started();
+  const lost = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
+    await printed('"project"');
     appendFileSync(
       box.transcript,
       jsonl({ ...assistantLine(""), message: { role: "assistant", content: [{ type: "tool_use", id: "x", name: "Bash", input: { command: "sleep 99" } }] } }),
@@ -319,8 +327,8 @@ it("reports a question the session waits on, and answers it by stopping the work
   const busy = [{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "busy", startedAt: 1 }];
   await box.setAgents(busy);
   // Detect and report: the call has no result yet, so the session waits.
-  const asked = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async () => {
-    await new Promise((resolve) => setTimeout(resolve, 80));
+  const asked = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
+    await printed('"project"');
     appendFileSync(box.transcript, jsonl(askLine("toolu_q")));
   });
   const ask = asked.find((line) => line.yesimbot === "ask") as { questions: { question: string; options: { label: string }[] }[] };
@@ -387,8 +395,8 @@ it("watches a Codex turn through its rollout until it completes", async () => {
     { type: "event_msg", timestamp: at(), payload: { type: "task_started" } },
   );
   await writeFile(rollout, started);
-  const lines = await box.script({ cmd: "run", cli: "codex", id: "thread-7", project: PROJECT }, async () => {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  const lines = await box.script({ cmd: "run", cli: "codex", id: "thread-7", project: PROJECT }, async (printed) => {
+    await printed('"project"');
     appendFileSync(
       rollout,
       jsonl(
