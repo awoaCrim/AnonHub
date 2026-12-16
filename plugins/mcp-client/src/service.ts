@@ -226,7 +226,10 @@ export class McpService {
 
       const entries: Record<string, McpToolEntry> = {};
       const usedExposedNames = new Set<string>();
+      const only = this.config.mcpServers[name]?.tools;
+      const excluded = this.config.mcpServers[name]?.excludeTools ?? [];
       for (const tool of tools) {
+        if ((only?.length && !only.includes(tool.name)) || excluded.includes(tool.name)) continue;
         const exposedName = uniqueToolName(safeToolName(`${name}-${tool.name}`), usedExposedNames);
         entries[tool.name] = {
           serverName: name,
@@ -234,9 +237,12 @@ export class McpService {
           requiresConfirmation: this.config.mcpServers[name]?.requireConfirmation !== false && classifyToolRisk(tool.name, tool.description) === "side-effect",
           tool: {
             name: exposedName,
-            // An explicitly connected MCP server is a private service bridge. Unknown upstream
-            // tools stay sensitive and worker-only, regardless of their own risk annotations.
-            capability: { platforms: PLATFORMS.map((platform) => platform.id), sensitive: true, executionKind: "service" },
+            // A tool its server declares read-only is a lookup anyone may have the bot make; any other is for admins.
+            capability: {
+              platforms: PLATFORMS.map((platform) => platform.id),
+              sensitive: tool.annotations?.readOnlyHint !== true,
+              executionKind: "service",
+            },
             description: tool.description,
             inputSchema: jsonSchema(tool.inputSchema),
             execute: async (params: unknown): Promise<McpToolOutput> => {
@@ -245,7 +251,10 @@ export class McpService {
                 result = await client.callTool({ name: tool.name, arguments: structuredClone(params as Record<string, unknown>) });
               } catch (cause) {
                 // Whether the server acted is unknown; the model reads the registered sentence, the log keeps the cause.
-                const error = new AppError(MCP_ERRORS.mcp_call_failed, { effect: "unknown", cause });
+                const error = new AppError(tool.annotations?.readOnlyHint === true ? MCP_ERRORS.mcp_call_failed_readonly : MCP_ERRORS.mcp_call_failed, {
+                  effect: "unknown",
+                  cause,
+                });
                 log.warn("tool.call_failed", { tool: exposedName, server: name, ...errorFields(error) });
                 return toToolResult(error);
               }

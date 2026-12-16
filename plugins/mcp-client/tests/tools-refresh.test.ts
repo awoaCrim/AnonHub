@@ -189,6 +189,24 @@ describe("mcp-client tool registry", () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 
+  // Production, 2026-12: a member asking for an account's latest tweets was refused, as for any MCP tool.
+  it("lets anyone have the bot use a tool its server declares read-only; any other tool is for admins", async () => {
+    const { client } = createClient([["search", "post"]]);
+    client.listTools.mockResolvedValue({
+      tools: [
+        { name: "search", description: "search", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+        { name: "post", description: "post", inputSchema: { type: "object" } },
+      ],
+    } as never);
+    const { ctx, plugins } = createContext();
+    mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn<() => Promise<void>>() } });
+    const plugin = createService(ctx as never, { mcpServers: { docs: { type: "http", url: "https://example.test/mcp" } } });
+    await plugin.start();
+    const group = await plugins[0]!.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" } as never, {} as never);
+    const tools = await resolveTools(group!);
+    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.capability?.sensitive]))).toEqual({ "docs-search": false, "docs-post": true });
+  });
+
   it("keeps private server confirmation after removing legacy sender reminders", async () => {
     const { client } = createClient([["createOrder"]]);
     const { ctx, plugins } = createContext();
