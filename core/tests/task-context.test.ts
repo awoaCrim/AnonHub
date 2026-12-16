@@ -83,6 +83,24 @@ it("keeps event source metadata without introducing a current runtime event or a
   expect(toolActors(projected, "onebot")).toEqual([]);
 });
 
+it("lets the turn that hears a task's result act for whom the task acted for, and no one else", () => {
+  const result = (actors?: string[]) =>
+    createCustomMessage("yesimbot.event", {
+      platform: "onebot",
+      selfId: "bot",
+      channel: { id: "group", type: 0 },
+      eventType: "task.result",
+      task: { id: "t", status: "succeeded" },
+      ...(actors ? { actors } : {}),
+      text: "后台任务的结果",
+    });
+  expect(toolActors([result(["asker"])], "onebot")).toEqual([{ platform: "onebot", userId: "asker" }]);
+  expect(extractToolAccessActorIds([result(["asker"])])).toEqual(["asker"]);
+  // A result with nobody behind it grants nobody.
+  expect(toolActors([result()], "onebot")).toEqual([]);
+  expect(extractToolAccessActorIds([result()])).toEqual([]);
+});
+
 it("passes delegated context as current-turn authorization carriers while the model sees only the delegated scope", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
   directories.push(path);

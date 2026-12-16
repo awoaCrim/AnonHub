@@ -192,6 +192,11 @@ it("tells the main conversation to check an unknown result itself rather than as
     expect(text).toContain("服务中断，需要核实已执行操作。");
     expect(text).toContain("由你自己核实，不要让用户去核实");
     expect(text).not.toContain("不要重做，并告诉用户");
+    // The result acts for whom the task acted for, so what the task made can be sent; one asked by nobody grants nobody.
+    expect(postAndReport.mock.calls[0]?.[0]).not.toHaveProperty("actors");
+    const source = { platform: "test", selfId: "bot", channelId: "channel", kind: "direct" as const, actorIds: ["user"], messageIds: ["m"] };
+    expect(await host.notify({ ...record, source })).toBe("delivered");
+    expect(postAndReport.mock.calls[1]?.[0]).toMatchObject({ eventType: "task.result", actors: ["user"] });
   } finally {
     await service.tasks.stop();
   }

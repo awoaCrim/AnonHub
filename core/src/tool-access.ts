@@ -73,6 +73,12 @@ export function isToolAccessAllowed(scope: ToolAccessScope, rules: readonly Tool
 export function extractToolAccessActorIds(messages: readonly AgentMessage[]): readonly string[] {
   const actorIds = new Set<string>();
   for (const message of messages) {
+    // A task's result speaks for whom the task acted for (`toolActors`).
+    if (message.role === "custom" && message.type === "yesimbot.event") {
+      const actors = (message.data as { actors?: unknown } | undefined)?.actors;
+      if (Array.isArray(actors)) for (const actor of actors) if (typeof actor === "string" && actor) actorIds.add(actor);
+      continue;
+    }
     if (message.role !== "custom" || message.type !== "yesimbot.message") continue;
     const data = message.data as unknown as { readonly user?: { readonly id?: unknown }; readonly whisper?: unknown };
     // The account holder's private word has no chat member behind it; it never grants or narrows tools.

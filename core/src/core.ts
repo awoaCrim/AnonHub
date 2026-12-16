@@ -429,6 +429,7 @@ export class YesImBotCore implements CoreService {
               ...taskEventBase(scope),
               eventType: "task.result",
               task: { id: record.id, status: record.status },
+              ...taskActors(record, scope),
               text: `电脑上编程会话的报告（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result })}。把结果告诉用户；会话在向主人提问时，把问题和选项原样转给用户，等用户回答后用 coding_session_send 带 message 回答它，不要替用户选。`,
             },
             { trigger: true, ifBusy: "defer", historyMode: "event" },
@@ -440,6 +441,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
+            ...taskActors(record, scope),
             text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让这个任务带着之前的完整经过接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
@@ -540,6 +542,15 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours
 }
 
 /** Where a task's event goes: the chat it was delegated from. */
+/**
+ * Whom a task acted for, carried by its result: the turn that hears it may then send the files the task made. In a
+ * group a computer takes only its allowed senders, and a result alone has none (production 2026-12-16: a guide a task
+ * wrote could not be sent to the group that asked for it).
+ */
+function taskActors(record: TaskRecord, scope: ChannelContext): { actors?: readonly string[] } {
+  return record.source && taskSourceMatchesScope(record.source, scope) ? { actors: record.source.actorIds } : {};
+}
+
 function taskEventBase(scope: ChannelContext) {
   return {
     platform: scope.platform,

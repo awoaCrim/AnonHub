@@ -18,6 +18,12 @@ import { TOOL_ERRORS } from "./tools/errors.js";
 export function toolActors(messages: readonly AgentMessage[] = [], platform: string) {
   const users = new Set<string>();
   for (const message of messages) {
+    // A task's result speaks for whom the task acted for.
+    if (message.role === "custom" && message.type === "yesimbot.event") {
+      const actors = (message.data as { actors?: unknown } | undefined)?.actors;
+      if (Array.isArray(actors)) for (const actor of actors) if (typeof actor === "string" && actor) users.add(actor);
+      continue;
+    }
     if (message.role !== "custom" || message.type !== "yesimbot.message") continue;
     const user = (message.data as { user?: { id?: unknown } } | undefined)?.user?.id;
     if (typeof user !== "string" || !user) return [{ platform, userId: "" }];

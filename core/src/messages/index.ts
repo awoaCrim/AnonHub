@@ -82,7 +82,11 @@ export interface MessageQuote {
 }
 
 export interface EventMap {
-  "task.result": { task: { id: string; status: string }; user?: { id: string } };
+  /**
+   * A task's outcome. `actors`: whom the task acted for (who asked for it); the turn that hears the result acts for them
+   * too, as the task did, so it can send what the task made.
+   */
+  "task.result": { task: { id: string; status: string }; user?: { id: string }; actors?: readonly string[] };
   /** A task still running past its time limit; the main conversation decides what to do, the task is never stopped for it. */
   "task.overtime": { task: { id: string; status: string }; user?: { id: string } };
   /** What came of the work the main bot handed to a group of the console, told by itself there. */
