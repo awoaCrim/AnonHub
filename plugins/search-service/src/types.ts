@@ -1,9 +1,11 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
 
 import type { SearchToolFailure } from "./errors.js";
+import type { PageRenderer } from "./render.js";
 
 export interface SearchRuntimeConfig {
   blacklist: string[];
+  renderer?: PageRenderer;
 }
 
 export interface SearchResult {

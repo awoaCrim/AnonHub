@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 import { moduleConfig } from "../src/config.js";
 
 describe("search-service configuration", () => {
-  it("marks the Tavily credentials and the SearXNG HTTP Basic password as secret", () => {
+  it("marks the Tavily, render and SearXNG credentials as secret", () => {
     const form = JSON.stringify(configForm(moduleConfig.schema));
-    expect(form.match(/"secret":true/g)).toHaveLength(3);
+    expect(form.match(/"secret":true/g)).toHaveLength(4);
   });
 
   it("preserves the existing default provider", () => {

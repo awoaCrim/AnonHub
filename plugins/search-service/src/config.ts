@@ -38,6 +38,16 @@ const searxngConfig = z.intersection(
     .meta({ title: "仅网页搜索默认值" }),
 );
 
+const renderConfig = z
+  .looseObject({
+    endpoint: z
+      .string()
+      .optional()
+      .meta({ title: "渲染服务地址\n普通提取读不到内容的网页（腾讯文档、需要脚本渲染的站点）交给它用浏览器渲染；网页地址接在其后，例如 https://r.jina.ai/。" }),
+    apiKey: z.string().optional().meta({ title: "渲染服务 Key", secret: true }),
+  })
+  .meta({ title: "网页渲染" });
+
 const moduleConfig = defineModuleConfig(
   "yesimbot-search-service",
   z.intersection(
@@ -59,6 +69,7 @@ const moduleConfig = defineModuleConfig(
     ),
     z
       .looseObject({
+        render: renderConfig.optional(),
         blacklist: z
           .array(z.string())
           .default([])
@@ -71,6 +82,8 @@ const moduleConfig = defineModuleConfig(
 export type Config = z.output<typeof moduleConfig.schema>;
 
 export type TavilyConfig = z.output<typeof tavilyConfig>;
+
+export type RenderConfig = z.output<typeof renderConfig>;
 
 export type SearXNGConfig = z.output<typeof searxngConfig>;
 

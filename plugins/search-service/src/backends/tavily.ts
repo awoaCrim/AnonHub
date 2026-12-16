@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 
 import type { TavilyConfig } from "../config.js";
 import { modelText, SEARCH_ERRORS, searchFailure } from "../errors.js";
+import { isThinContent, type PageRenderer } from "../render.js";
 import type { ImageSearchOutput, SearchBackend, SearchRuntimeConfig, WebScrapeOutput, WebSearchOutput } from "../types.js";
 import {
   clampLimit,
@@ -51,6 +52,14 @@ const scrapeInputSchema = z.object({
     .optional(),
 });
 
+/** With a renderer the bot may ask for a page to be rendered: it sees when an extract came back as menus or a shell. */
+const renderScrapeInputSchema = scrapeInputSchema.extend({
+  render: z
+    .boolean()
+    .describe("true: open the pages in a browser and read the text after scripts ran, when a plain read came back as menus, a login shell or nothing")
+    .optional(),
+});
+
 const imageSearchInputSchema = z.object({
   query: z.string().min(1).max(512).regex(/\S/).describe("Image search query naming the public subject, character, or product."),
   limit: z.int().min(1).max(MAX_IMAGE_CANDIDATES).describe("Maximum number of image candidates.").optional(),
@@ -58,7 +67,7 @@ const imageSearchInputSchema = z.object({
 
 type TavilySearchInput = z.infer<typeof searchInputSchema>;
 
-type TavilyScrapeInput = z.infer<typeof scrapeInputSchema>;
+type TavilyScrapeInput = z.infer<typeof renderScrapeInputSchema>;
 
 type TavilyImageSearchInput = z.infer<typeof imageSearchInputSchema>;
 
@@ -101,6 +110,7 @@ class TavilyBackend implements SearchBackend {
   public readonly name = "tavily";
 
   private readonly blacklist: RegExp[];
+  private readonly renderer?: PageRenderer;
   /** index -> epoch ms until which the key is skipped (Infinity: invalid until the config changes). In memory only. */
   private readonly keyBlockedUntil = new Map<number, number>();
 
@@ -109,6 +119,7 @@ class TavilyBackend implements SearchBackend {
     private readonly clock: Clock,
   ) {
     this.blacklist = compileBlacklist(config.blacklist);
+    this.renderer = config.renderer;
   }
 
   public createSearchTool(): AgentTool<TavilySearchInput, WebSearchOutput> {
@@ -138,7 +149,7 @@ class TavilyBackend implements SearchBackend {
     return {
       name: "read_webpage",
       description: "Extract readable content from one or more web pages. " + "Use after search_web when full page text is needed.",
-      inputSchema: scrapeInputSchema,
+      inputSchema: this.renderer ? renderScrapeInputSchema : scrapeInputSchema,
       execute: async (input) => {
         const normalized = normalizeUrlList(input.urls, MAX_URLS_PER_SCRAPE);
         const validUrls: string[] = [];
@@ -153,7 +164,7 @@ class TavilyBackend implements SearchBackend {
         }
 
         if (validUrls.length > 0) {
-          const output = await this.scrape(validUrls, input.query);
+          const output = await this.scrape(validUrls, input.query, input.render === true);
           results.push(...output.results);
         }
 
@@ -271,7 +282,34 @@ class TavilyBackend implements SearchBackend {
     }
   }
 
-  private async scrape(urls: string[], query?: string): Promise<WebScrapeOutput> {
+  /**
+   * Pages the bot asks to render, and pages the extract call returns little or nothing for (empty, a script shell), go
+   * to the renderer when one is configured; a render that gives nothing keeps the extract's own answer.
+   */
+  private async scrape(urls: string[], query: string | undefined, render: boolean): Promise<WebScrapeOutput> {
+    const renderer = this.renderer;
+    if (!renderer) return this.extract(urls, query);
+    const direct = render ? [] : urls;
+    const results = direct.length ? [...(await this.extract(direct, query)).results] : [];
+    const pending = render ? [...urls] : [];
+    for (const url of direct) {
+      const found = results.find((result) => result.url === url);
+      if (!found || isThinContent(found.content)) pending.push(url);
+    }
+    const rendered = await Promise.all(pending.map(async (url) => ({ url, content: await renderer.render(url) })));
+    for (const { url, content } of rendered) {
+      const index = results.findIndex((result) => result.url === url);
+      if (content) {
+        if (index >= 0) results[index] = { url, content };
+        else results.push({ url, content });
+      } else if (index < 0) {
+        results.push({ url, error: modelText("search_extract_failed") });
+      }
+    }
+    return { provider: this.name, results };
+  }
+
+  private async extract(urls: string[], query?: string): Promise<WebScrapeOutput> {
     try {
       // With a query Tavily keeps each page's most relevant passages (about 800 characters each, at most 5), not its menus.
       const response = await this.post<TavilyExtractResponse>(TAVILY_EXTRACT_ENDPOINT, query ? { urls, query, chunks_per_source: 5 } : { urls });

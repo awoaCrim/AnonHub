@@ -5,9 +5,10 @@ import type { ChannelContext, ChannelPluginSetupContext, ChannelResources, ChatA
 
 import { createSearXNGBackend } from "./backends/searxng.js";
 import { createTavilyBackend } from "./backends/tavily.js";
-import type { Config, SearXNGConfig, TavilyConfig } from "./config.js";
+import type { Config, RenderConfig, SearXNGConfig, TavilyConfig } from "./config.js";
 import { SEARCH_ERRORS } from "./errors.js";
 import { createImportImageReferenceTool } from "./reference-import.js";
+import { createPageRenderer } from "./render.js";
 import type { SearchBackend, SearchRuntimeConfig } from "./types.js";
 import { REQUEST_TIMEOUT_MS } from "./utils.js";
 
@@ -36,7 +37,10 @@ export class SearchService {
 
   public start(): void {
     const provider = this.config.provider ?? DEFAULT_PROVIDER;
-    const runtime: SearchRuntimeConfig = { blacklist: this.config.blacklist ?? [] };
+    const runtime: SearchRuntimeConfig = {
+      blacklist: this.config.blacklist ?? [],
+      renderer: createPageRenderer(this.config.render as RenderConfig | undefined),
+    };
 
     switch (provider) {
       case "tavily":
