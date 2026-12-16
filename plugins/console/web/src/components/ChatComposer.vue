@@ -1,7 +1,7 @@
 <template>
   <form class="composer" :aria-label="label" @submit.prevent="emit('submit')">
     <slot name="above" />
-    <div class="field" :class="{ disabled, plain: !$slots.before }">
+    <div class="field" :class="{ disabled, plain: !$slots.before, ready, voice: voice.supported }">
       <slot name="before" />
       <label class="sr-only" :for="inputId">消息</label>
       <Textarea
@@ -43,7 +43,7 @@
       >
         <Square weight="Filled" />
       </Button>
-      <Button v-else variant="default" class="send" type="submit" :disabled="!ready" aria-label="发送">
+      <Button v-else variant="default" class="send submit" type="submit" :disabled="!ready" aria-label="发送">
         <ArrowUp class="size-4" /><span class="sr-only">发送</span>
       </Button>
     </div>
@@ -181,24 +181,28 @@ defineExpose({ field: () => input.value?.$el });
   margin: 0;
   padding: 4px 12px 8px;
 }
-/* On a phone the text takes the whole first line and the buttons sit on a row under it, what comes before the text on the
-   left and the rest on the right, as phone chat apps do; on one line the buttons left the text a third of its width. */
+/* On a phone, as phone chat apps do: one row, ＋ on the left, the words wrapping and growing upward to six lines, and
+   on the right the voice button while there is nothing to send, the send button once there is. */
 @container chat (max-width: 520px) {
-  .field:not(.plain) {
-    flex-wrap: wrap;
+  .field textarea {
+    field-sizing: content;
+    min-height: 44px;
+    max-height: calc(6 * 1.5em + 24px);
+    padding: 10px 4px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
-  .field:not(.plain) textarea {
-    order: -1;
-    flex: 1 0 100%;
-    padding: 12px 12px 4px;
-  }
-  .field:not(.plain):deep(> :first-child) {
-    margin-right: auto;
+  .field.voice:not(.ready) .submit,
+  .field.ready .voice {
+    display: none;
   }
 }
 @media (max-width: 640px) {
   .composer {
     margin: 0 12px max(12px, env(safe-area-inset-bottom));
+    border-radius: 24px;
   }
 }
 </style>

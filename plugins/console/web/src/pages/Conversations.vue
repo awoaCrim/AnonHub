@@ -96,10 +96,13 @@ function select(c: string) {
   @apply hidden font-sans text-2xl font-semibold md:block;
   letter-spacing: -0.01em;
 }
+/* Room at its sides for the rows' hover fill, which reaches past the text; without it the list scrolls sideways. */
 .directory-list {
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
+  margin: 0 -16px;
+  padding: 0 16px;
 }
 .empty-pane {
   align-content: stretch;
@@ -117,10 +120,6 @@ function select(c: string) {
 @media (min-width: 768px) {
   .conversations {
     grid-template-columns: 300px minmax(0, 1fr);
-  }
-  .directory-list {
-    margin: 0 -16px;
-    padding: 0 16px;
   }
   .empty-pane,
   .empty-pane :deep(.group-body) {

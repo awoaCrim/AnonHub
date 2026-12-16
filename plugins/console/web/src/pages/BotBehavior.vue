@@ -28,7 +28,7 @@
                   ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
                 /></GroupRow>
                 <GroupRow v-else :title="row.label"
-                  ><span class="flex w-40 max-w-full items-center gap-2 sm:w-52"
+                  ><span class="flex w-44 max-w-full items-center gap-2 sm:w-52"
                     ><Input
                       class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
                       :aria-label="row.label"
@@ -39,7 +39,7 @@
                       :value="shown(row.path, row.scale)"
                       :placeholder="row.kind === 'limit' && value(row.path) === null ? '不限' : (row.empty ?? placeholder(row.path, row.scale))"
                       @change="setNumber(row, $event)"
-                    /><span class="w-12 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{{ row.unit }}</span></span
+                    /><span class="w-10 shrink-0 whitespace-nowrap text-sm text-muted-foreground">{{ row.unit }}</span></span
                   ></GroupRow
                 >
               </template>

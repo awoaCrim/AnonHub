@@ -485,13 +485,23 @@ onBeforeUnmount(() => {
 .model-icon {
   display: none;
 }
-/* A narrow column keeps the text room: the model shows as an icon, its name is in the menu. */
+/* A narrow column keeps the text room: the model shows as an icon alone, its name is in the menu. */
 @container chat (max-width: 520px) {
   .model-icon {
     display: block;
   }
-  .model-name {
+  .model-name,
+  .model :deep([data-slot="select-trigger"] > svg:last-child) {
     display: none;
+  }
+  .model :deep([data-slot="select-trigger"]) {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .model {
+    margin: 4px 0;
   }
 }
 </style>

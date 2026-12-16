@@ -73,7 +73,10 @@
             <Icon name="menu" /></button
         ></Button>
         <span class="topbar-title" :class="{ quiet: headingInView }" :aria-hidden="headingInView || undefined">{{ topbarTitle }}</span>
-        <span class="live" :class="liveClass"><span v-if="liveClass !== 'ok'" class="dot" />{{ statusLabel }}</span>
+        <!-- A page's own title for the phone bar, in place of its name (the chat's conversation switcher). -->
+        <div id="topbar-center" class="topbar-center"></div>
+        <!-- Only a state to act on: running is the normal case and says nothing. -->
+        <span v-if="liveClass !== 'ok'" class="live" :class="liveClass"><span class="dot" />{{ statusLabel }}</span>
         <!-- A page's own control for the phone bar (the chat's side panel toggle). -->
         <div id="topbar-actions" class="topbar-actions"></div>
       </header>
@@ -114,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, provide, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onBeforeUnmount, provide, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { PanelPayload } from "../../../src/shared/panel";
@@ -166,10 +169,20 @@ onMounted(() => {
  */
 const topbarTitle = computed(() => pageCrumb.value?.label ?? route.meta.title);
 const heading = ref<HTMLElement>();
+/** A page that draws its own heading (`header: false`, e.g. Bot 与计划): its first `h1`, found once it has rendered. */
+const ownHeading = ref<HTMLElement>();
+watch(
+  () => route.fullPath,
+  async () => {
+    await nextTick();
+    ownHeading.value = route.meta.header === false ? (document.querySelector<HTMLElement>("#main-content h1") ?? undefined) : undefined;
+  },
+  { immediate: true, flush: "post" },
+);
 const headingInView = ref(false);
 let headingObserver: IntersectionObserver | undefined;
 watch(
-  heading,
+  () => heading.value ?? ownHeading.value,
   (element) => {
     headingObserver?.disconnect();
     headingInView.value = false;
@@ -427,7 +440,8 @@ footer .btn :deep(.icon) {
   display: flex;
   align-items: center;
 }
-.topbar-actions:empty {
+.topbar-actions:empty,
+.topbar-center:empty {
   display: none;
 }
 .content {
@@ -663,6 +677,14 @@ footer .btn :deep(.icon) {
   }
   .topbar-title.quiet {
     opacity: 0;
+  }
+  .topbar-center {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+  .topbar:has(.topbar-center:not(:empty)) .topbar-title {
+    display: none;
   }
   .content {
     padding: 20px 16px 40px;

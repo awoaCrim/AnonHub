@@ -1,8 +1,8 @@
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <button type="button" class="switcher" aria-label="切换会话">
-        <Menu class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <button type="button" class="switcher" :class="{ bar }" aria-label="切换会话">
+        <Menu v-if="!bar" class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span class="truncate">{{ current ? `# ${current.title}` : botName }}</span>
         <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
@@ -38,7 +38,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
  * The pill at the chat's top left (user's layout, 2026-12-02): it names what is shown and opens the list of what can
  * be, the one private chat with the bot and the groups of 子 bot.
  */
-const props = defineProps<{ botName: string; groups: BotGroup[]; selected: string }>();
+/** `bar`: shown as the phone top bar's title instead of the pill over the messages. */
+const props = defineProps<{ botName: string; groups: BotGroup[]; selected: string; bar?: boolean }>();
 const emit = defineEmits<{ select: [id: string]; create: [] }>();
 const current = computed(() => props.groups.find((group) => group.id === props.selected));
 </script>
@@ -56,20 +57,24 @@ const current = computed(() => props.groups.find((group) => group.id === props.s
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;
-  /* It floats over the messages: faint until pointed at, focused or open, so it does not hide the text under it. */
-  opacity: 0.55;
-  transition:
-    opacity var(--t-mid) ease,
-    background-color var(--t-fast) ease;
+  transition: background-color var(--t-fast) ease;
 }
 .switcher:hover,
-.switcher:focus-visible,
 .switcher[data-state="open"] {
-  opacity: 1;
-}
-.switcher:hover {
-  /* Mixed with the page, not with transparency: the messages scrolling under it stay hidden. */
   background: color-mix(in srgb, var(--text) 8%, var(--bg));
+}
+/* The phone top bar's title: the name in the bar's own type, no pill, nothing faded. */
+.switcher.bar {
+  gap: 4px;
+  height: 36px;
+  padding: 0 8px;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+}
+.switcher.bar:hover,
+.switcher.bar[data-state="open"] {
+  @apply bg-muted;
 }
 .channel {
   gap: 8px;

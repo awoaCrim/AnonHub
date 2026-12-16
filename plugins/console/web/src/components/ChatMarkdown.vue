@@ -101,12 +101,28 @@ async function copyCode(event: MouseEvent) {
   @apply relative my-3 overflow-hidden rounded-xl;
   background: var(--md-fill);
 }
+/* With a pointer, 复制 shows over the block's corner only while the block is pointed at or focused, so the code starts at
+   its top; on a touch screen it stays shown in a slim row of its own. */
 .chat-markdown :deep(pre) {
   overflow-x: auto;
-  padding: 40px 16px 16px;
+  padding: 32px 16px 12px;
   margin: 0;
   white-space: pre;
   line-height: 1.6;
+}
+@media (hover: hover) {
+  .chat-markdown :deep(pre) {
+    padding: 12px 16px;
+  }
+  .chat-markdown :deep(.copy-code) {
+    background: var(--md-fill);
+    opacity: 0;
+    transition: opacity var(--t-fast) ease;
+  }
+  .chat-markdown :deep(.code-block:hover .copy-code),
+  .chat-markdown :deep(.copy-code:focus-visible) {
+    opacity: 1;
+  }
 }
 .chat-markdown :deep(pre code) {
   padding: 0;

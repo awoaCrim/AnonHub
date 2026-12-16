@@ -237,8 +237,8 @@ defineExpose({ scrollToEnd });
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: calc(16px + var(--chat-head, 0px)) var(--gutter) 20px;
-  scroll-padding-block: calc(24px + var(--chat-head, 0px)) 24px;
+  padding: 16px var(--gutter) 20px;
+  scroll-padding-block: 24px;
 }
 /* A quick load never flashes the placeholder: it fades in only after a quarter second. */
 .loading {
@@ -480,13 +480,30 @@ defineExpose({ scrollToEnd });
 .faces > * + * {
   margin-left: -8px;
 }
+/* A phone: the bot's words may take the whole column (they are most of what is read), the user's stay to the right;
+   bubbles a little tighter so a line holds more. */
 @media (max-width: 640px) {
   .messages {
-    padding: 12px 16px 16px;
+    padding: 16px 16px 20px;
   }
-  .bubble,
-  .message.user {
-    max-width: 92%;
+  .message.first {
+    margin-top: 12px;
+  }
+  .bubble {
+    max-width: 100%;
+    padding: 10px 14px;
+    border-radius: 18px;
+    line-height: 1.6;
+  }
+  .message.user,
+  .attachments {
+    max-width: 85%;
+  }
+  .message.bot .attachments {
+    max-width: 100%;
+  }
+  .jump {
+    bottom: 80px;
   }
 }
 </style>

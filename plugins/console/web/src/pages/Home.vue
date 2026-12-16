@@ -6,9 +6,13 @@
       <!-- One bar over the messages (user's layout, 2026-12-02): what is shown, and the side panel's toggle, which sits
            in the phone's top bar instead. -->
       <header class="chat-head">
-        <ChannelSwitcher :bot-name="bot.name" :groups="groups" :selected="group?.id ?? ''" @select="selectGroup" @create="creatingGroup = true" />
+        <ChannelSwitcher v-if="!phone" :bot-name="bot.name" :groups="groups" :selected="group?.id ?? ''" @select="selectGroup" @create="creatingGroup = true" />
         <span id="chat-head-actions" class="ml-auto flex"></span>
       </header>
+      <!-- On a phone the switcher is the top bar's title, so nothing floats over the messages. -->
+      <Teleport v-if="phone" defer to="#topbar-center">
+        <ChannelSwitcher bar :bot-name="bot.name" :groups="groups" :selected="group?.id ?? ''" @select="selectGroup" @create="creatingGroup = true" />
+      </Teleport>
       <Teleport defer :to="phone ? '#topbar-actions' : '#chat-head-actions'">
         <Button
           id="chat-sidebar-toggle"
@@ -281,9 +285,8 @@ onBeforeUnmount(() => {
   /* Never scrollable itself, even by scrollIntoView (see AppShell's chat layout). */
   overflow: clip;
 }
-/* The bar floats over the messages, which scroll on under it. */
+/* The bar is a row of its own above the messages: they scroll under nothing, so the switcher never covers a line. */
 .chat-main {
-  --chat-head: 56px;
   position: relative;
   display: flex;
   flex: 1;
@@ -297,19 +300,13 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: 2;
-  height: var(--chat-head);
+  height: 56px;
   padding: 0 28px;
-  pointer-events: none;
 }
-.chat-head > * {
-  pointer-events: auto;
-}
+/* A phone has the shell's top bar: the switcher and the toggle sit there, and the messages start at the top. */
 @media (max-width: 900px) {
   .chat-head {
-    padding: 0 16px;
+    display: none;
   }
 }
 </style>
