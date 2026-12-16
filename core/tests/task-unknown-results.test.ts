@@ -85,6 +85,45 @@ it("carries a task cut off by a process loss on by itself once the host is ready
   await manager.stop();
 });
 
+it("carries a task cut off by a host shutdown (a release) on after the restart, like a process loss", async () => {
+  const path = await directory();
+  const requests: string[] = [];
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => (started = resolve));
+  // The first run hangs mid-answer until the shutdown aborts it; after the restart it reports.
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(JSON.stringify(options.prompt));
+      if (requests.length > 1) return reportStream(`report-${requests.length}`);
+      started();
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start" as const, warnings: [] });
+            options.abortSignal?.addEventListener("abort", () => controller.error(options.abortSignal!.reason));
+          },
+        }),
+      };
+    },
+  });
+  const notify = vi.fn(async (_record: TaskRecord) => "delivered" as const);
+  const host = { prepare: async () => ({ config: { model } }), notify, diagnostic: vi.fn(), changed: vi.fn() };
+  const before = new Tasks(path, host);
+  await before.start();
+  const task = await before.create({ channel: input.channel, session: input.session }, input.kind, input.instruction, input.key);
+  await running;
+  await before.stop();
+  // Nobody was told it failed; it was left running, so the next start takes it as cut off and queues it again.
+  expect(notify).not.toHaveBeenCalled();
+  const after = new Tasks(path, host);
+  await after.start();
+  expect(await after.store.get(task.id)).toMatchObject({ status: "queued", interruptions: 1 });
+  after.resumeInterrupted();
+  await vi.waitFor(async () => expect(await after.store.get(task.id)).toMatchObject({ status: "succeeded" }));
+  expect(requests.filter((request) => request.includes("服务刚才重启"))).toHaveLength(1);
+  await after.stop();
+});
+
 it("hands a task cut off too often in a row to the main conversation once, without running it again", async () => {
   const path = await directory();
   const store = new TaskStore(path);

@@ -2108,30 +2108,24 @@ export class Tasks {
         if (contextFill !== undefined) row.contextFill = contextFill;
         row.ranAt = this.clock.now();
         if (row.status === "cancelled") return;
-        row.status = this.stopped
-          ? "unknown"
-          : controller.signal.aborted
-            ? "cancelled"
-            : unknownEffect
-              ? "unknown"
-              : budgetExceeded(error)
-                ? "waiting"
-                : "failed";
+        // A host shutdown (a release, a restart) is a process loss the task did not cause: it stays running, and the
+        // next start carries it on (`TaskStore.load`, `resumeInterrupted`) instead of leaving it for the main
+        // conversation to restart by hand (production 2026-12-16: every release cut the running tasks off).
+        if (this.stopped) return;
+        row.status = controller.signal.aborted ? "cancelled" : unknownEffect ? "unknown" : budgetExceeded(error) ? "waiting" : "failed";
         row.pauseReason = budgetExceeded(error) ? "context_budget" : undefined;
-        row.result = this.stopped
-          ? "服务中断，需要核实已执行操作。"
-          : controller.signal.aborted
-            ? "任务已取消。"
-            : budgetExceeded(error)
-              ? "任务达到上下文预算，已停止继续请求。已执行的操作不会自动重跑；请查看任务记录和已保存的工具结果，按剩余事项继续。"
-              : taskFailureReason(error, workerActivity?.summary(unknownEffect));
-        if (unknownEffect && !this.stopped && !controller.signal.aborted) row.result = `存在结果未确认的工具操作，未自动重做。\n${row.result}`;
+        row.result = controller.signal.aborted
+          ? "任务已取消。"
+          : budgetExceeded(error)
+            ? "任务达到上下文预算，已停止继续请求。已执行的操作不会自动重跑；请查看任务记录和已保存的工具结果，按剩余事项继续。"
+            : taskFailureReason(error, workerActivity?.summary(unknownEffect));
+        if (unknownEffect && !controller.signal.aborted) row.result = `存在结果未确认的工具操作，未自动重做。\n${row.result}`;
         // What it wrote without reporting is for a conversation that delegated the work; a group hears the result said
         // aloud, and its drafts there gave away a game's hidden roles (preview, 2026-12-07).
         if (!row.group) {
           if (rejectedReport?.result.trim())
             row.result += `\n未被接受的报告草稿（${rejectedReport.code}，内容未验证，尚未完成纠正）：\n${rejectedReport.result}`;
-          else if (workerActivity && !this.stopped && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
+          else if (workerActivity && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
         }
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
         // A schedule task that failed before choosing tells nobody; its schedule records the failure.
