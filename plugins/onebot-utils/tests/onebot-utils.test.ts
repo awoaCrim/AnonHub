@@ -165,25 +165,6 @@ describe("onebot-utils plugin", () => {
     expect(dispose).toHaveBeenCalledOnce();
   });
 
-  it("registers and disposes the direct forward sender as channel output", async () => {
-    const { ctx, plugins } = createContext();
-    const plugin = new OnebotUtilsPlugin(ctx as never, {});
-    await plugin.start();
-    const unregister = vi.fn();
-    const registerTools = vi.fn((_names: readonly string[]) => unregister);
-    const runtimePlugin = await plugins[0]!.setup(
-      createChannelContext() as never,
-      qq() as never,
-      {
-        channelOutput: { version: 1, registerTools },
-      } as never,
-    );
-
-    expect(registerTools).toHaveBeenCalledWith(["onebot_send_forward_message"]);
-    await runtimePlugin?.stop?.();
-    expect(unregister).toHaveBeenCalledOnce();
-  });
-
   it("declares the enabled-tool configuration fields", () => {
     const fields = (configForm(moduleConfig.schema) as { properties: Record<string, unknown> }).properties;
     expect(Object.keys(fields)).toEqual(["moderationGroups", "encourageReactions", "quoteReplyAfterMessages", "parseImages"]);
@@ -299,7 +280,6 @@ describe("onebot-utils plugin", () => {
     expect((await runtimePlugin.filterTools?.(tools, { messages: [message("101")] } as never))?.map((tool) => tool.name)).toEqual([
       "onebot_set_essence",
       "onebot_get_forward_message",
-      "onebot_send_forward_message",
       "onebot_create_reaction",
       "onebot_ocr_image",
       "onebot_set_qq_profile",
@@ -319,15 +299,7 @@ describe("onebot-utils plugin", () => {
       {
         toolPolicy: groupPolicy(
           [{ kind: "any", platform: "onebot", conversationId: "group" }],
-          [
-            "onebot_get_forward_message",
-            "onebot_send_forward_message",
-            "onebot_create_reaction",
-            "onebot_set_essence",
-            "onebot_group_admin",
-            "onebot_ocr_image",
-            "onebot_set_qq_profile",
-          ],
+          ["onebot_get_forward_message", "onebot_create_reaction", "onebot_set_essence", "onebot_group_admin", "onebot_ocr_image", "onebot_set_qq_profile"],
         ),
       } as never,
     );
@@ -337,16 +309,9 @@ describe("onebot-utils plugin", () => {
     if (!runtimePlugin) throw new Error("OneBot runtime plugin was not created");
     const tools = await getTools(runtimePlugin);
     const names = tools.map((tool) => tool.name);
-    expect(names).toHaveLength(6);
+    expect(names).toHaveLength(5);
     expect(names).toEqual(
-      expect.arrayContaining([
-        "onebot_get_forward_message",
-        "onebot_send_forward_message",
-        "onebot_create_reaction",
-        "onebot_set_essence",
-        "onebot_ocr_image",
-        "onebot_set_qq_profile",
-      ]),
+      expect.arrayContaining(["onebot_get_forward_message", "onebot_create_reaction", "onebot_set_essence", "onebot_ocr_image", "onebot_set_qq_profile"]),
     );
     // Group management stays off in a group the owner has not enabled; an old all-tools grant does not turn it on.
     expect(names).not.toContain("onebot_group_admin");
@@ -432,59 +397,6 @@ describe("onebot-utils behavior", () => {
     await expect(runtime.getForwardTool().execute?.({ forwardId: "forward" }, {} as never)).resolves.toEqual({
       messages: [["Alice (1)", expect.any(String), [imagesJoined]]],
     });
-  });
-
-  it("sends a merged forward with its original node elements", async () => {
-    const getForwardMsg = vi.fn(async () => ({
-      messages: [
-        message(
-          [
-            { type: "text", data: { text: "hello" } },
-            { type: "image", data: { summary: "cover", file: "cover.jpg", url: "https://cdn.test/cover.jpg", file_size: "1000" } },
-          ],
-          { time: 123 },
-        ),
-      ],
-    }));
-    const sendGroupForwardMsg = vi.fn(async () => ({ message_id: 42 }));
-    const runtime = await createRuntime(qq({ get_forward_msg: getForwardMsg, send_group_forward_msg: sendGroupForwardMsg }), {
-      enabledTools: ["onebot_send_forward_message"],
-    });
-    const tool = (await runtime.getTools()).find((item) => item.name === "onebot_send_forward_message")!;
-
-    await expect(tool.execute?.({ forwardId: "forward" }, {} as never)).resolves.toEqual({ ok: true, messageId: "42" });
-    expect(sendGroupForwardMsg).toHaveBeenCalledWith({
-      group_id: "group",
-      messages: [
-        {
-          type: "node",
-          data: {
-            name: "Alice",
-            uin: "1",
-            time: "123",
-            content: [
-              { type: "text", data: { text: "hello" } },
-              { type: "image", data: { file: "https://cdn.test/cover.jpg" } },
-            ],
-          },
-        },
-      ],
-    });
-  });
-
-  it("returns a structured failure when a forward cannot be sent", async () => {
-    const sendGroupForwardMsg = vi.fn(async () => ({ message_id: 42 }));
-    const runtime = await createRuntime(qq({ get_forward_msg: async () => undefined, send_group_forward_msg: sendGroupForwardMsg }), {
-      enabledTools: ["onebot_send_forward_message"],
-    });
-    const tool = (await runtime.getTools()).find((item) => item.name === "onebot_send_forward_message")!;
-
-    await expect(tool.execute?.({ forwardId: "missing" }, {} as never)).resolves.toEqual({
-      ok: false,
-      error: { code: "onebot_forward_not_found", message: "没有找到这条合并转发消息。", retryable: false },
-      effect: "none",
-    });
-    expect(sendGroupForwardMsg).not.toHaveBeenCalled();
   });
 
   it("returns nested forward IDs without inlining child messages", async () => {

@@ -22,7 +22,6 @@ export {
 export type {
   ChannelPlugin,
   ChannelPluginSetupContext,
-  ChannelOutputSetupContext,
   ReplyDeliverySetupContext,
   ReplyPart,
   ReplyStickerFrame,

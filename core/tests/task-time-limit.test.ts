@@ -56,12 +56,16 @@ it("needs a time limit for every delegation, within its bounds", async () => {
       executionStatus: "not_started",
       error: { code: "task_time_limit_required" },
     });
-    for (const [index, timeLimitMinutes] of [3, 12.5, 481, "30"].entries())
+    for (const [index, timeLimitMinutes] of [0, 12.5, 481, "30"].entries())
       expect(await create.execute({ agent: "资料", kind: "content", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`))).toMatchObject({
         ok: false,
         error: { code: "task_time_limit_invalid" },
       });
     expect(await manager.store.list()).toEqual([]);
+    // An estimate below the shortest reminder counts as the shortest.
+    const short = await create.execute({ agent: "资料", kind: "content", instruction: "看一眼", timeLimitMinutes: 3 }, execution("short"));
+    expect(short).toMatchObject({ timeLimitMinutes: 5 });
+    await manager.store.update((short as TaskRecord).id, (row) => void (row.status = "cancelled"));
     const created = await create.execute({ agent: "资料", kind: "content", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
     expect(created).toMatchObject({ kind: "content", timeLimitMinutes: 45 });
     expect(await manager.store.get((created as TaskRecord).id)).toMatchObject({ timeLimitMinutes: 45 });
@@ -128,8 +132,8 @@ it("tells the main conversation once per limit while the task keeps running, and
       deadlineAt: due + 40 * 60_000,
     });
     expect(await extend.execute({ id: task.id, action: "extend", minutes: 3 }, execution("short"))).toMatchObject({
-      ok: false,
-      error: { code: "task_time_limit_invalid" },
+      id: task.id,
+      deadlineAt: due + 45 * 60_000,
     });
     expect(await extend.execute({ id: task.id, action: "extend" }, execution("missing"))).toMatchObject({
       status: "rejected",

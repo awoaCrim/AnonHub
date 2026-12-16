@@ -98,7 +98,6 @@ export class ChannelRuntime {
       agent: () => this.agent,
       will: options.will,
       logger: this.logger,
-      channelOutputTools: options.channelOutputTools,
     });
     this.admission = new AdmissionGate({
       options,
@@ -613,7 +612,7 @@ export class ChannelRuntime {
           continue;
         }
         if (event.type === "tool.start") {
-          if (event.toolName === "send_message" || this.options.channelOutputTools?.has(event.toolName)) tracker.sendAttempted = true;
+          if (event.toolName === "send_message") tracker.sendAttempted = true;
           this.logger.debug("runtime.tool.start", { turnId: event.turnId, toolName: event.toolName, toolCallId: event.toolCallId });
           continue;
         }

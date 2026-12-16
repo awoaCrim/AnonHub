@@ -92,7 +92,7 @@ it("sums each call up in one line: its command, its action, or what it was about
   expect(summary("computer_exec", { command: "cd /srv\nnpm install" })).toBe("cd /srv …");
   expect(summary("computer_browser", { action: "navigate", url: "https://example.com/" })).toBe("打开 https://example.com/");
   expect(summary("search_web", { maxResults: 5, query: "NapCat 二维码过期" })).toBe("NapCat 二维码过期");
-  expect(summary("readFile", { path: "/srv/app/config.json" })).toBe("/srv/app/config.json");
+  expect(summary("read_file", { path: "/srv/app/config.json" })).toBe("/srv/app/config.json");
   expect(summary("computer_exec", { command: "x".repeat(200) })).toBe(`${"x".repeat(160)}…`);
   expect(summary("computer_ui", { action: "type_text", text: "secret-pass" })).toBe("type_text");
   expect(summary("task_report", {})).toBe("状态：");

@@ -77,8 +77,9 @@ export function classifyModelError(error: unknown): ModelFailureInfo {
       return { kind: "timeout" };
     if (typeof error.name === "string" && /(?:JSONParse|TypeValidation|InvalidResponseData|NoContentGenerated)/.test(error.name))
       return { kind: "invalid_response" };
+    // Raised by the SDK before anything is sent: its own message names the argument, and it is the only lead there is.
     if (typeof error.name === "string" && /(?:UnsupportedFunctionality|InvalidArgument|InvalidPrompt|NoSuchModel|LoadSetting)/.test(error.name))
-      return { kind: "invalid_request" };
+      return { kind: "invalid_request", cause: `${error.name}${typeof error.message === "string" ? `: ${error.message.slice(0, 300)}` : ""}` };
     if (error.name === "AI_LoadAPIKeyError") return { kind: "authentication" };
     error = error.lastError ?? (Array.isArray(error.errors) ? error.errors.at(-1) : undefined) ?? error.cause;
   }

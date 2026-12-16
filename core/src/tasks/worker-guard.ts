@@ -13,7 +13,7 @@ const RECENT_CALLS = 8;
 /** Changes (commands that are not read-only, file writes) listed with any result. */
 const RECENT_CHANGES = 12;
 /** Workspace tools that write files. */
-const FILE_WRITES = new Set(["writeFile", "editFile"]);
+const FILE_WRITES = new Set(["write_file", "edit_file"]);
 /** Input fields that say what a call did without carrying what was typed or sent. */
 const DETAIL_FIELDS = ["action", "tool", "host", "ref", "url", "command", "path", "jobId", "id"] as const;
 /** A secret given as a command option (`--password x`, `--token=x`), beyond what the report redaction catches. */

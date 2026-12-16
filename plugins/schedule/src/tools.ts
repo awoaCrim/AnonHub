@@ -99,13 +99,17 @@ function updateSchema(scope: ScheduleScope, minInterval: number) {
             .max(40)
             .describe(AGENT_DESCRIPTION + "空字符串表示交还给你自己")
             .optional(),
-          at: z.iso.datetime({ offset: true }).describe("新的一次性执行时刻（RFC 3339，需在未来）").optional(),
-          cron: z.string().describe(`新的五段式 cron 表达式（Asia/Shanghai，最小间隔 ${minInterval} 分钟）`).optional(),
+          // An empty string is a field left as it is: models send back schedule_list's record with `at: ""` or `cron: ""`.
+          at: z
+            .union([z.literal(""), z.iso.datetime({ offset: true })])
+            .describe("新的一次性执行时刻（RFC 3339，需在未来）；不改规则时不填")
+            .optional(),
+          cron: z.string().describe(`新的五段式 cron 表达式（Asia/Shanghai，最小间隔 ${minInterval} 分钟）；不改规则时不填`).optional(),
           state: z.enum(["enabled", "paused", "cancelled"]).describe("目标状态：enabled 恢复已暂停的任务，paused 暂停，cancelled 取消（不可逆）").optional(),
         }),
       )
       // Rule replacement is optional, but at most one of at/cron may be present.
-      .refine((input) => input.at === undefined || input.cron === undefined, { message: "at 与 cron 至多提供一个" })
+      .refine((input) => !input.at || !input.cron, { message: "at 与 cron 至多提供一个" })
   );
 }
 
@@ -206,8 +210,8 @@ function updateTool(
     inputSchema: updateSchema(scope, store.limits.minCronIntervalMinutes),
     execute: async ({ id, title, prompt, notes, agent, delivery, purpose, at, cron, state }) => {
       let patch: ScheduleUpdateInput = {};
-      if (at !== undefined) patch = { kind: "once", at };
-      else if (cron !== undefined) patch = { kind: "cron", cron };
+      if (at) patch = { kind: "once", at };
+      else if (cron) patch = { kind: "cron", cron };
       if (title !== undefined) patch = { ...patch, title };
       if (prompt !== undefined) patch = { ...patch, prompt };
       if (notes !== undefined) patch = { ...patch, notes };

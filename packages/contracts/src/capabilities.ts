@@ -112,8 +112,8 @@ register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read
 register("core", ["list_conversations", "read_conversation"], "read", true);
 register("provider", ["web_search"], "read");
 register("yesimbot-search-service", ["search_web", "search_images", "read_webpage", "import_image_reference"], "read");
-register("yesimbot-workspace", ["readFile", "listFiles"], "read", true);
-register("yesimbot-workspace", ["bash", "writeFile", "editFile"], "content", true);
+register("yesimbot-workspace", ["read_file", "list_files"], "read", true);
+register("yesimbot-workspace", ["bash", "write_file", "edit_file"], "content", true);
 // Static HTML rendering uses an isolated service, without device/filesystem access.
 register("yesimbot-workspace", ["render_html"], "content");
 register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer", true);
@@ -136,7 +136,7 @@ register("yesimbot-web-chat", ["web_create_reaction"], "communication", false, [
 register("yesimbot-instance-management", ["instance_memory_read"], "read", true, ["web"], ["direct"]);
 register("yesimbot-instance-management", ["instance_memory_write"], "service", true, ["web"], ["direct"]);
 register("yesimbot-onebot-utils", ["onebot_get_forward_message", "onebot_ocr_image"], "read", false, ["onebot"]);
-register("yesimbot-onebot-utils", ["onebot_send_forward_message", "onebot_create_reaction"], "communication", false, ["onebot"]);
+register("yesimbot-onebot-utils", ["onebot_create_reaction"], "communication", false, ["onebot"]);
 register("yesimbot-onebot-utils", ["onebot_set_essence"], "service", false, ["onebot"], ["group"]);
 // Not "sensitive" (sensitive tools never run in groups): onebot-utils offers them only in groups the owner enabled
 // and runs them only for that group's owner or admins.

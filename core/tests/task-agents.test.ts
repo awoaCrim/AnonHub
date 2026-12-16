@@ -35,7 +35,7 @@ const report = ({ call, ...input }: Record<string, unknown>, id: string) => ({
 });
 
 const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
-const workerTools = ["computer_exec", "bash", "gmail_send", "readFile", "editFile"].map(
+const workerTools = ["computer_exec", "bash", "gmail_send", "read_file", "edit_file"].map(
   (name) =>
     ({
       name,
@@ -178,12 +178,12 @@ it("lets a bot search and read its earlier work of this conversation, and none o
 it("gives a 子 bot that edits or writes files readFile too, which a computer's edit needs first", async () => {
   const { manager, requests, create, configure, settled } = await harness([{ status: "succeeded", result: "改好了" }]);
   try {
-    await configure.execute({ name: "改配置", duty: "改服务器配置", tools: ["editFile"] }, execution("a"));
+    await configure.execute({ name: "改配置", duty: "改服务器配置", tools: ["edit_file"] }, execution("a"));
     const task = (await create.execute({ agent: "改配置", kind: "content", instruction: "改 nginx 配置", timeLimitMinutes: 10 }, execution("b"))) as {
       id: string;
     };
     await settled(task.id);
-    expect(requests[0]!.tools).toEqual(expect.arrayContaining(["editFile", "readFile"]));
+    expect(requests[0]!.tools).toEqual(expect.arrayContaining(["edit_file", "read_file"]));
     expect(requests[0]!.tools).not.toContain("bash");
   } finally {
     await manager.stop();

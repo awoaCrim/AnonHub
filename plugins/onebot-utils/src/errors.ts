@@ -9,7 +9,6 @@ export const ONEBOT_ERRORS = defineErrors({
   },
   onebot_user_id_invalid: { model: "用户 ID 不是有效的 QQ 号。", user: "用户 ID 不是有效的 QQ 号。", status: 400 },
   onebot_reaction_face_unsupported: { model: "这个表情 ID 不在可用列表里，只能用工具说明里列出的表情。", user: "不支持这个表情。", status: 400 },
-  onebot_forward_not_found: { model: "没有找到这条合并转发消息。", user: "没有找到这条合并转发消息。", status: 404 },
   onebot_forward_image_invalid: { model: "转发里的图片下载失败。", user: "转发里的图片下载失败。", status: 502 },
   onebot_moderation_no_sender: {
     model: "群管理只执行群主或管理员在本轮提出的要求；本轮没有可核实的发送者。",

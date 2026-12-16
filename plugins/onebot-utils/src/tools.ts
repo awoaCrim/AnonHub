@@ -1,5 +1,5 @@
 import { type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import { displayChannelId, ONEBOT_ACTIONS, oneBotActionName, type OneBotAction } from "@yesimbot/contracts/platforms";
+import { ONEBOT_ACTIONS, oneBotActionName, type OneBotAction } from "@yesimbot/contracts/platforms";
 import { AppError, errorFields, httpFetch, logger, toToolResult, type ToolFailure } from "@yesimbot/foundation";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 import { createToolPolicyHooks, extractToolAccessActorIds, guardToolPolicy } from "koishi-plugin-yesimbot/kernel";
@@ -10,7 +10,7 @@ import { projectAnimatedImages } from "./animated-image.js";
 import type { Config } from "./config.js";
 import { ONEBOT_ERRORS } from "./errors.js";
 import { createForwardReader, FORWARD_TOOL_SCHEMA, type ForwardImageRequest, type ForwardResult } from "./forward.js";
-import type { OneBotCalls, OneBotCQCode, OneBotForwardSendNode, OneBotSenderInfo } from "./onebot.js";
+import type { OneBotCalls } from "./onebot.js";
 
 /**
  * Faces it may react with (QQ 表情回应). IDs and names are QQ's own face table (`face_config.json` sysface, the same
@@ -38,7 +38,6 @@ export const REACTION_FACES = [
 
 export const TOOLS = {
   GET_FORWARD_MESSAGE: "onebot_get_forward_message",
-  SEND_FORWARD_MESSAGE: "onebot_send_forward_message",
   CREATE_REACTION: "onebot_create_reaction",
   SET_ESSENCE: "onebot_set_essence",
   GROUP_ADMIN: "onebot_group_admin",
@@ -71,8 +70,6 @@ const MODERATION_ROLES = new Set(["owner", "admin"]);
 
 const log = logger("yesimbot.onebot-utils");
 
-const SEND_FORWARD_SCHEMA = z.strictObject({ forwardId: z.string().describe("要原样发送的合并转发消息 ID") });
-
 const CREATE_REACTION_SCHEMA = z.strictObject({
   messageId: z.string().describe("要表态的消息 ID"),
   emojiId: z.literal(REACTION_FACES.map(({ id }) => id)).describe(`表情 ID：${REACTION_MENU}`),
@@ -102,8 +99,6 @@ type GroupAdminInput = z.infer<typeof GROUP_ADMIN_SCHEMA>;
 
 type SetQqProfileInput = z.infer<typeof SET_QQ_PROFILE_SCHEMA>;
 
-type ForwardSendResult = { ok: true; messageId: string } | ToolFailure;
-
 type OcrImageToolInput = z.infer<typeof OCR_IMAGE_SCHEMA>;
 
 /** QQ-only tools (forwards, reactions, essence, group moderation) and prompts for OneBot channels. */
@@ -132,7 +127,6 @@ export class OnebotUtils {
     const role = runtime?.executionRole ?? "main";
     const reactions = role === "main" && !!this.config.encourageReactions && tools.some((tool) => tool.name === TOOLS.CREATE_REACTION);
     const hooks = createToolPolicyHooks(conversation, descriptors);
-    const disposeChannelOutput = runtime?.channelOutput?.version === 1 ? runtime.channelOutput.registerTools([TOOLS.SEND_FORWARD_MESSAGE]) : undefined;
     const guarded = guardToolPolicy(tools, conversation, descriptors);
     // Essence, moderation and the bot's own profile are occasional: they come with the qq-admin skill.
     const manages = role === "main" || role === "service" || role === "schedule";
@@ -162,7 +156,6 @@ export class OnebotUtils {
       },
       onAppend: (entries) => projectAnimatedImages(entries),
       transformEntries: (entries) => projectAnimatedImages(entries),
-      stop: () => disposeChannelOutput?.(),
     } satisfies SkillfulPlugin;
   }
 }
@@ -189,51 +182,6 @@ function oneBotCalls(bot: ChatAccount): OneBotCalls {
     getForwardMsg: async (forwardId) => ((await requestOneBot(bot, "get_forward_msg", { message_id: forwardId })) as { messages?: unknown } | null)?.messages,
     getImage: async (file) => (await requestOneBot(bot, "get_image", { file })) as { readonly url?: string } | undefined,
   };
-}
-
-async function loadForwardSendNodes(internal: OneBotCalls, forwardId: string): Promise<readonly OneBotForwardSendNode[] | undefined> {
-  const response = await internal.getForwardMsg(forwardId);
-  if (!Array.isArray(response)) return undefined;
-  const nodes = response as unknown as readonly { readonly sender: OneBotSenderInfo; readonly time: number; readonly message: readonly OneBotCQCode[] }[];
-  return Promise.all(
-    nodes.map(async (node) => ({
-      type: "node" as const,
-      data: {
-        name: node.sender.card || node.sender.nickname || String(node.sender.user_id),
-        uin: String(node.sender.user_id),
-        content: await resolveForwardSendContent(internal, node.message),
-        time: String(node.time),
-      },
-    })),
-  );
-}
-
-async function resolveForwardSendContent(internal: OneBotCalls, segments: readonly OneBotCQCode[]): Promise<readonly OneBotCQCode[]> {
-  return Promise.all(
-    segments.map(async (segment) => {
-      if (segment.type !== "image") return { ...segment, data: { ...segment.data } };
-      const data = { ...segment.data };
-      const source = data.src ?? data.url ?? data.file;
-      if (source) {
-        data.file = source;
-      } else {
-        try {
-          const resolved = await internal.getImage(typeof data.file === "string" ? data.file : "");
-          if (resolved?.url) data.file = resolved.url;
-        } catch (cause) {
-          // Keep the original file reference when the adapter cannot resolve it.
-          log.debug("onebot.forward_image_unresolved", { ...errorFields(cause) });
-        }
-      }
-      delete data.src;
-      delete data.url;
-      delete data.summary;
-      delete data.sub_type;
-      delete data.subType;
-      delete data.file_size;
-      return { ...segment, data };
-    }),
-  );
 }
 
 async function persistForwardImages(
@@ -295,25 +243,6 @@ function createOneBotTools(bot: ChatAccount, config: Readonly<Config>, scope: Ch
       const calls = oneBotCalls(bot);
       forwardReader ??= createForwardReader(calls, { ...config, persistImages: (images) => persistForwardImages(calls, resources, images) });
       return forwardReader(input);
-    },
-  };
-
-  const sendForwardMessageTool: AgentTool<{ forwardId: string }, ForwardSendResult> = {
-    name: TOOLS.SEND_FORWARD_MESSAGE,
-    description: "将合并转发消息原样发送到当前频道。传入与 onebot_get_forward_message 相同的 forwardId；不要根据摘要逐条粘贴或重建消息。",
-    inputSchema: SEND_FORWARD_SCHEMA,
-    execute: async ({ forwardId }) => {
-      try {
-        const nodes = await loadForwardSendNodes(oneBotCalls(bot), forwardId);
-        if (!nodes) return toToolResult(new AppError(ONEBOT_ERRORS.onebot_forward_not_found, { effect: "none", detail: forwardId }));
-        const target = displayChannelId(scope.platform, scope.channelId);
-        const sent = (await (scope.type === "direct"
-          ? requestOneBot(bot, "send_private_forward_msg", { user_id: target, messages: nodes })
-          : requestOneBot(bot, "send_group_forward_msg", { group_id: target, messages: nodes }))) as { message_id?: unknown } | null;
-        return { ok: true, messageId: String(sent?.message_id) };
-      } catch (cause) {
-        return failed(TOOLS.SEND_FORWARD_MESSAGE, cause);
-      }
     },
   };
 
@@ -389,7 +318,6 @@ function createOneBotTools(bot: ChatAccount, config: Readonly<Config>, scope: Ch
     if (moderated && (has("set_group_ban") || has("set_group_kick"))) tools.push(moderatorOnly(bot, scope, groupAdminTool));
   }
   if (has("get_forward_msg")) tools.push(getForwardMessageTool);
-  if (has("get_forward_msg", isGroupScope ? "send_group_forward_msg" : "send_private_forward_msg")) tools.push(sendForwardMessageTool);
   if (has("set_msg_emoji_like")) tools.push(createReactionTool);
   if (has("ocr_image")) tools.push(ocrImageTool);
   if (has("set_qq_profile") || has("set_qq_avatar")) tools.push(setQqProfileTool);

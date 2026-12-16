@@ -109,8 +109,13 @@ const WORKER_HISTORY_TOOL = "task_history";
  */
 export const WORKER_TOOLS: readonly string[] = [...WORKER_OWN_TOOLS, WORKER_HISTORY_TOOL];
 
-/** A computer's file edits and overwrites need the file read with `readFile` first, so either brings it along. */
-const READ_BEFORE_WRITE = new Set(["editFile", "writeFile"]);
+/** A whole number of minutes from 1 up, raised to the shortest reminder; anything else is left for the bounds check to refuse. */
+function atLeast(minutes: number, min: number): number {
+  return Number.isSafeInteger(minutes) && minutes >= 1 ? Math.max(minutes, min) : minutes;
+}
+
+/** A computer's file edits and overwrites need the file read with `read_file` first, so either brings it along. */
+const READ_BEFORE_WRITE = new Set(["edit_file", "write_file"]);
 /** How many of a bot's earlier tasks one `task_history` search returns; `offset` pages on. */
 const HISTORY_PAGE = 20;
 const LESSONS_HEADING = "你之前的任务记下的经验（照着用，和实际不符时以实际为准）：";
@@ -1125,7 +1130,12 @@ export class Tasks {
           agent: z.string().min(1).max(40).describe("交给哪个 bot：写它的名字"),
           kind: z.enum(kinds).describe("computer 电脑和浏览器，content 文件和资料，service 服务和传话"),
           instruction: z.string().min(1).max(16000),
-          timeLimitMinutes: z.int().min(minutes.min).max(minutes.max).describe("预计分钟数。超过时任务不会被停下，只提醒你看进展"),
+          // Below the shortest reminder counts as the shortest: models estimating 3 minutes were refused (production, 2026-12).
+          timeLimitMinutes: z
+            .int()
+            .min(1)
+            .max(minutes.max)
+            .describe(`预计分钟数，少于 ${minutes.min} 按 ${minutes.min} 计。超过时任务不会被停下，只提醒你看进展`),
           after: z.array(idSchema).min(1).max(MAX_TASK_AFTER).optional().describe("要用到结果的任务编号：等它们结束再开始，并收到它们的报告"),
           fresh: z.boolean().optional().describe("true 不接着这个 bot 之前的经过，换了不相关的事时用"),
           ...(models?.length
@@ -1139,6 +1149,7 @@ export class Tasks {
         }),
         execute: async (input, execution) => {
           if (input.timeLimitMinutes === undefined) throw taskError(TASK_ERRORS.task_time_limit_required);
+          input = { ...input, timeLimitMinutes: atLeast(input.timeLimitMinutes, minutes.min) };
           if (typeof input.instruction === "string" && HTML_DOCUMENT.test(input.instruction)) throw taskError(TASK_ERRORS.task_instruction_html);
           const name = input.agent.trim();
           const agent = (await this.bots(origin.channel)).find((item) => item.name === name);
@@ -1265,7 +1276,7 @@ export class Tasks {
         inputSchema: z.strictObject({
           id: idSchema,
           action: z.enum(["cancel", "extend", "update", "resolve_handoff"]),
-          minutes: z.int().min(minutes.min).max(minutes.max).optional().describe("extend 必填"),
+          minutes: z.int().min(1).max(minutes.max).optional().describe(`extend 必填，少于 ${minutes.min} 按 ${minutes.min} 计`),
           instruction: z.string().min(1).max(32000).optional().describe("update 必填"),
           handoffId: idSchema.optional().describe("resolve_handoff 必填：task_status 里 pending 的 handoff.id"),
           note: z.string().max(8000).optional().describe("resolve_handoff：用户怎么处理的"),
@@ -1278,7 +1289,7 @@ export class Tasks {
             executionStatus: "not_started",
             changed: false,
           });
-          if (action === "extend") return minutes === undefined ? missing("minutes") : this.extend(id, minutes, origin.channel);
+          if (action === "extend") return minutes === undefined ? missing("minutes") : this.extend(id, atLeast(minutes, this.minutes.min), origin.channel);
           if (action === "update") return instruction === undefined ? missing("instruction") : this.update(id, instruction, origin.channel);
           if (action === "resolve_handoff") return handoffId === undefined ? missing("handoffId") : this.resolveHandoff(id, handoffId, note, origin.channel);
           return this.cancel(id, origin.channel);
@@ -1483,17 +1494,17 @@ export class Tasks {
             (!Array.isArray(input.artifacts) || input.artifacts.length > 30 || input.artifacts.some((item) => typeof item !== "string" || item.length > 2048))
           )
             return reject("task_report_artifacts_invalid", "artifacts 必须是最多 30 项的资源位置文本数组，每项最多 2048 字符；请修正后重新调用 task_report。");
-          if (handoff && input.status !== "waiting")
-            return reject(
-              "handoff_requires_waiting",
-              "handoff 只用于确实需要用户执行操作的 waiting 报告。普通失败请保留 status/result 并移除 handoff；确实需要人工操作才改为 waiting。请修正后重新调用 task_report。",
-            );
+          // A handoff on a finished report is still something the user should read: it goes into the result, not back as a refusal.
+          const waiting = input.status === "waiting";
+          const result = handoff && !waiting ? `${input.result}\n\n需要用户处理：${handoff}` : input.result;
+          if (result.length > REPORT_RESULT_MAX)
+            return reject("task_report_result_invalid", `result 加上 handoff 超过 ${REPORT_RESULT_MAX} 字符；请精简后重新调用 task_report。`);
           rejectedReport = undefined;
           outcome = {
             status: input.status,
-            result: input.result,
+            result,
             artifacts: input.artifacts ?? [],
-            ...(handoff ? { handoff } : {}),
+            ...(handoff && waiting ? { handoff } : {}),
             ...(chooses ? { notify: input.notify } : {}),
           };
           return { ok: true };
@@ -2046,7 +2057,7 @@ const AGENT_BASE_TOOLS: readonly string[] = [...WORKER_TOOLS, "read", "read_tool
 
 /** Narrows a worker to the tools its 子 bot was given, in the catalog and again at the call. */
 function agentTools(agent: TaskAgent): AgentPlugin {
-  const allowed = new Set([...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((name) => READ_BEFORE_WRITE.has(name)) ? ["readFile"] : [])]);
+  const allowed = new Set([...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((name) => READ_BEFORE_WRITE.has(name)) ? ["read_file"] : [])]);
   return {
     name: "core.task-agent-tools",
     enforce: "post",

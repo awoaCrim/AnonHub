@@ -24,7 +24,7 @@ it("allows a tool by its declaration", async () => {
 });
 
 it("never infers unknown extension safety or platform adaptation from a tool's name", () => {
-  const plugin = protectPluginTools({ name: "unknown", tools: [makeTool("readFile", null), makeTool("unknown", null)] }, direct, "third-party");
+  const plugin = protectPluginTools({ name: "unknown", tools: [makeTool("read_file", null), makeTool("unknown", null)] }, direct, "third-party");
   expect(plugin.tools).toEqual([]);
 });
 

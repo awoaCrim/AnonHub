@@ -49,7 +49,7 @@ it.each(writes)("does not treat %s %j as an observation", (name, input) => {
   expect(computerObservationAllowed(name, input)).toBe(false);
 });
 it("gives the main agent the granted computer tools in full, like a computer worker", async () => {
-  const tools = ["computer_ui", "computer_browser", "computer_exec", "writeFile"].map((name) => ({
+  const tools = ["computer_ui", "computer_browser", "computer_exec", "write_file"].map((name) => ({
     name,
     description: `original ${name}`,
     execute: vi.fn(async () => ({ ok: true })),
@@ -69,5 +69,5 @@ it("gives the main agent the granted computer tools in full, like a computer wor
   expect(tools[2]!.execute).toHaveBeenCalledTimes(2);
   // A content worker still cannot operate the computer.
   const content = (await (executionBoundary("content").filterTools as Function)(tools)) as AgentTool[];
-  expect(content.map((tool) => tool.name)).toEqual(["writeFile"]);
+  expect(content.map((tool) => tool.name)).toEqual(["write_file"]);
 });

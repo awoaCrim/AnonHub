@@ -62,7 +62,7 @@ it("gives each kind of background task its own tools, and tells the main agent w
   const tools = [
     tool("core", "task_create"),
     tool("core", "read"),
-    tool("yesimbot-workspace", "readFile"),
+    tool("yesimbot-workspace", "read_file"),
     tool("yesimbot-workspace", "bash"),
     tool("yesimbot-workspace", "computer_exec"),
     tool("yesimbot-search-service", "search_web"),
@@ -81,9 +81,9 @@ it("gives each kind of background task its own tools, and tells the main agent w
   const scope = { platform: "onebot", kind: "direct" as const };
   const names = async (role: "computer" | "content" | "service") =>
     ((await runtimeToolBoundary(scope, role, ["task_report"]).filterTools!(tools, context)) ?? []).map((item) => item.name);
-  expect(await names("computer")).toEqual(["read", "readFile", "bash", "computer_exec", "search_web"]);
-  expect(await names("content")).toEqual(["read", "readFile", "bash", "search_web", "generate_image", "gmail", "xiaoheihe", "onebot_ocr_image"]);
-  expect(await names("service")).toEqual(["read", "readFile", "search_web", "gmail", "gmail_send", "schedule_list", "schedule_create", "xiaoheihe"]);
+  expect(await names("computer")).toEqual(["read", "read_file", "bash", "computer_exec", "search_web"]);
+  expect(await names("content")).toEqual(["read", "read_file", "bash", "search_web", "generate_image", "gmail", "xiaoheihe", "onebot_ocr_image"]);
+  expect(await names("service")).toEqual(["read", "read_file", "search_web", "gmail", "gmail_send", "schedule_list", "schedule_create", "xiaoheihe"]);
   // The main agent keeps every tool, and learns which kind of task can read what; reading every task has goes unlisted.
   const main = (await runtimeToolBoundary(scope, "main").filterTools!(tools, context))!;
   expect(main).toHaveLength(tools.length);
@@ -91,6 +91,6 @@ it("gives each kind of background task its own tools, and tells the main agent w
   expect(summary).toContain("computer: bash, computer_exec");
   expect(summary).toContain("content: bash, generate_image, gmail, onebot_ocr_image, xiaoheihe");
   expect(summary).toContain("service: gmail, gmail_send, schedule_create, schedule_list, xiaoheihe");
-  for (const hidden of ["readFile", "search_web", "sticker_search", "sticker_steal", "recall", "remember"])
+  for (const hidden of ["read_file", "search_web", "sticker_search", "sticker_steal", "recall", "remember"])
     expect(summary).not.toMatch(new RegExp(`\\b${hidden}\\b`));
 });

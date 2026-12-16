@@ -83,8 +83,6 @@ export interface ChannelRuntimeOptions {
   readonly archiveMaxBytes?: number;
   /** Optional reply-delivery capability collected before runtime construction. */
   readonly sticker?: ReplyStickerProvider;
-  /** Core-owned names of plugin tools that directly deliver content to the current channel. */
-  readonly channelOutputTools?: ReadonlySet<string>;
   /** Bound registry/setup/model generation; checked at every modern await/transport boundary. */
   readonly replyStillCurrent?: () => boolean;
 }

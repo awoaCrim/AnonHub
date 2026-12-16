@@ -24,11 +24,11 @@ const BUILTIN: Record<string, ToolExecutionKind> = {
   google_drive: "read",
   list_conversations: "read",
   read_conversation: "read",
-  readFile: "read",
-  listFiles: "read",
+  read_file: "read",
+  list_files: "read",
   bash: "content",
-  writeFile: "content",
-  editFile: "content",
+  write_file: "content",
+  edit_file: "content",
 };
 
 const DELEGATION_SUMMARY = "\n\n当前会话可委派的后台工具（已按本平台和群聊权限过滤；每类任务都有的读取工具不列出）：";

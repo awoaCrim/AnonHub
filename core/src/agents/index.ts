@@ -54,18 +54,11 @@ export interface ChannelPluginSetupContext {
    * never imports plugin storage or types; absence keeps standalone plugin behavior intact.
    */
   readonly replyDelivery?: ReplyDeliverySetupContext;
-  /** Optional Core-owned boundary for tools that directly send content to the current channel. */
-  readonly channelOutput?: ChannelOutputSetupContext;
   /**
    * Changes when Magic Context commits a summary or the conversation starts a new session. The start of the request
    * changes then anyway, so content a plugin places there can be refreshed without costing the provider cache more.
    */
   readonly contextVersion?: () => Promise<string>;
-}
-
-export interface ChannelOutputSetupContext {
-  readonly version: 1;
-  readonly registerTools: (toolNames: readonly string[]) => Disposer;
 }
 
 export interface ReplyDeliverySetupContext {

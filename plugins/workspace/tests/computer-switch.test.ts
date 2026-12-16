@@ -149,7 +149,7 @@ it("lets the bot switch its computer at call time, without rebuilding the conver
   });
   // The same, already built tools now act on the new computer, as does every other conversation.
   await tools.computer_exec!.execute({ command: "true" }, execution("exec"));
-  await tools.readFile!.execute({ path: "a.txt" }, execution("file"));
+  await tools.read_file!.execute({ path: "a.txt" }, execution("file"));
   expect(f.invoke.mock.calls.map(([deviceId]) => deviceId)).toEqual([laptop, laptop]);
   expect(f.resolve(group)).toBe(laptop);
 

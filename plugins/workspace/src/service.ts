@@ -48,7 +48,7 @@ import type { MountSpec, SandboxBashConfig, WorkspacePluginConfig } from "./type
 import { type SandboxWorkspaceConfig, Workspace } from "./workspace.js";
 
 const WORKSPACE_SCHEME_PROMPT =
-  'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应那台电脑的工作目录（各会话共用）。电脑文件工具使用相对路径；内置沙箱 readFile/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
+  'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应那台电脑的工作目录（各会话共用）。电脑文件工具使用相对路径；内置沙箱 read_file/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
 
 /** The part of Core's `ctx.yesimbot` the workspace uses. */
 export type WorkspaceHost = Pick<CoreService, "config" | "identity" | "devices" | "resource" | "model" | "skills"> & {
@@ -241,8 +241,8 @@ export class WorkspaceService implements ChannelPlugin {
         ...createToolPolicyHooks(conversation, descriptors),
         // Only what this conversation can use: a group gets neither the files nor the computer (user, 2026-11-18).
         appendSystemPrompt: async () => {
-          if (!hasAllowedTools(conversation, descriptors) || !(granted("listFiles") || computerTools.length > 0)) return undefined;
-          const files = `${await computerPlacePrompt(fileState, current())}listFiles 不带路径列出这个目录。里面的文件用相对路径，通过 workspace:///path 引用。`;
+          if (!hasAllowedTools(conversation, descriptors) || !(granted("list_files") || computerTools.length > 0)) return undefined;
+          const files = `${await computerPlacePrompt(fileState, current())}list_files 不带路径列出这个目录。里面的文件用相对路径，通过 workspace:///path 引用。`;
           if (!computerTools.length) return files + (await projectFilesPrompt(fileState, current()));
           return `${files}目录为空不代表电脑没有文件或无法查看屏幕，不能用文件列表代替屏幕观察。${await projectFilesPrompt(fileState, current())}${computerPrompt}`;
         },
@@ -252,9 +252,9 @@ export class WorkspaceService implements ChannelPlugin {
     }
     const descriptors: ToolDescriptor[] = [
       "bash",
-      "readFile",
-      "writeFile",
-      "editFile",
+      "read_file",
+      "write_file",
+      "edit_file",
       ...(this.config.htmlRendererUrl ? ["render_html"] : []),
       ...computerTools.map((tool) => tool.name),
     ].map((name) => ({ name, pluginId: this.id, contexts: ["direct", "group"] }));
@@ -360,7 +360,7 @@ export class WorkspaceService implements ChannelPlugin {
 
   private readableBinding(resources: ChannelResources) {
     const binding = this.resourceBindings.get(resources);
-    if (!binding || !toolAllowed(binding.conversation, { name: "readFile", pluginId: this.id, contexts: ["direct", "group"] }))
+    if (!binding || !toolAllowed(binding.conversation, { name: "read_file", pluginId: this.id, contexts: ["direct", "group"] }))
       throw new AppError(WORKSPACE_ERRORS.workspace_read_denied, { effect: "none" });
     return binding;
   }
@@ -411,7 +411,7 @@ export class WorkspaceService implements ChannelPlugin {
   }
 
   /**
-   * render_html's `path`: the same conversation workspace and permission as readFile (the bound device's
+   * render_html's `path`: the same conversation workspace and permission as read_file (the bound device's
    * isolated directory, or the cloud workspace root), never outside it.
    */
   private renderFileReader(resources: ChannelResources): WorkspaceFileReader {

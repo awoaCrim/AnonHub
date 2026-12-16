@@ -11,9 +11,24 @@ import { BotStickerSender } from "./sender.js";
 import { projectStickerElements, projectStickerHistoryElements } from "./sticker-element.js";
 import type { StickerStore } from "./store.js";
 import { createStickerTools, stickerSendMessageBlockReason } from "./tools.js";
-import { scopeKeyFor } from "./types.js";
+import { scopeKeyFor, type CategorySummary } from "./types.js";
 
 const STICKER_PROMPT = "想发表情包时先用 sticker_search 按意思找：一句话写想表达的情绪或场合，别凭印象选。";
+
+/**
+ * What the library holds, for the runtime's prompt. Without it the bot did not know there was anything to send: sends
+ * stopped the week the per-turn overview was dropped (2026-10-15) and stayed at none.
+ */
+function stickerCatalog(categories: CategorySummary[]): string {
+  const total = categories.reduce((sum, item) => sum + item.count, 0);
+  if (!total) return "";
+  const listed = [...categories]
+    .sort((left, right) => right.count - left.count)
+    .slice(0, 30)
+    .map((item) => `「${item.category}」${item.count}`)
+    .join("、");
+  return `库里有 ${total} 张，分类：${listed}。`;
+}
 
 /** Collecting and tidying the library is occasional: sticker_steal and sticker_manage come with this skill. */
 const STICKER_LIBRARY_SKILL = {
@@ -212,7 +227,7 @@ export class StickerManager {
           scopeKey,
           artifactIds,
         }),
-      appendSystemPrompt: () => STICKER_PROMPT,
+      appendSystemPrompt: async () => STICKER_PROMPT + stickerCatalog(await this.store.listCategories(scopeKey)),
       skills:
         granted.steal || granted.manage
           ? [{ ...STICKER_LIBRARY_SKILL, tools: [...(granted.steal ? ["sticker_steal"] : []), ...(granted.manage ? ["sticker_manage"] : [])] }]

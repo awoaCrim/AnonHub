@@ -12,12 +12,12 @@ export function createEditTool(input: CreateEditToolInput): AgentTool {
   const { backend, cwd } = input;
 
   return {
-    name: "editFile",
+    name: "edit_file",
     description:
       "Make a targeted edit to a file by specifying the exact text to find and its replacement. " +
-      "Use this for surgical changes instead of rewriting the entire file with writeFile; the result shows the change as a diff. " +
+      "Use this for surgical changes instead of rewriting the entire file with write_file; the result shows the change as a diff. " +
       "The oldString must match the file content exactly (including indentation and whitespace). " +
-      "For creating new files or full rewrites, use writeFile instead.",
+      "For creating new files or full rewrites, use write_file instead.",
     inputSchema: EDIT_FILE_SCHEMA,
     async execute({ path, oldString, newString, replaceAll }) {
       const resolvedPath = resolvePath(cwd, path);
@@ -48,7 +48,7 @@ export function createEditTool(input: CreateEditToolInput): AgentTool {
 function refusalMessage(code: ExactEditRefusal, occurrences = 0): string {
   switch (code) {
     case "empty_old_string":
-      return "oldString must not be empty. Use writeFile to create a file or rewrite it entirely.";
+      return "oldString must not be empty. Use write_file to create a file or rewrite it entirely.";
     case "no_change":
       return "oldString and newString are identical; no change needed";
     case "not_found":

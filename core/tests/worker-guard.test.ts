@@ -133,7 +133,7 @@ describe("background task activity", () => {
     const activity = new WorkerActivity();
     const refused = { status: "rejected", code: "policy_denied" };
     activity.plugin.afterToolCall!({ toolCallId: "1", toolName: "computer_exec", args: { command: "date" }, result: refused, isError: false }, {} as never);
-    activity.plugin.afterToolCall!({ toolCallId: "2", toolName: "writeFile", args: { path: "a.txt" }, result: refused, isError: false }, {} as never);
+    activity.plugin.afterToolCall!({ toolCallId: "2", toolName: "write_file", args: { path: "a.txt" }, result: refused, isError: false }, {} as never);
     expect(activity.summary()).not.toContain("执行过的改动");
     activity.plugin.afterToolCall!(
       { toolCallId: "3", toolName: "computer_exec", args: { command: "touch b" }, result: { ok: true }, isError: false },

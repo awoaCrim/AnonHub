@@ -201,7 +201,6 @@ async function runtime(
   messageBatch?: MessageBatchPlugin,
   will: Record<string, unknown> = { decide: state.decide, observe: state.observe },
   historyProjection?: ChannelRuntimeOptions["historyProjection"],
-  channelOutputTools?: ChannelRuntimeOptions["channelOutputTools"],
 ) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-runtime-"));
   const channel = new Channel(context, root);
@@ -217,7 +216,6 @@ async function runtime(
     providerTools,
     messageBatch,
     historyProjection,
-    ...(channelOutputTools ? { channelOutputTools } : {}),
   });
   await value.init();
   return { value, channel, root };
@@ -704,7 +702,7 @@ describe("ChannelRuntime scheduling", () => {
     }
   });
 
-  it("blocks authored and registered channel output for a silent post and allows it otherwise", async () => {
+  it("blocks send_message for a silent post and allows it otherwise", async () => {
     let blockedDuringTurn: Record<string, unknown> = {};
     let allowedAfterTurn: Record<string, unknown> = {};
     const plugin = () =>
@@ -724,41 +722,24 @@ describe("ChannelRuntime scheduling", () => {
         yield { type: "turn.start", turnId: "turn-1" };
         blockedDuringTurn = {
           send: await check("send_message", "c1"),
-          forward: await check("onebot_send_forward_message", "c2"),
-          sticker: await check("sticker_send", "c3"),
           unrelated: await check("onebot_get_forward_message", "c4"),
         };
         yield { type: "turn.done", turnId: "turn-1" };
       })(),
     );
-    const { value, root } = await runtime(
-      undefined,
-      {},
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      new Set(["onebot_send_forward_message", "sticker_send"]),
-    );
+    const { value, root } = await runtime();
     try {
       const result = await value.post(event, { delivery: "silent" });
       if (result.kind === "run") await result.done;
       allowedAfterTurn = {
         send: await check("send_message", "c5"),
-        forward: await check("onebot_send_forward_message", "c6"),
-        sticker: await check("sticker_send", "c7"),
         unrelated: await check("onebot_get_forward_message", "c8"),
       };
 
       expect(blockedDuringTurn.send).toMatchObject({ type: "block" });
-      expect(blockedDuringTurn.forward).toMatchObject({ type: "block" });
-      expect(blockedDuringTurn.sticker).toMatchObject({ type: "block" });
       expect(blockedDuringTurn.unrelated).toEqual({ type: "allow" });
       expect(allowedAfterTurn).toEqual({
         send: { type: "allow" },
-        forward: { type: "allow" },
-        sticker: { type: "allow" },
         unrelated: { type: "allow" },
       });
     } finally {

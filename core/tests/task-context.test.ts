@@ -278,10 +278,10 @@ it("turns the parent model input into a bounded read-only transcript that keeps 
       role: "assistant",
       content: [
         { type: "text", text: "我先写文件" },
-        { type: "tool-call", toolCallId: "c1", toolName: "writeFile", input: { path: "report.html" } },
+        { type: "tool-call", toolCallId: "c1", toolName: "write_file", input: { path: "report.html" } },
       ],
     },
-    { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "writeFile", output: { type: "json", value: { ok: true } } }] },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
     {
       role: "user",
       content: [
@@ -294,8 +294,8 @@ it("turns the parent model input into a bounded read-only transcript that keeps 
   const text = (full as { content: string }).content;
   expect(text).toMatch(/^以下是委派这项任务时主对话的上下文/);
   expect(text).not.toContain("SYSTEM_PROMPT_SECRET");
-  expect(text).toContain('调用 writeFile：{"path":"report.html"}');
-  expect(text).toContain('writeFile 返回：{"ok":true}');
+  expect(text).toContain('调用 write_file：{"path":"report.html"}');
+  expect(text).toContain('write_file 返回：{"ok":true}');
   expect(text).toContain("NEWEST 看看这张\n[图片]");
   expect(text.indexOf("OLDEST")).toBeLessThan(text.indexOf("NEWEST"));
   expect(text).not.toContain("更早的内容已省略");
@@ -344,8 +344,8 @@ it("gives a worker the conversation of the turn that delegated it, before the de
       await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
     const parent = [
       { role: "user", content: "群友：把今天的日报做成图片 PARENT_CONTEXT_MARK" },
-      { role: "assistant", content: [{ type: "tool-call", toolCallId: "w1", toolName: "writeFile", input: { path: "report.html" } }] },
-      { role: "tool", content: [{ type: "tool-result", toolCallId: "w1", toolName: "writeFile", output: { type: "json", value: { ok: true } } }] },
+      { role: "assistant", content: [{ type: "tool-call", toolCallId: "w1", toolName: "write_file", input: { path: "report.html" } }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "w1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
     ];
     await plugin.prepareStep!(parent as never, { turnId: "turn", stepNumber: 0 } as never);
     const created = await create.execute({ agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "Render report.html" }, {
@@ -357,7 +357,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
     const first = prompts[0]!;
     expect(first).toContain("以下是委派这项任务时主对话的上下文");
     expect(first).toContain("PARENT_CONTEXT_MARK");
-    expect(first).toContain("调用 writeFile");
+    expect(first).toContain("调用 write_file");
     expect(first.indexOf("PARENT_CONTEXT_MARK")).toBeLessThan(first.indexOf("Render report.html"));
     // The source carriers stay stripped to identities and attachments.
     expect(first).not.toContain("PARENT_CHAT_INSTRUCTION");

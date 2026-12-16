@@ -7,14 +7,15 @@ import { z } from "zod/v4";
 import { toolOperationId } from "./computer-call.js";
 import { applyExactEdit, EDIT_FILE_SCHEMA, editDiff, hasLineNumberPrefix, type ExactEditRefusal } from "./exact-edit.js";
 
-/** Lines one `readFile` returns by default, and the characters it returns at most. */
+/** Lines one `read_file` returns by default, and the characters it returns at most. */
 const READ_LINES = 2000;
 const READ_CHARS = 20_000;
 const LINE_CHARS = 2000;
 /** How long a looked-up device (features, project directories) is reused. */
 const DEVICE_CACHE_MS = 30_000;
 
-const PATH_ONLY = z.strictObject({ path: z.string().max(4096) });
+/** Left out, the listing is the working directory: models call `list_files {}` for it (production, 2026-12). */
+const LIST_PATH = z.strictObject({ path: z.string().max(4096).optional().describe("留空是工作目录") });
 
 const READ_FILE_SCHEMA = z.strictObject({
   path: z.string().max(4096),
@@ -109,9 +110,9 @@ export function createDeviceFileTools(
       execution.abortSignal,
     );
   const readFile: AgentTool<{ path: string; offset?: number; limit?: number }> = {
-    name: "readFile",
+    name: "read_file",
     description:
-      `readFile：读取电脑上的文件。${PATH_DESCRIPTION}` +
+      `read_file：读取电脑上的文件。${PATH_DESCRIPTION}` +
       "文字文件按行返回，每行前面是行号和制表符（只用于显示，不属于文件内容）；默认从第 1 行读，一次最多约 2000 行或 2 万字，没读完时返回 next，用 offset（起始行号）和 limit（行数）继续读。修改或覆盖已有文件前必须先读。",
     inputSchema: READ_FILE_SCHEMA,
     execute: async (input, execution) => {
@@ -138,10 +139,10 @@ export function createDeviceFileTools(
     },
   };
   const writeFile: AgentTool<{ path: string; content?: string; source?: string }> = {
-    name: "writeFile",
+    name: "write_file",
     description:
-      `writeFile：新建文件，或把整个文件换成 content（UTF-8 文字）。${PATH_DESCRIPTION}` +
-      "覆盖已有文件前必须先 readFile 读过；读完后文件又被改动会被拒绝，需要重新读取。局部修改用 editFile。缺少的上级目录会自动创建。" +
+      `write_file：新建文件，或把整个文件换成 content（UTF-8 文字）。${PATH_DESCRIPTION}` +
+      "覆盖已有文件前必须先 read_file 读过；读完后文件又被改动会被拒绝，需要重新读取。局部修改用 edit_file。缺少的上级目录会自动创建。" +
       (resources
         ? "聊天里收到的文件（[文件：名字 asset://…]，如 Word、PDF、压缩包）或工具产出的 artifact://，用 source 原样复制到电脑上，再用命令行处理。"
         : ""),
@@ -196,15 +197,16 @@ export function createDeviceFileTools(
       throw new Error("unreachable");
     },
   };
-  const listFiles: AgentTool<{ path: string }> = {
-    name: "listFiles",
-    description: `listFiles：列出目录里的文件和子目录。path 留空是工作目录；也可以是工作目录里的相对路径，或项目目录下的绝对路径。`,
-    inputSchema: PATH_ONLY,
+  const listFiles: AgentTool<{ path?: string }> = {
+    name: "list_files",
+    description: `list_files：列出目录里的文件和子目录。path 留空是工作目录；也可以是工作目录里的相对路径，或项目目录下的绝对路径。`,
+    inputSchema: LIST_PATH,
     execute: async (input, execution) => {
       const deviceId = device();
-      const refused = await refusePath(state, deviceId, input.path);
+      const path = input.path ?? "";
+      const refused = await refusePath(state, deviceId, path);
       if (refused) return refused;
-      const result = await call(execution, deviceId, "list", { path: input.path });
+      const result = await call(execution, deviceId, "list", { path });
       return result.status === "succeeded" ? result : explain(result, state, deviceId);
     },
   };
@@ -212,7 +214,7 @@ export function createDeviceFileTools(
 }
 
 /**
- * editFile: an exact text replacement of a file the bot has read and that has not changed since.
+ * edit_file: an exact text replacement of a file the bot has read and that has not changed since.
  * The client replaces it only if it still has the content just edited, and the result shows the change as a diff.
  */
 export function createDeviceEditTool(
@@ -222,11 +224,11 @@ export function createDeviceEditTool(
   state: DeviceFileState = new DeviceFileState(devices),
 ): AgentTool {
   return withDevicePath({
-    name: "editFile",
+    name: "edit_file",
     description:
-      `editFile：精确替换电脑上一个文字文件里的一段内容，用于局部修改，不必整篇重写。${PATH_DESCRIPTION}` +
-      "改之前必须先用 readFile 读过这个文件；读完后文件又被改动（包括命令行或别人修改）会被拒绝，需要重新读取。" +
-      "oldString 必须和文件内容逐字一致（包括空白和缩进），不要带 readFile 显示的行号前缀；出现多次时用更长的片段或 replaceAll。成功后返回改动的 diff。新建文件或整篇重写用 writeFile。",
+      `edit_file：精确替换电脑上一个文字文件里的一段内容，用于局部修改，不必整篇重写。${PATH_DESCRIPTION}` +
+      "改之前必须先用 read_file 读过这个文件；读完后文件又被改动（包括命令行或别人修改）会被拒绝，需要重新读取。" +
+      "oldString 必须和文件内容逐字一致（包括空白和缩进），不要带 read_file 显示的行号前缀；出现多次时用更长的片段或 replaceAll。成功后返回改动的 diff。新建文件或整篇重写用 write_file。",
     inputSchema: EDIT_FILE_SCHEMA,
     execute: async (input, execution) => {
       // Refuse before touching the device; the schema is not necessarily validated at runtime.
@@ -261,16 +263,16 @@ export function createDeviceEditTool(
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       } catch {
-        return { status: "rejected", code: "not_text", message: "不是 UTF-8 文字文件，不能用 editFile 修改。" };
+        return { status: "rejected", code: "not_text", message: "不是 UTF-8 文字文件，不能用 edit_file 修改。" };
       }
       const seen = state.seenHash(deviceId, input.path);
-      if (!seen) return { status: "rejected", code: "read_before_edit", message: "改之前先用 readFile 读这个文件，看过当前内容再改。" };
+      if (!seen) return { status: "rejected", code: "read_before_edit", message: "改之前先用 read_file 读这个文件，看过当前内容再改。" };
       const current = sha256(bytes);
       if (seen !== current)
         return {
           status: "rejected",
           code: "file_changed_since_read",
-          message: "这个文件在你上次读取之后被改过（可能是用户、其他程序或命令行），先重新 readFile 看最新内容，再决定怎么改。",
+          message: "这个文件在你上次读取之后被改过（可能是用户、其他程序或命令行），先重新 read_file 看最新内容，再决定怎么改。",
         };
       const edit = applyExactEdit(text, input.oldString, input.newString, input.replaceAll);
       if (!edit.ok)
@@ -317,7 +319,7 @@ export async function projectFilesPrompt(state: DeviceFileState, deviceId: strin
   if (!deviceId) return "";
   const view = await state.view(deviceId);
   if (!view?.features?.includes("project-files") || !view.projectRoots?.length || view.deviceId === SANDBOX_DEVICE_ID) return "";
-  return `这台电脑的主人开放了这些项目目录，文件工具可以用绝对路径直接读写其中的文件：${view.projectRoots.join("、")}。改代码和配置优先用 readFile/editFile（会检查读后是否被改动并返回 diff），不要用命令行拼 sed 或 heredoc 改文件。`;
+  return `这台电脑的主人开放了这些项目目录，文件工具可以用绝对路径直接读写其中的文件：${view.projectRoots.join("、")}。改代码和配置优先用 read_file/edit_file（会检查读后是否被改动并返回 diff），不要用命令行拼 sed 或 heredoc 改文件。`;
 }
 
 export async function readDeviceFile(
@@ -392,9 +394,9 @@ async function fileMessage(code: string, state: DeviceFileState, deviceId: strin
     case "project_root_unavailable":
       return "这个项目目录在电脑上不存在或无法访问，请让电脑主人检查客户端设置。";
     case "file_exists":
-      return "文件已经存在：先用 readFile 读它，再用 editFile 修改或用 writeFile 覆盖。";
+      return "文件已经存在：先用 read_file 读它，再用 edit_file 修改或用 write_file 覆盖。";
     case "file_changed":
-      return "文件在你上次读取之后被改过，没有写入。先重新 readFile 看最新内容，再决定怎么改。";
+      return "文件在你上次读取之后被改过，没有写入。先重新 read_file 看最新内容，再决定怎么改。";
     case "file_hardlinked":
       return "这个文件有多个硬链接，整篇替换会把它和其他链接分开，没有写入。需要时用命令行处理。";
     case "not_a_file":
@@ -402,7 +404,7 @@ async function fileMessage(code: string, state: DeviceFileState, deviceId: strin
     case "invalid_file_input":
       return "path 不合法，没有执行。工作目录里的文件用相对路径：不以 / 开头，不含 ..、反斜杠、冒号或 Windows 保留名，空字符串表示工作目录本身；项目目录里的文件用完整的绝对路径。";
     case "file_not_found":
-      return "文件或目录不存在，检查路径（可以先 listFiles 看看）。";
+      return "文件或目录不存在，检查路径（可以先 list_files 看看）。";
     case "parent_not_found":
       return "上级目录不存在。";
     case "file_unavailable":
@@ -414,7 +416,7 @@ async function fileMessage(code: string, state: DeviceFileState, deviceId: strin
 
 /**
  * `.`, a leading `./`, doubled and trailing slashes mean what they say, but the client refuses them (preview records,
- * 2026-11-19: `listFiles {path: "."}` failed in three tasks). Absolute paths are left to the client's checks.
+ * 2026-11-19: `list_files {path: "."}` failed in three tasks). Absolute paths are left to the client's checks.
  */
 function withDevicePath(tool: AgentTool): AgentTool {
   return { ...tool, execute: (input, execution) => tool.execute({ ...input, path: devicePath(input?.path) }, execution) };
@@ -463,7 +465,7 @@ function lineCount(text: string): number {
 function deviceRefusalMessage(code: ExactEditRefusal, occurrences = 0): string {
   switch (code) {
     case "empty_old_string":
-      return "oldString 不能为空；新建文件或整篇重写用 writeFile。";
+      return "oldString 不能为空；新建文件或整篇重写用 write_file。";
     case "no_change":
       return "oldString 和 newString 相同，不需要修改。";
     case "not_found":

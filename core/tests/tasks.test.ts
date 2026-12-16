@@ -67,7 +67,7 @@ it("allows direct verification but denies unrestricted computer tools to the mai
     "gmail",
     "google_drive",
     // Like Muse, simple single-step work is done directly: files, rendering, services.
-    "writeFile",
+    "write_file",
     "render_html",
     "gmail_send",
     "remember",

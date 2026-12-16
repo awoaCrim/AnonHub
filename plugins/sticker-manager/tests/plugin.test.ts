@@ -389,6 +389,8 @@ describe("sticker-manager extension", () => {
     expect(await execute("sticker_search", {})).toMatchObject({ ok: true, categories: [{ category: "new", count: 1 }] });
     expect(await execute("sticker_search", { category: "new" })).toMatchObject({ ok: true, stickers: [{ id, category: "new" }] });
     expect(await execute("sticker_search", { category: "foreign" })).toMatchObject({ ok: true, stickers: [] });
+    // The runtime's prompt says what this library holds, and nothing of another one.
+    expect(await pluginPrompt(plugin)).toContain("库里有 1 张，分类：「new」1。");
   });
 
   it.each(["finish", "replacement", "stop"] as const)("retains awaited mutation guards after %s without catalog preparation", async (boundary) => {
@@ -433,7 +435,7 @@ describe("sticker-manager extension", () => {
     expect(harness.table.remove).not.toHaveBeenCalled();
   });
 
-  it("keeps automatic catalogs out of real model requests and storage across tool steps and turns", async () => {
+  it("names the library's categories once in the system prompt, never in the messages or storage", async () => {
     const harness = await createHarness();
     const plugin = await harness.start();
     if (!registeredPlugin || !plugin) throw new Error("missing plugin");
@@ -472,9 +474,12 @@ describe("sticker-manager extension", () => {
       }
       expect(model.doStreamCalls).toHaveLength(4);
       for (const call of model.doStreamCalls) {
-        expect(JSON.stringify(call.prompt)).not.toMatch(/CATALOG_SENTINEL|表情包库概览/);
+        const [system, ...messages] = call.prompt;
+        expect(system).toMatchObject({ role: "system", content: expect.stringContaining("「CATALOG_SENTINEL」1") });
+        expect(JSON.stringify(messages)).not.toMatch(/CATALOG_SENTINEL|表情包库概览/);
       }
-      expect(list).not.toHaveBeenCalled();
+      // Read when the runtime is made, not again for every step or turn.
+      expect(list).toHaveBeenCalledOnce();
       expect(JSON.stringify(await agent.storage.read())).not.toMatch(/CATALOG_SENTINEL|表情包库概览/);
       expect(harness.table.insert).not.toHaveBeenCalled();
     } finally {

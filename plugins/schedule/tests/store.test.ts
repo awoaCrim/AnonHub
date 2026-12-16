@@ -187,6 +187,20 @@ describe("ScheduleStore", () => {
     expect(await store.listAll()).toEqual(before);
   });
 
+  // Production, 2026-12: models sent schedule_list's record back with `cron: ""` beside a new `at`, refused 64 times.
+  it("takes an empty at or cron in an update as the rule left unchanged", async () => {
+    const created = await store.create(sharedScope, { title: "提醒", prompt: "看看", kind: "cron", cron: "0 9 * * *" });
+    const tool = createScheduleTools(sharedScope, store).find((item) => item.name === "schedule_update")!;
+    const schema = tool.inputSchema as { safeParse(value: unknown): { success: boolean } };
+    expect(schema.safeParse({ id: created.id, at: FUTURE, cron: "" }).success).toBe(true);
+    expect(schema.safeParse({ id: created.id, at: "", cron: "" }).success).toBe(true);
+    expect(schema.safeParse({ id: created.id, at: FUTURE, cron: "0 9 * * *" }).success).toBe(false);
+    await tool.execute({ id: created.id, at: "", cron: "", title: "早上提醒" } as never, {} as never);
+    expect((await store.list(sharedScope)).find((row) => row.id === created.id)).toMatchObject({ title: "早上提醒", kind: "cron", cron: "0 9 * * *" });
+    await tool.execute({ id: created.id, at: FUTURE, cron: "" } as never, {} as never);
+    expect((await store.list(sharedScope)).find((row) => row.id === created.id)).toMatchObject({ kind: "once", at: FUTURE });
+  });
+
   it("keeps an ordinary store error unknown even when its text/code resembles a domain rejection", async () => {
     const root = await journalDirectory();
     const [tool] = createScheduleTools(sharedScope, store);

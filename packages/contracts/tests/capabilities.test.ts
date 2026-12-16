@@ -93,7 +93,7 @@ it("permits isolated HTML rendering for anyone while keeping files, commands and
   const renderer = builtinToolCapability("yesimbot-workspace", "render_html")!;
   expect(renderer).toMatchObject({ executionKind: "content", sensitive: false });
   expect(authorizeToolCapability({ ...scope("onebot", "group"), admin: false }, renderer).allowed).toBe(true);
-  for (const name of ["bash", "readFile", "writeFile", "editFile", "computer_exec", "computer_ui", "computer_switch"]) {
+  for (const name of ["bash", "read_file", "write_file", "edit_file", "computer_exec", "computer_ui", "computer_switch"]) {
     const capability = builtinToolCapability("yesimbot-workspace", name)!;
     expect(capability.sensitive).toBe(true);
     expect(authorizeToolCapability(scope("onebot", "group"), capability).allowed).toBe(true);

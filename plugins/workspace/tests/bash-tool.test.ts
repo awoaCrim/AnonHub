@@ -59,14 +59,14 @@ describe("bash-tool adapter", () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
 
-    expect(tools.map((tool) => tool.name).sort()).toEqual(["bash", "editFile", "readFile", "writeFile"]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["bash", "edit_file", "read_file", "write_file"]);
   });
 
   it("reads and writes through the same virtual filesystem used by bash", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = tools.find((tool) => tool.name === "writeFile");
-    const readFile = tools.find((tool) => tool.name === "readFile");
+    const writeFile = tools.find((tool) => tool.name === "write_file");
+    const readFile = tools.find((tool) => tool.name === "read_file");
     const bash = tools.find((tool) => tool.name === "bash");
 
     expect(writeFile?.execute).toBeTypeOf("function");
@@ -127,9 +127,9 @@ describe("bash-tool adapter", () => {
     const sandbox = createFakeBackend();
     const tools = await createBashToolSet({ backend: sandbox.backend, destination: "/sandbox/workspace" });
 
-    const writeResult = await toolByName(tools, "writeFile").execute!({ path: "note.txt", content: "sandbox" }, {} as never);
+    const writeResult = await toolByName(tools, "write_file").execute!({ path: "note.txt", content: "sandbox" }, {} as never);
     expect(writeResult).toEqual({ success: true });
-    await expect(toolByName(tools, "readFile").execute!({ path: "note.txt" }, {} as never)).resolves.toEqual({ content: "sandbox" });
+    await expect(toolByName(tools, "read_file").execute!({ path: "note.txt" }, {} as never)).resolves.toEqual({ content: "sandbox" });
   });
 });
 
@@ -137,9 +137,9 @@ describe("editFile tool", () => {
   it("replaces the first occurrence of oldString with newString", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = toolByName(tools, "writeFile");
-    const editFile = toolByName(tools, "editFile");
-    const readFile = toolByName(tools, "readFile");
+    const writeFile = toolByName(tools, "write_file");
+    const editFile = toolByName(tools, "edit_file");
+    const readFile = toolByName(tools, "read_file");
 
     await writeFile.execute!({ path: "test.txt", content: "hello world" }, {} as never);
     const result = await editFile.execute!({ path: "/home/workspace/test.txt", oldString: "world", newString: "earth" }, {} as never);
@@ -152,8 +152,8 @@ describe("editFile tool", () => {
   it("fails when oldString is not found", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = toolByName(tools, "writeFile");
-    const editFile = toolByName(tools, "editFile");
+    const writeFile = toolByName(tools, "write_file");
+    const editFile = toolByName(tools, "edit_file");
 
     await writeFile.execute!({ path: "test.txt", content: "hello world" }, {} as never);
     const result = await editFile.execute!({ path: "/home/workspace/test.txt", oldString: "missing", newString: "x" }, {} as never);
@@ -164,8 +164,8 @@ describe("editFile tool", () => {
   it("fails when oldString matches multiple times without replaceAll", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = toolByName(tools, "writeFile");
-    const editFile = toolByName(tools, "editFile");
+    const writeFile = toolByName(tools, "write_file");
+    const editFile = toolByName(tools, "edit_file");
 
     await writeFile.execute!({ path: "test.txt", content: "aaa" }, {} as never);
     const result = await editFile.execute!({ path: "/home/workspace/test.txt", oldString: "a", newString: "b" }, {} as never);
@@ -176,9 +176,9 @@ describe("editFile tool", () => {
   it("replaces all occurrences when replaceAll is true", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = toolByName(tools, "writeFile");
-    const editFile = toolByName(tools, "editFile");
-    const readFile = toolByName(tools, "readFile");
+    const writeFile = toolByName(tools, "write_file");
+    const editFile = toolByName(tools, "edit_file");
+    const readFile = toolByName(tools, "read_file");
 
     await writeFile.execute!({ path: "test.txt", content: "aaa" }, {} as never);
     const result = await editFile.execute!({ path: "/home/workspace/test.txt", oldString: "a", newString: "b", replaceAll: true }, {} as never);
@@ -191,7 +191,7 @@ describe("editFile tool", () => {
   it("fails when file does not exist", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const editFile = toolByName(tools, "editFile");
+    const editFile = toolByName(tools, "edit_file");
 
     const result = await editFile.execute!({ path: "/home/workspace/nonexistent.txt", oldString: "a", newString: "b" }, {} as never);
 
@@ -201,8 +201,8 @@ describe("editFile tool", () => {
   it("fails when oldString equals newString", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = toolByName(tools, "writeFile");
-    const editFile = toolByName(tools, "editFile");
+    const writeFile = toolByName(tools, "write_file");
+    const editFile = toolByName(tools, "edit_file");
 
     await writeFile.execute!({ path: "test.txt", content: "hello" }, {} as never);
     const result = await editFile.execute!({ path: "/home/workspace/test.txt", oldString: "hello", newString: "hello" }, {} as never);
@@ -213,9 +213,9 @@ describe("editFile tool", () => {
   it("resolves relative paths against cwd", async () => {
     const workspace = await createWorkspace();
     const tools = await createBashToolSet(workspace);
-    const writeFile = toolByName(tools, "writeFile");
-    const editFile = toolByName(tools, "editFile");
-    const readFile = toolByName(tools, "readFile");
+    const writeFile = toolByName(tools, "write_file");
+    const editFile = toolByName(tools, "edit_file");
+    const readFile = toolByName(tools, "read_file");
 
     await writeFile.execute!({ path: "rel.txt", content: "foo bar" }, {} as never);
     const result = await editFile.execute!({ path: "rel.txt", oldString: "foo", newString: "baz" }, {} as never);
@@ -228,7 +228,7 @@ describe("editFile tool", () => {
   it("inserts newString literally, including String#replace dollar patterns", async () => {
     const sandbox = createFakeBackend();
     const tools = await createBashToolSet({ backend: sandbox.backend, destination: "/w" });
-    const editFile = toolByName(tools, "editFile");
+    const editFile = toolByName(tools, "edit_file");
     const read = (path: string) => sandbox.backend.readFile(path);
 
     await sandbox.backend.writeFiles([{ path: "/w/a.sh", content: "IFS=OLD\necho done\n" }]);
@@ -255,7 +255,7 @@ describe("editFile tool", () => {
     const tools = await createBashToolSet({ backend: sandbox.backend, destination: "/w" });
     sandbox.writes.length = 0;
 
-    const result = await toolByName(tools, "editFile").execute!({ path: "file.txt", oldString: "", newString: "x" }, {} as never);
+    const result = await toolByName(tools, "edit_file").execute!({ path: "file.txt", oldString: "", newString: "x" }, {} as never);
 
     expect(result).toMatchObject({ success: false, error: expect.stringContaining("must not be empty") });
     expect(sandbox.writes).toEqual([]);
@@ -267,7 +267,7 @@ describe("editFile tool", () => {
     const tools = await createBashToolSet({ backend: sandbox.backend, destination: "/sandbox/workspace" });
     sandbox.writes.length = 0;
 
-    const result = await toolByName(tools, "editFile").execute!({ path: "/sandbox/workspace/file.txt", oldString: "beta", newString: "delta" }, {} as never);
+    const result = await toolByName(tools, "edit_file").execute!({ path: "/sandbox/workspace/file.txt", oldString: "beta", newString: "delta" }, {} as never);
 
     expect(result).toMatchObject({ success: true, replacements: 1 });
     expect(sandbox.reads).toContain("/sandbox/workspace/file.txt");

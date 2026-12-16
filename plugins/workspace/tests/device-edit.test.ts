@@ -60,7 +60,7 @@ function execution(): AgentToolExecuteContext {
 describe("device writeFile", () => {
   it("says where the file is on the computer, for the command line", async () => {
     const device = fakeDevice({});
-    const written = await device.tool("writeFile").execute!({ path: "probe.ps1", content: "Get-Process\n" }, execution());
+    const written = await device.tool("write_file").execute!({ path: "probe.ps1", content: "Get-Process\n" }, execution());
     expect(written).toMatchObject({ status: "succeeded", uri: "workspace:///probe.ps1", path: "C:\\ws\\probe.ps1" });
   });
 });
@@ -69,17 +69,17 @@ describe("device readFile", () => {
   it("returns numbered lines and pages through a long file", async () => {
     const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n") + "\n";
     const device = fakeDevice({ "big.txt": lines });
-    const first = await device.tool("readFile").execute!({ path: "big.txt", limit: 10 }, execution());
+    const first = await device.tool("read_file").execute!({ path: "big.txt", limit: 10 }, execution());
     expect(first).toMatchObject({ status: "succeeded", totalLines: 30, from: 1, to: 10, next: 11, uri: "workspace:///big.txt" });
     expect((first as { text: string }).text.split("\n")[0]).toBe("     1\tline 1");
-    const tail = await device.tool("readFile").execute!({ path: "big.txt", offset: 28 }, execution());
+    const tail = await device.tool("read_file").execute!({ path: "big.txt", offset: 28 }, execution());
     expect(tail).toMatchObject({ from: 28, to: 30, text: "    28\tline 28\n    29\tline 29\n    30\tline 30" });
     expect(tail).not.toHaveProperty("next");
   });
 
   it("shows CRLF lines without their carriage return and says so", async () => {
     const device = fakeDevice({ "win.txt": "a\r\nb\r\n" });
-    await expect(device.tool("readFile").execute!({ path: "win.txt" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("read_file").execute!({ path: "win.txt" }, execution())).resolves.toMatchObject({
       text: "     1\ta\n     2\tb",
       lineEndings: "crlf",
     });
@@ -89,27 +89,27 @@ describe("device readFile", () => {
 describe("device editFile", () => {
   it("edits only a file it has read, inserting newString literally, and shows the change", async () => {
     const device = fakeDevice({ "a.sh": "IFS=OLD\necho done\n", "compose.yaml": "a: X\nb: X\n" });
-    await expect(device.tool("editFile").execute!({ path: "a.sh", oldString: "IFS=OLD", newString: "IFS=$'\\n'" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("edit_file").execute!({ path: "a.sh", oldString: "IFS=OLD", newString: "IFS=$'\\n'" }, execution())).resolves.toMatchObject({
       status: "rejected",
       code: "read_before_edit",
     });
     expect(device.writes()).toEqual([]);
 
-    await device.tool("readFile").execute!({ path: "a.sh" }, execution());
-    await expect(device.tool("editFile").execute!({ path: "a.sh", oldString: "IFS=OLD", newString: "IFS=$'\\n'" }, execution())).resolves.toMatchObject({
+    await device.tool("read_file").execute!({ path: "a.sh" }, execution());
+    await expect(device.tool("edit_file").execute!({ path: "a.sh", oldString: "IFS=OLD", newString: "IFS=$'\\n'" }, execution())).resolves.toMatchObject({
       status: "succeeded",
       replacements: 1,
       diff: "--- a/a.sh\n+++ b/a.sh\n@@ -1,2 +1,2 @@\n-IFS=OLD\n+IFS=$'\\n'\n echo done",
     });
     expect(device.files.get("a.sh")).toBe("IFS=$'\\n'\necho done\n");
     // Its own edit counts as seen: a second edit needs no new read.
-    await expect(device.tool("editFile").execute!({ path: "a.sh", oldString: "echo done", newString: "echo ok" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("edit_file").execute!({ path: "a.sh", oldString: "echo done", newString: "echo ok" }, execution())).resolves.toMatchObject({
       status: "succeeded",
     });
 
-    await device.tool("readFile").execute!({ path: "compose.yaml" }, execution());
+    await device.tool("read_file").execute!({ path: "compose.yaml" }, execution());
     await expect(
-      device.tool("editFile").execute!({ path: "compose.yaml", oldString: "X", newString: "$$HOME $&", replaceAll: true }, execution()),
+      device.tool("edit_file").execute!({ path: "compose.yaml", oldString: "X", newString: "$$HOME $&", replaceAll: true }, execution()),
     ).resolves.toMatchObject({
       status: "succeeded",
       replacements: 2,
@@ -119,42 +119,42 @@ describe("device editFile", () => {
 
   it("refuses to edit a file that changed after it was read", async () => {
     const device = fakeDevice({ "app.ts": "const a = 1;\n" });
-    await device.tool("readFile").execute!({ path: "app.ts" }, execution());
+    await device.tool("read_file").execute!({ path: "app.ts" }, execution());
     device.files.set("app.ts", "const a = 1;\nconst b = 2;\n");
-    await expect(device.tool("editFile").execute!({ path: "app.ts", oldString: "a = 1", newString: "a = 3" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("edit_file").execute!({ path: "app.ts", oldString: "a = 1", newString: "a = 3" }, execution())).resolves.toMatchObject({
       status: "rejected",
       code: "file_changed_since_read",
     });
     expect(device.writes()).toEqual([]);
-    await device.tool("readFile").execute!({ path: "app.ts" }, execution());
-    await expect(device.tool("editFile").execute!({ path: "app.ts", oldString: "a = 1", newString: "a = 3" }, execution())).resolves.toMatchObject({
+    await device.tool("read_file").execute!({ path: "app.ts" }, execution());
+    await expect(device.tool("edit_file").execute!({ path: "app.ts", oldString: "a = 1", newString: "a = 3" }, execution())).resolves.toMatchObject({
       status: "succeeded",
     });
   });
 
   it("asks the client to replace the file only if unchanged, when the client can check", async () => {
     const device = fakeDevice({ "app.ts": "x = 1\n" }, { features: ["project-files"] });
-    await device.tool("readFile").execute!({ path: "app.ts" }, execution());
-    await device.tool("editFile").execute!({ path: "app.ts", oldString: "x = 1", newString: "x = 2" }, execution());
+    await device.tool("read_file").execute!({ path: "app.ts" }, execution());
+    await device.tool("edit_file").execute!({ path: "app.ts", oldString: "x = 1", newString: "x = 2" }, execution());
     expect(device.writes()[0]!.input.expectedSha256).toBe(createHash("sha256").update("x = 1\n").digest("hex"));
     // Without the feature, nothing extra is sent: older clients refuse unknown fields.
     const old = fakeDevice({ "app.ts": "x = 1\n" });
-    await old.tool("readFile").execute!({ path: "app.ts" }, execution());
-    await old.tool("editFile").execute!({ path: "app.ts", oldString: "x = 1", newString: "x = 2" }, execution());
+    await old.tool("read_file").execute!({ path: "app.ts" }, execution());
+    await old.tool("edit_file").execute!({ path: "app.ts", oldString: "x = 1", newString: "x = 2" }, execution());
     expect(old.writes()[0]!.input).not.toHaveProperty("expectedSha256");
   });
 
   it("refuses an empty, unchanged, missing or ambiguous edit without writing, and spots line-number prefixes", async () => {
     const device = fakeDevice({ "f.txt": "a a\n" });
-    await device.tool("readFile").execute!({ path: "f.txt" }, execution());
+    await device.tool("read_file").execute!({ path: "f.txt" }, execution());
     for (const [input, code] of [
       [{ oldString: "", newString: "x" }, "empty_old_string"],
       [{ oldString: "a", newString: "a" }, "no_change"],
       [{ oldString: "b", newString: "c" }, "not_found"],
       [{ oldString: "a", newString: "c" }, "ambiguous"],
     ] as const)
-      await expect(device.tool("editFile").execute!({ path: "f.txt", ...input }, execution())).resolves.toMatchObject({ status: "rejected", code });
-    await expect(device.tool("editFile").execute!({ path: "f.txt", oldString: "     1\ta a", newString: "b" }, execution())).resolves.toMatchObject({
+      await expect(device.tool("edit_file").execute!({ path: "f.txt", ...input }, execution())).resolves.toMatchObject({ status: "rejected", code });
+    await expect(device.tool("edit_file").execute!({ path: "f.txt", oldString: "     1\ta a", newString: "b" }, execution())).resolves.toMatchObject({
       code: "not_found",
       message: expect.stringContaining("行号前缀"),
     });
@@ -165,31 +165,32 @@ describe("device editFile", () => {
 describe("device writeFile", () => {
   it("creates a new file, but overwrites an existing one only after reading it", async () => {
     const device = fakeDevice({ "keep.txt": "keep\n" }, { features: ["project-files"] });
-    await expect(device.tool("writeFile").execute!({ path: "new.txt", content: "a\nb\n" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("write_file").execute!({ path: "new.txt", content: "a\nb\n" }, execution())).resolves.toMatchObject({
       status: "succeeded",
       lines: 2,
     });
-    await expect(device.tool("writeFile").execute!({ path: "keep.txt", content: "lost\n" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("write_file").execute!({ path: "keep.txt", content: "lost\n" }, execution())).resolves.toMatchObject({
       status: "rejected",
       code: "file_exists",
-      message: expect.stringContaining("先用 readFile"),
+      message: expect.stringContaining("先用 read_file"),
     });
     expect(device.files.get("keep.txt")).toBe("keep\n");
-    await device.tool("readFile").execute!({ path: "keep.txt" }, execution());
-    await expect(device.tool("writeFile").execute!({ path: "keep.txt", content: "replaced\n" }, execution())).resolves.toMatchObject({ status: "succeeded" });
+    await device.tool("read_file").execute!({ path: "keep.txt" }, execution());
+    await expect(device.tool("write_file").execute!({ path: "keep.txt", content: "replaced\n" }, execution())).resolves.toMatchObject({ status: "succeeded" });
     expect(device.files.get("keep.txt")).toBe("replaced\n");
   });
 });
 
-// Preview records, 2026-11-19: `listFiles {path: "."}` was refused in three tasks without saying why.
+// Preview records, 2026-11-19: `list_files {path: "."}` was refused in three tasks without saying why.
 describe("device paths", () => {
   it("sends '.', a leading './' and stray slashes as the paths the client accepts, and explains a refused path", async () => {
     const device = fakeDevice({ "a.txt": "x\n" });
-    await device.tool("listFiles").execute!({ path: "." }, execution());
-    await device.tool("readFile").execute!({ path: "./a.txt" }, execution());
-    await device.tool("listFiles").execute!({ path: "docs//sub/" }, execution());
-    expect(device.calls.map((call) => call.input.path)).toEqual(["", "a.txt", "docs/sub"]);
-    await expect(device.tool("listFiles").execute!({ path: "../outside" }, execution())).resolves.toMatchObject({
+    await device.tool("list_files").execute!({ path: "." }, execution());
+    await device.tool("read_file").execute!({ path: "./a.txt" }, execution());
+    await device.tool("list_files").execute!({ path: "docs//sub/" }, execution());
+    await device.tool("list_files").execute!({}, execution());
+    expect(device.calls.map((call) => call.input.path)).toEqual(["", "a.txt", "docs/sub", ""]);
+    await expect(device.tool("list_files").execute!({ path: "../outside" }, execution())).resolves.toMatchObject({
       code: "invalid_file_input",
       message: expect.stringContaining("相对路径"),
     });
@@ -199,9 +200,9 @@ describe("device paths", () => {
 describe("project directories", () => {
   it("refuses absolute paths before reaching a client without project support or without directories", async () => {
     const old = fakeDevice({});
-    await expect(old.tool("readFile").execute!({ path: "/srv/app/a.ts" }, execution())).resolves.toMatchObject({ code: "client_update_required" });
+    await expect(old.tool("read_file").execute!({ path: "/srv/app/a.ts" }, execution())).resolves.toMatchObject({ code: "client_update_required" });
     const none = fakeDevice({}, { features: ["project-files"] });
-    await expect(none.tool("editFile").execute!({ path: "C:\\code\\a.ts", oldString: "a", newString: "b" }, execution())).resolves.toMatchObject({
+    await expect(none.tool("edit_file").execute!({ path: "C:\\code\\a.ts", oldString: "a", newString: "b" }, execution())).resolves.toMatchObject({
       code: "path_outside_roots",
     });
     expect([...old.calls, ...none.calls]).toEqual([]);
@@ -209,7 +210,7 @@ describe("project directories", () => {
 
   it("names the open directories when a path is outside them, and in the prompt", async () => {
     const device = fakeDevice({}, { features: ["project-files"], projectRoots: ["/home/me/code/app"] });
-    await expect(device.tool("listFiles").execute!({ path: "/etc" }, execution())).resolves.toMatchObject({
+    await expect(device.tool("list_files").execute!({ path: "/etc" }, execution())).resolves.toMatchObject({
       code: "path_outside_roots",
       message: expect.stringContaining("/home/me/code/app"),
     });
@@ -219,7 +220,7 @@ describe("project directories", () => {
 
   it("tracks reads per normalized path", async () => {
     const device = fakeDevice({ "/srv/app/a.ts": "x\n" }, { features: ["project-files"], projectRoots: ["/srv/app"] });
-    await device.tool("readFile").execute!({ path: "/srv/app/a.ts" }, execution());
+    await device.tool("read_file").execute!({ path: "/srv/app/a.ts" }, execution());
     expect(device.state.seenHash(DEVICE, "/srv//app/a.ts")).toBeDefined();
     expect(device.state.seenHash(DEVICE, "/srv/app/b.ts")).toBeUndefined();
   });

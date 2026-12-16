@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-/** The input of the sandbox and device `editFile` tools: one definition, one set of limits. */
+/** The input of the sandbox and device `edit_file` tools: one definition, one set of limits. */
 export const EDIT_FILE_SCHEMA = z.strictObject({
   path: z.string().max(4096),
   oldString: z
@@ -23,7 +23,7 @@ export type EditSpan = { oldStart: number; oldEnd: number; newStart: number; new
 export type ExactEditResult = { ok: true; text: string; replacements: number; spans: EditSpan[] } | { ok: false; code: ExactEditRefusal; occurrences?: number };
 
 /**
- * One exact-text edit, shared by the sandbox and device `editFile` tools so their rules cannot drift apart.
+ * One exact-text edit, shared by the sandbox and device `edit_file` tools so their rules cannot drift apart.
  * `newString` is inserted literally: `String#replace` would expand `$&`, `$'`, `` $` `` and `$$` in it, which
  * silently corrupts shell scripts (`IFS=$'\n'`) and Compose files (`$$HOME`).
  *
@@ -48,7 +48,7 @@ export function applyExactEdit(text: string, oldString: string, newString: strin
   return { ok: true, text: text.split(oldString).join(newString), replacements: spans.length, spans };
 }
 
-/** Whether an `oldString` that matched nothing seems to carry the line-number prefixes `readFile` displays. */
+/** Whether an `oldString` that matched nothing seems to carry the line-number prefixes `read_file` displays. */
 export function hasLineNumberPrefix(oldString: string): boolean {
   return /^\s*\d+\t/.test(oldString);
 }

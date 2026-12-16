@@ -48,8 +48,8 @@ export async function createBashToolSet(input: CreateBashToolSetInput): Promise<
   };
   return [
     withName("bash", bash as unknown as Tool, abortSignals),
-    withName("readFile", toolkit.tools.readFile),
-    withName("writeFile", toolkit.tools.writeFile),
+    withName("read_file", toolkit.tools.readFile),
+    withName("write_file", toolkit.tools.writeFile),
     editTool,
   ];
 }

@@ -5,7 +5,7 @@ import type { WillEngine, WillReservationOutcome } from "../agents/will.js";
 import type { MessageBatchInput } from "../message-batches/index.js";
 import type { Message } from "../messages/index.js";
 import { RUNTIME_ERRORS } from "./errors.js";
-import type { ChannelRuntimeOptions, RuntimeResult } from "./types.js";
+import type { RuntimeResult } from "./types.js";
 
 export interface TurnDeliveryTracker {
   readonly reservationId?: string;
@@ -41,7 +41,6 @@ export class TurnLedger {
       readonly agent: () => Agent;
       readonly will: WillEngine;
       readonly logger: Logger;
-      readonly channelOutputTools: ChannelRuntimeOptions["channelOutputTools"];
     },
   ) {}
 
@@ -182,9 +181,8 @@ export class TurnLedger {
     return {
       name: "core.silent-turn",
       beforeToolCall: (call, context) => {
-        const channelOutput = call.toolName === "send_message" || (this.deps.channelOutputTools?.has(call.toolName) ?? false);
-        return channelOutput && this.silent.has(context.turnId)
-          ? { type: "block", reason: "本轮是静默后台任务，不能向频道发送消息或调用频道输出工具。完成任务后调用 finish 结束本轮。" }
+        return call.toolName === "send_message" && this.silent.has(context.turnId)
+          ? { type: "block", reason: "本轮是静默后台任务，不能向频道发送消息。完成任务后调用 finish 结束本轮。" }
           : { type: "allow" };
       },
     };

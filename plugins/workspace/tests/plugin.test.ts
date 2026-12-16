@@ -103,21 +103,21 @@ describe("WorkspacePlugin", () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
     const fixture = await createWorkspace({
       computer: { deviceId },
-      toolPolicy: { ...openPolicy, direct: { enabled: true, tools: ["readFile", "writeFile", "listFiles"] } },
+      toolPolicy: { ...openPolicy, direct: { enabled: true, tools: ["read_file", "write_file", "list_files"] } },
     });
     try {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", selfId: "bot", channelId: "private:alice", userId: "alice" };
       const plugin = await fixture.plugin.setup(scope);
       const tools = plugin!.tools as import("@yesimbot/agent-runtime").AgentTool[];
-      expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["readFile", "writeFile", "listFiles"]));
+      expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["read_file", "write_file", "list_files"]));
       const context = {
         runtime: { id: "runtime" },
         turnId: "turn",
         toolCallId: "call",
         messages: [{ role: "custom", type: "yesimbot.message", data: { user: { id: "alice" } } }],
       };
-      const write = tools.find((tool) => tool.name === "writeFile")!;
+      const write = tools.find((tool) => tool.name === "write_file")!;
       await write.execute({ path: "file.txt", content: "hello" }, context as never);
       await write.execute({ path: "file.txt", content: "hello" }, context as never);
       const calls = fixture.ctx.yesimbot.devices.invoke.mock.calls as unknown as [
@@ -142,7 +142,7 @@ describe("WorkspacePlugin", () => {
       const tools = plugin!.tools as import("@yesimbot/agent-runtime").AgentTool[];
       expect(tools.some((tool) => tool.name === "bash")).toBe(false);
       fixture.ctx.yesimbot.devices.invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: "aGk=" } } as never);
-      const read = tools.find((tool) => tool.name === "readFile")!;
+      const read = tools.find((tool) => tool.name === "read_file")!;
       await read.execute({ path: "notes.txt" }, { runtime: { id: "r" }, turnId: "t", toolCallId: "c", messages: [] } as never);
       expect(fixture.ctx.yesimbot.devices.invoke.mock.calls[0]?.[0]).toBe(selected);
       fixture.ctx.yesimbot.devices.invoke.mockRejectedValueOnce(new Error("offline"));
@@ -161,8 +161,8 @@ describe("WorkspacePlugin", () => {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", selfId: "bot", channelId: "private:alice", userId: "alice" };
       const tools = (await fixture.plugin.setup(scope))!.tools as import("@yesimbot/agent-runtime").AgentTool[];
-      const edit = tools.find((tool) => tool.name === "editFile")!;
-      const read = tools.find((tool) => tool.name === "readFile")!;
+      const edit = tools.find((tool) => tool.name === "edit_file")!;
+      const read = tools.find((tool) => tool.name === "read_file")!;
       const execution = (id: string) => ({ runtime: { id: "r" }, turnId: "t", toolCallId: id, messages: [] }) as never;
       const invoke = fixture.ctx.yesimbot.devices.invoke;
       const file = (text: string) => ({ status: "succeeded", output: { data: Buffer.from(text).toString("base64") } }) as never;
@@ -319,7 +319,7 @@ describe("WorkspacePlugin", () => {
         selfId: "bot",
       });
       const tools = typeof agentPlugin?.tools === "function" ? ((await agentPlugin.tools({} as never)) ?? []) : [];
-      expect(tools.map((tool) => tool.name)).toEqual(["bash", "readFile", "writeFile", "editFile"]);
+      expect(tools.map((tool) => tool.name)).toEqual(["bash", "read_file", "write_file", "edit_file"]);
     } finally {
       await fixture.plugin.stop();
       await rm(fixture.baseDir, { recursive: true, force: true });
@@ -401,7 +401,7 @@ describe("WorkspacePlugin", () => {
       const tools = typeof agentPlugin?.tools === "function" ? ((await agentPlugin.tools({} as never)) ?? []) : [];
 
       expect(tools).toHaveLength(4);
-      expect(tools.map((t) => t.name).sort()).toEqual(["bash", "editFile", "readFile", "writeFile"]);
+      expect(tools.map((t) => t.name).sort()).toEqual(["bash", "edit_file", "read_file", "write_file"]);
     } finally {
       await fixture.plugin.stop();
       await rm(fixture.baseDir, { recursive: true, force: true });
@@ -495,7 +495,7 @@ describe("WorkspacePlugin", () => {
         const skill = (plugin as { skills?: { name: string; instructions: string; tools: string[] }[] }).skills?.[0];
         seen[String(role)] = {
           computer: names.includes("computer_exec"),
-          files: names.includes("readFile") && prompt.includes("里面的文件用相对路径"),
+          files: names.includes("read_file") && prompt.includes("里面的文件用相对路径"),
           // The main conversation reads how to use the screen in the computer skill; a computer task has it in its prompt.
           screen: (skill?.instructions ?? prompt).includes("不要用命令行截图再 read"),
           ...(skill ? { skill: `${skill.name}:${skill.tools.includes("computer_exec")}` } : {}),

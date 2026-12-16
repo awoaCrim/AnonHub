@@ -138,28 +138,21 @@ it.each([null, "", "  "])("accepts a succeeded report whose handoff is %j as one
   }
 });
 
-it("lets a failed report with an incompatible handoff be corrected without losing failure details or fabricating a handoff", async () => {
+// Production, 2026-12: 33 finished reports carried a real handoff and were refused, costing each worker a turn.
+it("keeps a finished report's handoff as part of its result instead of refusing it", async () => {
   let requests = 0;
   const result = "渲染器已返回 renderer_unavailable，未生成图片；未发送消息。";
   const model = new MockLanguageModelV3({
-    doStream: async (options) => {
-      if (++requests === 2) {
-        expect(JSON.stringify(options.prompt)).toContain("handoff_requires_waiting");
-        expect(JSON.stringify(options.prompt)).not.toContain("execution_unknown");
-      }
-      return toolStream("task_report", { status: "failed", result, ...(requests === 1 ? { handoff: "请检查后台服务" } : {}) }, "report-" + requests);
-    },
+    doStream: async () => toolStream("task_report", { status: "failed", result, handoff: "请检查后台服务" }, "report-" + ++requests),
   });
-  const { manager, diagnostic, path } = await fixture(async () => ({ config: { model } }));
+  const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "render HTML", "report");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    expect(await manager.store.get(task.id)).toMatchObject({ status: "failed", result });
-    expect((await manager.store.get(task.id))?.handoff).toBeUndefined();
-    expect(requests).toBe(2);
-    const transcript = await readFile(join(path, task.id + ".jsonl"), "utf8");
-    expect(transcript).toContain("handoff_requires_waiting");
-    expect(transcript).not.toContain("execution_unknown");
+    const record = (await manager.store.get(task.id))!;
+    expect(record).toMatchObject({ status: "failed", result: `${result}\n\n需要用户处理：请检查后台服务` });
+    expect(record.handoff).toBeUndefined();
+    expect(requests).toBe(1);
     expect(diagnostic).not.toHaveBeenCalled();
   } finally {
     await manager.stop();
@@ -209,7 +202,7 @@ it("keeps an unaccepted report as a bounded unverified draft when the correction
       if (++requests > 1) throw providerError();
       return toolStream(
         "task_report",
-        { status: "failed", result: "已完成文件读取，未能渲染。token=PRIVATE_TOKEN\n" + "未完成部分。".repeat(1000), handoff: "查看内部错误" },
+        { status: "failed", result: "已完成文件读取，未能渲染。token=PRIVATE_TOKEN\n" + "未完成部分。".repeat(1000), extra: "查看内部错误" },
         "bad-report",
       );
     },
@@ -221,7 +214,7 @@ it("keeps an unaccepted report as a bounded unverified draft when the correction
     const record = (await manager.store.get(task.id))!;
     expect(record.status).toBe("failed");
     expect(record.result).toContain("模型认证失败");
-    expect(record.result).toContain("handoff_requires_waiting");
+    expect(record.result).toContain("task_report_fields_invalid");
     expect(record.result).toContain("内容未验证");
     expect(record.result).toContain("已完成文件读取，未能渲染");
     expect(record.result!.length).toBeLessThan(2500);
