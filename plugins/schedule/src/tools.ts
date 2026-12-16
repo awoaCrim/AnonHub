@@ -1,4 +1,4 @@
-import type { AgentTool } from "@yesimbot/agent-runtime";
+import type { AgentMessage, AgentTool } from "@yesimbot/agent-runtime";
 import { isOwnerChat, platformLabel, supportsHeartbeat } from "@yesimbot/contracts/platforms";
 import { toToolResult, type ToolFailure } from "@yesimbot/foundation";
 import { z } from "zod/v4";
@@ -171,7 +171,7 @@ function createTool(
           : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
         "cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化。",
     inputSchema: createSchema(scope, store.limits.minCronIntervalMinutes),
-    execute: async (input) => {
+    execute: async (input, execution) => {
       const agent = member ?? input.agent;
       const createInput: ScheduleCreateInput =
         input.at !== undefined
@@ -179,7 +179,7 @@ function createTool(
           : { title: input.title, prompt: input.prompt, agent, delivery: input.delivery, purpose: input.purpose, kind: "cron", cron: input.cron! };
       return mutateSchedule(async () => {
         await knownAgent(agents, agent);
-        return store.create(scope, createInput);
+        return store.create(scope, createInput, requesters(execution?.messages ?? []));
       }, rearm);
     },
   };
@@ -243,4 +243,16 @@ function updateTool(
       return toProjection(schedule);
     },
   };
+}
+
+/** The senders of the turn's chat messages: who asks for the schedule. An event turn has none. */
+function requesters(messages: readonly AgentMessage[]): string[] {
+  const users = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== "custom" || message.type !== "yesimbot.message") continue;
+    const data = message.data as { user?: { id?: unknown }; whisper?: unknown } | undefined;
+    if (data?.whisper || typeof data?.user?.id !== "string" || !data.user.id) continue;
+    users.add(data.user.id);
+  }
+  return [...users];
 }

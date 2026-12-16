@@ -70,7 +70,8 @@ export class ScheduleStore {
     this.mutations = scheduleHostState(host, "mutations", () => ({ tail: Promise.resolve() }));
   }
 
-  public create(scope: ScheduleScope, input: ScheduleCreateInput): Promise<Schedule> {
+  /** `requesters`: the senders of the turn that sets it up, whom its runs act for. */
+  public create(scope: ScheduleScope, input: ScheduleCreateInput, requesters: readonly string[] = []): Promise<Schedule> {
     return this.mutate(async () => {
       const now = this.now();
       validateCreate(input, now, this.limits.minCronIntervalMinutes);
@@ -99,6 +100,7 @@ export class ScheduleStore {
         nextRunAt: nextRunAt(rule, now),
         lastResult: null,
         runs: [],
+        requesters: requesters.length ? [...requesters] : null,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       };
@@ -559,6 +561,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     state: row.state,
     nextRunAt: row.nextRunAt,
     lastResult: row.lastResult ?? undefined,
+    ...(row.requesters?.length ? { requesters: row.requesters } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

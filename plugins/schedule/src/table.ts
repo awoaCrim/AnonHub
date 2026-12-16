@@ -28,12 +28,13 @@ const DDL = [
     next_run_at TEXT,
     last_result TEXT,
     runs TEXT,
+    requesters TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
 ] as const;
 
-/** Row field to column; `lastResult` and `runs` hold JSON text. */
+/** Row field to column; `lastResult`, `runs` and `requesters` hold JSON text. */
 const COLUMNS = {
   id: "id",
   type: "type",
@@ -55,12 +56,13 @@ const COLUMNS = {
   nextRunAt: "next_run_at",
   lastResult: "last_result",
   runs: "runs",
+  requesters: "requesters",
   createdAt: "created_at",
   updatedAt: "updated_at",
 } as const satisfies Record<Field, string>;
 
 const FIELDS = Object.keys(COLUMNS) as Field[];
-const JSON_FIELDS: ReadonlySet<Field> = new Set(["lastResult", "runs"]);
+const JSON_FIELDS: ReadonlySet<Field> = new Set(["lastResult", "runs", "requesters"]);
 const DEFAULTS: Partial<Record<Field, string>> = { purpose: "task", delivery: "channel" };
 const SELECT = FIELDS.map((field) => (COLUMNS[field] === field ? field : `${COLUMNS[field]} AS ${field}`)).join(", ");
 
@@ -128,5 +130,6 @@ function fromStored(stored: Stored): ScheduleRow {
     ...stored,
     lastResult: stored.lastResult === null ? null : JSON.parse(stored.lastResult),
     runs: stored.runs === null ? null : JSON.parse(stored.runs),
+    requesters: stored.requesters === null || stored.requesters === undefined ? null : JSON.parse(stored.requesters),
   } as unknown as ScheduleRow;
 }

@@ -218,6 +218,8 @@ export interface ScheduledRun {
   readonly history?: boolean;
   /** The schedule's previous run, whose report this one carries on from. */
   readonly previous?: string;
+  /** Who set the schedule up (the senders of that turn): its runs act for them, as a task acts for whoever asked for it. */
+  readonly requesters?: readonly string[];
   /** The task started: its ID and when. */
   readonly onStart?: (task: { taskId: string; startedAt: number }) => Promise<unknown> | void;
 }
@@ -459,6 +461,8 @@ export class Tasks {
       title?: string;
       /** What the worker reads before its instruction, beside `context`. */
       background?: AgentMessage;
+      /** Who it acts for when `context` holds no request of its own (a schedule's run acts for whoever set it up). */
+      source?: TaskSource;
     } = {},
   ) {
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
@@ -478,7 +482,9 @@ export class Tasks {
       ? selectTaskModel(choices, options.model ?? (options.agent ? botModel(choices, await this.bot(options.agent)) : undefined))
       : undefined;
     await this.host.validateModel?.({ channel: origin.channel, modelRef }, origin);
-    const source = captureTaskSource(origin.scope, context);
+    const source =
+      captureTaskSource(origin.scope, context) ??
+      (options.source && origin.scope && taskSourceMatchesScope(options.source, origin.scope) ? options.source : undefined);
     const result = await this.store.create({
       channel: origin.channel,
       session: origin.session,
@@ -693,7 +699,7 @@ export class Tasks {
         ...(target.history ? [target.history] : []),
         ...(previous?.kind === "schedule" && previous.channel === origin.channel ? [previousRunContext(previous)] : []),
       ],
-      { timeLimitMinutes: this.limits.scheduleMinutes, agent, group },
+      { timeLimitMinutes: this.limits.scheduleMinutes, agent, group, ...(request.requesters?.length ? { source: scheduleSource(origin, request) } : {}) },
     );
     return this.settled(record.id, request.onStart);
   }
@@ -2132,4 +2138,18 @@ function reportOutsideJournal(journal: ToolJournal): ToolJournal {
 
 function budgetExceeded(error: unknown): error is AppError {
   return error instanceof AppError && error.code === TASK_ERRORS.task_worker_budget_exceeded;
+}
+
+/** A schedule's run as a request of whoever set it up; the occurrence's key stands for the message they never sent. */
+function scheduleSource(origin: TaskOrigin, request: ScheduledRun): TaskSource | undefined {
+  const scope = origin.scope;
+  if (!scope?.selfId || !request.requesters?.length) return undefined;
+  return {
+    platform: scope.platform,
+    selfId: scope.selfId,
+    channelId: scope.channelId,
+    kind: scope.type === "direct" ? "direct" : "group",
+    actorIds: [...new Set(request.requesters)].slice(0, 32),
+    messageIds: [request.key],
+  };
 }

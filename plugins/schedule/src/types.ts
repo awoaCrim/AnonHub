@@ -74,6 +74,8 @@ export type Schedule = {
   /** Null while the schedule is paused, cancelled, or completed. */
   nextRunAt: string | null;
   lastResult?: ScheduleLastResult;
+  /** Who set it up: the senders of that turn. Its background runs act for them, so they may do what those people may. */
+  requesters?: string[];
   createdAt: string;
   updatedAt: string;
 } & ({ kind: "once"; at: string; cron?: never } | { kind: "cron"; cron: string; at?: never });
@@ -144,6 +146,8 @@ export type ScheduleRow = {
   lastResult: ScheduleLastResult | null;
   /** Missing on legacy rows; those summaries are never backfilled as history. */
   runs?: ScheduleRunRecord[] | null;
+  /** Null when no sender set it up (an event turn) or on rows written before it was stored. */
+  requesters: string[] | null;
   createdAt: string;
   updatedAt: string;
 };

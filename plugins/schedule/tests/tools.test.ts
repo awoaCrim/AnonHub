@@ -71,7 +71,7 @@ describe("schedule agent tools", () => {
     expect(store.create).not.toHaveBeenCalled();
     expect(store.update).not.toHaveBeenCalled();
     expect(await execute(create!, { ...input, agent: "运维" })).toMatchObject({ agent: "运维", delivery: "silent" });
-    expect(store.create).toHaveBeenCalledWith(scope, expect.objectContaining({ agent: "运维" }));
+    expect(store.create).toHaveBeenCalledWith(scope, expect.objectContaining({ agent: "运维" }), []);
     // An empty name gives it back; nothing is looked up for it.
     await execute(update!, { id: "s-1", agent: "" });
     expect(store.update).toHaveBeenCalledWith(scope, "s-1", { agent: "" });
@@ -89,7 +89,7 @@ describe("schedule agent tools", () => {
       expect(validator(update!)({ id: "s-1", ...own })).toBe(false);
     }
     await execute(create!, input);
-    expect(store.create).toHaveBeenCalledWith(inside, expect.objectContaining({ agent: "运维" }));
+    expect(store.create).toHaveBeenCalledWith(inside, expect.objectContaining({ agent: "运维" }), []);
   });
 
   it("exposes exactly the three schedule management tools in order", () => {
@@ -168,8 +168,20 @@ describe("schedule agent tools", () => {
     store.create.mockResolvedValue(makeSchedule());
     const [createTool] = createTools(store);
     const result = await execute(createTool, { title: "Standup", prompt: "Run the daily standup.", at: "2030-01-01T00:00:00.000Z" });
-    expect(store.create).toHaveBeenCalledWith(scope, { title: "Standup", prompt: "Run the daily standup.", kind: "once", at: "2030-01-01T00:00:00.000Z" });
+    expect(store.create).toHaveBeenCalledWith(scope, { title: "Standup", prompt: "Run the daily standup.", kind: "once", at: "2030-01-01T00:00:00.000Z" }, []);
     expect(result).toEqual({ id: "s-1", title: "Standup", delivery: "channel", kind: "once", state: "enabled", nextRunAt: "2030-01-01T00:00:00.000Z" });
+  });
+
+  // Production, 2026-12: an admin's schedule ran for nobody, so the computer refused its runs.
+  it("create records the senders of the turn as whoever set the schedule up", async () => {
+    const store = createStoreDouble();
+    store.create.mockResolvedValue(makeSchedule());
+    const [createTool] = createTools(store);
+    const message = (id: string, whisper = false) => ({ role: "custom", type: "yesimbot.message", data: { user: { id }, ...(whisper ? { whisper } : {}) } });
+    await createTool.execute!({ title: "Standup", prompt: "Run the daily standup.", at: "2030-01-01T00:00:00.000Z" }, {
+      messages: [message("admin-1"), message("admin-1"), message("owner", true), { role: "custom", type: "yesimbot.event", data: {} }],
+    } as never);
+    expect(store.create).toHaveBeenCalledWith(scope, expect.anything(), ["admin-1"]);
   });
 
   it("create maps a cron input to a recurring schedule", async () => {
@@ -177,7 +189,7 @@ describe("schedule agent tools", () => {
     store.create.mockResolvedValue(makeSchedule({ kind: "cron", cron: "0 9 * * 1" }));
     const [createTool] = createTools(store);
     const result = await execute(createTool, { title: "Standup", prompt: "Run the daily standup.", cron: "0 9 * * 1" });
-    expect(store.create).toHaveBeenCalledWith(scope, { title: "Standup", prompt: "Run the daily standup.", kind: "cron", cron: "0 9 * * 1" });
+    expect(store.create).toHaveBeenCalledWith(scope, { title: "Standup", prompt: "Run the daily standup.", kind: "cron", cron: "0 9 * * 1" }, []);
     expect(result).toEqual({ id: "s-1", title: "Standup", delivery: "channel", kind: "cron", state: "enabled", nextRunAt: "2030-01-01T00:00:00.000Z" });
   });
 
@@ -191,13 +203,17 @@ describe("schedule agent tools", () => {
       delivery: "silent",
       cron: "0 0 * * *",
     });
-    expect(store.create).toHaveBeenCalledWith(scope, {
-      title: "Memory maintenance",
-      prompt: "Update memory without replying.",
-      delivery: "silent",
-      kind: "cron",
-      cron: "0 0 * * *",
-    });
+    expect(store.create).toHaveBeenCalledWith(
+      scope,
+      {
+        title: "Memory maintenance",
+        prompt: "Update memory without replying.",
+        delivery: "silent",
+        kind: "cron",
+        cron: "0 0 * * *",
+      },
+      [],
+    );
     expect(result).toMatchObject({ id: "s-1", delivery: "silent" });
   });
 

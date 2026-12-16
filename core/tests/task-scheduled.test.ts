@@ -191,6 +191,25 @@ it("keeps a silent schedule's run from the main conversation when the worker fin
   }
 });
 
+// Production, 2026-12: an admin's schedule ran with nobody behind it, so the computer refused every run (policy_denied).
+it("runs a schedule for whoever set it up, so it may do what they may", async () => {
+  const model = new MockLanguageModelV3({ doStream: async () => toolStream("task_report", { status: "succeeded", result: "查过了。", notify: false }, "r1") });
+  const scope = { type: "guild" as const, platform: "onebot", channelId: "g1", guildId: "g1", selfId: "bot" };
+  const { manager } = await fixture(model, { scheduled: async () => ({ origin: { channel: "guild-onebot-g1-bot", session: "s.jsonl", scope } }) });
+  try {
+    const result = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-7:a", requesters: ["admin-1"] });
+    expect(result).toMatchObject({
+      kind: "run",
+      task: { source: { platform: "onebot", selfId: "bot", channelId: "g1", kind: "group", actorIds: ["admin-1"], messageIds: ["schedule:sched-7:a"] } },
+    });
+    // One nobody set up acts for nobody.
+    const unowned = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-8:a" });
+    expect(unowned.kind === "run" && unowned.task.source).toBeFalsy();
+  } finally {
+    await manager.stop();
+  }
+});
+
 // Memory reads in a private chat take its user from a schedule.due event that leads the turn (memorizer `participants`).
 it("lets a schedule task's tools see its due event first", async () => {
   let seen: unknown;

@@ -113,13 +113,17 @@ describe("ScheduleScheduler", () => {
 
   it("runs a silent schedule as a background task, never as a turn of its conversation", async () => {
     vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
-    const created = await store.create(sharedScope, {
-      title: "memory maintenance",
-      prompt: "Update memory without replying.",
-      delivery: "silent",
-      kind: "once",
-      at: T0,
-    });
+    const created = await store.create(
+      sharedScope,
+      {
+        title: "memory maintenance",
+        prompt: "Update memory without replying.",
+        delivery: "silent",
+        kind: "once",
+        at: T0,
+      },
+      ["admin-1"],
+    );
     const runScheduled = vi.fn(quietTasks.runScheduled);
     scheduler = newScheduler(store, { post: trigger }, { runScheduled });
 
@@ -131,7 +135,8 @@ describe("ScheduleScheduler", () => {
     expect(runScheduled).toHaveBeenCalledOnce();
     const [event, request] = runScheduled.mock.calls[0]!;
     expect(event).toMatchObject({ eventType: "schedule.due", schedule: { id: created.id, scheduledFor: T0 } });
-    expect(request).toMatchObject({ key: `schedule:${created.id}:${T0}`, history: false, previous: undefined });
+    // It runs for whoever set it up.
+    expect(request).toMatchObject({ key: `schedule:${created.id}:${T0}`, history: false, previous: undefined, requesters: ["admin-1"] });
     expect(request.instruction.split("\n")[0]).toBe("定时任务「memory maintenance」");
     expect(request.instruction).toContain("Update memory without replying.");
     expect(request.instruction).toContain(`schedule_update（id: ${created.id}）`);
