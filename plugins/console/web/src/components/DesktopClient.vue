@@ -18,6 +18,14 @@
       <Button v-if="browserState.chosen" variant="ghost" size="sm" type="button" :disabled="locked" @click="autoBrowser">自动查找</Button>
       <Button variant="outline" size="sm" type="button" :disabled="locked" @click="chooseBrowser">更改</Button>
     </GroupRow>
+    <GroupRow v-if="phone && client.setPhone && state?.connection === 'local'" title="手机连接" :icon="Mobile" class="break-all">
+      <template v-if="phone.enabled" #detail>
+        <span v-for="address in phone.addresses?.length ? phone.addresses : ['这台电脑没有连上局域网']" :key="address" class="block">{{ address }}</span>
+        <span class="block">密码 {{ phone.password }}</span>
+      </template>
+      <Button v-if="phone.password" variant="ghost" size="sm" type="button" @click="copyPassword">复制密码</Button>
+      <Switch aria-label="手机连接" :model-value="phone.enabled" :disabled="locked" @update:model-value="setPhone" />
+    </GroupRow>
     <GroupRow title="连接网页" :detail="state && state.connection !== 'local' ? state.site : undefined" :icon="Global">
       <Button v-if="state?.connection === 'remote'" variant="outline" size="sm" type="button" :disabled="locked" @click="disconnect">断开</Button>
       <Button v-else variant="outline" size="sm" type="button" :disabled="locked" @click="connect">连接</Button>
@@ -31,7 +39,7 @@
 </template>
 <script setup lang="ts">
 import type { DesktopClientBridge, DesktopClientState } from "@yesimbot/contracts/platforms";
-import { Compass, Folder, Global, Power, Refresh } from "reicon-vue";
+import { Compass, Folder, Global, Mobile, Power, Refresh } from "reicon-vue";
 import { computed, onBeforeUnmount, ref } from "vue";
 
 import { confirmDialog } from "../lib/dialog";
@@ -48,6 +56,7 @@ const pending = ref(false);
 const locked = computed(() => !state.value || state.value.busy || pending.value);
 const update = computed(() => state.value?.update);
 const browserState = computed(() => state.value?.browser);
+const phone = computed(() => state.value?.phone);
 const checking = ref(false);
 const versionDetail = computed(() => {
   const u = update.value;
@@ -83,7 +92,17 @@ const setAutostart = (on: boolean) => run(() => props.client.setAutostart(on), "
 const chooseWorkspace = () => run(() => props.client.chooseWorkspace(), "没能更改工作目录");
 const chooseBrowser = () => run(() => props.client.chooseBrowser!(), "这个程序没能作为浏览器启动");
 const autoBrowser = () => run(() => props.client.chooseBrowser!(true), "没能换浏览器");
+const setPhone = (on: boolean) => run(() => props.client.setPhone!(on), "没能更改手机连接");
 const connect = () => run(() => props.client.connect(), "没能打开连接页面");
+async function copyPassword() {
+  try {
+    await navigator.clipboard.writeText(phone.value?.password ?? "");
+    toast("已复制");
+  } catch {
+    toast("没能复制", "danger");
+  }
+}
+
 async function runUpdate() {
   const run = props.client.update;
   if (!run || checking.value) return;

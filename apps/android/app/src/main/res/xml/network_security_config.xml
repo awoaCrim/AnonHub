@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- http only to a site on this phone itself (Site.origin allows no other), everything else https. -->
+<!--
+  http to the addresses Site.origin allows it for (this phone, a private network address): the system cannot name an
+  address range, so it permits cleartext and Site.origin is what refuses http anywhere else.
+-->
 <network-security-config>
-  <domain-config cleartextTrafficPermitted="true">
-    <domain includeSubdomains="false">127.0.0.1</domain>
-    <domain includeSubdomains="false">localhost</domain>
-  </domain-config>
+  <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

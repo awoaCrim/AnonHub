@@ -148,11 +148,13 @@ class WebActivity : ComponentActivity() {
           offline.visibility = View.VISIBLE
         }
 
+        // Each page the sign-in leads to, a load or the page's own route change (its sign-in page moves on without a
+        // load): once the site says the person is signed in, the app is connected.
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
           back.isEnabled = view.canGoBack()
+          if (signingIn) lifecycleScope.launch { checkSignedIn() }
         }
 
-        // Each page the sign-in leads to: once the site says the person is signed in, the app is connected.
         override fun onPageFinished(view: WebView, url: String) {
           if (signingIn) lifecycleScope.launch { checkSignedIn() }
         }
@@ -195,7 +197,10 @@ class WebActivity : ComponentActivity() {
 
   private suspend fun checkSignedIn() {
     val site = Site.get(this)
-    if (!signingIn || site.session(origin)?.authenticated != true) return
+    if (!signingIn) return
+    val signedIn = site.session(origin)?.authenticated == true
+    // A load and a route change both check; the first that sees the session connects.
+    if (!signedIn || !signingIn) return
     signingIn = false
     CookieManager.getInstance().flush()
     site.connect(origin)

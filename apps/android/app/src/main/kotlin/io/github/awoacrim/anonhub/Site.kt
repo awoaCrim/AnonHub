@@ -129,17 +129,30 @@ class Site private constructor(context: Context) {
 
     fun get(context: Context): Site = instance ?: synchronized(this) { instance ?: Site(context.applicationContext).also { instance = it } }
 
-    /** An address as typed, as an origin: https, or http only on this phone itself; null when it is none. */
+    /**
+     * An address as typed, as an origin: https, or http only on this phone itself or the local network (a computer's
+     * AnonHub, which has no certificate); without a scheme, http there and https elsewhere. Null when it is none.
+     */
     fun origin(input: String): String? {
       val text = input.trim()
       if (text.isEmpty()) return null
-      val uri: Uri = (if (Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(text)) text else "https://$text").toUri()
-      val host = uri.host ?: return null
+      val typed = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(text)
+      val uri: Uri = (if (typed) text else "http://$text").toUri()
+      val host = uri.host?.lowercase() ?: return null
       if (uri.userInfo != null) return null
-      val loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]" || host == "::1"
-      val scheme = uri.scheme?.lowercase()
-      if (!(scheme == "https" || (scheme == "http" && loopback))) return null
-      return "$scheme://${host.lowercase()}${if (uri.port != -1) ":${uri.port}" else ""}"
+      val local = local(host)
+      val scheme = if (typed) uri.scheme?.lowercase() else if (local) "http" else "https"
+      if (!(scheme == "https" || (scheme == "http" && local))) return null
+      return "$scheme://$host${if (uri.port != -1) ":${uri.port}" else ""}"
+    }
+
+    /** This phone itself, or a private IPv4 address of the network it is on. */
+    private fun local(host: String): Boolean {
+      if (host == "localhost" || host == "[::1]" || host == "::1") return true
+      val parts = host.split('.').map { it.toIntOrNull()?.takeIf { part -> part in 0..255 } ?: return false }
+      if (parts.size != 4) return false
+      val (a, b) = parts
+      return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31)
     }
 
     private fun portSuffix(url: HttpUrl) = if (url.port == HttpUrl.defaultPort(url.scheme)) "" else ":${url.port}"
