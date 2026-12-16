@@ -6,7 +6,11 @@ import { terms } from "./terms";
 import { isWebPlatform } from "./web-platform";
 
 /** Presentation only: never rewrite a persisted source key or merge history. */
-export function conversationName(channel: ConversationChannelSummary, contacts?: ContactsResponse, webTitles?: ReadonlyMap<string, string>): string {
+export function conversationName(
+  channel: Pick<ConversationChannelSummary, "type" | "platform" | "channelId" | "guildId" | "userId" | "selfId" | "peerName">,
+  contacts?: ContactsResponse,
+  webTitles?: ReadonlyMap<string, string>,
+): string {
   // The web chat is the account holder's own private chats with the bot: the first one, then named ones.
   if (isWebPlatform(channel.platform)) {
     const conversation = webChatConversation(channel.userId);

@@ -38,6 +38,7 @@ it("sorts background tasks newest first inside each group", () => {
         "../lib/use-topic": { useTopic: () => topic },
         "../lib/api": { api: vi.fn(), ApiError: class {} },
         "../lib/editor-guard": { trackEditor() {} },
+        "../lib/use-conversation-names": { useConversationNames: () => (scope: { channelId: string }) => `群 ${scope.channelId}` },
         "../lib/dialog": { confirmDiscard: vi.fn() },
       },
       vue.reactive({ conversation: { channel: "c", session: "s" } }),
@@ -67,6 +68,7 @@ it("ends a paused task that another task carries on, and keeps a user's waiting 
         "../lib/use-topic": { useTopic: () => topic },
         "../lib/api": { api: vi.fn(), ApiError: class {} },
         "../lib/editor-guard": { trackEditor() {} },
+        "../lib/use-conversation-names": { useConversationNames: () => (scope: { channelId: string }) => `群 ${scope.channelId}` },
       },
       vue.reactive({ conversation: { channel: "c", session: "s" } }),
     ),
@@ -97,6 +99,7 @@ it("opens a task without steps on what it was asked to do, and keeps that tab on
         "../lib/use-topic": { useTopic: () => topic },
         "../lib/api": { api, ApiError: class {} },
         "../lib/editor-guard": { trackEditor() {} },
+        "../lib/use-conversation-names": { useConversationNames: () => (scope: { channelId: string }) => `群 ${scope.channelId}` },
       },
       vue.reactive({ conversation: { channel: "c", session: "s" } }),
     ),
@@ -107,5 +110,49 @@ it("opens a task without steps on what it was asked to do, and keeps that tab on
   expect(state.delegationShown!.value).toBe(false);
   (state.pick as unknown as (id: string) => void)(state.DELEGATION as unknown as string);
   expect(state.delegationShown!.value).toBe(true);
+  scope.stop();
+});
+
+it("shows every conversation's tasks beside a conversation, naming those from another one", () => {
+  const task = (id: string, channel: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    instruction: id,
+    channel,
+    session: "s",
+    status: "running",
+    updatedAt: 1,
+    ...extra,
+  });
+  const topic = vue.reactive({
+    data: {
+      items: [
+        task("here", "c", { scope: { type: "direct", platform: "web", channelId: "c" } }),
+        task("old-session", "c", { session: "earlier" }),
+        task("poe", "guild-onebot-1", { scope: { type: "guild", platform: "onebot", channelId: "1", guildId: "1" } }),
+      ],
+    },
+    failed: false,
+    unavailable: false,
+  });
+  const scope = vue.effectScope();
+  const state = scope.run(() =>
+    load(
+      "TaskPanel.vue",
+      {
+        vue: { ...vue, onBeforeUnmount() {} },
+        "../lib/use-topic": { useTopic: () => topic },
+        "../lib/api": { api: vi.fn(), ApiError: class {} },
+        "../lib/editor-guard": { trackEditor() {} },
+        "../lib/use-conversation-names": { useConversationNames: () => (scope: { channelId: string }) => `群 ${scope.channelId}` },
+        "../lib/dialog": { confirmDiscard: vi.fn() },
+      },
+      vue.reactive({ conversation: { channel: "c", session: "s" } }),
+    ),
+  )!;
+  expect((state.scoped!.value as Array<{ id: string }>).map((item) => item.id)).toEqual(["here", "old-session", "poe"]);
+  const elsewhere = state.elsewhere as unknown as (task: unknown) => boolean;
+  const items = topic.data.items;
+  expect(items.map((item) => elsewhere(item))).toEqual([false, false, true]);
+  expect((state.conversationOf as unknown as (scope: { channelId: string }) => string)(items[2]!.scope as { channelId: string })).toBe("群 1");
   scope.stop();
 });

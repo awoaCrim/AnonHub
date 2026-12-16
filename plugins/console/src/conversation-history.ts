@@ -29,6 +29,8 @@ const tailCache = new Map<string, { size: number; mtime: number; tail: SessionTa
 
 export type ChannelManifest = ChannelManifestSummary;
 
+export type ConversationScope = Pick<ConversationChannelSummary, "type" | "platform" | "channelId" | "guildId" | "userId" | "selfId">;
+
 export interface ConversationPageRequest {
   readonly limit?: number;
   readonly cursor?: string;
@@ -222,6 +224,21 @@ export async function readConversationDetail(
     hasMore: parsed.hasMore,
     nextCursor: parsed.nextCursor,
     summary: summarizeConversationEntries(parsed.entries, info.size),
+  };
+}
+
+/** Whose conversation a channel directory holds, to name it by; none without a readable manifest. */
+export async function channelScope(ctx: Host, channel: string): Promise<ConversationScope | undefined> {
+  const channelPath = safeJoin(resolveChannelsPath(ctx), channel);
+  const manifest = channelPath ? await readChannelManifestFile(join(channelPath, "channel.json")) : undefined;
+  if (!manifest) return undefined;
+  return {
+    type: manifest.type,
+    platform: manifest.platform,
+    channelId: manifest.channelId ?? manifest.guildId ?? "",
+    ...(manifest.guildId ? { guildId: manifest.guildId } : {}),
+    ...(manifest.userId ? { userId: manifest.userId } : {}),
+    ...(manifest.selfId ? { selfId: manifest.selfId } : {}),
   };
 }
 

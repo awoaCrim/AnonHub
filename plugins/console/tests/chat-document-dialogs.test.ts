@@ -72,6 +72,7 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         "../lib/format": { formatTime: () => "刚刚" },
         "../lib/toast": { toast() {} },
         "../lib/use-topic": { useTopic: () => ({ data: undefined }) },
+        "../lib/use-conversation-names": { useConversationNames: () => () => "" },
         "../lib/work-steps": workSteps,
         "./ui/dialog": dialog,
         "./LimitedList.vue": { default: LimitedList },
@@ -172,6 +173,7 @@ function taskPanel(tasks: BackgroundTask[]) {
       "../lib/api": { api: request, ApiError },
       "../lib/dialog": { confirmDiscard: vi.fn(async () => true) },
       "../lib/use-topic": { useTopic: () => topic },
+      "../lib/use-conversation-names": { useConversationNames: () => () => "" },
     },
     { conversation: { channel: "web:owner", session: "today" } },
   );
@@ -198,6 +200,7 @@ it("opens a running task on its newest call, lists every call as a tab in order,
     {
       "../lib/api": { api: request, ApiError },
       "../lib/use-topic": { useTopic: () => topic },
+      "../lib/use-conversation-names": { useConversationNames: () => () => "" },
       "./WorkStepView.vue": { default: WorkStepView },
     },
     { conversation: { channel: "web:owner", session: "today" } },
@@ -242,11 +245,12 @@ it("lists an interrupted task with the finished ones and leaves checking it to t
     expect(c.state.groups.value.map(({ label, items }) => [label, items.map(({ id }) => id)])).toEqual([
       ["需要你处理", [waiting.id]],
       ["正在进行", []],
-      ["已结束", [task.id, closedEarlier.id, succeeded.id]],
+      // An earlier session's task shows too: the panel lists every conversation's work.
+      ["已结束", [task.id, "other-session", closedEarlier.id, succeeded.id]],
     ]);
     const list = (await c.render()).list;
     expect(list).toContain(">已结束</h4>");
-    expect(list.match(/已中断/g)).toHaveLength(2);
+    expect(list.match(/已中断/g)).toHaveLength(3);
     expect(list).not.toMatch(/结果待核实|已关闭提醒|text-destructive/);
     c.state.openTask(task);
     const opened = await c.render();
@@ -377,6 +381,7 @@ it("shows task content, handoff, and results only in its detail dialog and prese
       "../lib/api": { api: request, ApiError },
       "../lib/dialog": { confirmDiscard: discard },
       "../lib/use-topic": { useTopic: () => ({ data: { items: [task] } }) },
+      "../lib/use-conversation-names": { useConversationNames: () => () => "" },
     },
     { conversation: { channel: "web:owner", session: "today" } },
   );

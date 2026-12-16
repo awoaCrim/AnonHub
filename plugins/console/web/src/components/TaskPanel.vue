@@ -54,6 +54,9 @@
                 <span v-if="task.group && groupTitles?.[task.group]" class="side-row-meta"
                   ><span class="truncate"># {{ groupTitles[task.group] }}</span></span
                 >
+                <span v-else-if="elsewhere(task)" class="side-row-meta"
+                  ><span class="truncate">{{ conversationOf(task.scope!) }}</span></span
+                >
               </span>
             </button>
           </template>
@@ -166,10 +169,12 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
 import { api, ApiError } from "../lib/api";
+import type { conversationName } from "../lib/conversation-names";
 import { documentPreview } from "../lib/document-summary";
 import { trackEditor } from "../lib/editor-guard";
 import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
+import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
 import ChatMarkdown from "./ChatMarkdown.vue";
@@ -200,6 +205,8 @@ interface Task {
   coding?: { cli: "claude" | "codex" };
   /** The group it was handed over in. */
   group?: string;
+  /** Whose conversation it came from. */
+  scope?: Parameters<typeof conversationName>[0];
   handoff?: { id: string; state: "pending" | "resolved" | "cancelled"; instruction: string; deviceId?: string };
   status: Status;
   updatedAt: number;
@@ -251,15 +258,10 @@ const taskList = ref<HTMLElement>(),
   stepsTotal = ref(0),
   stepsLoading = ref(false),
   stepsError = ref("");
-const scoped = computed(() =>
-  props.group
-    ? items.value.filter((t) => t.group === props.group)
-    : props.conversation
-      ? items.value.filter(
-          (t) => t.group || (t.channel === props.conversation!.channel && (!props.conversation!.session || t.session === props.conversation!.session)),
-        )
-      : [],
-);
+// Beside a conversation every conversation's work shows, the others' named (`elsewhere`); a group's panel keeps its own.
+const scoped = computed(() => (props.group ? items.value.filter((t) => t.group === props.group) : props.conversation ? items.value : []));
+const conversationOf = useConversationNames();
+const elsewhere = (task: Task) => !!task.scope && !!props.conversation && task.channel !== props.conversation.channel;
 trackEditor(
   () => false,
   () => !!busy.value,

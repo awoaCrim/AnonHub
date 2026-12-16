@@ -2,7 +2,6 @@ import { onBeforeUnmount, shallowRef } from "vue";
 
 import type { ChatSnapshot } from "../../../src/shared/chat";
 import type { ContactsResponse } from "../../../src/shared/contacts";
-import type { ConversationChannelSummary } from "../state/history-types";
 import { api } from "./api";
 import { conversationName } from "./conversation-names";
 
@@ -25,5 +24,5 @@ export function useConversationNames() {
       if (!disposed) webTitles.value = new Map((value.conversations ?? []).map((item) => [item.id, item.title]));
     })
     .catch(() => {});
-  return (channel: ConversationChannelSummary) => conversationName(channel, contacts.value, webTitles.value);
+  return (channel: Parameters<typeof conversationName>[0]) => conversationName(channel, contacts.value, webTitles.value);
 }

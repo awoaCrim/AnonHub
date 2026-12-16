@@ -1,6 +1,7 @@
 import { taskDelegation } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
+import { channelScope } from "../conversation-history.js";
 import type { Host } from "../host.js";
 import type { BotGroup } from "../shared/agents.js";
 import type { TaskStepsResponse } from "../shared/work.js";
@@ -37,12 +38,18 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
     // (user, 2026-12-08). One that waits for the user still shows.
     // What the main bot hands over from its conversation in a group is that group's work too.
     const channels = new Map((await groups()).map((group) => [groupStorage(group.id), group.id]));
-    return rows
-      .filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || task.kind !== "schedule"))
-      .map((task) => {
-        const group = task.group ?? channels.get(task.channel);
-        return { ...task, delegation: taskDelegation(task), ...(group ? { group } : {}) };
-      });
+    const shown = rows.filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || task.kind !== "schedule"));
+    // Whose conversation each task came from: the panel shows every conversation's work and names the others.
+    const scopes = new Map(
+      await Promise.all(
+        [...new Set(shown.map((task) => task.channel))].map(async (channel) => [channel, await channelScope(ctx, channel).catch(() => undefined)] as const),
+      ),
+    );
+    return shown.map((task) => {
+      const group = task.group ?? channels.get(task.channel);
+      const scope = scopes.get(task.channel);
+      return { ...task, delegation: taskDelegation(task), ...(group ? { group } : {}), ...(scope ? { scope } : {}) };
+    });
   };
   const unregister = topics.register({
     name: "tasks",
