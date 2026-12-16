@@ -4,7 +4,8 @@ import { pathToFileURL } from "node:url";
 
 import { LIMITS, RenderError, draw, launchBrowser, validateInput } from "./renderer.mjs";
 
-const MAX_REQUEST_BYTES = LIMITS.htmlBytes * 6 + 1024;
+// The page (JSON may escape it up to six times over) and its pictures in base64.
+const MAX_REQUEST_BYTES = LIMITS.htmlBytes * 6 + LIMITS.images * Math.ceil(LIMITS.imageBytes / 3) * 4 + 1024;
 
 function json(response, status, body) {
   response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" });

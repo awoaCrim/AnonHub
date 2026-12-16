@@ -229,6 +229,54 @@ test("shows HTML and outside pictures in Markdown as text, and keeps formulas in
   assert.equal(validateInput({ markdown: "x" }).width, 800);
 });
 
+// A picture to draw on travels beside the page as base64 and is referred to as attachment:N.
+test("draws over a picture the request carries, without counting it against the page", async () => {
+  // 1×1 opaque blue PNG, stretched under a red circle.
+  const blue = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC", "base64");
+  const html =
+    '<style>body{margin:0}</style><div style="position:relative;width:600px;height:300px"><img src="attachment:0" style="position:absolute;inset:0;width:100%;height:100%">' +
+    '<svg viewBox="0 0 600 300" style="position:absolute;inset:0;width:100%;height:100%"><circle cx="300" cy="150" r="60" fill="#ff0000"/></svg></div>';
+  const bytes = await render(browser, { html, width: 600, height: 300, images: [blue.toString("base64")] });
+  assert.equal(bytes.readUInt32BE(16), 600);
+  assert.equal(bytes.readUInt32BE(20), 300);
+  // Read two pixels back in a separate page that may run scripts.
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const [center, corner] = await page.evaluate(
+      async (src) => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const draw = canvas.getContext("2d");
+        draw.drawImage(image, 0, 0);
+        return [[...draw.getImageData(300, 150, 1, 1).data], [...draw.getImageData(5, 5, 1, 1).data]];
+      },
+      `data:image/png;base64,${bytes.toString("base64")}`,
+    );
+    assert.deepEqual(center.slice(0, 3), [255, 0, 0]);
+    assert.deepEqual(corner.slice(0, 3), [0, 0, 255]);
+  } finally {
+    await context.close();
+  }
+  // The page alone stays bounded; the picture is checked on its own.
+  assert.throws(() => validateInput({ markdown: "x", images: [blue.toString("base64")] }), /invalid_input/);
+  assert.throws(() => validateInput({ html: "<p>x</p>", images: [Buffer.from("not a picture").toString("base64")] }), /invalid_images/);
+  assert.throws(() => validateInput({ html: "<p>x</p>", images: [] }), /invalid_images/);
+  assert.throws(() => validateInput({ html: "<p>x</p>", images: Array(LIMITS.images + 1).fill(blue.toString("base64")) }), /invalid_images/);
+  assert.throws(() => validateInput({ html: "<p>x</p>", images: ["%%%"] }), /invalid_images/);
+  assert.throws(
+    () => validateInput({ html: "<p>x</p>", images: [Buffer.concat([blue, Buffer.alloc(LIMITS.imageBytes)]).toString("base64")] }),
+    /invalid_images/,
+  );
+  for (const height of [0, 1.5, LIMITS.maxHeight + 1]) assert.throws(() => validateInput({ html: "<p>x</p>", height }), /invalid_height/);
+  // A token past the carried pictures stays as written, and so loads nothing.
+  assert.match(validateInput({ html: '<img src="attachment:1">', images: [blue.toString("base64")] }).html, /src="attachment:1"/);
+});
+
 test("starts the browser for the first render and closes it once idle", async () => {
   const launched = [];
   const directory = await mkdtemp(path.join(os.tmpdir(), "renderer-idle-"));

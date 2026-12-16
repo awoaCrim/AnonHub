@@ -6,6 +6,8 @@ export const LIMITS = Object.freeze({
   htmlBytes: 200_000,
   markdownBytes: 100_000,
   imageBytes: 5 * 1024 * 1024,
+  /** Pictures a request may carry for its page, each up to `imageBytes`. */
+  images: 2,
   minWidth: 480,
   maxWidth: 1440,
   maxHeight: 8000,
@@ -22,10 +24,16 @@ export class RenderError extends Error {
   }
 }
 
-/** `{html}` or `{markdown}`, and a width; Markdown becomes the themed page here. */
+/** `{html}` (with the `images` it refers to) or `{markdown}`, and a width; Markdown becomes the themed page here. */
 export function validateInput(input) {
-  if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !["html", "markdown", "width"].includes(key)))
+  if (
+    !input ||
+    typeof input !== "object" ||
+    Array.isArray(input) ||
+    Object.keys(input).some((key) => !["html", "markdown", "width", "height", "images"].includes(key))
+  )
     throw new RenderError("invalid_input");
+  if (input.images !== undefined && input.html === undefined) throw new RenderError("invalid_input");
   if ((input.html === undefined) === (input.markdown === undefined)) throw new RenderError("invalid_input");
   if (input.markdown !== undefined) {
     if (typeof input.markdown !== "string" || !input.markdown.trim() || Buffer.byteLength(input.markdown) > LIMITS.markdownBytes)
@@ -33,7 +41,14 @@ export function validateInput(input) {
   } else if (typeof input.html !== "string" || !input.html.trim() || Buffer.byteLength(input.html) > LIMITS.htmlBytes) throw new RenderError("invalid_html");
   const width = input.width ?? (input.markdown === undefined ? 1000 : 800);
   if (!Number.isSafeInteger(width) || width < LIMITS.minWidth || width > LIMITS.maxWidth) throw new RenderError("invalid_width");
-  return { html: input.markdown === undefined ? input.html : markdownDocument(input.markdown), width };
+  // A fixed height makes the page a canvas of exactly that size (a picture drawn on); without it the content decides.
+  if (input.height !== undefined && (!Number.isSafeInteger(input.height) || input.height < 1 || input.height > LIMITS.maxHeight))
+    throw new RenderError("invalid_height");
+  return {
+    html: input.markdown === undefined ? attachPictures(input.html, input.images) : markdownDocument(input.markdown),
+    width,
+    ...(input.height === undefined ? {} : { height: input.height }),
+  };
 }
 
 export async function launchBrowser(executablePath = process.env.CHROMIUM_PATH || "/usr/bin/chromium") {
@@ -56,13 +71,13 @@ export async function launchBrowser(executablePath = process.env.CHROMIUM_PATH |
 }
 
 /** One fresh context per request, for a validated document; never navigate to supplied URLs. */
-export async function preparePage(browser, { html, width }) {
+export async function preparePage(browser, { html, width, height: fixed }) {
   const context = await browser.newContext({
     javaScriptEnabled: false,
     serviceWorkers: "block",
     acceptDownloads: false,
     permissions: [],
-    viewport: { width, height: 600 },
+    viewport: { width, height: fixed ?? 600 },
     deviceScaleFactor: 1,
     colorScheme: "light",
     reducedMotion: "reduce",
@@ -79,6 +94,7 @@ export async function preparePage(browser, { html, width }) {
       timeout: LIMITS.timeoutMs,
     });
     await page.evaluate(() => document.fonts.ready);
+    if (fixed !== undefined) return { context, page, width, height: fixed };
     const height = await page.evaluate(() =>
       Math.ceil(
         Math.max(
@@ -122,4 +138,31 @@ export async function draw(browser, document) {
   } finally {
     await context.close().catch(() => {});
   }
+}
+
+/** The picture type of base64 bytes a request carries, by their signature. */
+function pictureType(bytes) {
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.subarray(0, 6).toString("latin1") === "GIF87a" || bytes.subarray(0, 6).toString("latin1") === "GIF89a") return "image/gif";
+  if (bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  return undefined;
+}
+
+/**
+ * The pictures an HTML page refers to as `attachment:N` (N their index), each checked and made a data URL. They travel
+ * beside the page, so a screenshot to draw on does not count against the page's own size.
+ */
+function attachPictures(html, images) {
+  if (images === undefined) return html;
+  if (!Array.isArray(images) || !images.length || images.length > LIMITS.images) throw new RenderError("invalid_images");
+  const urls = images.map((image) => {
+    if (typeof image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(image) || image.length > Math.ceil(LIMITS.imageBytes / 3) * 4)
+      throw new RenderError("invalid_images");
+    const bytes = Buffer.from(image, "base64");
+    const type = pictureType(bytes);
+    if (!type || bytes.byteLength > LIMITS.imageBytes) throw new RenderError("invalid_images");
+    return `data:${type};base64,${image}`;
+  });
+  return html.replace(/attachment:(\d+)/g, (token, index) => urls[Number(index)] ?? token);
 }

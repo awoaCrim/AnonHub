@@ -25,6 +25,7 @@ import {
 import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 
+import { createAnnotateTool } from "./annotate.js";
 import { createBashToolSet } from "./bash-tool.js";
 import { ComputerSwitchStore, computerSelectionBasis, createComputerSwitchTool } from "./computer-switch.js";
 import { computerGuidance, createWorkspaceComputerTools, selectedComputer } from "./computer.js";
@@ -230,7 +231,9 @@ export class WorkspaceService implements ChannelPlugin {
         createDeviceEditTool(this.deps.host.devices, accessScope, current, fileState),
         ...computerTools,
         ...switchTool,
-        ...(this.config.rendererUrl ? [createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources))] : []),
+        ...(this.config.rendererUrl
+          ? [createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources)), createAnnotateTool(this.config.rendererUrl, resources)]
+          : []),
       ];
       const descriptors: ToolDescriptor[] = tools.map((tool) => ({ name: tool.name, pluginId: this.id, contexts: ["direct", "group"] }));
       return {
@@ -255,7 +258,7 @@ export class WorkspaceService implements ChannelPlugin {
       "read_file",
       "write_file",
       "edit_file",
-      ...(this.config.rendererUrl ? ["render"] : []),
+      ...(this.config.rendererUrl ? ["render", "annotate_image"] : []),
       ...computerTools.map((tool) => tool.name),
     ].map((name) => ({ name, pluginId: this.id, contexts: ["direct", "group"] }));
     const hooks = createToolPolicyHooks(conversation, descriptors);
@@ -271,7 +274,11 @@ export class WorkspaceService implements ChannelPlugin {
           destination: workspace.destination,
           instructions: formatBashInstructions(workspace),
         });
-        if (this.config.rendererUrl) tools.push(createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources)));
+        if (this.config.rendererUrl)
+          tools.push(
+            createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources)),
+            createAnnotateTool(this.config.rendererUrl, resources),
+          );
         tools.push(...computerTools);
         return guardToolPolicy(tools, conversation, descriptors);
       },
