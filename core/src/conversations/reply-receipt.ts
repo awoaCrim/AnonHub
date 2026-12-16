@@ -36,6 +36,10 @@ export const REPLY_MAX_SEGMENTS_PER_UNIT = 64;
 
 /** Present-but-invalid sentinel so absent (`undefined`) stays distinct from malformed. */
 const INVALID = Symbol("invalid-reply-proof-field");
+
+// Every region check and history surface asks about the same read. History only grows, so a read whose length is unchanged
+// has the same proof; an array appended to in place is resolved again.
+const resolvedHistories = new WeakMap<readonly AgentEntry[], { readonly length: number; readonly proof: ReplyHistoryProof }>();
 const SYSTEM_CLOCK = systemClock();
 
 const requiredIds = replyPlatformIds;
@@ -555,6 +559,8 @@ export function replyToolValue(output: unknown): unknown {
 
 /** Canonical journal plus an optional anchored SDK mirror. No arguments become public proof. */
 export function resolveReplyHistory(entries: readonly AgentEntry[]): ReplyHistoryProof {
+  const resolved = resolvedHistories.get(entries);
+  if (resolved?.length === entries.length) return resolved.proof;
   const reduced = reduceReplyJournal(entries);
   const maskedCalls = new Set<string>();
   const invalidCalls = new Set<string>();
@@ -623,7 +629,9 @@ export function resolveReplyHistory(entries: readonly AgentEntry[]): ReplyHistor
     journals.set(ownerId, journal);
     if (publicRecords.length) records.set(ownerId, publicRecords);
   }
-  return { records, groups, maskedCalls, journalEntryIds: reduced.entryIds, journals };
+  const proof = { records, groups, maskedCalls, journalEntryIds: reduced.entryIds, journals };
+  resolvedHistories.set(entries, { length: entries.length, proof });
+  return proof;
 }
 
 /** Current-turn journal metadata is not historical source or provider-visible speech. */

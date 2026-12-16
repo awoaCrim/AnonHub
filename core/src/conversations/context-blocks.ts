@@ -459,7 +459,8 @@ export function rangeFingerprint(entries: readonly unknown[]): string {
 export function contextRegionSource(entries: readonly AgentEntry[], ids: readonly string[]) {
   if (!ids.length || new Set(ids).size !== ids.length || Buffer.byteLength(JSON.stringify(ids), "utf8") > MAX_CONTEXT_REGION_SOURCE_BYTES)
     throw conversationError(CONVERSATION_ERRORS.context_region_source_unavailable);
-  const original = entries.filter((entry) => ids.includes(entry.id));
+  const idSet = new Set(ids);
+  const original = entries.filter((entry) => idSet.has(entry.id));
   if (original.length !== ids.length || new Set(original.map((entry) => entry.id)).size !== ids.length)
     throw conversationError(CONVERSATION_ERRORS.context_region_source_conflict);
   const modern = resolveReplyHistory(entries);

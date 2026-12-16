@@ -12,6 +12,9 @@ const HISTORICAL_OUTPUT_TOOL_NAME = "send_message";
 const HISTORICAL_EPHEMERAL_TOOL_NAMES = new Set(["edit_image", "generate_image"]);
 /** Upper bound for an event's history note; it labels past activity, it does not carry content. */
 const HISTORY_NOTE_MAX = 200;
+
+/** Same reuse as the reply history proof: keyed by the read, redone once it has grown. */
+const deliveredRecords = new WeakMap<readonly AgentEntry[], { readonly length: number; readonly records: ReadonlyMap<string, readonly CompressionRecord[]> }>();
 interface HistoricalSendResult {
   readonly ok: boolean;
   readonly sentCount: number;
@@ -109,6 +112,8 @@ export function stripInternalAssistantInputs(
 
 /** Public-output evidence used by block loading. No internal assistant text or failed send is exposed. */
 export function collectDeliveredSourceRecords(entries: readonly AgentEntry[]): ReadonlyMap<string, readonly CompressionRecord[]> {
+  const collected = deliveredRecords.get(entries);
+  if (collected?.length === entries.length) return collected.records;
   const results = collectHistoricalSendResults(entries);
   const records = new Map<string, readonly CompressionRecord[]>(resolveReplyHistory(entries).records);
   for (const entry of entries) {
@@ -135,6 +140,7 @@ export function collectDeliveredSourceRecords(entries: readonly AgentEntry[]): R
     }
     if (output.length) records.set(entry.id, output);
   }
+  deliveredRecords.set(entries, { length: entries.length, records });
   return records;
 }
 
