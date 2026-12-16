@@ -182,10 +182,9 @@ export class ChannelRuntime {
         const messages = await this.contextWorkspace.guard(context);
         const unread = unreadSkillTools(options.skills ?? [], this.skillsRead.see(messages));
         if (context.historyMode !== "event" && !unread.size) return messages;
-        return {
-          messages,
-          activeTools: Object.keys(context.tools).filter((name) => !unread.has(name) && (context.historyMode !== "event" || !name.startsWith("ctx_"))),
-        };
+        const activeTools = Object.keys(context.tools).filter((name) => !unread.has(name) && (context.historyMode !== "event" || !name.startsWith("ctx_")));
+        this.contextWorkspace.sentTools(activeTools);
+        return { messages, activeTools };
       },
       repairUnavailableToolCall: (call) => readSkillInstead(options.skills ?? [], call.toolName),
       maxOutputTokens: (model) => this.contextWorkspace.outputLimit(model),

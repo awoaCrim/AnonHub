@@ -808,6 +808,17 @@ export class ContextWorkspace {
     return final;
   }
 
+  /**
+   * The tools the request just guarded carried, once the caller narrowed them (skill tools not yet read are left out):
+   * a review resends exactly these, or its cached prefix is gone (production 2026-12-16: every review was a full miss).
+   */
+  public sentTools(names: readonly string[]): void {
+    const sent = this.sentRequest;
+    if (!sent) return;
+    const tools = Object.fromEntries(Object.entries(sent.request.tools).filter(([name]) => names.includes(name)));
+    this.sentRequest = { ...sent, request: { ...sent.request, tools } };
+  }
+
   public observeUsage(turnId: string, step: number, inputTokens: number | undefined): void {
     this.syncSession();
     const sent = this.sentRequest;

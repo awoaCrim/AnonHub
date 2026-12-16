@@ -198,23 +198,27 @@ describe("asynchronous Magic workspace", () => {
   it("starts at a configured trigger and has the main model review each range once before its summary commits", async () => {
     const aux = historian();
     const gate = latch();
-    const reviews: { messages: string; sourceEntryIds: readonly string[] }[] = [];
+    const reviews: { messages: string; sourceEntryIds: readonly string[]; tools: readonly string[] }[] = [];
     const f = await fixture(many(), {
       historianModel: aux.model,
       config: { triggerTokens: 110000 },
       reviewBeforeRegion: async ({ request, sourceEntryIds }) => {
-        reviews.push({ messages: JSON.stringify(request.messages), sourceEntryIds });
+        reviews.push({ messages: JSON.stringify(request.messages), sourceEntryIds, tools: Object.keys(request.tools) });
         await gate.promise;
       },
     });
     await f.workspace.guard(context(f));
     f.workspace.observeUsage("turn", 0, 109999);
     expect(aux.generate).not.toHaveBeenCalled();
-    await f.workspace.guard(context(f, "turn", 1, [{ role: "assistant", content: "STEP ONE REPLY" }]));
+    const tool = { inputSchema: z.object({}) };
+    await f.workspace.guard({ ...context(f, "turn", 1, [{ role: "assistant", content: "STEP ONE REPLY" }]), tools: { sent: tool, unread: tool } });
+    // The request went out without a skill tool not yet read.
+    f.workspace.sentTools(["sent"]);
     f.workspace.observeUsage("turn", 1, 110000);
     await aux.entered.promise;
-    // The summary is ready but waits for the review, which reuses the request that just returned.
+    // The summary is ready but waits for the review, which reuses the request that just returned, tools included.
     await vi.waitFor(() => expect(reviews).toHaveLength(1));
+    expect(reviews[0]!.tools).toEqual(["sent"]);
     expect(reviews[0]!.messages).toContain("STEP ONE REPLY");
     expect(reviews[0]!.messages).toContain("历史0:");
     expect(reviews[0]!.sourceEntryIds.every((id) => id.startsWith("old_"))).toBe(true);
