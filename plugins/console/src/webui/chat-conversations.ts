@@ -8,6 +8,9 @@ export const MAX_REACTIONS = 100;
 
 const TITLE_LENGTH = 40;
 
+/** Where the web chat keeps its conversations, under the host's base directory. */
+export const WEB_CHAT_FILE = "data/console-admin/web-chat.json";
+
 /** One web conversation as stored. Its history lives with Core under its own channel. */
 export interface StoredConversation {
   /** "" is the first conversation (`owner`); later ones are 8 hex digits. */

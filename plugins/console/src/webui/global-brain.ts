@@ -1,12 +1,15 @@
+import { resolve } from "node:path";
+
 import { type AgentMessage, type AgentPlugin, type AgentTool } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
-import { directChannelId, isRetiredPlatform, WEB_CHAT } from "@yesimbot/contracts/platforms";
+import { directChannelId, isRetiredPlatform, WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
 import { resourceErrorCode, type ChannelContext, type ResourceOpenResult, type SkillfulPlugin, type WhisperResult } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { AdminAuth } from "../admin-auth.js";
 import { buildConversationIndex, readConversationDetail, type ConversationChannelSummary, type ConversationEntryView } from "../conversation-history.js";
 import type { Host } from "../host.js";
+import { ChatConversations, WEB_CHAT_FILE } from "./chat-conversations.js";
 import { listContacts } from "./contacts.js";
 import { chatHistory } from "./history.js";
 import { authorizeOwner } from "./plugins.js";
@@ -81,12 +84,17 @@ export class Conversations {
   public constructor(private readonly ctx: Host) {}
 
   public async list(): Promise<{ summary: ConversationChannelSummary; name: string }[]> {
-    const index = await buildConversationIndex(this.ctx, (manifest) => chatHistory(manifest) && manifest.platform !== WEB_CHAT.platform, false);
+    const index = await buildConversationIndex(this.ctx, chatHistory, false);
     const names = await this.contactNames().catch(() => new Map<string, string>());
+    // The account holder's other web conversations count too (production, 2026-12: asked to read one, the bot could only guess its key).
+    const titles = await this.webTitles().catch(() => new Map<string, string>());
     return index.channels
-      .filter((channel) => !isRetiredPlatform(channel.platform) && channel.platform !== WEB_CHAT.platform)
+      .filter((channel) => !isRetiredPlatform(channel.platform))
       .sort((left, right) => (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0))
-      .map((summary) => ({ summary, name: names.get(nameKey(summary)) ?? summary.channelId }));
+      .map((summary) => ({
+        summary,
+        name: (summary.platform === WEB_CHAT.platform ? titles.get(summary.channelId) : names.get(nameKey(summary))) || summary.channelId,
+      }));
   }
 
   /** What a conversation of the bot can read, for handing its files over. */
@@ -134,6 +142,13 @@ export class Conversations {
     if (!summary || !session) return { privateReplies: [], chatMessages: [] };
     const detail = await readConversationDetail(this.ctx, { channel: key, session, limit: 1000 }, chatHistory);
     return whisperOutputs(detail.entries, messageId);
+  }
+
+  /** Each web conversation's title by its channel (`owner`, `owner.<id>`). */
+  private async webTitles(): Promise<Map<string, string>> {
+    const stored = new ChatConversations(resolve(this.ctx.baseDir, WEB_CHAT_FILE), this.ctx.clock);
+    await stored.load();
+    return new Map(stored.list().map((item) => [webChatUser(item.id), item.title]));
   }
 
   private contactNames(): Promise<Map<string, string>> {
@@ -289,15 +304,20 @@ function whisperPlugin(): AgentPlugin {
 
 /** In a web conversation: see every chat conversation of this bot and relay to its bot there, with the cross-chat skill. */
 function brainPlugin(conversations: Conversations, source: ChannelContext): SkillfulPlugin {
+  // This conversation itself is no other one: a relay to it would wait on its own turn.
+  const own = channelStorageDirectory(source);
+  const others = async () => (await conversations.list()).filter(({ summary }) => summary.key !== own);
+  const find = async (key: string) => (await others()).find(({ summary }) => summary.key === key)?.summary;
   const list: AgentTool<z.infer<typeof LIST_CONVERSATIONS_SCHEMA>> = {
     name: "list_conversations",
-    description: "列出你在各聊天平台上的会话（群聊和私聊），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
+    description:
+      "列出你的其他会话（各平台的群聊、私聊和主人的其他网页对话），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
     inputSchema: LIST_CONVERSATIONS_SCHEMA,
     execute: async () => ({
-      conversations: (await conversations.list()).slice(0, 1000).map(({ summary, name }) => ({
+      conversations: (await others()).slice(0, 1000).map(({ summary, name }) => ({
         conversation: summary.key,
         name,
-        kind: summary.type === "direct" ? "私聊" : "群聊",
+        kind: summary.platform === WEB_CHAT.platform ? "网页对话" : summary.type === "direct" ? "私聊" : "群聊",
         platform: summary.platform,
         lastActivityAt: summary.lastActivityAt ? new Date(summary.lastActivityAt).toISOString() : null,
       })),
@@ -308,7 +328,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
     description: "读某个会话最近的聊天记录（群成员的话、你在那里发的消息、主人的私话和你的私下回复）。",
     inputSchema: READ_CONVERSATION_SCHEMA,
     execute: async ({ conversation, limit }) => {
-      const summary = await conversations.find(conversation);
+      const summary = await find(conversation);
       if (!summary) return { ok: false, error: "conversation_not_found" };
       const lines = await conversations.read(summary, Math.min(Math.max(limit ?? READ_DEFAULT, 1), READ_MAX));
       return { ok: true, messages: lines.map((line) => ({ at: new Date(line.at).toISOString(), from: line.who, text: line.text })) };
@@ -320,7 +340,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
       "替主人向指定会话里的你完整转达私话，会立即唤醒目标会话；私话留在目标上下文里，聊天成员看不到。要交给目标的图片和文件放进 files。正文须保留事项、限制、执行时机和回复方式，不能只摘出问题。在目标会话创建或管理计划时，转达完整执行要求，由目标会话自己执行；当前会话的 schedule_* 不能指定其他会话。等目标本轮结束后返回其私下回复和实际发出的聊天消息。status=done 只表示目标本轮结束；若目标只返回后台子任务 queued/accepted，操作尚未核实完成。",
     inputSchema: RELAY_SCHEMA,
     execute: async ({ conversation, text, files: uris }, options) => {
-      const summary = await conversations.find(conversation);
+      const summary = await find(conversation);
       if (!summary) return { ok: false, error: "conversation_not_found" };
       const files: ResourceOpenResult[] = [];
       if (uris?.length) {

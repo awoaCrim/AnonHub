@@ -11,7 +11,7 @@ import { relayChatUsername } from "../relay-chat-identity.js";
 import type { ChatAttachment, ChatConversation, ChatMessage, ChatSendRequest, ChatSnapshot } from "../shared/chat.js";
 import { assetUrl, computerFileUrl, computerPath, installChatAttachments } from "./chat-attachments.js";
 import { webConversationContext, type ProjectedChat, type SentMessage, type WebChatSource, type WebChatTransport } from "./chat-bot.js";
-import { ChatConversations, type StoredConversation } from "./chat-conversations.js";
+import { ChatConversations, WEB_CHAT_FILE, type StoredConversation } from "./chat-conversations.js";
 import { sentByUser, webReactionPlugin } from "./chat-reactions.js";
 import { installChatUploads } from "./chat-uploads.js";
 import { authorizeOwner, type HttpContext } from "./plugins.js";
@@ -61,7 +61,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
   const spoke = new Set<(conversation: string, message: SpokenMessage) => void>();
   /** Whether a conversation that is not in the list is a group's, whose files are shown too. */
   let groupConversation: (conversation: string) => Promise<boolean> = async () => false;
-  const conversations = new ChatConversations(resolve(ctx.baseDir, "data/console-admin/web-chat.json"), ctx.clock);
+  const conversations = new ChatConversations(resolve(ctx.baseDir, WEB_CHAT_FILE), ctx.clock);
   const loaded = conversations.load();
   const uploads = installChatUploads(
     ctx,

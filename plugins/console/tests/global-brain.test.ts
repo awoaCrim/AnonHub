@@ -1,5 +1,5 @@
 import { randomUUID, scryptSync } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -205,6 +205,39 @@ it("gives web conversations tools to list, read and relay, returning the other t
     ["你", "主人说今晚八点开会"],
   ]);
   expect(await execute("relay_to_conversation", { conversation: "nope", text: "x" })).toEqual({ ok: false, error: "conversation_not_found" });
+});
+
+// Production, 2026-12: asked to read another of the account holder's web conversations, the bot could only guess its key.
+it("lists the account holder's other web conversations by title, never the one it is in", async () => {
+  const f = await fixture();
+  const web = (channelId: string) => ({ type: "direct" as const, platform: "web", channelId, selfId: "bot", userId: channelId });
+  const channels = f.core.resource as Channels;
+  await channels.resolve(web("owner"));
+  await channels.resolve(web("owner.0000abcd"));
+  await mkdir(join(f.root, "data/console-admin"), { recursive: true });
+  await writeFile(
+    join(f.root, "data/console-admin/web-chat.json"),
+    JSON.stringify({
+      version: 1,
+      current: "",
+      conversations: [
+        { id: "", title: "第一个", createdAt: 1, updatedAt: 1 },
+        { id: "0000abcd", title: "周报整理", createdAt: 2, updatedAt: 2 },
+      ],
+    }),
+  );
+  const consolePlugin = f.plugins.find((plugin) => (plugin as { id?: string }).id === "yesimbot-console")!;
+  const brain = await consolePlugin.setup(web("owner"), {} as never);
+  const tools = new Map(((brain!.tools as AgentTool[]) ?? []).map((tool) => [tool.name, tool]));
+  const execute = (name: string, input: unknown) => tools.get(name)!.execute(input, { abortSignal: new AbortController().signal } as never);
+  const listed = (await execute("list_conversations", {})) as { conversations: { conversation: string; name: string; kind: string }[] };
+  const webRows = listed.conversations.filter((row) => row.kind === "网页对话");
+  expect(webRows).toEqual([expect.objectContaining({ name: "周报整理" })]);
+  expect(await execute("read_conversation", { conversation: webRows[0]!.conversation })).toMatchObject({ ok: true });
+  const own = (await buildConversationIndex(f.ctx, chatHistory, false)).channels.find(
+    (channel) => channel.platform === "web" && channel.channelId === "owner",
+  )!.key;
+  expect(await execute("read_conversation", { conversation: own })).toEqual({ ok: false, error: "conversation_not_found" });
 });
 
 it.each(["web-first", "chat-first"])("isolates web guidance across real platform runtimes (%s)", async (order) => {
