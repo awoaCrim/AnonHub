@@ -1,4 +1,4 @@
-import { randomInt, scryptSync } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { hostname, networkInterfaces } from "node:os";
@@ -12,8 +12,7 @@ export const DEVICE_POLICY = { version: 1, direct: { enabled: true, tools: ["*"]
 export const USERNAME = "admin";
 
 const INSTANCE_FILE = "desktop.json";
-const TYPED_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
-const TYPED_PASSWORD = /^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/;
+const LISTEN_HOST = "0.0.0.0";
 const PRIVATE_IPV4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
 
 /** What the app keeps about its own instance, beside the host's state. */
@@ -25,10 +24,11 @@ export interface LocalInstance {
   readonly port: number;
   /** The bot's own browser's DevTools port, on loopback. */
   readonly browserPort: number;
-  /** The console administrator's password; it signs the window in, and a phone types it (`phone`). */
+  /**
+   * The console administrator's password: it signs the window in, and anyone opening the bot from another device on the
+   * network types it. Random until the person sets their own.
+   */
   readonly password: string;
-  /** Phones on the same network may open the bot: the host listens on every address, not only loopback. */
-  readonly phone?: boolean;
   /** The bot's working directory on this computer, chosen in the tray; absent: `workspace` beside the instance. */
   readonly workspace?: string;
   /** The program of the bot's browser, chosen by the person; absent: one found on this computer. */
@@ -54,16 +54,14 @@ export function localPaths(root: string): LocalPaths {
 
 /**
  * Sets up the instance on first start and keeps its ports usable on later ones. The host's settings are written once;
- * afterwards the console owns them, and only a port another program took is moved.
+ * afterwards the console owns them, except where the host listens, which the app sets at each start.
  */
 export async function prepareLocal(paths: LocalPaths, tools: LocalTools): Promise<LocalInstance> {
   const existing = await readInstance(paths.root);
   if (!existing) return create(paths, tools);
   let instance = existing;
-  if (!(await portFree(instance.port, listenHost(instance)))) {
-    instance = { ...instance, port: await freePort() };
-    await writeConsoleAccess(paths.state, instance);
-  }
+  if (!(await portFree(instance.port, LISTEN_HOST))) instance = { ...instance, port: await freePort() };
+  await writeConsoleAccess(paths.state, instance);
   if (!(await portFree(instance.browserPort, "127.0.0.1"))) {
     instance = { ...instance, browserPort: await freePort() };
     await moveBrowserPort(paths.state, instance.browserPort);
@@ -74,23 +72,16 @@ export async function prepareLocal(paths: LocalPaths, tools: LocalTools): Promis
 
 export const consoleOrigin = (instance: LocalInstance) => `http://127.0.0.1:${instance.port}`;
 
-/**
- * Lets phones on the same network open the bot, or stops it; the caller restarts the host. A phone signs in with the
- * administrator's password, so one made for the window alone (64 hex digits) is replaced by one a person can type.
- */
-export async function setPhone(paths: LocalPaths, instance: LocalInstance, on: boolean): Promise<LocalInstance> {
-  let next: LocalInstance = { ...instance, phone: on };
-  if (on && !TYPED_PASSWORD.test(instance.password)) {
-    next = { ...next, password: typedPassword() };
-    await writeCredential(paths.state, next.password);
-  }
-  await writeConsoleAccess(paths.state, next);
+/** The person's own password; the host checks it at the next sign-in, so nothing restarts. */
+export async function setPassword(paths: LocalPaths, instance: LocalInstance, password: string): Promise<LocalInstance> {
+  const next: LocalInstance = { ...instance, password };
+  await writeCredential(paths.state, password);
   await writePrivate(join(paths.root, INSTANCE_FILE), next);
   return next;
 }
 
-/** The addresses a phone on the same network can open: this computer's private IPv4 addresses, home networks first. */
-export function phoneAddresses(instance: LocalInstance): string[] {
+/** The addresses another device on the same network opens: this computer's private IPv4 addresses, home networks first. */
+export function networkAddresses(instance: LocalInstance): string[] {
   const rank = (ip: string) => (ip.startsWith("192.168.") ? 0 : ip.startsWith("10.") ? 1 : 2);
   const ips = Object.values(networkInterfaces())
     .flatMap((entries) => entries ?? [])
@@ -143,7 +134,7 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     deviceId: newId(),
     port: await freePort(),
     browserPort: await freePort(),
-    password: typedPassword(),
+    password: newSecret(32, { encoding: "hex" }),
   };
   const app = paths.state;
   await writePrivate(join(app, "data", "yesimbot", "runtime-identity.json"), { version: 1, tenantId: instance.tenantId });
@@ -160,12 +151,12 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     capabilities: deviceCapabilities(tools, instance.browserPort),
   });
   const modules: Record<string, unknown> = {
-    app: { server: { host: listenHost(instance), port: instance.port } },
+    app: { server: { host: LISTEN_HOST, port: instance.port } },
     yesimbot: { enabled: true, config: { basePath: "data/yesimbot", allowedChannels: [] } },
     "yesimbot-console": {
       enabled: true,
       config: {
-        admin: { enabled: true, publicOrigin: consoleOrigin(instance) },
+        admin: { enabled: true, publicOrigin: "" },
         // The app's own console: QQ and WeChat only external, nothing of a website (user, 2026-12-08).
         webui: { enabled: true, local: true },
         accounts: { enabled: false },
@@ -207,28 +198,18 @@ async function writeCredential(state: string, password: string): Promise<void> {
 }
 
 /**
- * Where the host listens and which page origin the console takes writes from: loopback and its own address alone, or,
- * for phones, every address, each request's own origin (no fixed one: a phone uses whichever address the network gave).
+ * The host listens on every address, like a website, and the console takes writes from each request's own origin: a
+ * device on the network uses whichever address it opened.
  */
 async function writeConsoleAccess(state: string, instance: LocalInstance): Promise<void> {
   await updateJson(join(state, "config", "app.json"), (app: { server?: Record<string, unknown> }) => ({
     ...app,
-    server: { ...app.server, host: listenHost(instance), port: instance.port },
+    server: { ...app.server, host: LISTEN_HOST, port: instance.port },
   }));
   await updateJson(join(state, "config", "yesimbot-console.json"), (module: { config?: { admin?: Record<string, unknown> } }) => ({
     ...module,
-    config: { ...module.config, admin: { ...module.config?.admin, publicOrigin: instance.phone ? "" : consoleOrigin(instance) } },
+    config: { ...module.config, admin: { ...module.config?.admin, publicOrigin: "" } },
   }));
-}
-
-function listenHost(instance: LocalInstance): string {
-  return instance.phone ? "0.0.0.0" : "127.0.0.1";
-}
-
-/** A password a person types on a phone: 12 letters and digits that do not look alike, in groups of four (about 59 bits). */
-function typedPassword(): string {
-  const group = () => Array.from({ length: 4 }, () => TYPED_ALPHABET[randomInt(TYPED_ALPHABET.length)]).join("");
-  return `${group()}-${group()}-${group()}`;
 }
 
 async function moveBrowserPort(state: string, port: number): Promise<void> {

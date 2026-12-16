@@ -55,11 +55,8 @@ export interface DesktopClientState {
   /** local: the bot runs here; connecting: the window is on `site` until the person signs in; remote: joined to `site`. */
   readonly connection: "local" | "connecting" | "remote";
   readonly site: string;
-  /**
-   * Phones on the same network may open the bot here (in local mode): the addresses to type in the phone app and the
-   * password to sign in with, while on. Missing in apps older than it.
-   */
-  readonly phone?: { readonly enabled: boolean; readonly addresses?: readonly string[]; readonly password?: string };
+  /** Local mode: where another device on the same network opens the bot here, like a website's address. */
+  readonly addresses?: readonly string[];
   /**
    * The program of the bot's browser (`path` absent while no Chromium browser is found; `chosen`: the person picked it).
    * Missing in apps older than it.
@@ -94,8 +91,8 @@ export interface DesktopClientBridge {
    * program does not start as a browser the bot can drive; the previous one stays. Missing in apps older than it.
    */
   chooseBrowser?(auto?: boolean): Promise<DesktopClientState>;
-  /** Lets phones on the same network open the bot, or stops it; the bot starts again. Missing in apps older than it. */
-  setPhone?(on: boolean): Promise<DesktopClientState>;
+  /** Local mode: the password that signs in to the bot here. Missing in apps older than it. */
+  setPassword?(password: string): Promise<DesktopClientState>;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   /**

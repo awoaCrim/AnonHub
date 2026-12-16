@@ -9,7 +9,6 @@ import { httpFetch, systemClock } from "@yesimbot/foundation";
 import {
   app,
   BrowserWindow,
-  clipboard,
   dialog,
   ipcMain,
   type IpcMainInvokeEvent,
@@ -46,10 +45,10 @@ import {
   type LocalInstance,
   localPaths,
   type LocalTools,
-  phoneAddresses,
+  networkAddresses,
   prepareLocal,
   setBrowser,
-  setPhone,
+  setPassword,
   setWorkspace,
   USERNAME,
   workspaceDirectory,
@@ -662,7 +661,7 @@ function clientState(): DesktopClientState {
     browser: { ...(browser?.executable ? { path: browser.executable } : {}), chosen: !!instance.browser },
     connection: mode,
     site,
-    phone: { enabled: !!instance.phone, ...(instance.phone ? { addresses: phoneAddresses(instance), password: instance.password } : {}) },
+    ...(mode === "local" ? { addresses: networkAddresses(instance) } : {}),
     busy,
     ...(app.isPackaged ? { update: { version: app.getVersion(), step: state.step, ...("version" in state ? { latest: state.version } : {}) } } : {}),
   };
@@ -713,9 +712,11 @@ function answerPages(): void {
     if (typeof title !== "string" || typeof body !== "string") throw new Error("client_input_invalid");
     announce(title.slice(0, 100), body.slice(0, 300));
   });
-  handle("client:phone", async (_event, on) => {
-    if (typeof on !== "boolean") throw new Error("client_input_invalid");
-    await changePhone(on, false);
+  handle("client:password", async (_event, password) => {
+    // The console's sign-in takes no longer password.
+    if (typeof password !== "string" || !password || password.length > 4096) throw new Error("client_input_invalid");
+    if (busy || mode !== "local") throw new Error("client_busy");
+    instance = await setPassword(localPaths(root), instance, password);
     return clientState();
   });
   handle("client:connect", () => openConnect());
@@ -756,7 +757,6 @@ function refreshTray(): void {
         checked: autostartEnabled(),
         click: (item) => void startWithSignIn(item.checked).then(refreshTray),
       },
-      ...phoneItems(),
       { label: "工作目录…", click: () => void chooseWorkspace() },
       { label: "浏览器…", click: () => void chooseBrowser(false).catch((error: unknown) => report("没能换浏览器", error)) },
       ...updateItem(),
@@ -792,38 +792,6 @@ async function chooseWorkspace(): Promise<void> {
     busy = false;
     refreshTray();
   }
-}
-
-/**
- * 允许手机连接: the bot listens on this computer's network addresses too, or on loopback alone again; it starts again.
- * From the tray, turning it on shows what to type on the phone; the page shows that itself.
- */
-async function changePhone(on: boolean, show = true): Promise<void> {
-  if (busy || mode !== "local" || on === !!instance.phone) return;
-  busy = true;
-  refreshTray();
-  try {
-    instance = await setPhone(localPaths(root), instance, on);
-    await restartHost();
-  } finally {
-    busy = false;
-    refreshTray();
-  }
-  if (on && show) await showPhone();
-}
-
-/** 手机连接…: what to type in the phone app, the address and the password, and the password to copy. */
-async function showPhone(): Promise<void> {
-  const addresses = phoneAddresses(instance);
-  const options = {
-    message: "手机连接",
-    detail: `${addresses.length ? addresses.join("\n") : "这台电脑没有连上局域网"}\n\n密码：${instance.password}`,
-    buttons: ["复制密码", "好"],
-    defaultId: 1,
-    cancelId: 1,
-  };
-  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
-  if (response === 0) clipboard.writeText(instance.password);
 }
 
 /** The bot starts again with its changed settings, and the window, signed in again, reloads where it was. */
@@ -870,19 +838,6 @@ async function chooseBrowser(auto: boolean): Promise<void> {
     busy = false;
     refreshTray();
   }
-}
-
-/** 允许手机连接, and while it is on, 手机连接…; only while the bot runs here (connected, the phone uses the website). */
-function phoneItems(): MenuItemConstructorOptions[] {
-  if (mode !== "local") return [];
-  const toggle: MenuItemConstructorOptions = {
-    label: "允许手机连接",
-    type: "checkbox",
-    checked: !!instance.phone,
-    enabled: !busy,
-    click: (item) => void changePhone(item.checked).catch((error: unknown) => report("没能更改手机连接", error)),
-  };
-  return instance.phone ? [toggle, { label: "手机连接…", click: () => void showPhone() }] : [toggle];
 }
 
 /** The tray's update entry: checking, downloading, ready to install, or (macOS) to download by hand. */

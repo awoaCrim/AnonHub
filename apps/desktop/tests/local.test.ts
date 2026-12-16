@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, expect, it } from "vitest";
 
-import { localPaths, prepareLocal, setPhone } from "../src/local.js";
+import { localPaths, prepareLocal, setPassword } from "../src/local.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -20,28 +20,26 @@ async function signsIn(state: string, password: string): Promise<boolean> {
   return hash === credential.hash;
 }
 
-it("opens the bot to phones on the network with a password a person can type, and closes it again", async () => {
+it("opens the bot on the network like a website, signed in with the password the person sets", async () => {
   const root = await mkdtemp(join(tmpdir(), "anonhub-local-"));
   directories.push(root);
   const paths = localPaths(root);
-  let instance = await prepareLocal(paths, {});
-  // An instance from before phones: its password was made for the window alone.
-  instance = { ...instance, password: "f".repeat(64) };
-  await writeFile(join(root, "desktop.json"), JSON.stringify(instance));
   const app = join(paths.state, "config", "app.json");
   const console = join(paths.state, "config", "yesimbot-console.json");
-  expect((await read(app)).server).toEqual({ host: "127.0.0.1", port: instance.port });
-
-  const on = await setPhone(paths, instance, true);
-  expect(on.password).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
-  expect(await signsIn(paths.state, on.password)).toBe(true);
+  const instance = await prepareLocal(paths, {});
   expect((await read(app)).server).toEqual({ host: "0.0.0.0", port: instance.port });
-  // A phone writes from whichever address it opened, so no one origin is fixed.
+  // A device writes from whichever address it opened, so no one origin is fixed.
   expect((await read(console)).config.admin.publicOrigin).toBe("");
-  expect(await read(join(root, "desktop.json"))).toEqual(on);
+  // Until the person sets one, nobody knows the password but the window.
+  expect(instance.password).toMatch(/^[0-9a-f]{64}$/);
+  expect(await signsIn(paths.state, instance.password)).toBe(true);
 
-  const off = await setPhone(paths, on, false);
-  expect(off.password).toBe(on.password);
-  expect((await read(app)).server).toEqual({ host: "127.0.0.1", port: instance.port });
-  expect((await read(console)).config.admin.publicOrigin).toBe(`http://127.0.0.1:${instance.port}`);
+  const chosen = await setPassword(paths, instance, "我的 密码1");
+  expect(await signsIn(paths.state, "我的 密码1")).toBe(true);
+  expect(await read(join(root, "desktop.json"))).toEqual(chosen);
+
+  // An instance made when the bot listened on loopback alone listens everywhere from its next start.
+  await writeFile(app, JSON.stringify({ server: { host: "127.0.0.1", port: instance.port } }));
+  expect(await prepareLocal(paths, {})).toEqual(chosen);
+  expect((await read(app)).server).toEqual({ host: "0.0.0.0", port: instance.port });
 });
