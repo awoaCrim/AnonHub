@@ -222,8 +222,11 @@ export class Modules implements ModuleControl {
   private async applyNow(id: string, entry: ModuleEntry | undefined): Promise<void> {
     if (entry) this.entries.set(id, entry);
     else this.entries.delete(id);
-    if (id === CORE_MODULE) await this.replaceCore(entry);
-    else if (id === CONSOLE_MODULE) {
+    if (id === CORE_MODULE) {
+      // A setting the running Core can take (limits, channels, triggers) leaves tasks and connections running.
+      if (entry?.enabled && this.current?.reconfigure(this.coreConfig(entry))) return;
+      await this.replaceCore(entry);
+    } else if (id === CONSOLE_MODULE) {
       this.console?.dispose();
       this.console = undefined;
       this.startConsole();
@@ -293,16 +296,21 @@ export class Modules implements ModuleControl {
   }
 
   private createCore(entry: ModuleEntry): YesImBotCore {
-    const { stateDir, events, accounts, tenantId, policy } = this.options;
+    const { stateDir, events, accounts, tenantId } = this.options;
     return new YesImBotCore({
       baseDir: stateDir,
-      // A member's sessions follow the owner's published policy, whatever its own file says.
-      config: policy ? policy.withSession(entry.config) : entry.config,
+      config: this.coreConfig(entry),
       events,
       account: (platform, selfId) => accounts.find(platform, selfId),
       assignee: async (context) => accounts.sole(context.platform)?.selfId,
       tenantId,
     });
+  }
+
+  /** A member's sessions follow the owner's published policy, whatever its own file says. */
+  private coreConfig(entry: ModuleEntry): unknown {
+    const { policy } = this.options;
+    return policy ? policy.withSession(entry.config) : entry.config;
   }
 
   /** Core is the `yesimbot` service: the console's `inject(["yesimbot"])` parts follow it. */

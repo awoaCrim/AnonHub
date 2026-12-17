@@ -39,6 +39,16 @@ describe("YesImBotCore facade", () => {
     expect(service.config.logLevel).toBe(2);
   });
 
+  it("takes a task limit or channel change in place and refuses one that needs a new Core", async () => {
+    const service = createCore({ tasks: { maxRunning: 2 } });
+
+    expect(service.reconfigure({ tasks: { maxRunning: 5 }, allowedChannels: [{ platform: "test", channelId: "1" }] })).toBe(true);
+    expect(service.config.tasks.maxRunning).toBe(5);
+    expect(service.reconfigure({ tasks: { maxRunning: 5 }, chatModel: "other:model" })).toBe(false);
+    expect(service.config.chatModel).toBeUndefined();
+    await service.stop();
+  });
+
   it("exposes only narrow domain entries", () => {
     const service = createCore({ ...config, basePath: join(tmpdir(), `yesimbot-service-${randomUUID()}`) });
 

@@ -1933,6 +1933,38 @@ describe("Runtimes identity", () => {
     }
   });
 
+  it("rebuilds an idle runtime with the new Core config after reconfigure", async () => {
+    const root = await mkdtemp(join(tmpdir(), "yesimbot-runtimes-"));
+    try {
+      vi.mocked(createAgent).mockClear();
+      const ctx = new TestEvents();
+      const channels = new Channels({ basePath: root });
+      const model = {
+        revision: 1,
+        contextLimit: () => undefined,
+        outputLimit: () => undefined,
+        resolveChatModel: vi.fn(() => ({ model: {} as never, entry: {} })),
+        resolveAuxiliaryModel: vi.fn(() => {
+          throw new Error("auxiliary unavailable");
+        }),
+      };
+      const runtimes = new Runtimes(ctx, channels, model as never, { ...config, basePath: root }, new Agents());
+      const scope = { type: "direct", platform: "test", selfId: "bot", userId: "user", channelId: "room" } as const;
+      const channel = await channels.resolve(scope);
+      const bot = { platform: "test", selfId: "bot" };
+      const first = await runtimes.get(channel, bot as never);
+      const firstAgent = vi.mocked(createAgent).mock.results.at(-1)?.value;
+
+      await runtimes.reconfigure({ ...config, basePath: root, modelRetries: 1 });
+
+      expect(firstAgent?.stop).toHaveBeenCalledOnce();
+      expect(await runtimes.get(channel, bot as never)).not.toBe(first);
+      await runtimes.stop();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("proactively retires a cached runtime when the model registry changes", async () => {
     const root = await mkdtemp(join(tmpdir(), "yesimbot-runtimes-"));
     try {

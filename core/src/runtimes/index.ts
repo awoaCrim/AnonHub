@@ -24,6 +24,9 @@ export class Runtimes {
   private readonly agentRevisions = new Map<string, number>();
   private readonly messageRevisions = new Map<string, number>();
   private readonly modelRevisions = new Map<string, number | undefined>();
+  /** The Core config each runtime was built with, by `reconfigure` revision. */
+  private readonly configRevisions = new Map<string, number>();
+  private configRevision = 0;
   /** Outdated runtimes left to finish their turns before they are replaced. */
   private readonly retiring = new Set<ChannelRuntime>();
   private stopped = false;
@@ -35,7 +38,7 @@ export class Runtimes {
     private readonly events: CoreEventBus,
     private readonly channels: Channels,
     private readonly model: ModelService,
-    private readonly config: Config,
+    private config: Config,
     private readonly agents: Agents,
     private readonly messageBatches: MessageBatchRegistry = new MessageBatchRegistry(),
     private readonly overrides?: Pick<ChannelOverrides, "get">,
@@ -64,8 +67,17 @@ export class Runtimes {
       const currentMessageRevision = this.messageRevisions.get(key);
       const modelRevision = this.model.revision;
       const currentModelRevision = this.modelRevisions.get(key);
+      const configRevision = this.configRevision;
+      const currentConfigRevision = this.configRevisions.get(key);
       const sameBot = current ? this.sameAccount(current.account, bot) && current.account.selfId === bot.selfId : false;
-      if (current && sameBot && currentRevision === agentRevision && currentMessageRevision === messageRevision && currentModelRevision === modelRevision) {
+      if (
+        current &&
+        sameBot &&
+        currentRevision === agentRevision &&
+        currentMessageRevision === messageRevision &&
+        currentModelRevision === modelRevision &&
+        currentConfigRevision === configRevision
+      ) {
         value = current;
         return;
       }
@@ -82,6 +94,7 @@ export class Runtimes {
           ...(currentRevision === agentRevision ? [] : ["agent_revision"]),
           ...(currentMessageRevision === messageRevision ? [] : ["message_revision"]),
           ...(currentModelRevision === modelRevision ? [] : ["model_revision"]),
+          ...(currentConfigRevision === configRevision ? [] : ["config"]),
         ];
         this.logger.warn("runtimes.get.recreate", {
           key,
@@ -251,6 +264,7 @@ export class Runtimes {
       this.agentRevisions.set(key, agentRevision);
       this.messageRevisions.set(key, messageRevision);
       this.modelRevisions.set(key, modelRevision);
+      this.configRevisions.set(key, configRevision);
       this.logger.debug("runtimes.get.created", { key, selfId: bot.selfId, agentRevision, messageRevision, modelRevision, runtimeCount: this.runtimeCount() });
       value = runtime;
     });
@@ -414,6 +428,29 @@ export class Runtimes {
           this.agentRevisions.delete(key);
           this.messageRevisions.delete(key);
           this.modelRevisions.delete(key);
+          this.configRevisions.delete(key);
+        }),
+      ),
+    );
+  }
+
+  /** A new Core config: idle runtimes are rebuilt now, busy ones once their turns end, none is interrupted. */
+  public async reconfigure(config: Config): Promise<void> {
+    if (this.stopped) return;
+    this.config = config;
+    const revision = ++this.configRevision;
+    await Promise.all(
+      [...this.runtimes.keys()].map((key) =>
+        serialize(key, async () => {
+          if ((this.configRevisions.get(key) ?? revision) >= revision) return;
+          const runtime = this.runtimes.get(key);
+          if (runtime?.busy()) return this.replaceWhenIdle(key, runtime);
+          await runtime?.stop();
+          this.runtimes.delete(key);
+          this.agentRevisions.delete(key);
+          this.messageRevisions.delete(key);
+          this.modelRevisions.delete(key);
+          this.configRevisions.delete(key);
         }),
       ),
     );
@@ -436,6 +473,7 @@ export class Runtimes {
           this.agentRevisions.delete(key);
           this.messageRevisions.delete(key);
           this.modelRevisions.delete(key);
+          this.configRevisions.delete(key);
         }),
       ),
     );
@@ -450,7 +488,8 @@ export class Runtimes {
     return (
       this.agentRevisions.get(key) !== this.agents.revision ||
       this.messageRevisions.get(key) !== this.messageBatches.revision ||
-      this.modelRevisions.get(key) !== this.model.revision
+      this.modelRevisions.get(key) !== this.model.revision ||
+      this.configRevisions.get(key) !== this.configRevision
     );
   }
 
@@ -474,6 +513,7 @@ export class Runtimes {
           this.agentRevisions.delete(key);
           this.messageRevisions.delete(key);
           this.modelRevisions.delete(key);
+          this.configRevisions.delete(key);
         }),
       )
       .catch((cause: unknown) => this.logger.warn("runtimes.replace_after_turn_failed", { key, cause }));

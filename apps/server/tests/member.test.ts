@@ -138,7 +138,7 @@ describe("a member runtime on the new host follows the account manager's policy"
     expect(refused.starts).toBe(0);
   });
 
-  it("stops a revoked module and replaces Core when the session policy changes", async () => {
+  it("stops a revoked module and takes a new session policy in the running Core", async () => {
     const { root, server, granted } = await member(["yesimbot-usage"]);
     const before = server.core;
     await writeFile(join(root, "policy", "plugins.json"), JSON.stringify({ version: 1, plugins: [] }));
@@ -147,9 +147,9 @@ describe("a member runtime on the new host follows the account manager's policy"
     expect(granted.stops).toBe(1);
     expect(server.state("yesimbot-usage")).toMatchObject({ state: "disabled" });
     await writeFile(join(root, "policy", "context.json"), policy({}));
-    await vi.waitFor(() => expect(server.core).not.toBe(before));
+    await vi.waitFor(() => expect(server.core.config.session).toMatchObject(contextPolicy({}).session));
     await server.idle();
-    expect(server.core.config.session).toMatchObject(contextPolicy({}).session);
+    expect(server.core).toBe(before);
   });
 });
 

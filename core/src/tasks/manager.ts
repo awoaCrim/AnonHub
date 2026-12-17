@@ -783,6 +783,10 @@ export class Tasks {
       void check().catch((error) => this.host.diagnostic(error));
     });
   }
+  /** The host's limits changed: a higher `maxRunning` starts queued tasks now. */
+  limitsChanged(): void {
+    if (!this.stopped) void this.pump();
+  }
   private schedule(id: string, start: () => Promise<void>) {
     this.pending.push({ id, start });
     void this.pump();

@@ -117,13 +117,32 @@ export interface CoreService {
   readonly skills: Pick<Skills, "list">;
 }
 
+/** Config fields Core builds its parts from once: changing one needs a new Core. */
+const CONSTRUCTION_FIELDS = [
+  "basePath",
+  "embeddingModel",
+  "auxiliaryModel",
+  "visionModel",
+  "chatModel",
+  "imageModel",
+  "imageEditModel",
+  "videoInput",
+  "imageInput",
+  "logLevel",
+  "resourceReadTimeout",
+  "inboundImages",
+  "inboundMediaMiB",
+  "skillPaths",
+] as const satisfies readonly (keyof Config)[];
+
 /**
  * Core, composed from host-neutral parts: the model registry, channels, runtimes, background tasks and the kernel
  * messenger. Construct it once per instance, call `start()`, then `ready()` once every module has registered (model
  * providers among them), and `stop()` on shutdown.
  */
 export class YesImBotCore implements CoreService {
-  public readonly config: Config;
+  /** Replaced by `reconfigure`: read it where it is used, never keep a copy. */
+  public config: Config;
   public readonly model: ModelService;
   public readonly messenger: Messenger;
   public readonly message: MessageBatchRegistry;
@@ -147,6 +166,7 @@ export class YesImBotCore implements CoreService {
   public constructor(private readonly host: CoreHost) {
     const config = parseConfig(moduleConfig, host.config ?? {});
     this.config = config;
+    const core = this;
     const dataRoot = resolve(host.baseDir, config.basePath || "data/yesimbot");
     // Shared module data (`.trellis/spec/conventions/08-storage.md`): `<data root>/state.sqlite` and `<data root>/<module>/`.
     configureStorage({ dataRoot });
@@ -177,7 +197,14 @@ export class YesImBotCore implements CoreService {
     });
     this.resource = this.channels;
     this.skills = new Skills(config.skillPaths, host.baseDir);
-    this.agent = new Agents(config, () => this.skills.list());
+    this.agent = new Agents(
+      {
+        get replyTriggers() {
+          return core.config.replyTriggers;
+        },
+      },
+      () => this.skills.list(),
+    );
     this.message = new MessageBatchRegistry();
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
@@ -185,7 +212,7 @@ export class YesImBotCore implements CoreService {
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
     this.messenger = new Messenger({
-      allowedChannels: () => config.allowedChannels,
+      allowedChannels: () => this.config.allowedChannels,
       channels: this.channels,
       runtimes: this.runtimes,
       account: (platform, selfId) => host.account(platform, selfId),
@@ -219,6 +246,20 @@ export class YesImBotCore implements CoreService {
     closeStateDb();
   }
 
+  /**
+   * Takes a changed config without stopping anything when the parts built from it at construction (models, storage,
+   * media, skills) stay the same: tasks read their limits as they go, conversations rebuild once idle. False: the
+   * change needs a new Core.
+   */
+  public reconfigure(raw: unknown): boolean {
+    const next = parseConfig(moduleConfig, raw ?? {});
+    if (CONSTRUCTION_FIELDS.some((field) => JSON.stringify(next[field]) !== JSON.stringify(this.config[field]))) return false;
+    this.config = next;
+    this.tasks.limitsChanged();
+    void this.runtimes.reconfigure(next).catch((error: unknown) => log.warn("core.reconfigure_failed", { ...errorFields(error) }));
+    return true;
+  }
+
   private modelChoices(scope?: ChannelContext) {
     const config = this.config;
     if (config.taskModels?.length) return taskModelChoices(config.taskModels, undefined);
@@ -249,9 +290,11 @@ export class YesImBotCore implements CoreService {
   }
 
   private taskHost(): ConstructorParameters<typeof Tasks>[1] {
-    const config = this.config;
+    const core = this;
     return {
-      limits: config.tasks,
+      get limits() {
+        return core.config.tasks;
+      },
       changed: () => {},
       // Made after the tasks: read when a task runs.
       instructions: {
@@ -260,7 +303,9 @@ export class YesImBotCore implements CoreService {
         writeLessons: (text, character, seen) => this.instructions.writeLessons(text, character, seen),
       },
       modelChoices: (origin) => this.modelChoices(origin?.scope),
-      groupRelays: config.groupRelays,
+      get groupRelays() {
+        return core.config.groupRelays;
+      },
       origin: async (channel) => {
         const scope = await this.channels.storedContext(channel);
         return scope && this.taskOrigin(scope);
@@ -351,7 +396,7 @@ export class YesImBotCore implements CoreService {
         if (`${channel.conversation.currentSessionId()}.jsonl` !== record.session) throw taskError(TASK_ERRORS.task_session_archived);
         const chat = this.workerModel(record, scope);
         const imageProjection = new EphemeralImageProjectionStore();
-        const nativeImageInput = resolveReadImagePolicy(chat, undefined, config.imageInput);
+        const nativeImageInput = resolveReadImagePolicy(chat, undefined, this.config.imageInput);
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
         // A 子 bot works on the computer it was given, or on none; a 普通 bot and other tasks use the conversation's.
         const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
@@ -379,7 +424,7 @@ export class YesImBotCore implements CoreService {
           currentDeviceId: device,
           modelRef: chat.fullId,
           modelLimit: chat.entry.limit,
-          compaction: compactionSettings(config.session.backgroundCompaction),
+          compaction: compactionSettings(this.config.session.backgroundCompaction),
           config: {
             model: chat.model,
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
@@ -387,13 +432,13 @@ export class YesImBotCore implements CoreService {
               { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" },
               role,
               WORKER_TOOLS,
-              writeToolsOffered(scope, config.allowedChannels),
+              writeToolsOffered(scope, this.config.allowedChannels),
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
             plugins: [createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"), ...plugins, createSkillsPlugin(skills)],
             // A background task retries a failed model request like the chat does; without it one dropped
             // connection ended a task after dozens of steps (preview records, 2026-11-19).
-            maxRetries: config.modelRetries,
+            maxRetries: this.config.modelRetries,
           },
           release: async () => {
             imageProjection.clearAll();

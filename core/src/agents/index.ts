@@ -87,14 +87,11 @@ export class Agents {
   private readonly willPlugins = new Set<WillPlugin>();
   private revisionValue = 0;
 
-  private readonly replyTriggers?: ReplyTriggerConfig;
-  /** Log levels follow the one logging configuration (convention 07). `diskSkills` are the operator's, in every conversation. */
+  /** Log levels follow the one logging configuration (convention 07). `diskSkills` are the operator's, in every conversation. `config` is read as it is used: Core swaps its config without a new Agents. */
   public constructor(
-    config: { replyTriggers?: ReplyTriggerConfig } = {},
+    private readonly config: { readonly replyTriggers?: ReplyTriggerConfig } = {},
     private readonly diskSkills: () => readonly Skill[] = () => [],
-  ) {
-    this.replyTriggers = config.replyTriggers;
-  }
+  ) {}
 
   public get revision(): number {
     return this.revisionValue;
@@ -173,7 +170,7 @@ export class Agents {
   }
 
   public async setupWill(context: ChannelContext): Promise<WillEngine> {
-    const rules = this.replyTriggers;
+    const rules = this.config.replyTriggers;
     const fixed = rules?.platforms.includes(context.platform) ? fixedReplyEngine(rules) : undefined;
     const plugins = [...this.willPlugins].map((plugin, index) => ({ plugin, index }));
     plugins.sort((left, right) => left.plugin.priority - right.plugin.priority || left.index - right.index);

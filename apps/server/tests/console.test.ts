@@ -139,7 +139,7 @@ describe("the console on the new host (leave-koishi 6.4)", () => {
     expect(await readJson(join(root, "config", "yesimbot.json"))).toEqual({ enabled: true, config: { chatModel: "fake:main" } });
   });
 
-  it("replaces Core on a Core edit and starts the modules again on it; the web chat goes on with the new Core", async () => {
+  it("takes a task limit edit in the running Core: no module restarts, the save returns at once", async () => {
     const root = await instance();
     const { extension, starts } = probe();
     const server = await startServer({ stateDir: root, extensions: [modelProvider, extension] });
@@ -149,13 +149,32 @@ describe("the console on the new host (leave-koishi 6.4)", () => {
     const before = server.core;
 
     const core = await owner.read("yesimbot");
-    expect((await owner.update(core.revision, "yesimbot", { ...core.config, modelRetries: 2 })).status).toBe(200);
+    expect((await owner.update(core.revision, "yesimbot", { ...core.config, tasks: { maxRunning: 7 } })).status).toBe(200);
+    await server.idle();
+    expect(server.core).toBe(before);
+    expect(server.core.config.tasks.maxRunning).toBe(7);
+    expect(server.state("yesimbot")).toEqual({ state: "running" });
+    expect(starts).toHaveLength(1);
+    expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject({ chatModel: "fake:main", tasks: { maxRunning: 7 } });
+  });
+
+  it("replaces Core on an edit it is built from and starts the modules again on it; the web chat goes on with the new Core", async () => {
+    const root = await instance();
+    const { extension, starts } = probe();
+    const server = await startServer({ stateDir: root, extensions: [modelProvider, extension] });
+    running.push(server);
+    const owner = browser(server);
+    await owner.login();
+    const before = server.core;
+
+    const core = await owner.read("yesimbot");
+    expect((await owner.update(core.revision, "yesimbot", { ...core.config, imageInput: false })).status).toBe(200);
     await server.idle();
     expect(server.core).not.toBe(before);
-    expect(server.core.config.modelRetries).toBe(2);
+    expect(server.core.config.imageInput).toBe(false);
     expect(server.state("yesimbot")).toEqual({ state: "running" });
     expect(starts).toHaveLength(2);
-    expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject({ chatModel: "fake:main", modelRetries: 2 });
+    expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject({ chatModel: "fake:main", imageInput: false });
 
     // The web chat is an account of the new Core only.
     expect(server.accounts.list().map((account) => `${account.platform}:${account.selfId}`)).toEqual(["web:bot"]);
