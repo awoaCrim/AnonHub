@@ -69,9 +69,13 @@ export function createModelInputPlugin(
       if (!isMessage(message) && !isEvent(message)) return [];
       const isCurrent = (context.activeInputs ?? context.current).some((current) => current.id === message.id);
       if (isCurrent && quotedHistory && isMessage(message) && message.data.quote && !quoted.has(message.id))
-        quoted.set(message.id, quotedHistory(message, context).catch(() => undefined));
+        quoted.set(
+          message.id,
+          quotedHistory(message, context).catch(() => undefined),
+        );
       const isLive = directImageInput !== undefined && context.live?.some((live) => live.id === message.id) === true;
-      if (directImageInput && (isCurrent || isLive)) return [await formatInputWithImages(message, (assetId) => directImageInput.resolveImage(assetId, context.signal))];
+      if (directImageInput && (isCurrent || isLive))
+        return [await formatInputWithImages(message, (assetId) => directImageInput.resolveImage(assetId, context.signal))];
       return [formatInput(message)];
     },
     // The current input is named at the end, where the request changes every step anyway: marking the message itself

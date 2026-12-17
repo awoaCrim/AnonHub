@@ -18,6 +18,8 @@ export function currentBodies(texts: readonly string[]): string[] {
 /** The text parts of a model prompt, each on its own, for `currentBodies`. */
 export function promptTexts(prompt: readonly { readonly content: string | readonly { readonly type: string; readonly text?: string }[] }[]): string[] {
   return prompt.flatMap((message) =>
-    typeof message.content === "string" ? [message.content] : message.content.flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : [])),
+    typeof message.content === "string"
+      ? [message.content]
+      : message.content.flatMap((part) => (part.type === "text" && part.text !== undefined ? [part.text] : [])),
   );
 }

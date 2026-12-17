@@ -356,11 +356,9 @@ function formatMarkedInput(input: Message | Event): MarkedInput {
 
 function formatQuote(quote: MessageQuote, formatter: PartFormatter = formatPart): string {
   const sender = quote.author?.id ? ` sender=${JSON.stringify(quote.author.id)}` : "";
-  return [
-    `[QUOTED_MESSAGE id=${JSON.stringify(quote.messageId)}${sender}]`,
-    quote.parts.map((part) => formatter(part)).join(""),
-    "[/QUOTED_MESSAGE]",
-  ].join("\n");
+  return [`[QUOTED_MESSAGE id=${JSON.stringify(quote.messageId)}${sender}]`, quote.parts.map((part) => formatter(part)).join(""), "[/QUOTED_MESSAGE]"].join(
+    "\n",
+  );
 }
 
 async function materializeImageMarkers(marked: MarkedInput, resolveImage: InputImageResolver): Promise<UserContent> {

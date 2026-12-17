@@ -5,12 +5,7 @@ import { join } from "node:path";
 import type { PlatformPart, VideoPart } from "@yesimbot/contracts/parts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createMessage,
-  formatInput,
-  formatInputWithImages,
-  type MessageRecord,
-} from "../src/messages/index.js";
+import { createMessage, formatInput, formatInputWithImages, type MessageRecord } from "../src/messages/index.js";
 import { ChannelResources } from "../src/resources/index.js";
 import { persistInbound, serveDownloads } from "./helpers/downloads.js";
 import { h } from "./helpers/index.js";
