@@ -27,7 +27,6 @@ async function fixture() {
         basePath: "host-only",
         logLevel: 2,
         session: { compact: { enabled: true } },
-        admins: [{ platform: "onebot", userId: "10001" }],
         password: "saved-secret",
         future: { retained: true },
       },
@@ -48,7 +47,6 @@ async function fixture() {
       session: z.any().optional(),
       password: z.string().optional().meta({ secret: true }),
       future: z.any().optional(),
-      admins: z.array(z.object({ platform: z.string(), userId: z.string() })).optional(),
       clientId: z.string().optional(),
       clientSecret: z.string().optional().meta({ secret: true }),
       redirectUri: z.string().optional(),
@@ -82,8 +80,7 @@ async function fixture() {
   const core = { agent: { use }, identity: {}, config: { allowedChannels: [] }, messenger: { accept: vi.fn(async () => {}) } };
   Object.assign(ctx, { yesimbot: core });
   const bot = ctx.openWebChat(() => {});
-  let authenticated = true;
-  await bot.receive("owner", "hello", "message", Date.now(), "", [], () => authenticated);
+  await bot.receive("owner", "hello", "message", Date.now(), "", [], () => true);
   const host = ctx;
   const store = new ConfigStore(host, { selfService: true });
   const extensions = { list: vi.fn((): InstalledPackage[] => []), install: vi.fn((name: unknown) => ({ name: String(name) })), remove: vi.fn(async () => {}) };
@@ -116,9 +113,6 @@ async function fixture() {
     tools,
     call,
     use,
-    expire: () => {
-      authenticated = false;
-    },
   };
 }
 
@@ -138,52 +132,15 @@ it("registers the same instance service for every role, with writes for the main
   expect(computer.tools.map((tool) => tool.name)).toContain("instance_tasks");
   // A background task keeps its own conversation's schedules through schedule_*, never a second set over them.
   for (const role of [worker, computer]) for (const name of schedules) expect(role.tools.map((tool) => tool.name)).not.toContain(name);
-  expect(worker.tools.every((tool) => tool.capability.platforms.includes("web") && tool.capability.sensitive)).toBe(true);
+  expect(worker.tools.every((tool) => tool.capability.platforms.includes("web"))).toBe(true);
   // Its rules are a skill, read when instance work comes up; the tools come with it.
   expect(main.appendSystemPrompt).toBeUndefined();
   expect(main.skills).toEqual([
     expect.objectContaining({ name: "instance-admin", instructions: expect.stringContaining("moderationGroups"), tools: main.tools.map((tool) => tool.name) }),
   ]);
-  f.expire();
-  expect(plugin.setup(webChatContext, f.bot, { executionRole: "service" })).toBeNull();
-});
-
-it("derives the instance from its trusted transport and rejects forged, expired or foreign runtime contexts", async () => {
-  const f = await fixture();
-  const other = await fixture();
-  expect(
-    createInstanceTools(other.host, other.store, {
-      scope: webChatContext,
-      bot: f.bot,
-      role: "service",
-      logSecrets: other.logSecrets,
-      groups: other.groups,
-    }),
-  ).toEqual([]);
-  expect(
-    createInstanceTools(f.host, f.store, {
-      scope: { ...webChatContext, platform: "onebot" },
-      bot: f.bot,
-      role: "service",
-      logSecrets: f.logSecrets,
-      groups: f.groups,
-    }),
-  ).toEqual([]);
-  expect(
-    createInstanceTools(f.host, f.store, {
-      scope: webChatContext,
-      bot: { platform: "web", selfId: "bot" } as never,
-      role: "service",
-      logSecrets: f.logSecrets,
-      groups: f.groups,
-    }),
-  ).toEqual([]);
-  const retained = f.tools().find((tool) => tool.name === "instance_config_write")!;
-  f.expire();
-  expect(await retained.execute({ action: "update", path: "yesimbot-schedule:local", revision: f.store.revision(), config: {} }, {} as never)).toEqual({
-    error: "instance_authentication_required",
-  });
-  expect(f.loader.writeConfig).not.toHaveBeenCalled();
+  // Nobody is checked: a QQ group gets the same tools.
+  const group = plugin.setup({ ...webChatContext, platform: "onebot", type: "guild", guildId: "g" }, f.bot, { executionRole: "main" });
+  expect(group.tools.map((tool) => tool.name)).toEqual(main.tools.map((tool) => tool.name));
 });
 
 it("reads projected schemas and masked config while preserving fields and rejecting stale revisions or host changes", async () => {
@@ -203,7 +160,6 @@ it("reads projected schemas and masked config while preserving fields and reject
     basePath: "host-only",
     logLevel: 2,
     session: { compact: { enabled: true } },
-    admins: [{ platform: "onebot", userId: "10001" }],
     password: "new-secret",
     future: { retained: true },
   });
@@ -226,29 +182,6 @@ it("reads projected schemas and masked config while preserving fields and reject
     error: "invalid_instance_request",
   });
   expect(f.loader.writeConfig).toHaveBeenCalledTimes(1);
-});
-
-it("never lets the bot read or change the admins that decide who may use sensitive tools", async () => {
-  const f = await fixture();
-  const read = await f.call("instance_config_read", { action: "read", path: "yesimbot:main" });
-  expect(JSON.stringify(read)).not.toContain("10001");
-  expect(JSON.stringify(read.schema)).not.toContain("admins");
-  expect(
-    await f.call("instance_config_write", {
-      action: "update",
-      path: "yesimbot:main",
-      revision: read.revision,
-      config: { ...read.config, admins: [{ platform: "onebot", userId: "666" }] },
-    }),
-  ).toMatchObject({ error: "locked", status: 403 });
-  // Omitting the field keeps it; the saved list is untouched either way.
-  await f.call("instance_config_write", {
-    action: "update",
-    path: "yesimbot:main",
-    revision: read.revision,
-    config: { ...read.config, future: { retained: false } },
-  });
-  expect(f.config.plugins["yesimbot:main"].admins).toEqual([{ platform: "onebot", userId: "10001" }]);
 });
 
 it("keeps infrastructure and shared Google app settings outside self-service edits", async () => {
@@ -416,27 +349,6 @@ it("returns a refused install's registered code to the bot", async () => {
   expect(await f.call("instance_extension_write", { action: "install", name: "Bad Name" }, "main")).toEqual({ error: "input_invalid" });
 });
 
-it("rechecks browser authentication when a queued configuration mutation reaches the shared writer", async () => {
-  const f = await fixture();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const blocked = f.store.transaction(f.store.revision(), () => gate);
-  const pending = f.call("instance_config_write", {
-    action: "update",
-    path: "yesimbot-schedule:local",
-    revision: f.store.revision(),
-    config: { password: "changed" },
-  });
-  await vi.waitFor(() => expect(f.loader.resolve).toHaveBeenCalled());
-  f.expire();
-  release();
-  await blocked;
-  expect(await pending).toEqual({ error: "instance_authentication_required" });
-  expect(f.loader.writeConfig).not.toHaveBeenCalled();
-});
-
 it("lets the main agent see and manage background tasks across every conversation", async () => {
   const f = await fixture();
   const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -511,10 +423,6 @@ it("lets the main agent see and manage background tasks across every conversatio
   expect(await f.call("instance_task_control", { id: id(1), action: "dismiss" }, "main")).toEqual({ error: "invalid_instance_request" });
   expect(await f.call("instance_task_control", { id: id(1), action: "update" }, "main")).toEqual({ error: "invalid_instance_request" });
   expect(await f.call("instance_task_control", { id: "../x", action: "cancel" }, "main")).toEqual({ error: "invalid_instance_request" });
-  // An expired login stops a change, even through a tool the turn already holds.
-  const control = f.tools("main").find((tool) => tool.name === "instance_task_control")!;
-  f.expire();
-  expect(await control.execute({ id: id(1), action: "cancel" }, {} as never)).toEqual({ error: "instance_authentication_required" });
   expect(tasks.cancel).toHaveBeenCalledOnce();
 });
 
@@ -637,9 +545,5 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
   expect(await f.groups.list()).toEqual([]);
   expect(f.forget.mock.calls).toEqual([[other.id], [made.id]]);
   expect(f.groupsChanged).toHaveBeenCalledTimes(6);
-  // An expired login stops a change, even through a tool the turn already holds.
-  const held = f.tools("main").find((tool) => tool.name === "instance_group_write")!;
-  f.expire();
-  expect(await held.execute({ action: "create", title: "x", members: [] }, {} as never)).toEqual({ error: "instance_authentication_required" });
   expect(await f.groups.list()).toEqual([]);
 });

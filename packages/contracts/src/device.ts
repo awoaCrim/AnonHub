@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { actorSchema, conversationSchema, opaqueId, uuid } from "./identity.js";
+import { conversationSchema, opaqueId, uuid } from "./identity.js";
 
 export const MAX_DEVICE_FRAME_BYTES = 20 * 1024 * 1024;
 
@@ -73,8 +73,6 @@ export const DEVICE_FEATURES = [
   "shell-session",
   // Browser `screenshot` with `region`: one part of the tab, enlarged to be read.
   "browser-zoom",
-  // Invocations may carry `everyone`: the chat skips sensitive-tool checks, so a group's sender list does not apply.
-  "everyone",
   // Shell commands find the client's own Node in `$YESIMBOT_NODE`, so Core can run its small scripts there.
   "node-scripts",
 ] as const;
@@ -170,13 +168,11 @@ export const deviceInvocationSchema = z
     capability: capabilitySchema,
     method: opaqueId,
     conversation: conversationSchema,
-    actors: z.array(actorSchema).max(128),
-    /** `InvocationIdentity.everyone`; sent only to clients announcing the `everyone` feature. */
-    everyone: z.literal(true).optional(),
     input: z.unknown(),
     expiresAt: z.number().int().nonnegative(),
   })
-  .strict();
+  // Unknown fields are dropped, not refused.
+  .strip();
 
 export type DeviceInvocation = z.infer<typeof deviceInvocationSchema>;
 
@@ -199,10 +195,10 @@ export const BROWSER_VIEW_READ = { action: "view" } as const;
 /**
  * A screen-view read has no side effect, so replaying it is harmless and it is not written to the
  * gateway or client operation ledgers (which keep every result forever to prevent duplicate effects).
- * Exact match only: any other input, method, scope or actor is an ordinary ledgered operation.
+ * Exact match only: any other input, method or scope is an ordinary ledgered operation.
  */
 export function isScreenViewRead(invocation: DeviceInvocation): boolean {
-  if (invocation.conversation.platform !== SCREEN_VIEW_PLATFORM || invocation.actors.length) return false;
+  if (invocation.conversation.platform !== SCREEN_VIEW_PLATFORM) return false;
   const input = invocation.input;
   if (invocation.capability === "computer.browser")
     return invocation.method === "execute" && plain(input, ["action"]) && input.action === BROWSER_VIEW_READ.action;
@@ -284,14 +280,7 @@ export const browserControlInputSchema = z.object({ action: z.literal("control")
 /** Exact reserved scope of a manual takeover input (the same as the desktop's); never a model tool. */
 function isControlScope(invocation: DeviceInvocation): boolean {
   const scope = invocation.conversation;
-  return (
-    scope.platform === SCREEN_VIEW_PLATFORM &&
-    scope.botId === "webui" &&
-    scope.kind === "direct" &&
-    scope.conversationId === "control" &&
-    !scope.parentId &&
-    invocation.actors.length === 0
-  );
+  return scope.platform === SCREEN_VIEW_PLATFORM && scope.botId === "webui" && scope.kind === "direct" && scope.conversationId === "control" && !scope.parentId;
 }
 
 /** The owner's takeover input to the bot browser. It is an ordinary, journaled operation; only its scope makes it the owner's. */
@@ -315,7 +304,6 @@ export function isDesktopStream(invocation: DeviceInvocation): boolean {
     scope.kind === "direct" &&
     scope.conversationId === "control" &&
     !scope.parentId &&
-    invocation.actors.length === 0 &&
     !!invocation.input &&
     typeof invocation.input === "object" &&
     !Array.isArray(invocation.input) &&
@@ -347,7 +335,7 @@ export type DeviceClientFrame = z.infer<typeof clientFrameSchema>;
 
 /** The same authenticated contract is used by local and remote device transports. */
 export interface DeviceTransport {
-  /** Authenticated, local-policy-checked remote desktop. Only Core's manual lease holder may open it. */
+  /** Authenticated remote desktop. Only Core's manual lease holder may open it. */
   openDesktop?(deviceId: string, invocation: DeviceInvocation, receiver: DesktopReceiver, signal: AbortSignal): Promise<DesktopTunnel>;
   list(): Promise<DeviceView[]>;
   pair(): Promise<{ code: string; expiresAt: number }>;

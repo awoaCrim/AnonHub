@@ -291,15 +291,15 @@ describe("RoleplayPlugin", () => {
       const agentPlugin = await plugin.setup(scope, {} as never);
       return ((await (agentPlugin.tools as (runtime: unknown) => Promise<AgentToolLike[]>)?.({})) ?? []) as AgentToolLike[];
     };
-    // Groups never get the tool; in a private chat it is sensitive, so Core runs it only for admins.
-    expect((await toolsOf({ type: "guild", platform: "web", channelId: "group", guildId: "group" } as never)).map((tool) => tool.name)).not.toContain(
+    // A write tool: groups get it from the plugin too; Core keeps it out of a group without 允许写工具.
+    expect((await toolsOf({ type: "guild", platform: "web", channelId: "group", guildId: "group" } as never)).map((tool) => tool.name)).toContain(
       "update_role_card",
     );
     const owner = await plugin.setup(direct("owner"), {} as never);
     const tool = ((await (owner.tools as (runtime: unknown) => Promise<AgentToolLike[]>)({})) as AgentToolLike[]).find(
       (item) => item.name === "update_role_card",
     )!;
-    expect(tool.capability).toMatchObject({ sensitive: true, contexts: ["direct"] });
+    expect(tool.capability).toMatchObject({ executionKind: "service" });
     const schema = (await asSchema(tool.inputSchema as never).jsonSchema) as { properties: Record<string, unknown> };
     expect(Object.keys(schema.properties).sort()).toEqual([...Object.keys(blankRoleCardText()), "reference", "turnaround"].sort());
     const run = (input: Record<string, unknown>) => tool.execute(input, { toolCallId: "call", turnId: "turn", abortSignal: new AbortController().signal });

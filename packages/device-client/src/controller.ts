@@ -4,7 +4,7 @@ import { rename, mkdir } from "node:fs/promises";
 import { connect } from "node:net";
 import { join } from "node:path";
 
-import { denyToolPolicy, deviceCredentialSchema, deviceUrl, type DeviceCredential } from "@yesimbot/contracts";
+import { deviceCredentialSchema, deviceUrl, type DeviceCredential } from "@yesimbot/contracts";
 import { DeviceProcessLease } from "@yesimbot/device-store";
 
 import { configuredCapabilities, loadClientConfig, pairDevice, readPrivateJson, validateClientConfig, writePrivateJson } from "./config.js";
@@ -249,7 +249,7 @@ export class ClientController {
 }
 
 export function initialClientConfig() {
-  return { version: 1, gateway: "", workspaceRoot: "./workspaces", policy: denyToolPolicy(), capabilities: { files: false, shell: false } };
+  return { version: 1, gateway: "", workspaceRoot: "./workspaces", capabilities: { files: false, shell: false } };
 }
 
 async function tcpAvailable(endpoint: string): Promise<boolean> {

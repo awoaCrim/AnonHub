@@ -126,7 +126,9 @@ function text(request: WireRequest): string {
 function expectFocus(request: WireRequest, expected: string): void {
   // Each part on its own: Gemini carries merged user messages as parts of one turn.
   const texts = dialogue(request).flatMap((turn) =>
-    turn.parts || typeof turn.content !== "string" ? (turn.parts ?? turn.content ?? []).flatMap((part) => (part.text === undefined ? [] : [part.text])) : [turn.content],
+    turn.parts || typeof turn.content !== "string"
+      ? (turn.parts ?? turn.content ?? []).flatMap((part) => (part.text === undefined ? [] : [part.text]))
+      : [turn.content],
   );
   expect(currentBodies(texts).map((current) => current.trim())).toEqual([expected]);
 }
@@ -246,7 +248,7 @@ async function fixture(
     tools: () => [
       {
         name: "lookup",
-        capability: { platforms: ["test"], sensitive: false, executionKind: "read" },
+        capability: { platforms: ["test"], executionKind: "read" },
         description: "Synthetic local lookup",
         inputSchema: z.object({}),
         execute: lookupExecute,

@@ -1,4 +1,4 @@
-import type { AgentMessage, AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
+import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
 import type { ToolCapabilityScope } from "@yesimbot/contracts";
 import { isComputerTool } from "@yesimbot/contracts/tools";
 
@@ -31,7 +31,7 @@ const BUILTIN: Record<string, ToolExecutionKind> = {
   edit_file: "content",
 };
 
-const DELEGATION_SUMMARY = "\n\n当前会话可委派的后台工具（已按本平台和群聊权限过滤；每类任务都有的读取工具不列出）：";
+const DELEGATION_SUMMARY = "\n\n当前会话可委派的后台工具（已按本平台和本会话过滤；每类任务都有的读取工具不列出）：";
 
 export type ToolExecutionKind = "communication" | "read" | "computer" | "content" | "service";
 
@@ -48,8 +48,7 @@ export function executionKind(tool: ExecutionSubject): ToolExecutionKind {
 /**
  * Like Muse:
  * the main agent may use every tool it is granted, the computer and browser included, and hands long or multi-step
- * work to a background task by its own judgement. Workers never talk to users or spawn work. Sensitive tools run
- * only for admins, checked by `capabilityBoundary`.
+ * work to a background task by its own judgement. Workers never talk to users or spawn work.
  *
  * A worker gets the tools of its own kind of work: a declaration's
  * `workers` names the tasks that may use it; otherwise its execution kind decides. A schedule task, a silent
@@ -90,7 +89,7 @@ export function executionBoundary(role: ExecutionRole, terminalNames: readonly s
         ),
     beforeToolCall: (call) => {
       const tool = toolsByName.get(call.toolName);
-      return tool && allowed(tool) ? { type: "allow" } : { type: "block", reason: "该代理没有执行此工具的权限，请委派对应任务。", retry: false };
+      return tool && allowed(tool) ? { type: "allow" } : { type: "block", reason: "这个工具不在你这类任务里，请委派对应的任务。", retry: false };
     },
   };
 }
@@ -100,9 +99,9 @@ export function runtimeToolBoundary(
   scope: ToolCapabilityScope,
   role: ExecutionRole,
   terminalNames: readonly string[] = [],
-  admin?: (messages: readonly AgentMessage[]) => boolean,
+  writes = true,
 ): Pick<AgentPlugin, "filterTools" | "beforeToolCall"> {
-  const capability = capabilityBoundary(scope, admin);
+  const capability = capabilityBoundary(scope, writes);
   const execution = executionBoundary(role, terminalNames);
   return {
     filterTools: async (tools, context) => {

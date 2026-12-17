@@ -7,8 +7,6 @@ import { join } from "node:path";
 import { newId, newSecret, systemClock } from "@yesimbot/foundation";
 
 /** This computer is the app's own: every tool, in private and group chats, for whoever the bot talks to. */
-export const DEVICE_POLICY = { version: 1, direct: { enabled: true, tools: ["*"] }, group: { enabled: true, tools: ["*"] }, actors: [] } as const;
-
 export const USERNAME = "admin";
 
 const INSTANCE_FILE = "desktop.json";
@@ -147,7 +145,6 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     createdAt: systemClock().now(),
     stateDirectory: join(paths.root, "device"),
     workspaceRoot: join(paths.root, "workspace"),
-    policy: DEVICE_POLICY,
     capabilities: deviceCapabilities(tools, instance.browserPort),
   });
   const modules: Record<string, unknown> = {

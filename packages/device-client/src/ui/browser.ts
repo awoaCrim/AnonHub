@@ -6,7 +6,6 @@ export const dashboardScript = String.raw`
   const token = location.hash.slice(1) || sessionStorage.getItem("yesimbot-local-token") || "";
   if (token) sessionStorage.setItem("yesimbot-local-token", token);
   history.replaceState(null, "", "/");
-  const methods = [["*", "全部工具（包含以后新增工具）"], ["workspace.files.read", "读取文件"], ["workspace.files.write", "写入文件"], ["workspace.files.list", "列出文件"], ["workspace.files.mkdir", "创建文件夹"], ["computer.shell.exec", "运行系统命令"], ["computer.browser.execute", "操作浏览器"], ["computer.desktop.execute", "操作桌面（MCP）"], ["computer.desktop.ui", "操作桌面"]];
   const errors = { local_session_required: "本机访问凭证已失效，请重新打开客户端。", stop_before_editing: "请先暂停连接，再修改设置。", config_changed: "设置已在另一个窗口修改，请刷新后重试。", unpair_before_expanding_capabilities: "增加能力或更换网关前，请先撤销并解除配对。", device_already_paired: "设备已绑定，请勿重复配对。", invalid_pairing_input: "请检查配对码和设备名称。", select_capabilities_first: "请先选择至少一种能力并保存。", pair_before_starting: "请先配对这台电脑。", pairing_failed: "配对未确认。请在云端检查是否已有新设备，再决定是否生成新码。", revocation_not_confirmed: "暂未确认撤销，凭证和账本已保留，请检查网络后重试。", device_client_already_running: "已有客户端使用此状态目录，请先关闭另一个客户端。", local_desktop_endpoint_required: "浏览器或桌面服务必须使用本机 HTTP 地址。", browser_endpoint_root_required: "浏览器地址只填 http://127.0.0.1:端口/，不要带页面路径。", client_action_failed: "操作未完成，请检查必填设置、地址和服务状态。" };
   let base, revision = "", busy = false, current, dirty = false, exiting = false;
   function notice(text, error = false) {
@@ -23,10 +22,6 @@ export const dashboardScript = String.raw`
   function capabilities() {
     return { files: $("files").checked, shell: $("shell").checked, browser: $("browser").checked, desktop: $("desktop").checked };
   }
-  function available(method) {
-    const c = capabilities();
-    return method === "*" ? Object.values(c).some(Boolean) : method.startsWith("workspace.") ? c.files : method.startsWith("computer.shell") ? c.shell : method.startsWith("computer.browser") ? c.browser : method.startsWith("computer.desktop") ? c.desktop && (method === "computer.desktop.ui" ? nativeDesktop() : !nativeDesktop()) : false;
-  }
   let nativeDesktopAvailable = false;
   function nativeDesktop() {
     return !!(base?.capabilities.agentDesktop || (nativeDesktopAvailable && !base?.capabilities.desktop));
@@ -36,46 +31,6 @@ export const dashboardScript = String.raw`
     $("browser-options").hidden = !$("browser").checked;
     $("desktop-options").hidden = !$("desktop").checked || nativeDesktop();
     $("native-desktop").hidden = !$("desktop").checked || !nativeDesktop();
-    document.querySelectorAll("[data-method]").forEach((input) => {
-      input.closest("label").hidden = !available(input.dataset.method);
-      const all = document.querySelector('[data-kind="' + input.dataset.kind + '"][data-method="*"]');
-      input.disabled = input.dataset.method !== "*" && all.checked;
-    });
-  }
-  for (const kind of ["direct", "group"]) for (const [method, label] of methods) {
-    const row = document.createElement("label"), input = document.createElement("input");
-    input.type = "checkbox";
-    input.dataset.method = method;
-    input.dataset.kind = kind;
-    row.append(input, document.createTextNode(label));
-    $(kind + "-tools").append(row);
-  }
-  function actor(rule = { kind: "direct", platform: "onebot", conversationId: "" }) {
-    const row = document.createElement("div");
-    row.className = "actor";
-    for (const [key, label] of [["kind", "类型"], ["platform", "平台"], ["conversationId", "会话 ID"], ["botId", "机器人 ID（可选）"], ["userId", "发送者 ID（可选）"]]) {
-      const field = document.createElement("label");
-      field.textContent = label;
-      const input = document.createElement(key === "kind" ? "select" : "input");
-      input.dataset.field = key;
-      if (key === "kind") for (const [value, text] of [["direct", "私聊"], ["group", "群聊"], ["any", "两者"]]) {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = text;
-        input.append(option);
-      }
-      input.value = rule[key] || "";
-      field.append(input);
-      row.append(field);
-    }
-    const remove = document.createElement("button");
-    remove.textContent = "移除规则";
-    remove.onclick = () => {
-      row.remove();
-      dirty = true;
-    };
-    row.append(remove);
-    $("actors").append(row);
   }
   function fill(config, nativeAvailable) {
     nativeDesktopAvailable = nativeAvailable === true;
@@ -90,17 +45,12 @@ export const dashboardScript = String.raw`
     $("desktop").checked = !!(config.capabilities.desktop || config.capabilities.agentDesktop);
     $("browser-endpoint").value = config.capabilities.browser?.endpoint || "http://127.0.0.1:9222/";
     $("desktop-endpoint").value = config.capabilities.desktop?.endpoint || "";
-    for (const kind of ["direct", "group"]) {
-      $(kind + "-enabled").checked = config.policy[kind].enabled;
-      document.querySelectorAll('[data-kind="' + kind + '"]').forEach((input) => input.checked = config.policy[kind].tools.includes(input.dataset.method));
-    }
-    $("actors").replaceChildren();
-    config.policy.actors.forEach(actor);
     updateCapabilities();
     dirty = false;
   }
   function form() {
     const config = structuredClone(base), caps = capabilities();
+    delete config.policy;
     config.gateway = $("gateway").value.trim();
     if($("console-url").value.trim()) config.consoleUrl = $("console-url").value.trim(); else delete config.consoleUrl;
     config.workspaceRoot = $("workspace").value.trim();
@@ -114,11 +64,6 @@ export const dashboardScript = String.raw`
     if (caps.desktop && nativeDesktop()) { config.capabilities.agentDesktop = base.capabilities.agentDesktop || {}; delete config.capabilities.desktop; }
     if (caps.desktop && !nativeDesktop()) config.capabilities.desktop = { endpoint: $("desktop-endpoint").value.trim() };
     if (!caps.desktop) for (const name of ["desktop", "agentDesktop", "cua"]) delete config.capabilities[name];
-    for (const kind of ["direct", "group"]) {
-      const selected = [...document.querySelectorAll('[data-kind="' + kind + '"]')].filter((input) => input.checked && available(input.dataset.method)).map((input) => input.dataset.method);
-      config.policy[kind] = { enabled: $(kind + "-enabled").checked, tools: selected.includes("*") ? ["*"] : selected };
-    }
-    config.policy.actors = [...$("actors").children].map((row) => Object.fromEntries([...row.querySelectorAll("[data-field]")].filter((input) => input.value.trim()).map((input) => [input.dataset.field, input.value.trim()])));
     return config;
   }
   const updateErrors = { gateway_not_configured: "还没填设备网关地址。", gateway_not_https: "设备网关不是 HTTPS 地址，不能自动更新。", update_site_unavailable: "暂时连不上下载站，稍后会再试。", invalid_release_manifest: "下载站的版本信息看不懂，稍后会再试。", release_signature_invalid: "新版本的签名不对，已拒绝安装。", update_download_mismatch: "下载的文件不完整，稍后会再试。", update_download_too_large: "下载的文件不对，已放弃。", update_failed_to_start: "新版本没能启动，继续用现在的版本。" };
@@ -188,10 +133,6 @@ export const dashboardScript = String.raw`
     updateCapabilities();
   });
   for (const id of ["files", "shell", "browser", "desktop"]) $(id).onchange = updateCapabilities;
-  $("add-actor").onclick = () => {
-    actor();
-    dirty = true;
-  };
   $("save").onclick = () => action(async () => {
     await api("config", { config: form(), revision });
     const loaded = await api("config");

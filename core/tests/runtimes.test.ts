@@ -282,7 +282,7 @@ describe("ChannelRuntime scheduling", () => {
     try {
       const agentConfig = vi.mocked(createAgent).mock.calls.at(-1)?.[0];
       expect(agentConfig?.providerTools).toMatchObject(providerTools);
-      expect(agentConfig?.providerTools?.web_search).toMatchObject({ capability: { sensitive: false, executionKind: "read" } });
+      expect(agentConfig?.providerTools?.web_search).toMatchObject({ capability: { executionKind: "read" } });
       expect(agentConfig?.maxRetries).toBe(3);
     } finally {
       await value.stop();

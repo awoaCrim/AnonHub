@@ -84,7 +84,7 @@
     {
       "name": "yesimbot-xiaoheihe",
       "label": "小黑盒",
-      "description": "让它查看小黑盒的帖子；发帖和评论只按管理员的要求进行"
+      "description": "让它查看小黑盒的帖子，也能按要求发帖和评论"
     },
     {
       "name": "adapter-wechat-bridge",

@@ -80,7 +80,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       driver = new LocalBrowserDriver(endpoint, { workspaceRoot: root });
       const run = async (input: unknown): Promise<OperationResult> =>
-        driver!.methods.execute!.execute({ input, conversation, actors: [] } as unknown as DeviceInvocation, AbortSignal.timeout(20_000));
+        driver!.methods.execute!.execute({ input, conversation } as unknown as DeviceInvocation, AbortSignal.timeout(20_000));
       const execute = async (input: unknown) => {
         const result = await run(input);
         expect(result.status).toBe("succeeded");

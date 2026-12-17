@@ -68,10 +68,6 @@ export type {
 
 export { deriveChannelKey } from "./channels/index.js";
 
-export { createToolAccessHooks, extractToolAccessActorIds, isToolAccessAllowed, isToolAccessPotentiallyAllowed } from "./tool-access.js";
-
-export type { ToolAccessDecision, ToolAccessRule } from "./tool-access.js";
-
 export type { ConversationReadOptions } from "./conversations/index.js";
 
 export type { MessageBatchController, MessageBatchInput, MessageBatchPlugin, MessageBatchSetupExtensions } from "./message-batches/index.js";
@@ -129,7 +125,7 @@ export type { ChannelOverride } from "./overrides.js";
 
 export { isAssetId, partElement, partsFromElements, partsMarkup, partsPlainText, textPart } from "@yesimbot/contracts/parts";
 export { PLATFORMS, type PlatformDefinition } from "@yesimbot/contracts/platforms";
-export { sensitiveCheckSkipped } from "./tools/admins.js";
+export { writesAllowedByRule, writeToolsOffered } from "./tools/writes.js";
 
 export type {
   ChoicesPart,

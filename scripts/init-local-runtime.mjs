@@ -29,7 +29,6 @@ await put(join(app, "data", "console-admin", "credential.json"), {
   hash: scryptSync(password, salt, 64).toString("base64"),
 });
 await writeFile(join(root, "backend-password"), password, { flag: "wx", mode: 0o600 });
-const policy = { version: 1, direct: { enabled: false, tools: [] }, group: { enabled: false, tools: [] }, actors: [] };
 await put(join(app, "local-device.json"), {
   version: 1,
   tenantId: id,
@@ -38,7 +37,6 @@ await put(join(app, "local-device.json"), {
   createdAt: Date.now(),
   stateDirectory: join(root, "device"),
   workspaceRoot: join(root, "workspace"),
-  policy,
   capabilities: { files: true, shell: true, windows: { workerScript: join(runtime, "desktop-worker.ps1") }, browser: { endpoint: "http://127.0.0.1:19322" } },
 });
 // The host's settings, one file per module (apps/server reads `<app>/config/`).

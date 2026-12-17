@@ -7,11 +7,7 @@ import { z } from "zod/v4";
 
 import { ROLE_CARD_ERRORS } from "./errors.js";
 
-/**
- * The bot edits its own card: every box and both pictures. Declared
- * sensitive and direct-only in the capability table, so it runs only in the owner's private chat (the logged-in web
- * chat, or an admin's private chat).
- */
+/** The bot edits its own card: every box and both pictures. A write tool. */
 export const UPDATE_ROLE_CARD = "update_role_card";
 
 const line = (description: string) => z.string().max(ROLE_CARD_NAME_MAX).describe(description).optional();

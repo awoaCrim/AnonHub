@@ -77,7 +77,7 @@ export class LocalFilesDriver implements DeviceDriver {
   readonly methods: DeviceDriver["methods"] = Object.fromEntries(
     (["read", "write", "list", "mkdir"] as const).map((method) => [
       method,
-      { contexts: ["direct", "group"] as const, execute: (invocation: DeviceInvocation, signal: AbortSignal) => this.execute(method, invocation, signal) },
+      { execute: (invocation: DeviceInvocation, signal: AbortSignal) => this.execute(method, invocation, signal) },
     ]),
   );
 

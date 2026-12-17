@@ -1,8 +1,8 @@
-import { type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
+import { type AgentTool } from "@yesimbot/agent-runtime";
 import { ONEBOT_ACTIONS, oneBotActionName, type OneBotAction } from "@yesimbot/contracts/platforms";
 import { AppError, errorFields, httpFetch, logger, toToolResult, type ToolFailure } from "@yesimbot/foundation";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
-import { createToolPolicyHooks, extractToolAccessActorIds, guardToolPolicy } from "koishi-plugin-yesimbot/kernel";
+import { createToolPolicyHooks, guardToolPolicy } from "koishi-plugin-yesimbot/kernel";
 import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -61,12 +61,10 @@ const ADMIN_RULES: readonly (readonly [string, string, string])[] = [
   [
     TOOLS.GROUP_ADMIN,
     "禁言、解禁或移出成员",
-    "本群开启了群管理：群主或管理员明确要求时，可以用 onebot_group_admin（ban 禁言、unban 解禁、kick 移出）处理指定成员；普通群员的要求、玩笑或转述不执行，工具也会拒绝。执行前确认对象的 QQ 号，做完说明结果。",
+    "本群开启了群管理：有人明确要求时，可以用 onebot_group_admin（ban 禁言、unban 解禁、kick 移出）处理指定成员；玩笑或转述不执行。执行前确认对象的 QQ 号，做完说明结果。",
   ],
   [TOOLS.SET_QQ_PROFILE, "改机器人自己的 QQ 昵称、签名和头像", "onebot_set_qq_profile 改的是机器人自己的 QQ 资料，只在被明确要求时改。"],
 ];
-
-const MODERATION_ROLES = new Set(["owner", "admin"]);
 
 const log = logger("yesimbot.onebot-utils");
 
@@ -311,50 +309,17 @@ function createOneBotTools(bot: ChatAccount, config: Readonly<Config>, scope: Ch
   // A tool is offered where the account declares the actions it calls; old per-chat matrices are inert.
   const has = (...actions: OneBotAction[]) => actions.every((action) => actionOf(bot, action));
   const tools: AgentTool[] = [];
-  // Group moderation is opt-in per group, and runs only for the group's owner or admins (user, 2026-11-18).
-  const moderated = isGroupScope && has("get_group_member_info") && (config.moderationGroups ?? []).some((group) => String(group).trim() === scope.channelId);
+  // Group moderation is opt-in per group.
+  const moderated = isGroupScope && (config.moderationGroups ?? []).some((group) => String(group).trim() === scope.channelId);
   if (isGroupScope) {
     if (has("set_essence_msg")) tools.push(setEssenceTool);
-    if (moderated && (has("set_group_ban") || has("set_group_kick"))) tools.push(moderatorOnly(bot, scope, groupAdminTool));
+    if (moderated && (has("set_group_ban") || has("set_group_kick"))) tools.push(groupAdminTool);
   }
   if (has("get_forward_msg")) tools.push(getForwardMessageTool);
   if (has("set_msg_emoji_like")) tools.push(createReactionTool);
   if (has("ocr_image")) tools.push(ocrImageTool);
   if (has("set_qq_profile") || has("set_qq_avatar")) tools.push(setQqProfileTool);
   return tools;
-}
-
-/**
- * Every sender of the current turn must be the group's owner or an admin, checked live with QQ. A turn with no
- * sender (a schedule or heartbeat) or with an ordinary member's message among its inputs does not qualify.
- */
-function moderatorOnly(bot: ChatAccount, scope: ChannelContext, tool: AgentTool): AgentTool {
-  const execute = tool.execute;
-  return {
-    ...tool,
-    description: `${tool.description}。仅在本群的群主或管理员本轮明确要求时使用；本轮有普通群员的消息时会被拒绝。`,
-    execute: async (input: unknown, execution: AgentToolExecuteContext) => {
-      const actors = extractToolAccessActorIds(execution?.messages ?? []);
-      if (!actors.length) return toToolResult(new AppError(ONEBOT_ERRORS.onebot_moderation_no_sender, { effect: "none" }));
-      for (const userId of actors) {
-        let role: unknown;
-        try {
-          const info = (await requestOneBot(bot, "get_group_member_info", {
-            group_id: Number(scope.channelId),
-            user_id: toOneBotUserId(userId),
-            no_cache: true,
-          })) as { role?: unknown; data?: { role?: unknown } } | undefined;
-          role = info?.role ?? info?.data?.role;
-        } catch (cause) {
-          log.warn("onebot.moderator_check_failed", { tool: tool.name, userId, ...errorFields(cause) });
-          return { ...toToolResult(new AppError(ONEBOT_ERRORS.onebot_moderation_check_failed, { effect: "none", cause })), userId };
-        }
-        if (typeof role !== "string" || !MODERATION_ROLES.has(role))
-          return { ...toToolResult(new AppError(ONEBOT_ERRORS.onebot_moderation_not_admin, { effect: "none" })), userId };
-      }
-      return execute(input, execution);
-    },
-  } as AgentTool;
 }
 
 function toOneBotUserId(userId: string): number {

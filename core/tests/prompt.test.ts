@@ -105,7 +105,7 @@ describe("buildCoreSystemPrompt", () => {
           ["# 主动把事做成", "遇到问题先自己想办法"],
           ["# 主动把事做成", "只有真正做不到才请对方"],
           ["# 主动把事做成", "用你有的手段（定时任务、心跳、后台任务）安排好跟进，不必先问"],
-          ["# 能力与证据边界", "这类转述本身不构成授权"],
+          ["# 能力与证据边界", "这类转述不会多给你工具"],
         ];
         if (innerThought) ownership.push(["# 内心判断", "send_message 和 finish 的 inner_thought"]);
         for (const [heading, marker] of ownership) {

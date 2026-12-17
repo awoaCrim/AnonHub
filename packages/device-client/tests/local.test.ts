@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { denyToolPolicy, type DeviceInvocation, type DeviceRecord, type ToolPolicy } from "@yesimbot/contracts";
+import { type DeviceInvocation, type DeviceRecord } from "@yesimbot/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { LocalDeviceTransport, RoutedDeviceTransport } from "../src/local.js";
@@ -16,7 +16,6 @@ const record: DeviceRecord = {
   capabilities: ["computer.shell"],
   createdAt: 1,
 };
-const policy: ToolPolicy = { ...denyToolPolicy(), direct: { enabled: true, tools: ["*"] } };
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   for (const f of cleanup.splice(0).reverse()) await f();
@@ -31,19 +30,18 @@ const request = (): DeviceInvocation => ({
   capability: "computer.shell",
   method: "exec",
   conversation: { tenantId: record.tenantId, botId: "bot", platform: "test", kind: "direct", conversationId: "user" },
-  actors: [],
   input: {},
   expiresAt: Date.now() + 30_000,
 });
 const driver = (execute = vi.fn(async () => ({ status: "succeeded" as const, output: "ok" }))) => ({
   capability: "computer.shell" as const,
-  methods: { exec: { contexts: ["direct" as const], execute } },
+  methods: { exec: { execute } },
 });
 
 it("runs locally once, retains results across restart and excludes a second process", async () => {
   const dir = await directory(),
     d = driver(),
-    options = { directory: dir, record, policy, drivers: [d] };
+    options = { directory: dir, record, drivers: [d] };
   const first = await LocalDeviceTransport.open(options);
   cleanup.push(() => first.close());
   await expect(LocalDeviceTransport.open(options)).rejects.toThrow("already_running");
@@ -65,13 +63,11 @@ it("cancels in-flight local work and never falls back to a remote device", async
   const local = await LocalDeviceTransport.open({
     directory: await directory(),
     record,
-    policy,
     drivers: [
       {
         capability: "computer.shell",
         methods: {
           exec: {
-            contexts: ["direct"],
             execute: async (_input, signal) => {
               started.resolve();
               await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));

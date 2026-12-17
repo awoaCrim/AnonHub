@@ -17,7 +17,7 @@
           :key="ruleKey(rule)"
           :title="nameOf(rule) || readableRule(rule)"
           :detail="[nameOf(rule) ? readableRule(rule) : '', rule.platform === '*' ? '全部平台' : ''].filter(Boolean).join(' · ') || undefined"
-          :value="[typeLabel(rule), rule.skipSensitiveCheck ? '不校验敏感工具' : ''].filter(Boolean).join(' · ')"
+          :value="[typeLabel(rule), rule.skipSensitiveCheck ? '允许写工具' : ''].filter(Boolean).join(' · ')"
           :icon="ruleIcon(rule)"
           clickable
           :chevron="false"
@@ -46,8 +46,8 @@
           <GroupRow title="群或联系人" :icon="Users">
             <SuggestInput v-model="draft" class="control mono-input target" label="机器人所在的群和好友" :options="contactOptions" :placeholder="placeholder" />
           </GroupRow>
-          <GroupRow title="不校验敏感工具" :icon="ShieldOff">
-            <Switch v-model="draftSkip" aria-label="不校验敏感工具" />
+          <GroupRow title="允许写工具" :icon="ShieldOff">
+            <Switch v-model="draftSkip" aria-label="允许写工具" />
           </GroupRow>
         </SettingsGroup>
         <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
@@ -59,11 +59,11 @@
     </SettingsSubpage>
     <SettingsSubpage :open="!!editing" :title="editing ? nameOf(editing) || readableRule(editing) : ''" dialog-class="sm:max-w-md" @update:open="setEditing">
       <SettingsGroup v-if="editing">
-        <GroupRow title="不校验敏感工具" :icon="ShieldOff">
+        <GroupRow title="允许写工具" :icon="ShieldOff">
           <Switch
             :model-value="!!editing.skipSensitiveCheck"
             :disabled="busy || !writable"
-            aria-label="不校验敏感工具"
+            aria-label="允许写工具"
             @update:model-value="setSensitiveCheck(editing, $event === true)"
           />
         </GroupRow>
@@ -292,7 +292,7 @@ function setSensitiveCheck(shown: ReplyRule, skip: boolean) {
   const rule = { ...toRaw(shown) };
   void commit(
     (list) => withSensitiveCheck(list, rule, skip),
-    `已保存：${readableRule(rule)} ${skip ? "不校验" : "校验"}敏感工具`,
+    `已保存：${readableRule(rule)} ${skip ? "允许" : "不允许"}写工具`,
     (list) => withSensitiveCheck(list, rule, !skip),
   );
 }

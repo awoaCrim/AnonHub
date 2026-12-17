@@ -19,7 +19,7 @@
           <TableRow v-for="tool in group.tools" :key="tool.name">
             <TableCell class="tool-col"
               ><code>{{ tool.name }}</code
-              ><Badge v-if="tool.sensitive" variant="outline" class="ml-2">敏感</Badge></TableCell
+              ><Badge v-if="tool.write" variant="outline" class="ml-2">写</Badge></TableCell
             >
             <TableCell v-for="(allowed, index) in tool.allowed" :key="index" class="text-center">
               <Check v-if="allowed" class="inline size-4 text-primary" :aria-label="`${catalog.columns[index]!.label}可用`" />

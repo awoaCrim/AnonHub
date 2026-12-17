@@ -42,7 +42,6 @@ export async function startDeviceRuntime(state: string, config: ClientConfig, cr
       directory,
       credential,
       drivers,
-      policy: config.policy,
       desktopPort: config.capabilities.remoteDesktop?.port,
       projectRoots,
       workspaceRoot: config.workspaceRoot,

@@ -273,7 +273,6 @@ export class LocalBrowserDriver implements DeviceDriver {
   }
   readonly methods: DeviceDriver["methods"] = {
     execute: {
-      contexts: ["direct", "group"],
       execute: async (invocation, signal) => {
         if (isScreenViewRead(invocation)) return this.watch(signal);
         const control = isBrowserControl(invocation) ? (invocation.input as { input: ControlAction }).input : undefined;

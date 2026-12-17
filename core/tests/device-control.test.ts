@@ -4,15 +4,11 @@ import { expect, it, vi } from "vitest";
 import { Devices, type RuntimeIdentity } from "../src/devices.js";
 const id = "22222222-2222-4222-8222-222222222222";
 const tenant = "11111111-1111-4111-8111-111111111111";
-function setup(allowedChannels: ConstructorParameters<typeof Devices>[2] = []) {
-  const devices = new Devices(
-    {
-      tenantId: async () => tenant,
-      conversation: async () => ({ tenantId: tenant, platform: "web", botId: "bot", kind: "direct", conversationId: "one" }),
-    } as unknown as RuntimeIdentity,
-    undefined,
-    allowedChannels,
-  );
+function setup() {
+  const devices = new Devices({
+    tenantId: async () => tenant,
+    conversation: async () => ({ tenantId: tenant, platform: "web", botId: "bot", kind: "direct", conversationId: "one" }),
+  } as unknown as RuntimeIdentity);
   const invoke = vi.fn(async (_id: string, _input: DeviceInvocation): Promise<OperationResult> => ({ status: "succeeded", output: {} }));
   const list = vi.fn(async () => [{ deviceId: id, tenantId: tenant, online: true, capabilities: ["computer.desktop"] }] as DeviceView[]);
   devices.use({ invoke, list } as unknown as DeviceTransport);
@@ -24,7 +20,6 @@ const operation = {
   method: "execute",
   input: { command: "true" },
   operationId: id,
-  actors: [],
   expiresAt: Date.now() + 100000,
 } as Parameters<Devices["invoke"]>[1];
 it("blocks every bot device operation during human control, keeps viewing, and releases only with the matching token", async () => {
@@ -66,7 +61,6 @@ it("takes over the bot browser only on a client that supports it, keeps the bot 
     method: "execute",
     input: { action: "control", input: { type: "click", x: 10, y: 20, button: "left" } },
     conversation: { platform: "yesimbot-viewer", botId: "webui", kind: "direct", conversationId: "control" },
-    actors: [],
   });
   devices.releaseControl(id, token);
   // A desktop lease does not drive the browser.
@@ -146,7 +140,6 @@ it("opens one desktop only under the current lease and closes it on release or e
     expect.objectContaining({
       method: "remote",
       input: {},
-      actors: [],
       conversation: { tenantId: tenant, platform: "yesimbot-viewer", botId: "webui", kind: "direct", conversationId: "control" },
     }),
     expect.any(Object),
@@ -242,13 +235,9 @@ it("gives a desktop to one agent at a time and frees it when that task ends", as
   devices.releaseDesktop("task-a");
   expect(await devices.invoke(id, { ...desktop, holder: "task-b" })).toMatchObject({ status: "succeeded" });
 });
-it("tells a client that knows it that a chat marked 不校验敏感工具 takes no sender list, and an older client nothing", async () => {
-  const { devices, invoke, list } = setup([{ platform: "web", channelId: "one", skipSensitiveCheck: true }]);
+it("sends a computer no sender list and no 'everyone' flag: the computer checks nobody", async () => {
+  const { devices, invoke } = setup();
   await devices.invoke(id, operation);
-  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("everyone");
-  list.mockResolvedValue([{ deviceId: id, tenantId: tenant, online: true, capabilities: ["computer.shell"], features: ["everyone"] }] as DeviceView[]);
-  await devices.invoke(id, operation);
-  expect(invoke.mock.lastCall?.[1]).toMatchObject({ everyone: true });
-  await devices.invoke(id, { ...operation, scope: { ...operation.scope, channelId: "two" } });
+  expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("actors");
   expect(invoke.mock.lastCall?.[1]).not.toHaveProperty("everyone");
 });

@@ -5,8 +5,8 @@ import { asSchema } from "ai";
 import type { ChannelPlugin } from "koishi-plugin-yesimbot";
 import { describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
-import { GROUP_TOOLS, REACTION_FACES, createOneBotTools, extension, moduleConfig } from "../src/index";
+import { identity } from "../../../tests/tool-policy.js";
+import { REACTION_FACES, createOneBotTools, extension, moduleConfig } from "../src/index";
 
 /** The extension driven the way a host does: parsed when constructed, then started and stopped. */
 class OnebotUtilsPlugin {
@@ -101,27 +101,12 @@ async function getTools(plugin: AgentPlugin): Promise<AgentTool[]> {
   return typeof plugin.tools === "function" ? ((await plugin.tools({} as never)) ?? []) : plugin.tools;
 }
 
-/** The config lists group-only tools under `group` only, so `direct` never names them. */
-function groupPolicy(...args: Parameters<typeof policy>) {
-  const result = policy(...args);
-  result.direct.tools = result.direct.tools.filter((name) => !GROUP_TOOLS.includes(name));
-  return result;
-}
-
-const DEFAULT_ENABLED_TOOLS = ["onebot_get_forward_message", "onebot_create_reaction", "onebot_set_essence"];
-
 async function createRuntime(
   bot: unknown,
   config: Record<string, unknown> = {},
 ): Promise<{ getForwardTool: () => AgentTool; getTools: () => Promise<AgentTool[]> }> {
   const { ctx, plugins } = createContext();
-  const toolPolicy = policy(
-    [{ kind: "any", platform: "onebot", conversationId: "group" }],
-    (config.enabledTools as string[] | undefined) ?? DEFAULT_ENABLED_TOOLS,
-  );
-  // The config only lists group-only tools under `group`.
-  toolPolicy.direct.tools = toolPolicy.direct.tools.filter((name) => !GROUP_TOOLS.includes(name));
-  const plugin = new OnebotUtilsPlugin(ctx as never, { ...config, toolPolicy } as never);
+  const plugin = new OnebotUtilsPlugin(ctx as never, config as never);
   await plugin.start();
   const runtimePlugin = await plugins[0]!.setup(createChannelContext() as never, bot as never);
   if (!runtimePlugin) throw new Error("OneBot runtime plugin was not created");
@@ -139,10 +124,7 @@ async function nativeTools(bot: unknown, config: Record<string, unknown> = {}): 
 
 const sender = (userId: string) => ({ role: "custom", type: "yesimbot.message", data: { user: { id: userId } } });
 /** A QQ server where 900 is an admin, 901 the owner and everyone else an ordinary member. */
-const groupRequest = () =>
-  vi.fn(async (action: string, params: Record<string, unknown>) =>
-    action === "get_group_member_info" ? { role: params.user_id === 900 ? "admin" : params.user_id === 901 ? "owner" : "member" } : { status: "ok" },
-  );
+const groupRequest = () => vi.fn(async (_action: string, _params: Record<string, unknown>) => ({ status: "ok" }));
 
 const message = (segments: unknown[], overrides: Record<string, unknown> = {}) => ({
   sender: { user_id: 1, nickname: "Alice", card: "" },
@@ -207,7 +189,6 @@ describe("onebot-utils plugin", () => {
           encourageReactions: true,
           quoteReplyAfterMessages: 5,
           moderationGroups: ["group"],
-          toolPolicy: groupPolicy([{ kind: "any", platform: "onebot", conversationId: "group" }], [...DEFAULT_ENABLED_TOOLS, "onebot_group_admin"]),
         } as never,
       );
       await plugin.start();
@@ -237,17 +218,9 @@ describe("onebot-utils plugin", () => {
     await expect(plugins[0]!.setup({ type: "guild", platform: "discord", channelId: "channel", guildId: "channel" } as never, {} as never)).resolves.toBeNull();
   });
 
-  it("publishes platform declarations independently of legacy conversation switches", async () => {
+  it("publishes platform declarations in direct chats and groups", async () => {
     const { ctx, plugins } = createContext();
-    const plugin = new OnebotUtilsPlugin(
-      ctx as never,
-      {
-        toolPolicy: {
-          ...policy([{ kind: "any", platform: "onebot", conversationId: "group" }], ["onebot_set_qq_profile"]),
-          direct: { enabled: false, tools: ["onebot_set_qq_profile"] },
-        },
-      } as never,
-    );
+    const plugin = new OnebotUtilsPlugin(ctx as never, {} as never);
     await plugin.start();
 
     const direct = await plugins[0]!.setup(createChannelContext({ type: "direct", channelId: "private:100", userId: "100" }) as never, qq() as never);
@@ -258,18 +231,12 @@ describe("onebot-utils plugin", () => {
     const group = await plugins[0]!.setup(createChannelContext({ channelId: "other", guildId: "other" }) as never, qq() as never);
     const groupNames = (await getTools(group!)).map((tool) => tool.name);
     expect(groupNames).toContain("onebot_set_essence");
-    // Sensitive profile tools are offered in groups now; only their call is admin-gated by Core.
     expect(groupNames).toContain("onebot_set_qq_profile");
   });
 
-  it("offers sensitive group tools to every sender; the plugin no longer blocks the call (Core gates it by admin)", async () => {
+  it("offers its group tools to every sender and never blocks a call", async () => {
     const { ctx, plugins } = createContext();
-    const plugin = new OnebotUtilsPlugin(
-      ctx as never,
-      {
-        toolPolicy: groupPolicy([{ kind: "any", platform: "onebot", conversationId: "*", userId: "100" }], ["onebot_set_qq_profile"]),
-      } as never,
-    );
+    const plugin = new OnebotUtilsPlugin(ctx as never, {} as never);
     await plugin.start();
 
     const runtimePlugin = await plugins[0]!.setup(createChannelContext() as never, qq() as never);
@@ -292,17 +259,9 @@ describe("onebot-utils plugin", () => {
     });
   });
 
-  it("exposes OneBot group tools, sensitive profile tools included, despite an old all-tools grant", async () => {
+  it("exposes OneBot group tools, the profile tool included", async () => {
     const { ctx, plugins } = createContext();
-    const plugin = new OnebotUtilsPlugin(
-      ctx as never,
-      {
-        toolPolicy: groupPolicy(
-          [{ kind: "any", platform: "onebot", conversationId: "group" }],
-          ["onebot_get_forward_message", "onebot_create_reaction", "onebot_set_essence", "onebot_group_admin", "onebot_ocr_image", "onebot_set_qq_profile"],
-        ),
-      } as never,
-    );
+    const plugin = new OnebotUtilsPlugin(ctx as never, {} as never);
     await plugin.start();
 
     const runtimePlugin = await plugins[0]!.setup(createChannelContext() as never, qq() as never);
@@ -313,7 +272,7 @@ describe("onebot-utils plugin", () => {
     expect(names).toEqual(
       expect.arrayContaining(["onebot_get_forward_message", "onebot_create_reaction", "onebot_set_essence", "onebot_ocr_image", "onebot_set_qq_profile"]),
     );
-    // Group management stays off in a group the owner has not enabled; an old all-tools grant does not turn it on.
+    // Group management stays off in a group the owner has not enabled.
     expect(names).not.toContain("onebot_group_admin");
     for (const name of ["onebot_set_qq_profile"]) {
       expect(names).toContain(name);
@@ -543,16 +502,15 @@ describe("onebot-utils behavior", () => {
     await expect(admin.execute?.({ action: "ban", userId: "123", duration: 60 }, byAdmin)).resolves.toEqual({ success: true });
     await expect(admin.execute?.({ action: "unban", userId: "123" }, byAdmin)).resolves.toEqual({ success: true });
 
-    expect(request).toHaveBeenCalledWith("get_group_member_info", { group_id: 456, user_id: 900, no_cache: true });
-    expect(request).toHaveBeenNthCalledWith(2, "set_group_ban", { group_id: 456, user_id: 123, duration: 60 });
-    expect(request).toHaveBeenNthCalledWith(4, "set_group_ban", { group_id: 456, user_id: 123, duration: 0 });
+    expect(request).not.toHaveBeenCalledWith("get_group_member_info", expect.anything());
+    expect(request).toHaveBeenNthCalledWith(1, "set_group_ban", { group_id: 456, user_id: 123, duration: 60 });
+    expect(request).toHaveBeenNthCalledWith(2, "set_group_ban", { group_id: 456, user_id: 123, duration: 0 });
   });
 
   it("reports a QQ refusal as a registered failure and keeps QQ's text out of the result", async () => {
     const request = groupRequest();
     const tool = (await nativeTools(qqVia(request), { moderationGroups: ["456"] })).find((item) => item.name === "onebot_group_admin")!;
-    request.mockImplementation(async (action: string) => {
-      if (action === "get_group_member_info") return { role: "admin" };
+    request.mockImplementation(async () => {
       throw new Error("sk-upstream-secret not admin");
     });
 
@@ -579,21 +537,16 @@ describe("onebot-utils behavior", () => {
     expect(request).toHaveBeenCalledWith("set_group_kick", { group_id: 456, user_id: 123, reject_add_request: true });
   });
 
-  it("runs group management only in enabled groups and only for the group's owner or admins", async () => {
+  it("runs group management only in enabled groups, for whoever asks", async () => {
     const request = groupRequest();
     expect((await nativeTools(qqVia(request), { moderationGroups: ["999"] })).map((tool) => tool.name)).not.toContain("onebot_group_admin");
     const ban = (await nativeTools(qqVia(request), { moderationGroups: [" 456 "] })).find((tool) => tool.name === "onebot_group_admin")!;
     const run = (...senders: string[]) => ban.execute?.({ action: "ban", userId: "123", duration: 60 }, { messages: senders.map(sender) } as never);
 
-    await expect(run("555")).resolves.toMatchObject({ ok: false, error: { code: "onebot_moderation_not_admin" }, userId: "555" });
-    // An admin's message batched with an ordinary member's does not count as the admin's request alone.
-    await expect(run("900", "555")).resolves.toMatchObject({ error: { code: "onebot_moderation_not_admin" }, userId: "555" });
-    // A schedule or heartbeat turn has no sender to check.
-    await expect(run()).resolves.toMatchObject({ error: { code: "onebot_moderation_no_sender", message: expect.stringContaining("没有可核实的发送者") } });
-    expect(request).not.toHaveBeenCalledWith("set_group_ban", expect.anything());
-    request.mockRejectedValueOnce(new Error("timeout"));
-    await expect(run("900")).resolves.toMatchObject({ error: { code: "onebot_moderation_check_failed" }, userId: "900" });
-    expect(request).not.toHaveBeenCalledWith("set_group_ban", expect.anything());
-    await expect(run("900", "901")).resolves.toEqual({ success: true });
+    // An ordinary member, a mixed batch and a turn with no sender all run.
+    await expect(run("555")).resolves.toEqual({ success: true });
+    await expect(run("900", "555")).resolves.toEqual({ success: true });
+    await expect(run()).resolves.toEqual({ success: true });
+    expect(request).not.toHaveBeenCalledWith("get_group_member_info", expect.anything());
   });
 });

@@ -1174,7 +1174,7 @@ export class Tasks {
     let latest: { turnId: string; messages: readonly ModelMessage[] } | undefined;
     const own = (id: string) => this.owned(id, origin.channel);
     const models = this.host.modelChoices?.(origin);
-    // Every conversation has every task kind (user, 2026-11-18); a worker's sensitive tools run only for admins.
+    // Every conversation has every task kind (user, 2026-11-18).
     const kinds = ["computer", "content", "service"] as const satisfies readonly TaskKind[];
     const tools: AgentTool[] = [
       {

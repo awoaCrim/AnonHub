@@ -1,6 +1,6 @@
 import { connect, type Socket } from "node:net";
 
-import { authorizeTool, DESKTOP_CHUNK_BYTES, DESKTOP_SESSION_MS, isDesktopStream, type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
+import { DESKTOP_CHUNK_BYTES, DESKTOP_SESSION_MS, isDesktopStream, type DeviceInvocation } from "@yesimbot/contracts";
 import type { Clock } from "@yesimbot/foundation";
 
 /** One opt-in loopback desktop session. No RFB bytes enter operation/history journals. */
@@ -10,7 +10,6 @@ export class LocalDesktopTunnel {
   constructor(
     private readonly port: number | undefined,
     private readonly tenantId: string,
-    private readonly policy: ToolPolicy,
     private readonly clock: Clock,
     private readonly emit: (id: string, data?: string) => void,
   ) {}
@@ -25,12 +24,7 @@ export class LocalDesktopTunnel {
       !isDesktopStream(invocation) ||
       invocation.conversation.tenantId !== this.tenantId ||
       invocation.expiresAt <= this.clock.now() ||
-      invocation.expiresAt > this.clock.now() + 30_000 ||
-      !authorizeTool(
-        { conversation: invocation.conversation, actors: [] },
-        { name: "computer.desktop.remote", pluginId: "computer.desktop", contexts: ["direct"] },
-        this.policy,
-      ).allowed
+      invocation.expiresAt > this.clock.now() + 30_000
     ) {
       this.emit(id);
       return;

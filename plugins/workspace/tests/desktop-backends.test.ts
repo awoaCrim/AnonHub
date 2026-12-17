@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { EphemeralImageProjectionStore, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import type { DeviceInvocation, ToolPolicy } from "@yesimbot/contracts";
+import type { DeviceInvocation } from "@yesimbot/contracts";
 import { OperationStore } from "@yesimbot/device-store";
 import type { ChannelContext } from "koishi-plugin-yesimbot";
 import { afterEach, expect, it, vi } from "vitest";
@@ -16,12 +16,6 @@ import { createWorkspaceComputerTools } from "../src/computer.js";
 const tenantId = "11111111-1111-4111-8111-111111111111";
 const deviceId = "22222222-2222-4222-8222-222222222222";
 const scope: ChannelContext = { type: "direct", platform: "onebot", selfId: "bot", channelId: "private:owner", userId: "owner" };
-const localPolicy: ToolPolicy = {
-  version: 1,
-  direct: { enabled: true, tools: ["*"] },
-  group: { enabled: true, tools: ["*"] },
-  actors: [],
-};
 const roots: string[] = [];
 const executors: DeviceExecutor[] = [];
 afterEach(async () => {
@@ -30,10 +24,10 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-async function fixture(methods: DeviceDriver["methods"], policy = localPolicy) {
+async function fixture(methods: DeviceDriver["methods"]) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-desktop-backends-"));
   roots.push(root);
-  const executor = new DeviceExecutor({ tenantId, deviceId }, [{ capability: "computer.desktop", methods }], await OperationStore.open(root), policy);
+  const executor = new DeviceExecutor({ tenantId, deviceId }, [{ capability: "computer.desktop", methods }], await OperationStore.open(root));
   executors.push(executor);
   const invoke = vi.fn(async (_device: string, input: Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext; holder?: string }) => {
     const { scope: origin, holder: _holder, ...request } = input;
@@ -55,28 +49,21 @@ async function fixture(methods: DeviceDriver["methods"], policy = localPolicy) {
 
 const screenshot = () => ({ status: "succeeded" as const, output: { data: "AQID", mediaType: "image/png" } });
 
-it("checks each actual device method and local consent; a group is no longer refused for being sensitive, only by the device's own policy", async () => {
-  const execute = vi.fn(async () => screenshot());
+it("runs a device method in direct chats and groups alike; a method the driver lacks is method_unavailable", async () => {
   const ui = vi.fn(async () => screenshot());
-  const f = await fixture(
-    { execute: { contexts: ["direct", "group"], execute }, ui: { contexts: ["direct", "group"], execute: ui } },
-    { ...localPolicy, direct: { enabled: true, tools: ["computer.desktop.ui"] } },
-  );
+  const f = await fixture({ ui: { execute: ui } });
   const tools = createWorkspaceComputerTools(f.devices, scope, { deviceId }, new EphemeralImageProjectionStore(), () => true);
   expect(tools.map((tool) => tool.name)).not.toContain("computer_desktop");
   const accessible = tools.find((tool) => tool.name === "computer_ui")!;
   expect(await accessible.execute({ tool: "screenshot" }, f.execution("ui"))).toMatchObject({ status: "succeeded" });
-  expect(ui).toHaveBeenCalledOnce();
   const groupScope = { type: "guild" as const, platform: "onebot", selfId: "bot", channelId: "room", guildId: "room" };
   const group = createWorkspaceComputerTools(f.devices, groupScope, { deviceId }, new EphemeralImageProjectionStore(), () => true);
   expect(await group.find((tool) => tool.name === "computer_ui")!.execute({ tool: "screenshot" }, f.execution("group"))).toMatchObject({ status: "succeeded" });
   expect(ui).toHaveBeenCalledTimes(2);
-  // The device's own local policy still decides: a device that left groups off refuses the same call.
-  const closed = await fixture({ ui: { contexts: ["direct", "group"], execute: ui } }, { ...localPolicy, group: { enabled: false, tools: [] } });
-  const refused = createWorkspaceComputerTools(closed.devices, groupScope, { deviceId }, new EphemeralImageProjectionStore(), () => true);
-  expect(await refused.find((tool) => tool.name === "computer_ui")!.execute({ tool: "screenshot" }, closed.execution("closed"))).toMatchObject({
+  const none = await fixture({});
+  const missing = createWorkspaceComputerTools(none.devices, scope, { deviceId }, new EphemeralImageProjectionStore(), () => true);
+  expect(await missing.find((tool) => tool.name === "computer_ui")!.execute({ tool: "screenshot" }, none.execution("none"))).toMatchObject({
     status: "rejected",
-    code: "policy_denied",
+    code: "method_unavailable",
   });
-  expect(ui).toHaveBeenCalledTimes(2);
 });

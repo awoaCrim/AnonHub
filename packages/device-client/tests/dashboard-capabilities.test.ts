@@ -44,7 +44,7 @@ class Element {
   }
 }
 
-async function dashboard(capabilities: Record<string, unknown>, tools: string[] = ["*"]) {
+async function dashboard(capabilities: Record<string, unknown>, extra: Record<string, unknown> = {}) {
   const document = new Element();
   const ids = new Map([...dashboardHtml.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id!, new Element()]));
   document.append(...ids.values());
@@ -52,7 +52,7 @@ async function dashboard(capabilities: Record<string, unknown>, tools: string[] 
     ...initialClientConfig(),
     gateway: "https://devices.example.com",
     capabilities,
-    policy: { version: 1, direct: { enabled: true, tools }, group: { enabled: false, tools: [] }, actors: [] },
+    ...extra,
   });
   const fetch = vi.fn(async (path: string, options: { body?: string }) => {
     if (path === "/api/config" && options.body) saved = validateClientConfig(JSON.parse(options.body).config);
@@ -85,7 +85,6 @@ async function dashboard(capabilities: Record<string, unknown>, tools: string[] 
   await vi.waitFor(() => expect(element("gateway").value).toBe(saved.gateway));
   return {
     element,
-    method: (kind: string, method: string) => document.querySelectorAll(`[data-kind="${kind}"][data-method="${method}"]`)[0]!,
     save: async () => {
       await element("save").onclick!();
       expect(element("notice").textContent).toBe("设置已保存。");
@@ -94,30 +93,37 @@ async function dashboard(capabilities: Record<string, unknown>, tools: string[] 
   };
 }
 
-it("round-trips browser, native desktop, shell directory and explicit tool grants through the local settings page", async () => {
+it("round-trips browser, native desktop and shell through the local settings page", async () => {
   const capabilities = {
     files: true,
     shell: true,
     browser: { endpoint: "http://127.0.0.1:20422/" },
     agentDesktop: { command: "/home/anon/.local/bin/agent-desktop", physicalInput: false },
   };
-  const tools = ["workspace.files.read", "computer.browser.execute", "computer.desktop.ui"];
-  const page = await dashboard(capabilities, tools);
+  const page = await dashboard(capabilities);
   expect(page.element("browser").checked).toBe(true);
   expect(page.element("browser-options").hidden).toBe(false);
   expect(page.element("browser-endpoint").value).toBe(capabilities.browser.endpoint);
   expect(page.element("desktop").checked).toBe(true);
   expect(page.element("desktop-options").hidden).toBe(true);
-  expect(page.method("direct", "computer.browser.execute").checked).toBe(true);
   const saved = await page.save();
   expect(saved.capabilities).toMatchObject(capabilities);
   expect(saved.capabilities.desktop).toBeUndefined();
-  expect(saved.policy.direct.tools).toEqual(tools);
-  expect(saved.policy.group).toEqual({ enabled: false, tools: [] });
+  expect(saved).not.toHaveProperty("policy");
+});
+
+it("has no per-chat tool grants, and drops an old policy on save", async () => {
+  expect(dashboardHtml).not.toContain("哪些会话可以使用");
+  expect(dashboardHtml).not.toContain('id="actors"');
+  const page = await dashboard(
+    { files: true },
+    { policy: { version: 1, direct: { enabled: false, tools: [] }, group: { enabled: false, tools: [] }, actors: [] } },
+  );
+  expect(await page.save()).not.toHaveProperty("policy");
 });
 
 it("edits project directories one per line, and drops them with the files capability", async () => {
-  const page = await dashboard({ files: true, projectRoots: ["/srv/app"] }, ["*"]);
+  const page = await dashboard({ files: true, projectRoots: ["/srv/app"] });
   expect(page.element("files-options").hidden).toBe(false);
   expect(page.element("project-roots").value).toBe("/srv/app");
   page.element("project-roots").value = "/srv/app\n/home/me/code/a, b\n\n/srv/app\n";
@@ -128,30 +134,24 @@ it("edits project directories one per line, and drops them with the files capabi
   expect((await page.save()).capabilities.projectRoots).toBeUndefined();
 });
 
-it("keeps browser off until selected and supports a browser-only grant independent of WeChat", async () => {
-  const page = await dashboard({ files: true, shell: false }, []);
+it("keeps browser off until selected and supports a browser-only computer", async () => {
+  const page = await dashboard({ files: true, shell: false });
   expect(page.element("browser").checked).toBe(false);
   expect(page.element("browser-options").hidden).toBe(true);
-  expect(page.method("direct", "computer.browser.execute").closest().hidden).toBe(true);
   expect((await page.save()).capabilities.browser).toBeUndefined();
   page.element("files").checked = false;
   page.element("browser").checked = true;
   page.element("browser").onchange!();
   expect(page.element("browser-options").hidden).toBe(false);
-  expect(page.method("direct", "computer.browser.execute").closest().hidden).toBe(false);
-  page.method("direct", "computer.browser.execute").checked = true;
   const saved = await page.save();
   expect(configuredCapabilities(saved)).toEqual(["computer.browser"]);
   expect(saved.capabilities.browser).toEqual({ endpoint: "http://127.0.0.1:9222/" });
-  expect(saved.policy.direct.tools).toEqual(["computer.browser.execute"]);
-  expect(saved.policy.group).toEqual({ enabled: false, tools: [] });
 });
 
-it("removes browser configuration and its grants when the browser capability is turned off", async () => {
-  const page = await dashboard({ files: true, browser: { endpoint: "http://127.0.0.1:9222/" } }, ["workspace.files.read", "computer.browser.execute"]);
+it("removes browser configuration when the browser capability is turned off", async () => {
+  const page = await dashboard({ files: true, browser: { endpoint: "http://127.0.0.1:9222/" } });
   page.element("browser").checked = false;
   page.element("browser").onchange!();
   const saved = await page.save();
   expect(saved.capabilities.browser).toBeUndefined();
-  expect(saved.policy.direct.tools).toEqual(["workspace.files.read"]);
 });

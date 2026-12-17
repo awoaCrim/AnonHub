@@ -86,8 +86,6 @@ async function main(): Promise<void> {
   const gateway = await DeviceGateway.open({
     directory,
     authenticate: async (request) => credentials.authenticate(request.headers.authorization),
-    authorize: (invocation, device) =>
-      invocation.conversation.tenantId === device.tenantId && invocation.actors.every((actor) => actor.platform === invocation.conversation.platform),
   });
   const handle = (request: IncomingMessage, response: ServerResponse) => {
     void gateway.handleHttp(request, response);

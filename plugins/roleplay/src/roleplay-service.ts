@@ -142,7 +142,6 @@ export class Roleplay {
         await this.start();
       },
     };
-    // The capability table makes the edit tool sensitive and direct-only: the owner's private chat.
     return protectPluginTools(plugin, { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" }, ROLEPLAY_PLUGIN_NAME);
   }
 

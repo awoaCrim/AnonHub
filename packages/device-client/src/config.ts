@@ -8,7 +8,6 @@ import {
   deviceUrl,
   localGatewayUrl,
   MAX_PROJECT_ROOTS,
-  toolPolicySchema,
   type DeviceCredential,
 } from "@yesimbot/contracts";
 import { writeJsonAtomic } from "@yesimbot/foundation";
@@ -39,7 +38,6 @@ export const clientConfigSchema = z
     localGateway: z.string().url().optional(),
     allowLoopback: z.boolean().default(false),
     workspaceRoot: z.string().min(1),
-    policy: toolPolicySchema,
     capabilities: z
       .object({
         files: z.boolean().default(false),
@@ -93,7 +91,8 @@ export const clientConfigSchema = z
       })
       .strict(),
   })
-  .strict();
+  // Unknown fields (such as a removed setting) are dropped, not refused.
+  .strip();
 
 export type ClientConfig = z.infer<typeof clientConfigSchema>;
 

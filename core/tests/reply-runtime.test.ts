@@ -96,7 +96,7 @@ async function fixture(steps: Step[], options: Partial<Pick<ChannelRuntimeOption
   const settleReservation = vi.fn(async () => {});
   const plugin: AgentPlugin = {
     name: "runtime-sticker-fixture",
-    tools: () => [{ ...deps.preview, capability: { platforms: ["test"], sensitive: false, executionKind: "read" } }],
+    tools: () => [{ ...deps.preview, capability: { platforms: ["test"], executionKind: "read" } }],
     onTurnFinish: (_result, context) => {
       deps.gate.clearTurn(context.turnId);
       deps.slot.clearTurn(context.turnId);

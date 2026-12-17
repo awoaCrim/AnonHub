@@ -41,12 +41,10 @@ async function fixture(
 ) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-global-brain-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
-  // The account holder's own QQ is a registered admin, so sensitive work they ask for runs (user, 2026-11-18).
   const { core, events, accounts, assigned } = kernelCore(root, {
     basePath: root,
     chatModel: "test:model",
-    allowedChannels: [{ platform: "onebot", channelId: "*" }],
-    admins: [{ platform: "onebot", userId: "owner" }],
+    allowedChannels: [{ platform: "onebot", channelId: "*", skipSensitiveCheck: true }],
   });
   await core.start();
   cleanup.push(() => core.stop());
@@ -482,7 +480,7 @@ it("delegates from a real channel runtime, executes once, and reports back throu
       tools: [
         {
           name: "computer_exec",
-          capability: { platforms: ["onebot"], sensitive: true, executionKind: "computer" },
+          capability: { platforms: ["onebot"], executionKind: "computer" },
           description: "Isolated acceptance operation",
           inputSchema: jsonSchema({ type: "object", properties: {}, additionalProperties: false }),
           execute,

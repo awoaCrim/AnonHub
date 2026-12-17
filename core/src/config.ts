@@ -38,15 +38,11 @@ const moduleConfig = defineModuleConfig(
           platform: z.string().optional().meta({ title: "平台名称；* 匹配任意平台" }),
           channelId: z.string().optional().meta({ title: "频道 ID；* 匹配任意频道" }),
           isDirect: z.boolean().optional().meta({ title: "是否仅匹配私聊；留空则不限制" }),
-          skipSensitiveCheck: z.boolean().optional().meta({ title: "不校验敏感工具：这里每个人都能让 bot 调用敏感工具" }),
+          skipSensitiveCheck: z.boolean().optional().meta({ title: "允许写工具：群里也能改文件、用电脑、发邮件等" }),
         }),
       )
       .default([])
       .meta({ title: "允许接收消息的频道；默认拒绝全部频道", widget: "table", group: "基础配置" }),
-    admins: z
-      .array(z.looseObject({ platform: z.string().meta({ title: "平台" }), userId: z.string().meta({ title: "账号 ID（QQ 号、微信 ID 等）" }) }))
-      .default([])
-      .meta({ title: "管理员：只有这些账号能让 bot 调用敏感工具；网页对话里登录的人始终是管理员", widget: "table", group: "基础配置" }),
     replyTriggers: z
       .looseObject({
         platforms: z.array(z.enum(REPLY_TRIGGER_PLATFORMS.map((platform) => platform.id) as [string, ...string[]])).default([]),
@@ -170,9 +166,6 @@ export type TasksConfig = Config["tasks"];
 
 /** `triggerTokens`: actual main-model input that starts background summaries; unset means 100000. */
 export type MagicContextConfig = Config["session"]["magicContext"];
-
-/** Who may have the bot run sensitive tools, per platform (user, 2026-11-18). The web chat's login always may. */
-export type AdminAccount = Config["admins"][number];
 
 function chatModel(title: string) {
   return z.string().optional().meta({ title, optionsSource: "models.chat" });

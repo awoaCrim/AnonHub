@@ -40,7 +40,7 @@ const CREATE_SCHEMA = z.strictObject({
     .describe(
       "fact=固定属性，preference=喜好习惯，event=改变处境的事件或决定，relationship=人际关系，knowledge=群规或共识，experience=承诺、被教的做法、踩过的坑",
     ),
-  scope: z.enum(MEMORY_SCOPES).describe("channel=本会话（默认），user=某个人的事，shared=可公开的通用知识（私聊里只有主人明确要公开时可用）").optional(),
+  scope: z.enum(MEMORY_SCOPES).describe("channel=本会话（默认），user=某个人的事，shared=可公开的通用知识").optional(),
   userId: z.string().describe("scope=user 时是哪个人；证据里只有一个人说话时可省略").optional(),
   importance: z.number().min(0.6).max(1).describe("默认 0.7；核心身份、关键关系 0.85 以上").optional(),
   confidence: z.number().min(0.7).max(1).describe("默认 0.85；本人明确说的 0.9 以上，别人转述的低一些").optional(),
@@ -83,8 +83,6 @@ export interface ChannelToolOptions {
   readonly participants?: () => readonly string[];
   /** This conversation's resources, for attachments. */
   readonly openResource?: (uri: string) => Promise<OpenedResource>;
-  /** Whether this direct chat is the owner's (may publish shared memories). */
-  readonly mayPublish?: () => Promise<boolean>;
 }
 
 export function createChannelTools(context: ChannelContext, store: MemoryStore, evidence: EvidenceStore, options: ChannelToolOptions): AgentTool[] {
@@ -95,7 +93,6 @@ export function createChannelTools(context: ChannelContext, store: MemoryStore, 
     evidence,
     readConversation: options.readConversation,
     ...(options.openResource ? { openResource: options.openResource } : {}),
-    ...(options.mayPublish ? { mayPublish: options.mayPublish } : {}),
   };
   const userIds = (execution: unknown) => options.participants?.() ?? participants((execution as AgentToolExecuteContext).messages, context);
   const recall: AgentTool<RecallInput, { memories: MemoryRecall[] } | ToolFailure> = {

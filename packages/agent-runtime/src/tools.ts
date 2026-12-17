@@ -18,7 +18,6 @@ export type AgentTool<IN = any, OUT = any> = Omit<Tool<IN, OUT>, "execute"> & {
   /** Explicit extension/built-in declaration. Missing declarations never gain conversation access. */
   capability?: {
     readonly platforms: readonly string[];
-    readonly sensitive: boolean;
     readonly executionKind: "communication" | "read" | "computer" | "content" | "service";
     readonly contexts?: readonly ("direct" | "group")[];
     /** Background task kinds that may use the tool; absent, its execution kind decides. */

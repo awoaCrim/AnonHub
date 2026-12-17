@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { conversationKind, opaqueId, type ConversationIdentity } from "./identity.js";
+import { conversationKind, opaqueId, type ConversationIdentity, type ConversationKind } from "./identity.js";
 import { PLATFORMS } from "./platforms.js";
 
 export const toolExecutionKindSchema = z.enum(["communication", "read", "computer", "content", "service"]);
@@ -22,7 +22,6 @@ export const toolCapabilitySchema = z
       .array(opaqueId.refine((value) => value !== "*"))
       .min(1)
       .max(64),
-    sensitive: z.boolean(),
     executionKind: toolExecutionKindSchema,
     contexts: z.array(conversationKind).min(1).max(2).optional(),
     workers: z.array(taskWorkerKindSchema).max(4).optional(),
@@ -31,7 +30,6 @@ export const toolCapabilitySchema = z
 
 export interface ToolCapability {
   readonly platforms: readonly string[];
-  readonly sensitive: boolean;
   readonly executionKind: ToolExecutionKind;
   readonly contexts?: readonly ("direct" | "group")[];
   /**
@@ -44,20 +42,19 @@ export interface ToolCapability {
 
 export type ToolCapabilityScope = Pick<ConversationIdentity, "platform" | "kind">;
 
+export interface ToolDescriptor {
+  readonly name: string;
+  readonly pluginId: string;
+  readonly contexts: readonly ConversationKind[];
+  readonly capability?: ToolCapability;
+}
+
 export type CapabilityDecision =
   | { allowed: true }
-  | { allowed: false; reason: "invalid-identity" | "undeclared-tool" | "unsupported-platform" | "unsupported-context" | "admin-only" };
+  | { allowed: false; reason: "invalid-identity" | "undeclared-tool" | "unsupported-platform" | "unsupported-context" };
 
-/** Shared by projection and execution; no old policy, sender or task can widen this decision. */
-/**
- * Every conversation has every tool its platform supports.
- * `admin` is whether the people behind this call are registered admins: absent when only deciding what to offer,
- * `false` refuses a sensitive tool. It replaces the 2026-11-13 rule that kept sensitive tools out of group chats.
- */
-export function authorizeToolCapability(
-  identity: { readonly conversation: ToolCapabilityScope; readonly admin?: boolean },
-  capability: ToolCapability | undefined,
-): CapabilityDecision {
+/** Whether a declared tool works here: on this platform and in this kind of chat. Nobody's identity enters into it. */
+export function authorizeToolCapability(identity: { readonly conversation: ToolCapabilityScope }, capability: ToolCapability | undefined): CapabilityDecision {
   const scope = identity.conversation;
   if (!scope || !opaqueId.safeParse(scope.platform).success || !conversationKind.safeParse(scope.kind).success)
     return { allowed: false, reason: "invalid-identity" };
@@ -66,24 +63,21 @@ export function authorizeToolCapability(
   const declared = parsed.data;
   if (!declared.platforms.includes(scope.platform)) return { allowed: false, reason: "unsupported-platform" };
   if (declared.contexts && !declared.contexts.includes(scope.kind)) return { allowed: false, reason: "unsupported-context" };
-  if (declared.sensitive && identity.admin === false) return { allowed: false, reason: "admin-only" };
   return { allowed: true };
+}
+
+/** A read-only tool: it reads, or it is the chat itself (speaking, reacting, delegating). Every other tool writes. */
+export function isReadOnlyTool(capability: Pick<ToolCapability, "executionKind"> | undefined): boolean {
+  return capability?.executionKind === "read" || capability?.executionKind === "communication";
 }
 
 const platforms = PLATFORMS.map((platform) => platform.id);
 const registry = new Map<string, Readonly<ToolCapability>>();
-function register(
-  plugin: string,
-  names: readonly string[],
-  executionKind: ToolExecutionKind,
-  sensitive = false,
-  adapted = platforms,
-  contexts?: ToolCapability["contexts"],
-) {
+function register(plugin: string, names: readonly string[], executionKind: ToolExecutionKind, adapted = platforms, contexts?: ToolCapability["contexts"]) {
   for (const name of names)
     registry.set(
       `${plugin}\0${name}`,
-      Object.freeze({ platforms: Object.freeze([...adapted]), sensitive, executionKind, ...(contexts ? { contexts: Object.freeze([...contexts]) } : {}) }),
+      Object.freeze({ platforms: Object.freeze([...adapted]), executionKind, ...(contexts ? { contexts: Object.freeze([...contexts]) } : {}) }),
     );
 }
 
@@ -104,23 +98,20 @@ register("core", ["send_message", "finish", "reply_owner", "task_create", "task_
 // task_report away (preview, 2026-12-07).
 register("core", ["task_report", "task_plan", "task_lessons", "group_say"], "communication");
 register("core", ["task_history", "group_history"], "read");
-// A 子 bot's persona, tools and computer shape what later tasks do for anyone: only admins configure them.
-register("core", ["task_agent"], "communication", true);
-// The owner's Claude Code / Codex sessions on a connected computer: only admins read or drive them.
-register("core", ["coding_sessions", "coding_session_read", "coding_session_send"], "communication", true);
-// The main bot's AGENTS.md is in every conversation's prompt: only admins have it rewritten.
-register("core", ["update_instructions"], "communication", true);
+// Configuring 子 bots, driving coding sessions and rewriting AGENTS.md change things: writes, kept to the main conversation.
+register("core", ["task_agent", "coding_session_send", "update_instructions"], "service");
+register("core", ["coding_sessions", "coding_session_read"], "read");
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
-register("core", ["list_conversations", "read_conversation"], "read", true);
+register("core", ["list_conversations", "read_conversation"], "read");
 register("provider", ["web_search"], "read");
 register("yesimbot-search-service", ["search_web", "search_images", "read_webpage", "import_image_reference"], "read");
-register("yesimbot-workspace", ["read_file", "list_files"], "read", true);
-register("yesimbot-workspace", ["bash", "write_file", "edit_file"], "content", true);
+register("yesimbot-workspace", ["read_file", "list_files"], "read");
+register("yesimbot-workspace", ["bash", "write_file", "edit_file"], "content");
 // Rendering uses an isolated service, without device/filesystem access.
 register("yesimbot-workspace", ["render", "annotate_image"], "content");
-register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer", true);
-register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read", true);
-register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service", true);
+register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer");
+register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read");
+register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service");
 register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");
 register("yesimbot-schedule", ["schedule_list"], "read");
 register("yesimbot-schedule", ["schedule_create", "schedule_update"], "service");
@@ -129,33 +120,29 @@ register("yesimbot-sticker-manager", ["sticker_send"], "communication");
 register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "service");
 register("yesimbot-memorizer", ["recall"], "read");
 register("yesimbot-memorizer", ["remember"], "service");
-// The bot edits its own card only in the owner's private chat.
-register("yesimbot-roleplay", ["update_role_card"], "service", true, platforms, ["direct"]);
-register("yesimbot-console", ["list_conversations", "read_conversation"], "read", true, ["web"], ["direct"]);
-register("yesimbot-console", ["relay_to_conversation"], "service", true, ["web"], ["direct"]);
+register("yesimbot-roleplay", ["update_role_card"], "service");
+register("yesimbot-console", ["list_conversations", "read_conversation"], "read", ["web"], ["direct"]);
+register("yesimbot-console", ["relay_to_conversation"], "service", ["web"], ["direct"]);
 register("yesimbot-console", ["reply_owner"], "communication");
-register("yesimbot-web-chat", ["web_create_reaction"], "communication", false, ["web"], ["direct"]);
-register("yesimbot-instance-management", ["instance_memory_read"], "read", true, ["web"], ["direct"]);
-register("yesimbot-instance-management", ["instance_memory_write"], "service", true, ["web"], ["direct"]);
-register("yesimbot-onebot-utils", ["onebot_get_forward_message", "onebot_ocr_image"], "read", false, ["onebot"]);
-register("yesimbot-onebot-utils", ["onebot_create_reaction"], "communication", false, ["onebot"]);
-register("yesimbot-onebot-utils", ["onebot_set_essence"], "service", false, ["onebot"], ["group"]);
-// Not "sensitive" (sensitive tools never run in groups): onebot-utils offers them only in groups the owner enabled
-// and runs them only for that group's owner or admins.
-register("yesimbot-onebot-utils", ["onebot_group_admin"], "service", false, ["onebot"], ["group"]);
-register("yesimbot-onebot-utils", ["onebot_set_qq_profile"], "service", true, ["onebot"]);
+register("yesimbot-web-chat", ["web_create_reaction"], "communication", ["web"], ["direct"]);
+register("yesimbot-instance-management", ["instance_memory_read"], "read", ["web"], ["direct"]);
+register("yesimbot-instance-management", ["instance_memory_write"], "service", ["web"], ["direct"]);
+register("yesimbot-onebot-utils", ["onebot_get_forward_message", "onebot_ocr_image"], "read", ["onebot"]);
+register("yesimbot-onebot-utils", ["onebot_create_reaction"], "communication", ["onebot"]);
+register("yesimbot-onebot-utils", ["onebot_set_essence"], "service", ["onebot"], ["group"]);
+register("yesimbot-onebot-utils", ["onebot_group_admin"], "service", ["onebot"], ["group"]);
+register("yesimbot-onebot-utils", ["onebot_set_qq_profile"], "service", ["onebot"]);
 // WeChat group rosters, WeChat only.
-register("adapter-wechat-bridge", ["wechat_group_members"], "read", false, ["wechat-bridge"], ["group"]);
-// Xiaoheihe is an extension for every platform: reading is open
-// to everyone; publishing is sensitive, so it runs only for admins (since the admin rule of the same day, in any chat).
+register("adapter-wechat-bridge", ["wechat_group_members"], "read", ["wechat-bridge"], ["group"]);
 register("yesimbot-xiaoheihe", ["xiaoheihe"], "read");
-register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service", true);
+register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service");
 
 // Each kind of background task gets the tools of its own work, not every read tool of the conversation
 // (workers were seen with stickers, Xiaoheihe and memory tools they never needed).
 // Reading other conversations, mail and communities is material for content and service tasks; rendering and image
 // generation are content work; chat itself (stickers, long-term memory) stays with the main conversation.
 onlyFor("core", ["list_conversations", "read_conversation"], ["content", "service", "schedule"]);
+onlyFor("core", ["task_agent", "coding_session_send", "update_instructions", "coding_sessions", "coding_session_read"], []);
 onlyFor("yesimbot-console", ["list_conversations", "read_conversation"], ["content", "service", "schedule"]);
 onlyFor("yesimbot-search-service", ["import_image_reference"], ["content", "schedule"]);
 onlyFor("yesimbot-workspace", ["render", "annotate_image"], ["content", "schedule"]);
@@ -197,6 +184,6 @@ export function builtinToolCapability(pluginId: string, name: string, currentPla
 /** Device transport names remain separate from model-facing tool names and local consent. */
 export function deviceToolCapability(capability: string, method: string, currentPlatform: string): ToolCapability | undefined {
   if (capability === "workspace.files" && ["read", "write", "list", "mkdir"].includes(method))
-    return { platforms: [currentPlatform], sensitive: true, executionKind: ["read", "list"].includes(method) ? "read" : "content" };
-  if (capability.startsWith("computer.")) return { platforms: [currentPlatform], sensitive: true, executionKind: "computer" };
+    return { platforms: [currentPlatform], executionKind: ["read", "list"].includes(method) ? "read" : "content" };
+  if (capability.startsWith("computer.")) return { platforms: [currentPlatform], executionKind: "computer" };
 }

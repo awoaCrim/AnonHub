@@ -6,7 +6,7 @@ import { protectPluginTools } from "../src/tool-policy.js";
 const group = { platform: "onebot", kind: "group" as const };
 const direct = { platform: "web", kind: "direct" as const };
 const execution = { turnId: "turn", messages: [] } as never;
-const capability: ToolCapability = { platforms: ["web", "onebot"], sensitive: false, executionKind: "read" };
+const capability: ToolCapability = { platforms: ["web", "onebot"], executionKind: "read" };
 const makeTool = (name: string, declaration: ToolCapability | null = capability): AgentTool => ({
   name,
   capability: declaration ?? undefined,
@@ -28,8 +28,8 @@ it("never infers unknown extension safety or platform adaptation from a tool's n
   expect(plugin.tools).toEqual([]);
 });
 
-it("offers sensitive tools and their guidance in groups; the call is admin-gated by the central boundary, not by the plugin filter", async () => {
-  const original = makeTool("private_tool", { ...capability, sensitive: true });
+it("offers write tools and their guidance in groups; which chats get them is the central boundary's, not the plugin filter's", async () => {
+  const original = makeTool("private_tool", { ...capability, executionKind: "service" });
   const plugin = protectPluginTools({ name: "fixture", tools: [original], appendSystemPrompt: () => "private guide" }, group, "fixture");
   expect((plugin.tools as AgentTool[]).map((entry) => entry.name)).toEqual(["private_tool"]);
   expect(await plugin.appendSystemPrompt!({} as never)).toBe("private guide");
@@ -45,11 +45,11 @@ it("does not let web's baseline override platform-only native tools", () => {
 });
 
 it("injects authoritative declarations into centrally registered built-in tools", () => {
-  const tool = makeTool("gmail", { ...capability, sensitive: false });
+  const tool = makeTool("gmail_send", { ...capability, executionKind: "read" });
   const inGroup = protectPluginTools({ name: "google", tools: [tool] }, group, "yesimbot-google").tools as AgentTool[];
-  expect(inGroup[0].capability).toMatchObject({ sensitive: true, executionKind: "read" });
+  expect(inGroup[0].capability).toMatchObject({ executionKind: "service" });
   const tools = protectPluginTools({ name: "google", tools: [tool] }, direct, "yesimbot-google").tools as AgentTool[];
-  expect(tools[0].capability).toMatchObject({ sensitive: true, executionKind: "read" });
+  expect(tools[0].capability).toMatchObject({ executionKind: "service" });
 });
 
 it("guards dynamic replacements while preserving unrelated tools and confirmation hooks", async () => {

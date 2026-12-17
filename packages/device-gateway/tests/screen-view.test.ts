@@ -4,15 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  DEVICE_FEATURES_HEADER,
-  denyToolPolicy,
-  SCREEN_VIEW_PLATFORM,
-  type DeviceCapability,
-  type DeviceInvocation,
-  type OperationResult,
-  type ToolPolicy,
-} from "@yesimbot/contracts";
+import { DEVICE_FEATURES_HEADER, SCREEN_VIEW_PLATFORM, type DeviceCapability, type DeviceInvocation, type OperationResult } from "@yesimbot/contracts";
 import { OperationStore } from "@yesimbot/device-store";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -26,7 +18,6 @@ import { DeviceGateway } from "../src/gateway.js";
 const tenant = "11111111-1111-4111-8111-111111111111",
   token = "b".repeat(64);
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
-const policy: ToolPolicy = { ...denyToolPolicy(), direct: { enabled: true, tools: ["computer.desktop.execute"] } };
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const step of cleanup.splice(0).reverse()) await step();
@@ -38,7 +29,6 @@ async function fixture() {
   const gateway = await DeviceGateway.open({
     directory: join(directory, "gateway"),
     authenticate: async (req) => (req.headers.authorization === `Bearer ${token}` ? tenant : undefined),
-    authorize: () => true,
   });
   const server: Server = createServer((req, res) => void gateway.handleHttp(req, res));
   gateway.attach(server);
@@ -71,14 +61,13 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
     seen.push(invocation);
     return { status: "succeeded", output: { data: png, mediaType: "image/png" } };
   });
-  const driver: DeviceDriver = { capability: "computer.desktop", methods: { execute: { contexts: ["direct"], execute } } };
+  const driver: DeviceDriver = { capability: "computer.desktop", methods: { execute: { execute } } };
   const clientDirectory = join(f.directory, "client");
   const client = await DeviceClient.open({
     gateway: f.url,
     credential,
     directory: clientDirectory,
     drivers: [driver],
-    policy,
     allowLoopback: true,
     reconnectMs: 100,
   });
@@ -107,7 +96,6 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
         "browser-flow",
         "shell-session",
         "browser-zoom",
-        "everyone",
         "node-scripts",
       ],
     }),
@@ -125,7 +113,6 @@ it("keeps screen-view captures out of both the gateway and the client journals, 
     method: "execute",
     input: { actions: [{ type: "screenshot" }] },
     conversation: { tenantId: tenant, botId: "bot", platform: "onebot", kind: "direct", conversationId: "private:owner" },
-    actors: [],
     expiresAt: Date.now() + 10_000,
   };
   expect(await f.remote.invoke(credential.deviceId, bot)).toMatchObject({ status: "succeeded" });
@@ -176,14 +163,13 @@ it("keeps the bot browser's view out of both journals, and never asks a client w
     seen.push(invocation);
     return { status: "succeeded", output: { data: "/9j/AAAA", mediaType: "image/jpeg" } };
   });
-  const driver: DeviceDriver = { capability: "computer.browser", methods: { execute: { contexts: ["direct"], execute } } };
+  const driver: DeviceDriver = { capability: "computer.browser", methods: { execute: { execute } } };
   const clientDirectory = join(f.directory, "client");
   const client = await DeviceClient.open({
     gateway: f.url,
     credential,
     directory: clientDirectory,
     drivers: [driver],
-    policy: { ...denyToolPolicy(), direct: { enabled: true, tools: ["computer.browser.execute"] } },
     allowLoopback: true,
     reconnectMs: 100,
   });
@@ -200,7 +186,6 @@ it("keeps the bot browser's view out of both journals, and never asks a client w
       capability: "computer.browser",
       method: "execute",
       input: { action: "view" },
-      actors: [],
       conversation: expect.objectContaining({ platform: SCREEN_VIEW_PLATFORM }),
     }),
   ]);

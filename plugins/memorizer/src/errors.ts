@@ -19,12 +19,6 @@ export const MEMORY_ERRORS = defineErrors({
   memory_confidence_range: { model: "confidence 要在 0.7 到 1 之间：推测、玩笑和传闻不记", user: "置信度要在 0.7 到 1 之间。", status: 400 },
   memory_user_required: { model: "scope=user 时要写明 userId（证据里说话的那个人）", user: "个人记忆要写明是谁。", status: 400 },
   memory_user_not_speaker: { model: "scope=user 的 userId 必须是证据消息里说话的人", user: "个人记忆的主人必须是证据里说话的人。", status: 400 },
-  memory_publish_owner_only: {
-    model: "私聊里只有主人能把内容记成公开的通用知识（scope=shared）",
-    user: "私聊里只有主人能把内容记成公开的通用知识。",
-    status: 403,
-  },
-  memory_edit_shared_owner_only: { model: "私聊里只有主人能修改公开的通用知识", user: "私聊里只有主人能修改公开的通用知识。", status: 403 },
   memory_shared_names_person: { model: "公开的通用知识不能写出证据里任何人的名字或 ID", user: "公开的通用知识不能写出任何人的名字或 ID。", status: 400 },
   memory_update_empty: { model: "没有要修改的内容", user: "没有要修改的内容。", status: 400 },
   memory_id_too_short: { model: "记忆 ID 至少写前 8 位", user: "记忆 ID 至少写前 8 位。", status: 400 },

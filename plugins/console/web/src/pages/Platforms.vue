@@ -36,8 +36,6 @@
         <ReplyScope :key="scopePlatform" :platform="scopePlatform" />
       </section>
 
-      <PlatformAdmins v-if="adminPlatform" :key="adminPlatform" :platform="adminPlatform" />
-
       <!-- What the bot said here is read on the 对话 page, which lists every conversation. -->
       <SettingsGroup v-if="!session.state.features.local" title="外部通知">
         <GroupRow title="通知链接" :icon="Webhook" clickable @open="setNotificationsOpen(true)" />
@@ -63,7 +61,6 @@ import GroupRow from "../components/group/GroupRow.vue";
 import Segmented from "../components/group/Segmented.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
 import PlatformAccount from "../components/PlatformAccount.vue";
-import PlatformAdmins from "../components/PlatformAdmins.vue";
 import PluginSettings from "../components/PluginSettings.vue";
 import QQAccount from "../components/QQAccount.vue";
 import QQConnection from "../components/QQConnection.vue";
@@ -113,7 +110,6 @@ const entries = computed(() => instances.value.filter((item) => item.name === kn
 const adapters = computed(() => panel.data?.adapters.filter((item) => item.platform === known.value?.id) ?? []);
 const scopePlatform = computed(() => known.value?.id ?? custom.value?.platform ?? "");
 /** 管理员 is kept per chat platform; the web chat's owner is always an admin and has no list. */
-const adminPlatform = computed(() => (scopePlatform.value && !isWebPlatform(scopePlatform.value) ? scopePlatform.value : ""));
 /** Platform ID for 外部通知: the registry ID, or the one a custom adapter reports. */
 const historyPlatform = computed(() => known.value?.id ?? custom.value?.platform ?? "");
 

@@ -54,7 +54,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
       bots.filter((bot) => group.members.includes(bot.name)),
     );
   };
-  const capability: AgentTool["capability"] = { platforms: ["web"], contexts: ["direct"], sensitive: false, executionKind: "communication" };
+  const capability: AgentTool["capability"] = { platforms: ["web"], contexts: ["direct"], executionKind: "communication" };
   /** In the private chat: work for several bots goes to a group. */
   const assign = (context: ChannelContext): AgentTool<{ group: string; text: string }> => ({
     name: "group_assign",

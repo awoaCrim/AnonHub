@@ -23,9 +23,6 @@ export const conversationSchema = z
 export type ConversationIdentity = z.infer<typeof conversationSchema>;
 export type ConversationKind = z.infer<typeof conversationKind>;
 
-export const actorSchema = z.object({ platform: opaqueId, userId: opaqueId }).strict();
-export type ActorIdentity = z.infer<typeof actorSchema>;
-
 export const workspaceOwnerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("personal"), tenantId: uuid, platform: opaqueId, userId: opaqueId }).strict(),
   z.object({ kind: z.literal("conversation"), conversation: conversationSchema }).strict(),

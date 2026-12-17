@@ -101,7 +101,6 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
       deviceId,
       {
         scope,
-        actors: scope.type === "direct" ? [{ platform: scope.platform, userId: scope.userId }] : [],
         operationId: newId(),
         capability: "workspace.files",
         method: "write",

@@ -60,14 +60,11 @@ export interface MemoryWriter {
   readonly readConversation: (context: ChannelContext, options: ConversationReadOptions) => Promise<MessageRecord[]>;
   /** This conversation's resources (Core's `openStrict`); without it a memory cannot take attachments. */
   readonly openResource?: (uri: string) => Promise<OpenedResource>;
-  /** Whether this direct chat is the owner's, who may publish; without it only the transport's verified owner may. */
-  readonly mayPublish?: () => Promise<boolean>;
 }
 
 /**
  * The main model's own write (user decision 2026-11-20: it decides what to remember; nothing reviews it afterwards).
- * Hard rules stay in code: persisted in-conversation evidence, no credentials, and a private chat becomes shared only
- * in the owner's own (`mayPublish`). An identical fact in the same owned scope
+ * Hard rules stay in code: persisted in-conversation evidence and no credentials. An identical fact in the same owned scope
  * is reused and only gains evidence (and attachments).
  */
 export async function rememberMemory(writer: MemoryWriter, input: RememberInput) {
@@ -124,7 +121,6 @@ export async function updateMemory(writer: MemoryWriter, userIds: readonly strin
     return { forgotten: true as const, id: memory.id };
   }
   const shared = memory.visibility === "shared";
-  if (shared && writer.context.type === "direct" && !(await mayPublish(writer))) throw refuse("memory_edit_shared_owner_only");
   if (input.attachments?.length && !sources.length) throw refuse("memory_attachment_source_required");
   const files = await readAttachments(writer, input.attachments, sources);
   const patch: { -readonly [Key in keyof MemoryUpdateInput]: MemoryUpdateInput[Key] } = {};
@@ -184,10 +180,6 @@ async function readSources(writer: MemoryWriter, ids: readonly string[]): Promis
   return records;
 }
 
-function mayPublish(writer: MemoryWriter): Promise<boolean> {
-  return writer.mayPublish ? writer.mayPublish() : writer.store.isOwnerConversation(writer.context);
-}
-
 function assertDurable(value: { importance: number; confidence: number }): void {
   if (!Number.isFinite(value.importance) || value.importance < 0.6 || value.importance > 1) throw refuse("memory_importance_range");
   if (!Number.isFinite(value.confidence) || value.confidence < 0.7 || value.confidence > 1) throw refuse("memory_confidence_range");
@@ -240,9 +232,8 @@ function findAsset(sources: readonly MessageRecord[], assetId: string): { messag
   return undefined;
 }
 
-/** Public knowledge comes from a group, or from the owner's own direct chat; it never names its sources' people. */
+/** Public knowledge never names its sources' people. */
 async function assertShareable(writer: MemoryWriter, content: string, sources: readonly MessageRecord[]): Promise<void> {
-  if (writer.context.type === "direct" && !(await mayPublish(writer))) throw refuse("memory_publish_owner_only");
   if (sources.some((message) => content.includes(message.user.id) || (!!message.user.name && content.includes(message.user.name))))
     throw refuse("memory_shared_names_person");
 }

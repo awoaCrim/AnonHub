@@ -21,14 +21,12 @@ if (existsSync(file)) {
   }
   process.exit(0);
 }
-const all = { enabled: true, tools: ["*"] };
 const local = process.env.YESIMBOT_DEVICE_LOCAL_GATEWAY;
 const config = {
   version: 1,
   gateway,
   ...(local ? { localGateway: local } : {}),
   workspaceRoot: "/home/bot/workspaces",
-  policy: { version: 1, direct: all, group: all, actors: [] },
   capabilities: {
     files: true,
     shell: true,

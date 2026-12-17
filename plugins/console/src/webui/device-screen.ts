@@ -167,7 +167,7 @@ export class DeviceScreens {
     signal.throwIfAborted();
     if (result.status !== "succeeded") {
       if (result.code === "deadline_exceeded") throw screenTimeout();
-      if (result.code === "policy_denied") throw unavailable(source === "browser" ? "no_browser" : "no_desktop");
+      if (result.code === "method_unavailable") throw unavailable(source === "browser" ? "no_browser" : "no_desktop");
       throw unavailable(result.code === "client_update_required" ? "update_required" : "not_ready");
     }
     const value = result.output as { data?: unknown; mediaType?: unknown; width?: unknown; height?: unknown; text?: unknown; isError?: unknown } | null;

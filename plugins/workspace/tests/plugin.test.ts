@@ -15,12 +15,6 @@ import type { WorkspacePluginConfig } from "../src/types.js";
 const Config = (raw: unknown) => parseConfig(moduleConfig, raw);
 
 const tenant = "11111111-1111-4111-8111-111111111111";
-const openPolicy = {
-  version: 1 as const,
-  direct: { enabled: true, tools: ["*"] },
-  group: { enabled: true, tools: ["*"] },
-  actors: [{ kind: "any" as const, platform: "*", conversationId: "*" }],
-};
 
 async function createWorkspace(
   config?: WorkspacePluginConfig,
@@ -62,10 +56,7 @@ async function createWorkspace(
     },
   };
   const resolvedConfig = config ?? { bash: { enableNetwork: false, mounts: [] } };
-  const plugin = new WorkspaceService(
-    { host: ctx.yesimbot as never, baseDir, clock: manualClock(Date.UTC(2026, 10, 24)) },
-    { toolPolicy: openPolicy, ...resolvedConfig },
-  );
+  const plugin = new WorkspaceService({ host: ctx.yesimbot as never, baseDir, clock: manualClock(Date.UTC(2026, 10, 24)) }, resolvedConfig);
   return { baseDir, ctx, config: resolvedConfig, disposeAgent, disposeReader, plugin, plugins, readers };
 }
 
@@ -99,11 +90,10 @@ describe("WorkspacePlugin", () => {
     expect(form.properties).not.toHaveProperty("storage");
   });
 
-  it("offers isolated device files and retains caller identity and operation IDs", async () => {
+  it("offers isolated device files and retains operation IDs", async () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
     const fixture = await createWorkspace({
       computer: { deviceId },
-      toolPolicy: { ...openPolicy, direct: { enabled: true, tools: ["read_file", "write_file", "list_files"] } },
     });
     try {
       await fixture.plugin.start();
@@ -120,12 +110,10 @@ describe("WorkspacePlugin", () => {
       const write = tools.find((tool) => tool.name === "write_file")!;
       await write.execute({ path: "file.txt", content: "hello" }, context as never);
       await write.execute({ path: "file.txt", content: "hello" }, context as never);
-      const calls = fixture.ctx.yesimbot.devices.invoke.mock.calls as unknown as [
-        string,
-        { scope: unknown; actors: unknown; operationId: string; capability: string },
-      ][];
+      const calls = fixture.ctx.yesimbot.devices.invoke.mock.calls as unknown as [string, { scope: unknown; operationId: string; capability: string }][];
       expect(calls[0]![0]).toBe(deviceId);
-      expect(calls[0]![1]).toMatchObject({ scope, actors: [{ platform: "onebot", userId: "alice" }], capability: "workspace.files" });
+      expect(calls[0]![1]).toMatchObject({ scope, capability: "workspace.files" });
+      expect(calls[0]![1]).not.toHaveProperty("actors");
       expect(calls[0]![1].operationId).toBe(calls[1]![1].operationId);
     } finally {
       await fixture.plugin.stop();
@@ -449,10 +437,9 @@ describe("WorkspacePlugin", () => {
     }
   });
 
-  it("automatically offers a chosen computer in private chats and offers it in groups too (the call is admin-gated centrally, not by the plugin)", async () => {
+  it("automatically offers a chosen computer in private chats and offers it in groups too", async () => {
     const fixture = await createWorkspace({
       computer: { deviceId: "22222222-2222-4222-8222-222222222222" },
-      toolPolicy: { ...openPolicy, direct: { enabled: false, tools: [] }, group: { enabled: true, tools: ["*", "computer_exec"] } },
     });
     try {
       await fixture.plugin.start();

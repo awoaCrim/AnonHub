@@ -52,7 +52,6 @@ export class AgentDesktopDriver implements DeviceDriver {
   }
   readonly methods: DeviceDriver["methods"] = {
     ui: {
-      contexts: ["direct", "group"],
       execute: async (invocation, signal) => {
         const input = inputSchema.safeParse(invocation.input);
         // A malformed sequence runs nothing: refuse it so the bot can correct it, instead of an uncertain result.

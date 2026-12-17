@@ -58,8 +58,6 @@ export interface GatewayOptions {
   directory: string;
   /** Trusted runtime/console authentication. Must not read a tenant ID from request input. */
   authenticate: (request: IncomingMessage) => Promise<string | undefined>;
-  /** Required cloud policy gate, applied again on every invocation. */
-  authorize: (invocation: DeviceInvocation, device: DeviceRecord) => boolean | Promise<boolean>;
   clock?: Clock;
 }
 
@@ -257,10 +255,7 @@ export class DeviceGateway {
     if (Buffer.byteLength(JSON.stringify(invocation)) > maxInput) return rejected("input_too_large");
     const device = this.registry.get(tenantId, deviceId);
     if (!device || device.revokedAt !== undefined || invocation.conversation.tenantId !== tenantId) return rejected("device_denied");
-    if (!(await this.options.authorize(invocation, device))) return rejected("policy_denied");
     if (this.stopped || signal?.aborted) return rejected("cancelled");
-    // Re-check after the async policy hook: revocation and reconnect may have happened meanwhile.
-    if (this.registry.get(tenantId, deviceId)?.revokedAt !== undefined) return rejected("device_denied");
     if (isScreenViewRead(invocation)) return this.view(tenantId, deviceId, invocation, signal);
     if ([...this.desktops.values()].some((desktop) => desktop.connection.device.deviceId === deviceId)) return rejected("computer_user_controlled");
     let claim;
@@ -451,8 +446,7 @@ export class DeviceGateway {
       invocation.conversation.tenantId !== tenant ||
       invocation.expiresAt <= this.clock.now() ||
       invocation.expiresAt > this.clock.now() + 30_000 ||
-      [...this.desktops.values()].some((d) => d.connection === connection) ||
-      !(await this.options.authorize(invocation, device))
+      [...this.desktops.values()].some((d) => d.connection === connection)
     )
       throw Error("desktop_denied");
     if (
@@ -487,8 +481,7 @@ export class DeviceGateway {
               current !== tenant ||
               this.stopped ||
               this.connections.get(deviceId) !== connection ||
-              this.registry.get(tenant!, deviceId)?.revokedAt !== undefined ||
-              !(await this.options.authorize(invocation, device))
+              this.registry.get(tenant!, deviceId)?.revokedAt !== undefined
             )
               close();
           })

@@ -8,7 +8,7 @@ import type { DeviceCredential, DeviceInvocation } from "@yesimbot/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { DeviceGateway } from "../../device-gateway/src/gateway.js";
-import { configuredCapabilities, readPrivateJson, validateClientConfig, writePrivateJson } from "../src/config.js";
+import { configuredCapabilities, loadClientConfig, readPrivateJson, validateClientConfig, writePrivateJson } from "../src/config.js";
 import { ClientController, initialClientConfig } from "../src/controller.js";
 import { startDashboard } from "../src/dashboard.js";
 import { deviceStateDirectory } from "../src/runtime.js";
@@ -36,11 +36,26 @@ it("announces agent-desktop and browser capabilities without allowing remote con
 afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!();
 });
+it("loads a settings file written before the local tool policy was removed, dropping the old field", async () => {
+  const root = await mkdtemp(join(tmpdir(), "device-old-config-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "config.json");
+  const policy = {
+    version: 1,
+    direct: { enabled: true, tools: ["*"] },
+    group: { enabled: false, tools: [] },
+    actors: [{ kind: "group", platform: "onebot", conversationId: "*", userId: "1" }],
+  };
+  await writePrivateJson(file, { ...initialClientConfig(), gateway: "https://devices.example.com", policy });
+  const loaded = await loadClientConfig(file);
+  expect(loaded).not.toHaveProperty("policy");
+  expect(loaded.gateway).toBe("https://devices.example.com");
+});
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "device-onboarding-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const tenant = randomUUID();
-  const gateway = await DeviceGateway.open({ directory: join(root, "gateway"), authenticate: async () => undefined, authorize: () => true });
+  const gateway = await DeviceGateway.open({ directory: join(root, "gateway"), authenticate: async () => undefined });
   const server = createServer((request, response) => {
     void gateway.handleHttp(request, response);
   });
@@ -60,12 +75,6 @@ async function fixture() {
     gateway: url,
     allowLoopback: true,
     capabilities: { files: true, shell: false },
-    policy: {
-      version: 1,
-      direct: { enabled: true, tools: ["workspace.files.write", "workspace.files.read"] },
-      group: { enabled: false, tools: [] },
-      actors: [{ kind: "direct", platform: "wechat-bridge", conversationId: "crimson", userId: "crimson", botId: "anon" }],
-    },
   });
   const save = async (value: unknown = config) => controller.save(value, (await controller.configuration()).revision);
   const pair = async () => {
@@ -80,8 +89,8 @@ it("starts with no privileges, serializes revisions, and validates native config
   expect(await controller.snapshot()).toEqual({ state: "stopped", paired: false });
   expect((await controller.configuration()).config).toMatchObject({
     capabilities: { files: false, shell: false },
-    policy: { actors: [], direct: { enabled: false }, group: { enabled: false } },
   });
+  expect((await controller.configuration()).config).not.toHaveProperty("policy");
   const original = await controller.configuration();
   await save();
   await expect(controller.save({ ...config, capabilities: { files: false } }, original.revision)).rejects.toThrow("config_changed");
@@ -111,7 +120,6 @@ it("runs file-only capabilities, preserves exactly-once operations through pause
     method: "write",
     expiresAt: Date.now() + 30_000,
     conversation: { tenantId: tenant, botId: "anon", platform: "wechat-bridge", kind: "direct", conversationId: "crimson" },
-    actors: [{ platform: "wechat-bridge", userId: "crimson" }],
     input: { path: "proof.txt", data: Buffer.from("first write").toString("base64") },
   };
   expect(await gateway.invoke(tenant, credential.deviceId, request)).toMatchObject({ status: "succeeded" });
@@ -124,9 +132,16 @@ it("runs file-only capabilities, preserves exactly-once operations through pause
   await vi.waitFor(async () => expect((await controller.snapshot()).state).toBe("online"));
   expect(await gateway.invoke(tenant, credential.deviceId, request)).toMatchObject({ status: "succeeded" });
   expect(await readFile(file, "utf8")).toBe("user edit");
+  // A group chat's call runs like a direct one: the client has no local check.
   expect(
-    await gateway.invoke(tenant, credential.deviceId, { ...request, operationId: randomUUID(), conversation: { ...request.conversation, kind: "group" } }),
-  ).toMatchObject({ status: "rejected", code: "policy_denied" });
+    await gateway.invoke(tenant, credential.deviceId, {
+      ...request,
+      operationId: randomUUID(),
+      method: "read",
+      input: { path: "proof.txt" },
+      conversation: { ...request.conversation, kind: "group" },
+    }),
+  ).toMatchObject({ status: "succeeded" });
   const oldDirectory = deviceStateDirectory(state, credential);
   await controller.unpair();
   expect(gateway.registry.authenticate(credential.deviceId, credential.secret)).toBeUndefined();

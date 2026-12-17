@@ -35,7 +35,6 @@ beforeAll(async () => {
         createdAt: 1,
         stateDirectory: "state",
         workspaceRoot: "workspace",
-        policy: { version: 1, direct: { enabled: true, tools: ["*"] }, group: { enabled: false, tools: [] }, actors: [] },
         capabilities: { files: true, shell: true },
       },
     },

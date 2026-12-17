@@ -265,7 +265,7 @@ describe("MemoryAgentPlugin", () => {
     }
   });
 
-  it("lets a registered admin's direct chat publish shared memories without unlocking owner-private ones", async () => {
+  it("lets any direct chat publish shared memories", async () => {
     const read = vi.fn(async (scope: { channelId: string; userId?: string }) => [
       {
         platform: "onebot",
@@ -282,7 +282,7 @@ describe("MemoryAgentPlugin", () => {
       bots: [],
       yesimbot: {
         ...context.yesimbot,
-        config: { admins: [{ platform: "onebot", userId: "1049" }] },
+        config: {},
         conversation: { read },
         resource: { get: vi.fn(async () => ({})), use: vi.fn(() => vi.fn()) },
       },
@@ -297,9 +297,7 @@ describe("MemoryAgentPlugin", () => {
         .execute({ action: "create", content: `${scope}：周五群里不发广告`, sources: ["m1"], type: "knowledge", scope }, { messages });
     };
     await expect(remember("1049", "shared")).resolves.toMatchObject({ saved: true, scope: "shared" });
-    await expect(remember("2000", "shared")).resolves.toMatchObject({ ok: false, error: { code: "memory_publish_owner_only" } });
-    // Registered admin is not the transport-verified owner: its own chat's memory stays with that chat.
-    await expect(remember("1049", "channel")).resolves.toMatchObject({ saved: true });
+    await expect(remember("2000", "channel")).resolves.toMatchObject({ saved: true });
     expect((await sqliteMemoryTable().all()).map((row) => [row.scope, row.visibility])).toEqual([
       ["shared", "shared"],
       ["channel", "conversation"],

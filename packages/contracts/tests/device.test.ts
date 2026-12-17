@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import {
   clientFrameSchema,
   deviceHealthSchema,
+  deviceInvocationSchema,
   deviceRecordSchema,
   deviceUrl,
   BROWSER_VIEW_READ,
@@ -29,7 +30,6 @@ const read = (extra: Partial<DeviceInvocation> = {}): DeviceInvocation => ({
   method: "execute",
   input: { actions: [] },
   conversation: viewer,
-  actors: [],
   expiresAt: 1,
   ...extra,
 });
@@ -57,11 +57,16 @@ it("recognizes only the exact side-effect-free screen-view reads", () => {
     read({ capability: "computer.browser", method: "ui", input: { action: "view" } }),
     read({ capability: "computer.desktop", input: { action: "view" } }),
     read({ capability: "computer.browser", input: { action: "view" }, conversation: { ...viewer, platform: "onebot" } }),
-    read({ capability: "computer.browser", input: { action: "view" }, actors: [{ platform: SCREEN_VIEW_PLATFORM, userId: "owner" }] }),
     read({ conversation: { ...viewer, platform: "onebot" } }),
-    read({ actors: [{ platform: SCREEN_VIEW_PLATFORM, userId: "owner" }] }),
   ])
     expect(isScreenViewRead(other)).toBe(false);
+});
+
+it("drops the sender fields an older host still sends instead of refusing the call", () => {
+  const parsed = deviceInvocationSchema.parse({ ...read(), actors: [{ platform: "onebot", userId: "10001" }], everyone: true });
+  expect(parsed).toEqual(read());
+  expect(parsed).not.toHaveProperty("actors");
+  expect(parsed).not.toHaveProperty("everyone");
 });
 
 it("keeps only known device features", () => {
@@ -111,7 +116,6 @@ it("recognises the owner's browser takeover input only in the reserved control s
     read({ capability: "computer.browser", input, conversation: viewer }),
     read({ capability: "computer.browser", input, conversation: { ...control, platform: "onebot" } }),
     read({ capability: "computer.browser", input, conversation: { ...control, botId: "bot" } }),
-    read({ capability: "computer.browser", input, conversation: control, actors: [{ platform: "web", userId: "x" }] as never }),
     read({ capability: "computer.desktop", input, conversation: control }),
     read({ capability: "computer.browser", method: "ui", input, conversation: control }),
     read({ capability: "computer.browser", input: { ...input, extra: 1 }, conversation: control }),

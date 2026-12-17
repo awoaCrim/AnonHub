@@ -166,7 +166,7 @@ it("shows the bot browser's tab on request, checked against the browser and its 
   }
   h.devices.list.mockResolvedValue([both]);
   vi.advanceTimersByTime(11_000);
-  h.devices.captureScreen.mockResolvedValue({ status: "rejected", code: "policy_denied" });
+  h.devices.captureScreen.mockResolvedValue({ status: "rejected", code: "method_unavailable" });
   const denied = h.start("screen", { deviceId: id, source: "browser" });
   await denied.done;
   expect(denied.http).toMatchObject({ status: 409, body: { message: "screen_unavailable", reason: "no_browser" } });
@@ -378,7 +378,7 @@ it("also bounds a hung device list at 10 s", async () => {
   h.dispose();
 });
 it.each([
-  [{ status: "rejected", code: "policy_denied" }, "no_desktop"],
+  [{ status: "rejected", code: "method_unavailable" }, "no_desktop"],
   [{ status: "rejected", code: "desktop_unavailable" }, "not_ready"],
   [{ status: "rejected", code: "client_update_required" }, "update_required"],
   [{ status: "succeeded", output: { data: "secret", mediaType: "text/html" } }, "not_ready"],

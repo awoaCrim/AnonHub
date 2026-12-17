@@ -7,7 +7,7 @@ export interface ReplyRule {
   platform: string;
   channelId: string;
   isDirect?: boolean;
-  /** Whoever speaks in this chat may have the bot use sensitive tools. */
+  /** This group may use write tools (saved under its old name). */
   skipSensitiveCheck?: boolean;
   [key: string]: unknown;
 }
@@ -49,7 +49,7 @@ export function withRule(list: unknown[], rule: ReplyRule, index = list.length):
   return next;
 }
 
-/** Turns 不校验敏感工具 on or off for the saved rule that is `rule`; every other entry is kept as it is. */
+/** Turns 允许写工具 on or off for the saved rule that is `rule`; every other entry is kept as it is. */
 export function withSensitiveCheck(list: unknown[], rule: ReplyRule, skip: boolean): unknown[] {
   return list.map((item) => {
     if (!isRule(item) || !sameRule(item, rule)) return item;

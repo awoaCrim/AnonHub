@@ -1,7 +1,7 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { MAX_FILE_TRANSFER_BYTES, SANDBOX_DEVICE_ID, type DeviceView, type OperationResult } from "@yesimbot/contracts";
 import { AppError, contentHash, decodeBase64, newId, systemClock, type Clock } from "@yesimbot/foundation";
-import { RESOURCE_MAX_BYTES, resourceErrorCode, toolActors, type ChannelContext, type ChannelResources, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { RESOURCE_MAX_BYTES, resourceErrorCode, type ChannelContext, type ChannelResources, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { toolOperationId } from "./computer-call.js";
@@ -40,8 +40,8 @@ const PATH_DESCRIPTION =
 
 const SYSTEMS: Record<DeviceView["platform"], string> = { win32: "Windows", darwin: "macOS", linux: "Linux" };
 
-/** Who asks (trusted current-turn senders), until when, and how to stop a device read. */
-type DeviceReadOptions = { actorIds?: readonly string[]; signal: AbortSignal; clock?: Clock };
+/** Until when, and how to stop a device read. */
+type DeviceReadOptions = { signal: AbortSignal; clock?: Clock };
 
 /**
  * What the bot last saw of each device file in one runtime. Editing or overwriting a file needs a read first, and is
@@ -100,7 +100,6 @@ export function createDeviceFileTools(
       deviceId,
       {
         scope,
-        actors: toolActors(execution.messages, scope.platform),
         operationId: toolOperationId(execution, `files/${segment}`),
         capability: "workspace.files",
         method,
@@ -241,13 +240,11 @@ export function createDeviceEditTool(
       const deviceId = device();
       const refused = await refusePath(state, deviceId, input.path);
       if (refused) return refused;
-      const actors = toolActors(execution.messages, scope.platform);
       const call = (method: "read" | "write", body: Record<string, unknown>) =>
         devices.invoke(
           deviceId,
           {
             scope,
-            actors,
             operationId: toolOperationId(execution, `files/edit-${method}`),
             capability: "workspace.files",
             method,
@@ -502,7 +499,6 @@ async function readOnDevice(
     deviceId,
     {
       scope,
-      actors: (options.actorIds ?? []).map((userId) => ({ platform: scope.platform, userId })),
       operationId: newId(),
       capability: "workspace.files",
       method: "read",

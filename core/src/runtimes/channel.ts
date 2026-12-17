@@ -42,8 +42,8 @@ import {
 import { createSkillsPlugin, readSkillInstead, SkillsRead, unreadSkillTools } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
 import { declareBuiltinTools } from "../tool-policy.js";
-import { adminTurn } from "../tools/admins.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
+import { writeToolsOffered } from "../tools/writes.js";
 import { AdmissionGate } from "./admission.js";
 import { contextThresholds } from "./context-policy.js";
 import { ContextWorkspace } from "./context-workspace.js";
@@ -239,7 +239,7 @@ export class ChannelRuntime {
         { platform: this.context.platform, kind: this.context.type === "direct" ? "direct" : "group" },
         "main",
         [],
-        (messages) => adminTurn(this.context, options.config.admins, messages, options.config.allowedChannels),
+        writeToolsOffered(this.context, options.config.allowedChannels),
       ),
       plugins: [
         createReplyJournalHistoryPlugin(),

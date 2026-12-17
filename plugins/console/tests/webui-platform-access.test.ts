@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 
-import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { expect, it } from "vitest";
 
 import { ABILITIES } from "../web/src/lib/abilities";
@@ -61,21 +60,4 @@ it("keeps each settings page to its own kind of setting", () => {
     "yesimbot-google",
     "yesimbot-mcp-client",
   ]);
-});
-
-it("shows who may use a capability exactly as its tools declare it", () => {
-  const declarations = builtinToolDeclarations();
-  for (const ability of ABILITIES) {
-    const tools = declarations.filter((item) => item.pluginId === ability.plugin);
-    // MCP tools are declared when a server connects, always sensitive (plugins/mcp-client).
-    if (ability.plugin === "yesimbot-mcp-client") {
-      expect(tools).toEqual([]);
-      expect(ability.level).toBe("admin");
-      continue;
-    }
-    expect(tools.length, ability.plugin).toBeGreaterThan(0);
-    // Open when anything in it is open to everyone (e.g. reading 小黑盒); admin when every tool is sensitive.
-    const open = tools.some((item) => !item.capability.sensitive && item.name !== "render");
-    expect(ability.level, ability.plugin).toBe(open ? "all" : "admin");
-  }
 });

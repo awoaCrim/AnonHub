@@ -1,4 +1,4 @@
-import type { AgentMessage, AgentTool } from "@yesimbot/agent-runtime";
+import type { AgentTool } from "@yesimbot/agent-runtime";
 import { AppError, httpFetch } from "@yesimbot/foundation";
 import type { ChannelResources } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
@@ -32,10 +32,7 @@ const RENDER_SCHEMA = z.strictObject({ markdown: MARKDOWN, html: HTML, width: WI
  * Reads one file of the conversation workspace (the one the file tools use), given a path relative to its root.
  * It refuses a path or link that leaves the workspace (`invalid_path`) and a file above `maxBytes`.
  */
-export type WorkspaceFileReader = (
-  relativePath: string,
-  options: { signal: AbortSignal; maxBytes: number; messages: readonly AgentMessage[] },
-) => Promise<Uint8Array>;
+export type WorkspaceFileReader = (relativePath: string, options: { signal: AbortSignal; maxBytes: number }) => Promise<Uint8Array>;
 
 export type RenderOutput =
   | { ok: true; uri: string; mediaType: "image/png"; byteLength: number; width: number; height: number; sendMessageMarkup: string }
@@ -95,7 +92,7 @@ export function createRenderTool(url: string, resources: RenderResources, readWo
         const markdown = /\.(md|markdown)$/i.test(relative);
         const maxBytes = markdown ? MAX_MARKDOWN_BYTES : MAX_HTML_BYTES;
         try {
-          const bytes = await readWorkspaceFile(relative, { signal, maxBytes, messages: execution.messages ?? [] });
+          const bytes = await readWorkspaceFile(relative, { signal, maxBytes });
           if (bytes.byteLength > maxBytes) return { ok: false, error: "file_too_large" };
           const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
           document = markdown ? { markdown: text } : { html: text };

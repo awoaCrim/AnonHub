@@ -2,7 +2,7 @@ import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
 import { configureLogging, type LogRecord } from "@yesimbot/foundation";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity, policy } from "../../../tests/tool-policy.js";
+import { identity } from "../../../tests/tool-policy.js";
 
 const mocks = vi.hoisted(() => ({
   connectMcpServer: vi.fn<() => Promise<unknown>>(),
@@ -166,23 +166,19 @@ describe("mcp-client tool registry", () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 
-  it("uses declared platforms (sensitive tools included in groups) despite permissive or disabled legacy settings", async () => {
+  it("uses declared platforms in direct chats and groups alike", async () => {
     const { client } = createClient([["search"]]);
     const { ctx, plugins } = createContext();
     mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn<() => Promise<void>>() } });
 
-    const plugin = createService(ctx as never, {
-      toolPolicy: { ...policy([{ kind: "any", platform: "*", conversationId: "*" }]), direct: { enabled: false, tools: [] } },
-      mcpServers: { docs: { type: "http", url: "https://example.test/mcp" } },
-    });
+    const plugin = createService(ctx as never, { mcpServers: { docs: { type: "http", url: "https://example.test/mcp" } } });
     await plugin.start();
 
     const direct = await plugins[0]!.setup(privateScope, {} as never);
     expect(await resolveToolNames(direct!)).toEqual(["docs-search"]);
-    expect((await resolveTools(direct!))[0]!.capability).toEqual({ platforms: ["onebot", "wechat-bridge", "web"], sensitive: true, executionKind: "service" });
+    expect((await resolveTools(direct!))[0]!.capability).toEqual({ platforms: ["onebot", "wechat-bridge", "web"], executionKind: "service" });
 
     const group = await plugins[0]!.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" } as never, {} as never);
-    // Sensitive tools are offered in groups now; only their call is admin-gated by Core.
     expect(await resolveToolNames(group!)).toEqual(["docs-search"]);
     const unknown = await plugins[0]!.setup({ ...privateScope, platform: "test" }, {} as never);
     expect(await resolveToolNames(unknown!)).toEqual([]);
@@ -190,7 +186,7 @@ describe("mcp-client tool registry", () => {
   });
 
   // Production, 2026-12: a member asking for an account's latest tweets was refused, as for any MCP tool.
-  it("lets anyone have the bot use a tool its server declares read-only; any other tool is for admins", async () => {
+  it("declares a tool its server marks read-only as a read tool; any other writes", async () => {
     const { client } = createClient([["search", "post"]]);
     client.listTools.mockResolvedValue({
       tools: [
@@ -204,7 +200,7 @@ describe("mcp-client tool registry", () => {
     await plugin.start();
     const group = await plugins[0]!.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" } as never, {} as never);
     const tools = await resolveTools(group!);
-    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.capability?.sensitive]))).toEqual({ "docs-search": false, "docs-post": true });
+    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.capability?.executionKind]))).toEqual({ "docs-search": "read", "docs-post": "service" });
   });
 
   it("keeps private server confirmation after removing legacy sender reminders", async () => {

@@ -26,27 +26,25 @@ it("lets the main agent use admitted content tools directly and still advertises
   expect(worker.map((item) => item.name)).toEqual(["render", "search_web"]);
 });
 
-it("offers sensitive group tools to the main agent but never unregistered tools, and refuses a non-admin's call", async () => {
+it("offers write tools only in a group that allows them, never unregistered tools, and checks nobody's identity", async () => {
   const tools = [tool("core", "task_create"), tool("yesimbot-workspace", "bash"), tool("yesimbot-workspace", "computer_exec"), tool("unknown", "foreign")];
   const group = { platform: "onebot", kind: "group" as const };
-  const turn = (userId: string) => ({ messages: [{ role: "custom", type: "yesimbot.message", data: { user: { id: userId } } }] }) as never;
-  const boundary = runtimeToolBoundary(group, "main", [], (messages) =>
-    messages.some((m) => (m as never as { data: { user: { id: string } } }).data.user.id === "admin"),
-  );
+  const turn = (...userIds: string[]) =>
+    ({ messages: userIds.map((userId) => ({ role: "custom", type: "yesimbot.message", data: { user: { id: userId } } })) }) as never;
+  const boundary = runtimeToolBoundary(group, "main", [], true);
   const main = (await boundary.filterTools!(tools, context))!;
   expect(main.map((item) => item.name)).toEqual(["task_create", "bash", "computer_exec"]);
   expect(main[0]!.description).not.toContain("foreign");
   expect(main[0]!.description).toContain("content: bash");
   expect(main[0]!.description).toContain("computer: bash, computer_exec");
   expect(tools[0]!.description).toBe("original description");
-  expect(await boundary.beforeToolCall!({ toolName: "bash" } as never, turn("someone"))).toMatchObject({ type: "block", retry: false });
-  expect(() => main[1]!.execute({}, turn("someone"))).toThrow("tool_admin_only");
-  expect((await boundary.beforeToolCall!({ toolName: "bash" } as never, turn("admin")))?.type).toBe("allow");
-  await expect(main[1]!.execute({}, turn("admin"))).resolves.toEqual({ ok: true });
-  // Without an admin check nobody is an admin.
-  const closed = runtimeToolBoundary(group, "main");
-  await closed.filterTools!(tools, context);
-  expect(await closed.beforeToolCall!({ toolName: "bash" } as never, turn("admin"))).toMatchObject({ type: "block" });
+  // Several people speaking in one turn changes nothing.
+  expect((await boundary.beforeToolCall!({ toolName: "bash" } as never, turn("someone", "anyone")))?.type).toBe("allow");
+  await expect(main[1]!.execute({}, turn("someone", "anyone"))).resolves.toEqual({ ok: true });
+  // A group that does not allow write tools is offered only read-only ones (talking and delegating included).
+  const readOnly = runtimeToolBoundary(group, "main", [], false);
+  expect((await readOnly.filterTools!(tools, context))!.map((item) => item.name)).toEqual(["task_create"]);
+  expect(await readOnly.beforeToolCall!({ toolName: "bash" } as never, turn("someone"))).toMatchObject({ type: "block", retry: false });
 });
 
 it("updates the delegation summary when the admitted tool catalog changes without accumulating copies", async () => {

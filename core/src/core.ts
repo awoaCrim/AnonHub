@@ -35,11 +35,11 @@ import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
 import { taskRole, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
-import { taskSourceCarriers, taskSourceMatchesScope } from "./tasks/source.js";
+import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
 import { runtimeToolBoundary } from "./tasks/tool-execution.js";
-import { declareBuiltinTools, toolActors } from "./tool-policy.js";
-import { adminSource } from "./tools/admins.js";
+import { declareBuiltinTools } from "./tool-policy.js";
+import { writeToolsOffered } from "./tools/writes.js";
 
 const SYSTEM_CLOCK = systemClock();
 
@@ -153,7 +153,7 @@ export class YesImBotCore implements CoreService {
     // The egress policy of every outbound request (`.trellis/spec/conventions/05-network.md`).
     this.network = startNetworkPolicy({ file: resolve(host.baseDir, defaultNetworkPolicyFile()) });
     this.identity = new RuntimeIdentity(dataRoot, host.tenantId);
-    this.devices = new Devices(this.identity, systemClock(), config.allowedChannels);
+    this.devices = new Devices(this.identity, systemClock());
     this.model = new ModelService(
       { baseDir: host.baseDir, emit: host.events.emit.bind(host.events) },
       {
@@ -285,7 +285,7 @@ export class YesImBotCore implements CoreService {
       diagnostic: (error) => log.warn("task.failed", { ...errorFields(error) }),
       readsAllWork: async (record) => {
         const scope = await this.channels.storedContext(record.channel);
-        return scope?.type === "direct" && adminSource(scope, config.admins, record.source);
+        return scope?.type === "direct";
       },
       toolFailed: (taskId, toolName, error) => log.warn("task.tool.failed", { taskId, toolName, ...errorFields(error) }),
       computers: async () =>
@@ -302,12 +302,11 @@ export class YesImBotCore implements CoreService {
         const device = (await this.devices.list()).find((item) => item.deviceId === deviceId && !item.revokedAt);
         if (!device?.online || !device.features?.includes("shell-jobs")) throw taskError(TASK_ERRORS.task_coding_unavailable);
         if (!device.features.includes("node-scripts")) throw taskError(TASK_ERRORS.task_coding_client_old);
-        const actors = toolActors(record.source ? taskSourceCarriers(record.source) : [], scope.platform);
         // Each call is its own operation: the gateway keeps every result, and one operation ID would answer from it.
         const call = (capability: "computer.shell" | "workspace.files", method: string, input: unknown, waitMs: number, aborts = signal) =>
           this.devices.invoke(
             deviceId,
-            { scope, actors, operationId: randomUUID(), capability, method, input, expiresAt: SYSTEM_CLOCK.now() + waitMs + 30_000 },
+            { scope, operationId: randomUUID(), capability, method, input, expiresAt: SYSTEM_CLOCK.now() + waitMs + 30_000 },
             aborts,
           );
         const succeeded = (result: OperationResult) => {
@@ -384,9 +383,11 @@ export class YesImBotCore implements CoreService {
           config: {
             model: chat.model,
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
-            // A task acts for the request that created it: its sensitive tools need that request to come from admins.
-            toolBoundary: runtimeToolBoundary({ platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" }, role, WORKER_TOOLS, () =>
-              adminSource(scope, config.admins, taskSource, config.allowedChannels),
+            toolBoundary: runtimeToolBoundary(
+              { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" },
+              role,
+              WORKER_TOOLS,
+              writeToolsOffered(scope, config.allowedChannels),
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
             plugins: [createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"), ...plugins, createSkillsPlugin(skills)],
@@ -429,7 +430,6 @@ export class YesImBotCore implements CoreService {
               ...taskEventBase(scope),
               eventType: "task.result",
               task: { id: record.id, status: record.status },
-              ...taskActors(record, scope),
               text: `电脑上编程会话的报告（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result })}。把结果告诉用户；会话在向主人提问时，把问题和选项原样转给用户，等用户回答后用 coding_session_send 带 message 回答它，不要替用户选。`,
             },
             { trigger: true, ifBusy: "defer", historyMode: "event" },
@@ -441,7 +441,6 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            ...taskActors(record, scope),
             text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让这个任务带着之前的完整经过接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
@@ -542,15 +541,6 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours
 }
 
 /** Where a task's event goes: the chat it was delegated from. */
-/**
- * Whom a task acted for, carried by its result: the turn that hears it may then send the files the task made. In a
- * group a computer takes only its allowed senders, and a result alone has none (production 2026-12-16: a guide a task
- * wrote could not be sent to the group that asked for it).
- */
-function taskActors(record: TaskRecord, scope: ChannelContext): { actors?: readonly string[] } {
-  return record.source && taskSourceMatchesScope(record.source, scope) ? { actors: record.source.actorIds } : {};
-}
-
 function taskEventBase(scope: ChannelContext) {
   return {
     platform: scope.platform,

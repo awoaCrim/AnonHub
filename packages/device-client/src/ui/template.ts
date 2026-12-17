@@ -102,39 +102,13 @@ export const dashboardHtml = `<!doctype html>
 <p class="muted">需要已安装的兼容 MCP 桌面服务。只启用文件能力时不需要它。</p>
 </div>
 </section>
-<section class="card">
-<div class="step">3</div>
-<h2>哪些会话可以使用</h2>
-<p class="muted">私聊与群聊独立配置。空的工具或授权列表表示全部拒绝。</p>
-<div class="columns">
-<div>
-<label class="check">
-<input id="direct-enabled" type="checkbox">允许私聊使用</label>
-<div id="direct-tools" class="tool-list">
-</div>
-</div>
-<div>
-<label class="check">
-<input id="group-enabled" type="checkbox">允许群聊使用</label>
-<div id="group-tools" class="tool-list">
-</div>
-</div>
-</div>
-<h3>授权规则</h3>
-<p class="muted">填写原生 ID；留空发送者表示该会话的所有人。群聊会检查本轮每个发送者。填写 * 表示显式允许全部。</p>
-<div id="actors">
-</div>
-<div class="actions">
-<button id="add-actor">添加规则</button>
-</div>
-</section>
 <div class="save-bar">
 <p>修改配置前请先暂停连接。增加能力或更换网关，需要先解除配对。</p>
 <button id="save" class="primary">保存设置</button>
 </div>
 </fieldset>
 <section class="card">
-<div class="step">4</div>
+<div class="step">3</div>
 <h2>绑定你的账号</h2>
 <div id="pair-form">
 <div class="columns">

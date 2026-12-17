@@ -56,7 +56,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       driver = new LocalBrowserDriver(endpoint);
       const execute = async (input: unknown) => {
-        const invocation = { input, conversation: { platform: "onebot" }, actors: [] } as unknown as DeviceInvocation;
+        const invocation = { input, conversation: { platform: "onebot" } } as unknown as DeviceInvocation;
         const result = await driver!.methods.execute!.execute(invocation, AbortSignal.timeout(10_000));
         expect(result.status).toBe("succeeded");
         return (result as { output: { tabs: Array<{ id: string }>; page: BrowserPage; completed: boolean; actionsCompleted: number } }).output;
@@ -203,7 +203,6 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
         method: "execute",
         input,
         conversation: platform === "onebot" ? { ...conversation, platform, botId: "bot", conversationId: "private:x" } : conversation,
-        actors: [],
         expiresAt: Date.now() + 10_000,
       } as DeviceInvocation;
       const result = await driver.methods.execute!.execute(invocation, AbortSignal.timeout(10_000));
@@ -268,7 +267,6 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
         method: "execute",
         input,
         conversation: { tenantId: "11111111-1111-4111-8111-111111111111", platform: "onebot", botId: "bot", kind: "direct", conversationId: "private:x" },
-        actors: [],
         expiresAt: Date.now() + 10_000,
       } as DeviceInvocation;
       const result = await driver.methods.execute!.execute(invocation, AbortSignal.timeout(10_000));
@@ -303,7 +301,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     const chrome = await launchBrowser();
     const driver = new LocalBrowserDriver(chrome.endpoint);
     const run = (input: unknown) =>
-      driver.methods.execute!.execute({ input, conversation: { platform: "onebot" }, actors: [] } as unknown as DeviceInvocation, AbortSignal.timeout(10_000));
+      driver.methods.execute!.execute({ input, conversation: { platform: "onebot" } } as unknown as DeviceInvocation, AbortSignal.timeout(10_000));
     const inspect = async (targetId: string) => {
       const result = (await run({ action: "inspect", targetId })) as { output: BrowserPage };
       return result.output.elements.find((element) => element.tag.toLowerCase() === "input")!;

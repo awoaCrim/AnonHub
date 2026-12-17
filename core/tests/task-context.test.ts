@@ -21,7 +21,6 @@ import { createModelInputPlugin } from "../src/runtimes/model-input.js";
 import { inheritedTaskContext, workerTaskContext } from "../src/tasks/context.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { captureTaskSource } from "../src/tasks/source.js";
-import { extractToolAccessActorIds } from "../src/tool-access.js";
 import { toolActors } from "../src/tool-policy.js";
 
 const directories: string[] = [];
@@ -64,7 +63,6 @@ it("keeps source identity and attachment references without carrying parent chat
   const projected = workerTaskContext([raw]);
   expect(captureTaskSource(scope, [raw])).toEqual(captureTaskSource(scope, projected));
   expect(toolActors(projected, "onebot")).toEqual([{ platform: "onebot", userId: "owner" }]);
-  expect(extractToolAccessActorIds(projected)).toEqual(["owner"]);
   expect(projected[0]).toMatchObject({
     id: raw.id,
     timestamp: raw.timestamp,
@@ -95,10 +93,8 @@ it("lets the turn that hears a task's result act for whom the task acted for, an
       text: "后台任务的结果",
     });
   expect(toolActors([result(["asker"])], "onebot")).toEqual([{ platform: "onebot", userId: "asker" }]);
-  expect(extractToolAccessActorIds([result(["asker"])])).toEqual(["asker"]);
   // A result with nobody behind it grants nobody.
   expect(toolActors([result()], "onebot")).toEqual([]);
-  expect(extractToolAccessActorIds([result()])).toEqual([]);
 });
 
 it("passes delegated context as current-turn authorization carriers while the model sees only the delegated scope", async () => {
@@ -108,7 +104,6 @@ it("passes delegated context as current-turn authorization carriers while the mo
   let requests = 0;
   const execute = vi.fn(async (_input: unknown, context: { messages: readonly AgentMessage[] }) => {
     expect(toolActors(context.messages, "onebot")).toEqual([{ platform: "onebot", userId: "owner" }]);
-    expect(extractToolAccessActorIds(context.messages)).toEqual(["owner"]);
     return { ok: true };
   });
   const model = new MockLanguageModelV3({
@@ -175,7 +170,6 @@ it("scopes parent carriers in a legacy waiting task before formatting its resume
   let requests = 0;
   const inspect = vi.fn(async (_input: unknown, execution: { messages: readonly AgentMessage[] }) => {
     expect(toolActors(execution.messages, "onebot")).toEqual([]);
-    expect(extractToolAccessActorIds(execution.messages)).toEqual([]);
     return { text: "NEW_OBSERVATION_EVIDENCE" };
   });
   const model = new MockLanguageModelV3({

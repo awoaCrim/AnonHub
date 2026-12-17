@@ -1,44 +1,28 @@
 import type { GoogleSnapshot } from "../../../src/shared/google";
 import type { PluginConfigEntry } from "../../../src/shared/plugin-config";
 
-/**
- * 能力 (user, 2026-11-21): each built-in capability is one card that says who may have the bot use it. Who may is
- * declared in code (`@yesimbot/contracts` capabilities), never configured: `admin` cards are the ones whose tools are
- * all sensitive, so only registered admins can have the bot use them. A test keeps `level` equal to the declarations.
- */
-export type AbilityLevel = "all" | "admin";
-
-/** What an opened card shows besides its switch. */
+/** What an opened 能力 card shows besides its switch. */
 export type AbilityBody = "settings" | "stickers" | "memory" | "computer" | "google" | "xiaoheihe";
 
 export interface Ability {
   readonly plugin: string;
   readonly title: string;
-  readonly level: AbilityLevel;
   readonly body: AbilityBody;
 }
 
 export const ABILITIES: readonly Ability[] = [
-  { plugin: "yesimbot-memorizer", title: "长期记忆", level: "all", body: "memory" },
-  { plugin: "yesimbot-search-service", title: "网络搜索", level: "all", body: "settings" },
-  { plugin: "yesimbot-schedule", title: "定时任务", level: "all", body: "settings" },
+  { plugin: "yesimbot-memorizer", title: "长期记忆", body: "memory" },
+  { plugin: "yesimbot-search-service", title: "网络搜索", body: "settings" },
+  { plugin: "yesimbot-schedule", title: "定时任务", body: "settings" },
   // Its models are chosen on 模型 › 模型用途, only there.
-  { plugin: "yesimbot-image-tools", title: "图像生成", level: "all", body: "settings" },
-  { plugin: "yesimbot-sticker-manager", title: "表情包", level: "all", body: "stickers" },
-  {
-    plugin: "yesimbot-onebot-utils",
-    title: "QQ 专属功能",
-
-    level: "all",
-    body: "settings",
-  },
-  { plugin: "yesimbot-xiaoheihe", title: "小黑盒", level: "all", body: "xiaoheihe" },
-  { plugin: "yesimbot-workspace", title: "电脑控制", level: "admin", body: "computer" },
-  { plugin: "yesimbot-google", title: "Google 服务", level: "admin", body: "google" },
-  { plugin: "yesimbot-mcp-client", title: "MCP 服务", level: "admin", body: "settings" },
+  { plugin: "yesimbot-image-tools", title: "图像生成", body: "settings" },
+  { plugin: "yesimbot-sticker-manager", title: "表情包", body: "stickers" },
+  { plugin: "yesimbot-onebot-utils", title: "QQ 专属功能", body: "settings" },
+  { plugin: "yesimbot-xiaoheihe", title: "小黑盒", body: "xiaoheihe" },
+  { plugin: "yesimbot-workspace", title: "电脑控制", body: "computer" },
+  { plugin: "yesimbot-google", title: "Google 服务", body: "google" },
+  { plugin: "yesimbot-mcp-client", title: "MCP 服务", body: "settings" },
 ];
-
-export const ABILITY_LEVELS: Record<AbilityLevel, string> = { all: "所有成员可用", admin: "仅管理员可用" };
 
 /** A problem the owner has to act on; shown at the top of 能力 and as a dot beside it in the settings list. */
 export function abilityIssue(ability: Ability, entry: PluginConfigEntry | undefined, google?: GoogleSnapshot): string | undefined {

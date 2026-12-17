@@ -58,9 +58,8 @@ export interface XiaoheiheToolHost {
 }
 
 /**
- * Xiaoheihe as an extension for every conversation. Reading is open to any chat; publishing is
- * `sensitive` in the central table, so Core runs it only for admins, and the descriptions
- * limit it to what the user explicitly asks for. Nothing here runs on its own.
+ * Xiaoheihe as an extension for every conversation. Reading is a read tool, publishing a write tool; the
+ * descriptions limit publishing to what the user explicitly asks for. Nothing here runs on its own.
  */
 export function createXiaoheiheTools(host: XiaoheiheToolHost): AgentTool[] {
   const read = tool(

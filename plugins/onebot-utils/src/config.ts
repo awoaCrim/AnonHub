@@ -5,7 +5,7 @@ export const moduleConfig = defineModuleConfig(
   "yesimbot-onebot-utils",
   z.looseObject({
     moderationGroups: z.array(z.string()).default([]).meta({
-      title: "可执行群管理的群\n填群号。在这些群里，群主或管理员可以让它禁言、解禁或移出成员；普通群员的要求不执行。它自己也需要是该群管理员。",
+      title: "可执行群管理的群\n填群号。在这些群里可以让它禁言、解禁或移出成员；它自己需要是该群管理员。",
       widget: "table",
     }),
     encourageReactions: z

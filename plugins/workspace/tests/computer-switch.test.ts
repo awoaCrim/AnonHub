@@ -17,12 +17,6 @@ const vm = "22222222-2222-4222-8222-222222222222";
 const laptop = "33333333-3333-4333-8333-333333333333";
 const away = "44444444-4444-4444-8444-444444444444";
 const bridge = "55555555-5555-4555-8555-555555555555";
-const policy = {
-  version: 1 as const,
-  direct: { enabled: true, tools: ["*"] },
-  group: { enabled: true, tools: ["*"] },
-  actors: [{ kind: "any" as const, platform: "*", conversationId: "*" }],
-};
 const direct = { type: "direct" as const, platform: "onebot", selfId: "bot", channelId: "private:alice", userId: "alice" };
 const group = { type: "guild" as const, platform: "onebot", selfId: "bot", channelId: "room", guildId: "room" };
 const roots: string[] = [];
@@ -78,7 +72,7 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
   };
   const plugin = new WorkspaceService(
     { host: ctx.yesimbot as never, baseDir, clock: manualClock(Date.UTC(2026, 10, 24)) },
-    { toolPolicy: policy, computer, bash: { enableNetwork: false, mounts: [] } },
+    { computer, bash: { enableNetwork: false, mounts: [] } },
   );
   await plugin.start();
   const tools = async (scope: typeof direct | typeof group, bot?: string) => {

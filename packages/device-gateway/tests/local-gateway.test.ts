@@ -34,7 +34,6 @@ const invocation = {
   method: "cua",
   input: { tool: "get_desktop_state", args: {} },
   conversation: { tenantId, platform: "qq", botId: "1", kind: "direct" as const, conversationId: "c" },
-  actors: [],
   expiresAt: Date.now() + 10_000,
 };
 

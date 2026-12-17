@@ -33,7 +33,7 @@ function fixture(calls: Array<{ name: string; args: unknown }>) {
   return { model, requests };
 }
 
-const read: AgentTool["capability"] = { platforms: ["web"], sensitive: false, executionKind: "read" };
+const read: AgentTool["capability"] = { platforms: ["web"], executionKind: "read" };
 const tool = (name: string, execute = vi.fn(async (..._args: unknown[]) => "ok")): AgentTool => ({
   name,
   capability: read,
@@ -52,7 +52,7 @@ describe("host-owned final tool boundary", () => {
   it("removes tools appended by a later plugin filter, including native provider tools", async () => {
     const f = fixture([]);
     const execute = vi.fn();
-    const provider = { type: "provider", id: "test.native", args: {}, capability: { ...read, sensitive: true } } as never;
+    const provider = { type: "provider", id: "test.native", args: {}, capability: { ...read } } as never;
     await run({
       model: f.model,
       tools: [tool("safe")],
@@ -101,7 +101,7 @@ describe("controlled tool delegation", () => {
     const execute = vi.fn(async () => "effect");
     const target: AgentTool = {
       name: "private_write",
-      capability: { ...read, sensitive: true, executionKind: "service" },
+      capability: { ...read, executionKind: "service" },
       inputSchema: jsonSchema({ type: "object", properties: { value: { type: "string", minLength: 2 } }, required: ["value"], additionalProperties: false }),
       execute,
     };

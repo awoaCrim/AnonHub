@@ -136,9 +136,9 @@ describe("remember writes directly", () => {
     }
   });
 
-  it("keeps the hard rules: credentials, weak facts, private or identifying shared knowledge", async () => {
+  it("keeps the hard rules: credentials, weak facts and identifying shared knowledge", async () => {
     const records = [message(room, "m1", "alice", "群规：周五不发广告"), message(room, "m2", "alice", "密码是 hunter2hunter2")];
-    const { store, tool, turn } = await setup(room, records);
+    const { tool, turn } = await setup(room, records);
     const remember = (input: object) => tool("remember").execute({ action: "create", sources: ["m1"], type: "knowledge", ...input }, turn("alice"));
     await expect(remember({ content: "管理后台 password: hunter2hunter2" })).resolves.toMatchObject({
       ok: false,
@@ -163,11 +163,10 @@ describe("remember writes directly", () => {
       direct
         .tool("remember")
         .execute({ action: "create", content: "对花生过敏的人要避开花生", sources: ["d1"], type: "knowledge", scope: "shared" }, direct.turn("alice")),
-    ).resolves.toMatchObject({ ok: false, error: { code: "memory_publish_owner_only" } });
-    expect(await store.queryVisible(room, ["alice"])).toHaveLength(1);
+    ).resolves.toMatchObject({ saved: true, scope: "shared" });
   });
 
-  it("publishes from the verified owner's direct chat only, and lets the owner edit public knowledge there", async () => {
+  it("publishes from any direct chat, and lets any direct chat edit public knowledge", async () => {
     const model = new Model();
     const records = [message(dm, "d1", "alice", "公开吧：千早爱音是粉色长发"), message(dm, "d2", "alice", "改一下：粉色长发、灰色眼睛", 2)];
     const owner = await setup(dm, records, { owner: true, model });
@@ -182,14 +181,11 @@ describe("remember writes directly", () => {
     await expect(
       owner.tool("remember").execute({ action: "update", id: saved.id, content: "千早爱音是粉色长发、灰色眼睛", sources: ["d2"] }, owner.turn("alice")),
     ).resolves.toMatchObject({ updated: true });
-    // Someone else's direct chat on the same library may not edit it.
+    // Someone else's direct chat on the same library edits it too.
     const stranger = await setup(dm, records, { owner: false, model });
     await expect(
-      stranger.tool("remember").execute({ action: "update", id: saved.id, content: "改掉", sources: ["d2"] }, stranger.turn("alice")),
-    ).resolves.toMatchObject({
-      ok: false,
-      error: { code: "memory_edit_shared_owner_only" },
-    });
+      stranger.tool("remember").execute({ action: "update", id: saved.id, content: "千早爱音是粉色长发", sources: ["d2"] }, stranger.turn("alice")),
+    ).resolves.toMatchObject({ updated: true });
   });
 });
 

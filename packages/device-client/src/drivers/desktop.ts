@@ -44,7 +44,6 @@ export class LocalDesktopDriver implements DeviceDriver {
   }
   readonly methods: DeviceDriver["methods"] = {
     execute: {
-      contexts: ["direct", "group"],
       execute: async (invocation, signal) => {
         const input = desktopInputSchema.safeParse(invocation.input);
         if (!input.success) return { status: "rejected", code: "invalid_desktop_input" };

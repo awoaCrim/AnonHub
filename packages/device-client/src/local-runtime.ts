@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { deviceRecordSchema, toolPolicySchema, uuid } from "@yesimbot/contracts";
+import { deviceRecordSchema, uuid } from "@yesimbot/contracts";
 import { z } from "zod/v4";
 
 import { clientConfigSchema, localDesktopEndpoint, readPrivateJson } from "./config.js";
@@ -23,7 +23,6 @@ export const localRuntimeConfigSchema = z
     createdAt: z.number().int().nonnegative(),
     stateDirectory: z.string().min(1),
     workspaceRoot: z.string().min(1),
-    policy: toolPolicySchema,
     capabilities: z
       .object({
         files: z.boolean().default(false),
@@ -40,7 +39,8 @@ export const localRuntimeConfigSchema = z
       })
       .strict(),
   })
-  .strict();
+  // Unknown fields (such as a removed setting) are dropped, not refused.
+  .strip();
 
 export type LocalRuntimeConfig = z.infer<typeof localRuntimeConfigSchema>;
 
@@ -72,7 +72,6 @@ export async function startLocalDeviceRuntime(config: LocalRuntimeConfig): Promi
   try {
     transport = await LocalDeviceTransport.open({
       directory: config.stateDirectory,
-      policy: config.policy,
       drivers,
       ...(projectRoots.length ? { projectRoots } : {}),
       workspaceRoot: config.workspaceRoot,

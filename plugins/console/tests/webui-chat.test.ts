@@ -362,7 +362,7 @@ it("delegates from web chat and returns the worker result", async () => {
       tools: [
         {
           name: "computer_exec",
-          capability: { platforms: ["web"], sensitive: true, executionKind: "computer" },
+          capability: { platforms: ["web"], executionKind: "computer" },
           description: "Perform an isolated test operation",
           inputSchema: jsonSchema({ type: "object", properties: {} }),
           execute,
@@ -383,7 +383,7 @@ it("delegates from web chat and returns the worker result", async () => {
       if (tools.includes("task_report")) {
         step = execute.mock.calls.length
           ? { name: "task_report", input: { status: "succeeded", result: "WEB_WORKER_PROOF" } }
-          : { name: "computer_exec", capability: { platforms: ["web"], sensitive: true, executionKind: "computer" }, input: {} };
+          : { name: "computer_exec", capability: { platforms: ["web"], executionKind: "computer" }, input: {} };
       } else if (!created) {
         created = true;
         step = {
@@ -545,7 +545,7 @@ it("shows transient tool activity without persisting it in web messages", async 
       tools: () => [
         {
           name: "lookup",
-          capability: { platforms: ["web"], sensitive: false, executionKind: "read" },
+          capability: { platforms: ["web"], executionKind: "read" },
           executionKind: "read",
           description: "Read reference documentation",
           inputSchema: jsonSchema({ type: "object", properties: {} }),

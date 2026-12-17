@@ -9,7 +9,6 @@ import {
   type DeviceTransport,
   type DeviceView,
   type OperationResult,
-  type ToolPolicy,
 } from "@yesimbot/contracts";
 import { bindDeviceDirectory, DeviceProcessLease, OperationStore } from "@yesimbot/device-store";
 
@@ -19,7 +18,6 @@ import { DeviceExecutor } from "./executor.js";
 export interface LocalDeviceOptions {
   directory: string;
   record: DeviceRecord;
-  policy: ToolPolicy;
   drivers: readonly DeviceDriver[];
   /** Project directories opened to file tools, reported like a connected client's. */
   projectRoots?: readonly string[];
@@ -51,7 +49,7 @@ export class LocalDeviceTransport implements DeviceTransport {
     let store: OperationStore | undefined;
     try {
       store = await OperationStore.open(options.directory);
-      return new LocalDeviceTransport(options, new DeviceExecutor(record, options.drivers, store, options.policy), lease);
+      return new LocalDeviceTransport(options, new DeviceExecutor(record, options.drivers, store), lease);
     } catch (error) {
       store?.close();
       lease.close();

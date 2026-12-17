@@ -72,7 +72,7 @@ async function fixture(steps: Step[], options: { platform?: string; reject?: boo
         tools: () => [
           {
             name: "lookup",
-            capability: { platforms: [platform], sensitive: false, executionKind: "read" },
+            capability: { platforms: [platform], executionKind: "read" },
             description: "Look up a fact",
             inputSchema: jsonSchema({ type: "object", properties: {} }),
             execute: lookup,

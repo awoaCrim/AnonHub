@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import { newId, type Clock } from "@yesimbot/foundation";
-import { toolActors, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { toolOperationId } from "./computer-call.js";
@@ -68,7 +68,6 @@ export function createRemoteFileTool(devices: Devices, scope: ChannelContext, de
       device(),
       {
         scope,
-        actors: toolActors(execution.messages, scope.platform),
         operationId: toolOperationId(execution, `remote-file-${call}`),
         capability: "computer.shell",
         method: "exec",

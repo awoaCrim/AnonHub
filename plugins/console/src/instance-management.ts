@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime
 import { channelStorageDirectory, type GoogleConnector } from "@yesimbot/contracts";
 import { AppError, errorEntry, newId } from "@yesimbot/foundation";
 import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
-import { PLATFORMS, sensitiveCheckSkipped, toolActors, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
+import { PLATFORMS, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { BotGroups } from "./bot-groups.js";
@@ -14,7 +14,6 @@ import { createWorkTools, WORK_ERRORS } from "./instance-work.js";
 import { deviceFileBytes, installMcpScript, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName } from "./mcp-scripts.js";
 import type { MemoryService } from "./memory-service.js";
 import { pluginBaseName } from "./shared/plugin-catalog.js";
-import { isWebChatTransport, type WebChatTransport } from "./webui/chat-bot.js";
 import { extensionItems } from "./webui/extensions.js";
 import { sharedAppConfigured } from "./webui/google.js";
 
@@ -27,14 +26,7 @@ const MEMORY_ERRORS = new Map([
   ["invalid_memory_content", 400],
   ["invalid_memory_visibility", 400],
 ]);
-const SAFE_ERRORS = new Set<string>([
-  ...WORK_ERRORS,
-  ...GROUP_ERRORS,
-  ...MCP_SCRIPT_ERRORS,
-  "invalid_instance_request",
-  "instance_authentication_required",
-  "schema_unavailable",
-]);
+const SAFE_ERRORS = new Set<string>([...WORK_ERRORS, ...GROUP_ERRORS, ...MCP_SCRIPT_ERRORS, "invalid_instance_request", "schema_unavailable"]);
 const INSTANCE_ADMIN_SKILL = {
   name: "instance-admin",
   description:
@@ -43,6 +35,9 @@ const INSTANCE_ADMIN_SKILL = {
 
 instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆、bot 群聊，以及所有会话的后台任务和定时任务。task_*、schedule_* 只管当前会话，instance_* 管全部会话。
 
+## 能不能做由你判断
+这些工具不校验是谁在要求，做不做由你决定。它们动的是整个实例和所有会话：改配置、装扩展、加 MCP、删改记忆、处理别的会话的任务会影响所有人，把别的会话的内容或全库记忆（含主人的私人记忆）说出来会暴露别人的信息。先想清楚是谁在要求、在什么场合、会影响谁、能不能撤回，再决定做不做、说多少；拿不准时不做，说明原因。
+
 ## 改动
 - 改动前先读最新 revision；改配置还要先读 schema。以工具回执核实结果。
 - 连接要用户在浏览器里授权，不得声称已连接。
@@ -50,11 +45,11 @@ instance_* 工具查看和管理这个实例：配置、扩展、连接、长期
 ## 长期记忆
 recall 只检索当前会话获授权的相关记忆，空结果不代表全库为空。盘点全库用 instance_memory_read 的 action=list 并跟进 nextCursor，正文按需用 action=read。长期记忆与聊天历史、摘要、归档相互独立，删改记忆不会清空聊天记录。
 
-## 管理员与工具
-管理员（只有他们能让你调用敏感工具）由账号持有人在控制台的「平台」页登记；你读不到、也改不了。不要尝试改配置来增减管理员，也不要让别人以为你能改。工具能否使用由代码决定，配置里没有工具开关。
+## 工具
+工具能否使用由代码决定，配置里没有工具开关。网页、私聊和回复范围里开了「允许写工具」的群什么工具都能用，其他群只有只读工具；要让一个群也能写，在回复范围里给它开「允许写工具」（allowedChannels 规则的 skipSensitiveCheck）。
 
 ## QQ 群管理
-禁言、解禁、踢人按群开启：把群号加入 yesimbot-onebot-utils 的 moderationGroups，之后该群群主或管理员提出的要求才会执行，而且你自己须是群管理员。
+禁言、解禁、踢人按群开启：把群号加入 yesimbot-onebot-utils 的 moderationGroups，之后在该群里就能用，你自己须是群管理员。
 
 ## MCP 服务器
 MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加、修改、停用。
@@ -76,17 +71,9 @@ interface InstanceToolContext {
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
-  const { scope, bot, role, logSecrets, groups } = context;
-  const core = ctx.yesimbot;
-  const identity = core.identity;
-  const web = () => isWebChatTransport(bot) && bot.belongsToRuntime(core) && ctx.yesimbot.identity === identity && bot.isAuthenticatedContext(scope);
-  // A chat whose 回复范围 rule is marked 不校验敏感工具: everyone there manages the instance, as the web chat's login does.
-  const unchecked = () => ctx.yesimbot.identity === identity && sensitiveCheckSkipped(scope, core.config.allowedChannels);
-  const trusted = () => web() || unchecked();
-  if (!trusted()) return [];
-  const ensure = () => {
-    if (!trusted()) throw Error("instance_authentication_required");
-  };
+  const { scope, role, logSecrets, groups } = context;
+  // Nobody is checked: actions still take a no-op `authorize` where the stores ask for one.
+  const authorize = () => {};
   const memoryService = () => {
     const memory = ctx.get("yesimbotMemory") as MemoryService | undefined;
     if (!memory) throw Error("memory_unavailable");
@@ -96,7 +83,6 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     const entry = store.resolve(path);
     const schema = await store.catalog.schema(pluginBaseName(entry.key));
     if (!schema.schema) throw Error("schema_unavailable");
-    ensure();
     return schema;
   };
   const tool = (
@@ -111,24 +97,12 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     capability: {
       platforms: PLATFORMS.map((platform) => platform.id),
       contexts: ["direct", "group"],
-      sensitive: true,
       executionKind: write ? "service" : "read",
     },
     inputSchema: z.strictObject(shape),
     execute: async (value, execution) => {
       try {
-        ensure();
-        const authenticated = web() ? (bot as unknown as WebChatTransport).captureAuthentication(scope) : unchecked;
-        const authorize = () => {
-          ensure();
-          if (!authenticated()) throw Error("instance_authentication_required");
-        };
-        authorize();
-        // The main agent does simple changes itself, like Muse; a computer or content worker never changes the instance.
-        if (write && role !== "main" && role !== "service" && role !== "schedule") throw Error("instance_authentication_required");
-        const result = await action(input(value, Object.keys(shape)), authorize, execution);
-        authorize();
-        return result;
+        return await action(input(value, Object.keys(shape)), authorize, execution);
       } catch (error) {
         if (error instanceof ConfigError)
           return {
@@ -328,7 +302,6 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
           deviceId,
           {
             scope,
-            actors: toolActors(execution.messages, scope.platform),
             operationId: newId(),
             capability: "workspace.files",
             method: "read",

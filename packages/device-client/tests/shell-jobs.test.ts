@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DeviceCredential, DeviceInvocation, OperationResult, ToolPolicy } from "@yesimbot/contracts";
+import type { DeviceCredential, DeviceInvocation, OperationResult } from "@yesimbot/contracts";
 import { OperationStore } from "@yesimbot/device-store";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -36,7 +36,6 @@ function call(method: string, input: unknown, extra: Partial<DeviceInvocation> =
     method,
     expiresAt: Date.now() + 60_000,
     conversation,
-    actors: [{ platform: "test", userId: "allowed" }],
     input,
     ...extra,
   };
@@ -170,41 +169,21 @@ describe.skipIf(process.platform === "win32")("local shell driver", () => {
   });
 });
 
-describe("device executor grants for shell jobs", () => {
+describe("device executor for shell jobs", () => {
   const credential: DeviceCredential = { version: 1, tenantId: tenant, deviceId: "22222222-2222-4222-8222-222222222222", secret: "a".repeat(64) };
-  const policy = (tools: string[]): ToolPolicy => ({
-    version: 1,
-    direct: { enabled: true, tools },
-    group: { enabled: false, tools: [] },
-    actors: [{ kind: "any", platform: "test", conversationId: "*", userId: "allowed" }],
-  });
-  const methods = { exec: true, start: true, job: true };
   const fakeShell = {
     capability: "computer.shell" as const,
-    methods: Object.fromEntries(
-      Object.keys(methods).map((name) => [
-        name,
-        { contexts: ["direct" as const], ...(name === "exec" ? {} : { grant: "exec" }), execute: async () => ({ status: "succeeded" as const, output: name }) },
-      ]),
-    ),
+    methods: Object.fromEntries(["exec", "start", "job"].map((name) => [name, { execute: async () => ({ status: "succeeded" as const, output: name }) }])),
   };
 
-  async function executor(tools: string[]) {
+  it("runs exec, start and job with no local grant", async () => {
     const directory = await mkdtemp(join(tmpdir(), "shell-grants-"));
     const store = await OperationStore.open(directory);
-    const device = new DeviceExecutor(credential, [fakeShell], store, policy(tools));
+    const device = new DeviceExecutor(credential, [fakeShell], store);
     cleanups.push(
       () => rm(directory, { recursive: true, force: true }),
       () => device.close(),
     );
-    return device;
-  }
-
-  it("runs start and job under the exec grant, and refuses them without it", async () => {
-    const granted = await executor(["computer.shell.exec"]);
-    for (const method of ["start", "job"]) await expect(granted.execute(call(method, {}))).resolves.toEqual({ status: "succeeded", output: method });
-    const denied = await executor(["workspace.files.read"]);
-    for (const method of ["exec", "start", "job"])
-      await expect(denied.execute(call(method, {}))).resolves.toEqual({ status: "rejected", code: "policy_denied" });
+    for (const method of ["exec", "start", "job"]) await expect(device.execute(call(method, {}))).resolves.toEqual({ status: "succeeded", output: method });
   });
 });

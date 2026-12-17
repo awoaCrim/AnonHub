@@ -141,7 +141,7 @@ describe("render", () => {
     const reader = vi.fn(async () => new TextEncoder().encode(html));
     const f = fixture(reader);
     const result = await f.tool.execute({ path: "./reports/daily.html", width: 1200 }, execution);
-    expect(reader).toHaveBeenCalledWith("reports/daily.html", { signal: expect.any(AbortSignal), maxBytes: 200_000, messages: [] });
+    expect(reader).toHaveBeenCalledWith("reports/daily.html", { signal: expect.any(AbortSignal), maxBytes: 200_000 });
     expect(f.request).toHaveBeenCalledWith(
       new URL("http://renderer.internal/render"),
       expect.objectContaining({ body: JSON.stringify({ html, width: 1200 }) }),

@@ -243,25 +243,6 @@ export function supportsHeartbeat(platform: string, type: string): boolean {
   return platformDefinition(platform)?.heartbeat === true || isOwnerChat(platform, type);
 }
 
-/** Structural shape of a tool policy grant rule (`ScopeRule`); kept here so this module stays dependency-free. */
-export interface ToolGrantRule {
-  readonly kind: "direct" | "group" | "any";
-  readonly platform: string;
-  readonly userId?: string;
-}
-
-/**
- * Chat tools are configured per chat kind (group or direct) only. Conversation and bot IDs in
- * older rules are ignored; a sender restriction applies when every matching rule names a user.
- * Returns undefined when everyone in that chat kind may use the enabled tools. Tool authorization
- * applies the result to group chats only; private chats are gated by the channel allowlist.
- */
-export function allowedUsers(rules: readonly ToolGrantRule[], platform: string, kind: "direct" | "group"): string[] | undefined {
-  const matching = rules.filter((rule) => (rule.kind === "any" || rule.kind === kind) && (rule.platform === "*" || rule.platform === platform));
-  if (!matching.length || matching.some((rule) => rule.userId === undefined || rule.userId === "*")) return undefined;
-  return [...new Set(matching.map((rule) => rule.userId!))];
-}
-
 /** The name a OneBot action has among an account's actions. */
 export function oneBotActionName(action: OneBotAction): `onebot.${OneBotAction}` {
   return `onebot.${action}`;

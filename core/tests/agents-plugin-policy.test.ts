@@ -9,16 +9,16 @@ const scope: ChannelContext = { type: "guild", platform: "onebot", guildId: "roo
 const bot = {} as ChatAccount;
 const runtime: PluginHostRuntime = { id: "test", channel: { emit: vi.fn() }, state: {} } as unknown as PluginHostRuntime;
 const setupRuntime = () => ({ imageProjection: new EphemeralImageProjectionStore() });
-const tool = (name: string, platforms = ["web", "onebot"], sensitive = false): AgentTool => ({
+const tool = (name: string, platforms = ["web", "onebot"], write = false): AgentTool => ({
   name,
-  capability: { platforms, sensitive, executionKind: "read" },
+  capability: { platforms, executionKind: write ? "service" : "read" },
   description: name,
   inputSchema: {} as never,
   execute: async () => "ok",
 });
 
 describe("shared plugin capability permissions", () => {
-  it("sets up every plugin without a platform plugin allowlist, offers sensitive tools in groups and filters other platforms and undeclared tools", async () => {
+  it("sets up every plugin without a platform plugin allowlist, offers write tools in groups and filters other platforms and undeclared tools", async () => {
     const agents = new Agents();
     agents.use({ id: "yesimbot-example", setup: () => ({ name: "xhk" }) });
     agents.use({
@@ -86,7 +86,7 @@ describe("shared plugin capability permissions", () => {
     expect(extension.ready).toBe(false);
   });
 
-  it("checks declared tools added by legacy in-place extension hooks (sensitive ones are offered in groups, admin-gated at call time)", async () => {
+  it("checks declared tools added by legacy in-place extension hooks (write ones are offered at the plugin level; the central boundary decides by chat)", async () => {
     const agents = new Agents();
     agents.use({
       id: "legacy",

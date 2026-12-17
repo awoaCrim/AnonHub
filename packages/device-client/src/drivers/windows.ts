@@ -40,7 +40,6 @@ export class WindowsDesktopDriver implements DeviceDriver {
     ].map(([method, schema]) => [
       method,
       {
-        contexts: ["direct", "group"],
         execute: async (invocation, signal) => {
           const parsed = (schema as z.ZodType).safeParse(invocation.input);
           if (!parsed.success) return { status: "rejected", code: "invalid_desktop_input" };

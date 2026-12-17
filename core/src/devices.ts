@@ -10,7 +10,6 @@ import {
   SCREEN_VIEW_PLATFORM,
   SCREEN_VIEW_READS,
   uuid,
-  type ActorIdentity,
   type ControlAction,
   type ConversationIdentity,
   type DeviceInvocation,
@@ -24,8 +23,6 @@ import { AppError, defineErrors, newId, systemClock, type Clock } from "@yesimbo
 
 import type { ChannelContext } from "./channels/context.js";
 import { ComputerActivity } from "./computer-activity.js";
-import type { ChannelAllowRule } from "./config.js";
-import { sensitiveCheckSkipped } from "./tools/admins.js";
 
 /** The runtime's identity on disk and its device connection. */
 export const DEVICE_ERRORS = defineErrors({
@@ -52,7 +49,7 @@ const IDENTITY_LINK_RETRY_MS = 25;
 export type ScreenSource = "desktop" | "browser";
 
 /** A bot's call: who acts (`holder`, the agent's runtime id) and from which conversation. */
-type BotInvocation = Omit<DeviceInvocation, "conversation" | "everyone"> & { scope: ChannelContext; holder?: string };
+type BotInvocation = Omit<DeviceInvocation, "conversation"> & { scope: ChannelContext; holder?: string };
 
 /** The bound computer the bot switched to itself, in force until the owner chooses again. */
 export interface WorkspaceComputerSwitch {
@@ -172,8 +169,6 @@ export class Devices {
   constructor(
     private readonly identity: RuntimeIdentity,
     private readonly clock: Clock = systemClock(),
-    /** Core's 回复范围 rules: a chat marked 不校验敏感工具 tells the computer that no sender list applies. */
-    private readonly allowedChannels: readonly ChannelAllowRule[] = [],
   ) {
     this.activity = new ComputerActivity(clock);
   }
@@ -376,7 +371,6 @@ export class Devices {
           method: "remote",
           input: {},
           conversation: { tenantId: await this.identity.tenantId(), platform: "yesimbot-viewer", botId: "webui", kind: "direct", conversationId: "control" },
-          actors: [],
           expiresAt: this.clock.now() + 10_000,
         }),
         {
@@ -426,7 +420,6 @@ export class Devices {
           method: "ui",
           input,
           conversation: { tenantId, platform: "yesimbot-viewer", botId: "webui", kind: "direct", conversationId: "control" },
-          actors: [],
           expiresAt: this.clock.now() + 10_000,
         }),
         signal,
@@ -459,7 +452,6 @@ export class Devices {
           method: "execute",
           input: browserControlInputSchema.parse({ action: "control", input: action }),
           conversation: { tenantId, platform: SCREEN_VIEW_PLATFORM, botId: "webui", kind: "direct", conversationId: "control" },
-          actors: [],
           expiresAt: this.clock.now() + 10_000,
         }),
         signal,
@@ -495,15 +487,7 @@ export class Devices {
   }
   private async dispatch(deviceId: string, input: BotInvocation, signal?: AbortSignal) {
     const { scope, holder: _holder, ...operation } = input;
-    // A client (and gateway) that does not know `everyone` would refuse the whole call; without it the sender list stands.
-    const everyone =
-      sensitiveCheckSkipped(scope, this.allowedChannels) &&
-      (deviceId === SANDBOX_DEVICE_ID || (await this.list()).some((device) => device.deviceId === deviceId && device.features?.includes("everyone")));
-    const invocation = deviceInvocationSchema.parse({
-      ...operation,
-      ...(everyone ? { everyone: true } : {}),
-      conversation: await this.identity.conversation(scope),
-    });
+    const invocation = deviceInvocationSchema.parse({ ...operation, conversation: await this.identity.conversation(scope) });
     if (deviceId === SANDBOX_DEVICE_ID && this.builtIn) return this.builtIn.invoke(invocation, signal);
     return this.require().invoke(deviceId, invocation, signal);
   }
@@ -529,7 +513,6 @@ export class Devices {
           method: "execute",
           input: structuredClone(BROWSER_VIEW_READ),
           conversation,
-          actors: [],
           expiresAt: this.clock.now() + VIEWER_DEADLINE_MS,
         }),
         signal,
@@ -553,24 +536,23 @@ export class Devices {
           method,
           input: structuredClone(SCREEN_VIEW_READS[method]),
           conversation,
-          actors: [],
           expiresAt: this.clock.now() + VIEWER_DEADLINE_MS,
         }),
         signal,
       );
     };
-    // agent-desktop drivers expose only `ui`. Each attempt is independently permission checked locally;
-    // never retry an unknown/failed capture or fall back to another device.
+    // agent-desktop drivers expose only `ui`; a driver without the method answers `method_unavailable`.
+    // Never retry an unknown/failed capture or fall back to another device.
     const first = this.screenMethods.get(deviceId) ?? "ui",
       second = first === "execute" ? "ui" : "execute";
     const result = await attempt(first);
     if (result.status === "succeeded") this.screenMethods.set(deviceId, first);
-    if (result.status !== "rejected" || result.code !== "policy_denied") return result;
+    if (result.status !== "rejected" || result.code !== "method_unavailable") return result;
     // A bot desktop call that started meanwhile is waiting for this capture; do not extend it.
     if (this.desktopCalls.has(deviceId)) return { status: "rejected", code: "desktop_unavailable" };
     const retried = await attempt(second);
     if (retried.status === "succeeded") this.screenMethods.set(deviceId, second);
-    else if (retried.status === "rejected" && retried.code === "policy_denied") this.screenMethods.delete(deviceId);
+    else if (retried.status === "rejected" && retried.code === "method_unavailable") this.screenMethods.delete(deviceId);
     return retried;
   }
   private require(): DeviceTransport {
@@ -597,4 +579,4 @@ function settled(promise: Promise<unknown> | undefined, signal: AbortSignal | un
 
 export type { DeviceTransport } from "@yesimbot/contracts";
 
-export type { ActorIdentity, ConversationIdentity, DeviceInvocation, DeviceView, OperationResult };
+export type { ConversationIdentity, DeviceInvocation, DeviceView, OperationResult };

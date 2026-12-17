@@ -50,7 +50,7 @@ import StickerTrash from "../components/StickerTrash.vue";
 import ToolCatalog from "../components/ToolCatalog.vue";
 import XiaoheiheConnection from "../components/XiaoheiheConnection.vue";
 import { useSession } from "../context";
-import { ABILITIES, ABILITY_LEVELS, type Ability } from "../lib/abilities";
+import { ABILITIES, type Ability } from "../lib/abilities";
 import { setFeatureEnabled } from "../lib/features";
 import { addPluginInstance } from "../lib/plugin-actions";
 import { pluginError } from "../lib/plugin-config";
@@ -89,8 +89,7 @@ const items = computed<Item[]>(() =>
 const groups = computed(() =>
   [
     { id: "issue", label: "需要处理", items: items.value.filter((item) => item.issue) },
-    { id: "all", label: ABILITY_LEVELS.all, items: items.value.filter((item) => !item.issue && item.entry?.enabled && item.ability.level === "all") },
-    { id: "admin", label: ABILITY_LEVELS.admin, items: items.value.filter((item) => !item.issue && item.entry?.enabled && item.ability.level === "admin") },
+    { id: "on", label: "已开启", items: items.value.filter((item) => !item.issue && item.entry?.enabled) },
     { id: "off", label: "已关闭", items: items.value.filter((item) => !item.issue && !item.entry?.enabled) },
   ].filter((group) => group.items.length),
 );

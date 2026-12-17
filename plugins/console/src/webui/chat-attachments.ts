@@ -166,7 +166,6 @@ async function readOnComputer(
     deviceId,
     {
       scope: context,
-      actors: context.type === "direct" ? [{ platform: context.platform, userId: context.userId }] : [],
       operationId: randomUUID(),
       capability: "workspace.files",
       method: "read",

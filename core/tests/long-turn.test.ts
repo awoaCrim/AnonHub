@@ -167,7 +167,7 @@ describe("long turn in a channel runtime", () => {
           tools: [
             {
               name: "big_read",
-              capability: { platforms: ["test"], sensitive: false, executionKind: "read" },
+              capability: { platforms: ["test"], executionKind: "read" },
               inputSchema: z.object({}),
               execute: async () => ({ text: payload(++calls) }),
             },

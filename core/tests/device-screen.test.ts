@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { denyToolPolicy, type DeviceTransport, type DeviceView, type OperationResult } from "@yesimbot/contracts";
+import type { DeviceTransport, DeviceView, OperationResult } from "@yesimbot/contracts";
 import { OperationStore } from "@yesimbot/device-store";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -25,7 +25,7 @@ function harness() {
   devices.use({ invoke, list } as unknown as DeviceTransport);
   return { devices, invoke, list };
 }
-it("uses a fixed viewer scope and agent-desktop's screenshot, without actors, conversations or activity records", async () => {
+it("uses a fixed viewer scope and agent-desktop's screenshot, without conversations or activity records", async () => {
   const { devices, invoke } = harness();
   const signal = new AbortController().signal;
   await devices.captureScreen(id, signal);
@@ -35,7 +35,6 @@ it("uses a fixed viewer scope and agent-desktop's screenshot, without actors, co
       capability: "computer.desktop",
       method: "ui",
       input: { tool: "screenshot", args: {} },
-      actors: [],
       conversation: { tenantId: tenant, platform: "yesimbot-viewer", botId: "webui", kind: "direct", conversationId: "screen" },
     }),
     signal,
@@ -56,7 +55,7 @@ it("filters foreign devices and does not reuse another runtime's activity", asyn
 it("tries the empty-action desktop read only on a denied screenshot and never retries unknown operations", async () => {
   const { devices, invoke } = harness();
   const signal = new AbortController().signal;
-  invoke.mockResolvedValueOnce({ status: "rejected", code: "policy_denied" });
+  invoke.mockResolvedValueOnce({ status: "rejected", code: "method_unavailable" });
   await devices.captureScreen(id, signal);
   expect(invoke).toHaveBeenLastCalledWith(id, expect.objectContaining({ method: "execute", input: { actions: [] } }), signal);
   invoke.mockClear();
@@ -73,7 +72,7 @@ it("remembers which capture method a device answers, so an older desktop driver 
   const signal = new AbortController().signal;
   const methods = () => invoke.mock.calls.map(([, invocation]) => (invocation as { method: string }).method);
   invoke.mockImplementation(async (_id, invocation) =>
-    (invocation as { method: string }).method === "execute" ? { status: "succeeded", output: {} } : { status: "rejected", code: "policy_denied" },
+    (invocation as { method: string }).method === "execute" ? { status: "succeeded", output: {} } : { status: "rejected", code: "method_unavailable" },
   );
   await devices.captureScreen(id, signal);
   expect(methods()).toEqual(["ui", "execute"]);
@@ -84,25 +83,23 @@ it("remembers which capture method a device answers, so an older desktop driver 
   // The device now has the other driver: one denied attempt, then that method is remembered instead.
   invoke.mockClear();
   invoke.mockImplementation(async (_id, invocation) =>
-    (invocation as { method: string }).method === "ui" ? { status: "succeeded", output: {} } : { status: "rejected", code: "policy_denied" },
+    (invocation as { method: string }).method === "ui" ? { status: "succeeded", output: {} } : { status: "rejected", code: "method_unavailable" },
   );
   await devices.captureScreen(id, signal);
   await devices.captureScreen(id, signal);
   expect(methods()).toEqual(["execute", "ui", "ui"]);
 });
-it("keeps the client's local desktop policy and capability gates authoritative for the viewer", async () => {
+it("keeps the client's capability gate authoritative for the viewer", async () => {
   const root = await mkdtemp(join(tmpdir(), "viewer-policy-"));
   roots.push(root);
   const execute = vi.fn(async (): Promise<OperationResult> => ({ status: "succeeded", output: { data: "image" } }));
-  const driver = { capability: "computer.desktop" as const, methods: { execute: { contexts: ["direct" as const], execute } } };
-  for (const [drivers, policy, expected] of [
-    [[driver], denyToolPolicy(), "rejected"],
-    [[], { ...denyToolPolicy(), direct: { enabled: true, tools: ["*"] } }, "rejected"],
-    [[driver], { ...denyToolPolicy(), direct: { enabled: true, tools: ["computer.desktop.execute"] } }, "succeeded"],
-    [[driver], { ...denyToolPolicy(), direct: { enabled: true, tools: ["*"] }, platforms: { "yesimbot-viewer": denyToolPolicy() } }, "rejected"],
+  const driver = { capability: "computer.desktop" as const, methods: { execute: { execute } } };
+  for (const [drivers, expected] of [
+    [[], "rejected"],
+    [[driver], "succeeded"],
   ] as const) {
     const store = await OperationStore.open(join(root, String(executors.length)));
-    const executor = new DeviceExecutor({ tenantId: tenant, deviceId: id }, drivers, store, policy as never);
+    const executor = new DeviceExecutor({ tenantId: tenant, deviceId: id }, drivers, store);
     executors.push(executor);
     const devices = new Devices({ tenantId: async () => tenant } as RuntimeIdentity);
     devices.use({ invoke: (_id, invocation) => executor.execute(invocation) } as DeviceTransport);
@@ -124,7 +121,6 @@ function arbitration() {
       id,
       {
         scope: {} as never,
-        actors: [],
         operationId: "44444444-4444-4444-8444-444444444444",
         capability,
         method: "execute",
@@ -159,8 +155,8 @@ it("lets a started capture finish before dispatching the bot's desktop call; oth
   const action = bot("computer.desktop");
   await tick();
   expect(pending.map((call) => call.capability)).toEqual(["computer.desktop", "computer.shell"]);
-  // The bot call starting during a policy-denied screenshot also suppresses the fallback attempt.
-  pending[0]!.resolve({ status: "rejected", code: "policy_denied" });
+  // The bot call starting during an unavailable screenshot also suppresses the fallback attempt.
+  pending[0]!.resolve({ status: "rejected", code: "method_unavailable" });
   expect(await capture).toEqual({ status: "rejected", code: "desktop_unavailable" });
   await tick();
   expect(pending.map((call) => call.capability)).toEqual(["computer.desktop", "computer.shell", "computer.desktop"]);

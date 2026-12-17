@@ -18,7 +18,6 @@ import {
   type DeviceClientFrame,
   type DeviceCredential,
   type DeviceServerFrame,
-  type ToolPolicy,
 } from "@yesimbot/contracts";
 import { bindDeviceDirectory, OperationStore, DeviceProcessLease } from "@yesimbot/device-store";
 import { type Clock, systemClock } from "@yesimbot/foundation";
@@ -40,7 +39,6 @@ export interface DeviceClientOptions {
   credential: DeviceCredential;
   directory: string;
   drivers: readonly DeviceDriver[];
-  policy: ToolPolicy;
   /** Explicit local test/development flag. Never accepts non-loopback cleartext. */
   allowLoopback?: boolean;
   /** The same gateway on this machine's host bridge (`http://192.168.241.1:17401`); tried first, the public address is the fallback. */
@@ -80,7 +78,7 @@ export class DeviceClient extends EventEmitter {
   ) {
     super();
     this.clock = options.clock ?? systemClock();
-    this.desktop = new LocalDesktopTunnel(options.desktopPort, options.credential.tenantId, options.policy, this.clock, (streamId, data) => {
+    this.desktop = new LocalDesktopTunnel(options.desktopPort, options.credential.tenantId, this.clock, (streamId, data) => {
       if (data !== undefined && (this.socket?.bufferedAmount ?? 0) > 1024 * 1024) {
         this.desktop.close(streamId);
         return;
@@ -114,7 +112,7 @@ export class DeviceClient extends EventEmitter {
     try {
       const clock = options.clock ?? systemClock();
       store = await OperationStore.open(options.directory, clock);
-      return new DeviceClient({ ...options, clock }, new DeviceExecutor(options.credential, options.drivers, store, options.policy, clock), lease);
+      return new DeviceClient({ ...options, clock }, new DeviceExecutor(options.credential, options.drivers, store, clock), lease);
     } catch (error) {
       store?.close();
       lease.close();

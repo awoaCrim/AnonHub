@@ -199,7 +199,7 @@ it("stops after three changed revisions and reports it", async () => {
   }
 });
 
-it("marks a rule 不校验敏感工具 when it is added, and turns it off again on that rule alone", async () => {
+it("marks a rule 允许写工具 when it is added, and turns it off again on that rule alone", async () => {
   const h = page([group("1")]);
   try {
     await h.ready();
@@ -210,7 +210,7 @@ it("marks a rule 不校验敏感工具 when it is added, and turns it off again 
     expect(h.remote.latest.config.allowedChannels).toEqual([group("1"), { ...group("2"), skipSensitiveCheck: true }]);
     h.view.setSensitiveCheck(h.view.rules.value[1]!, false);
     await vi.waitFor(() => expect(h.remote.latest.config.allowedChannels).toEqual([group("1"), group("2")]));
-    expect(h.toast.mock.calls.at(-1)![0]).toBe("已保存：群 2 校验敏感工具");
+    expect(h.toast.mock.calls.at(-1)![0]).toBe("已保存：群 2 不允许写工具");
   } finally {
     h.dispose();
   }

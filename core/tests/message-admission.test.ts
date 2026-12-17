@@ -72,7 +72,7 @@ it.each(["direct", "guild"] as const)("admits a busy %s batch once, after flushi
         tools: [
           {
             name: "work",
-            capability: { platforms: ["test"], sensitive: false, executionKind: "read" },
+            capability: { platforms: ["test"], executionKind: "read" },
             inputSchema: jsonSchema({ type: "object", properties: {} }),
             async execute() {
               const index = workCalls++;

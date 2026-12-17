@@ -9,7 +9,7 @@ import { systemClock } from "@yesimbot/foundation";
 import { net, utilityProcess, type UtilityProcess, type WebContents } from "electron";
 
 import type { DeviceReply, DeviceRequest, DeviceStatusMessage } from "./device.js";
-import { DEVICE_POLICY, deviceCapabilities, type LocalTools, writePrivate } from "./local.js";
+import { deviceCapabilities, type LocalTools, writePrivate } from "./local.js";
 import { keepOutput } from "./log.js";
 
 const LINK_FILE = "remote.json";
@@ -152,7 +152,6 @@ export function writeDeviceConfig(root: string, origin: string, gateway: string,
     consoleUrl: origin,
     allowLoopback: !secure,
     workspaceRoot: workspace,
-    policy: DEVICE_POLICY,
     capabilities: deviceCapabilities(tools, browserPort),
   });
 }

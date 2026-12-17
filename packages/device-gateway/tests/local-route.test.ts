@@ -3,7 +3,6 @@ import { createServer, type Server } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { denyToolPolicy } from "@yesimbot/contracts";
 import { afterEach, expect, it } from "vitest";
 
 import { DeviceClient } from "../../device-client/src/client.js";
@@ -42,12 +41,12 @@ const waitOnline = (client: DeviceClient) =>
 async function setup() {
   const directory = await mkdtemp(join(tmpdir(), "local-route-"));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
-  const gateway = await DeviceGateway.open({ directory: join(directory, "gateway"), authenticate: async () => tenant, authorize: () => true });
+  const gateway = await DeviceGateway.open({ directory: join(directory, "gateway"), authenticate: async () => tenant });
   cleanup.push(() => gateway.close());
   const proxied = await listen(gateway, "127.0.0.1");
   const driver: DeviceDriver = {
     capability: "computer.desktop",
-    methods: { execute: { contexts: ["direct"], execute: async () => ({ status: "succeeded", output: null }) } },
+    methods: { execute: { execute: async () => ({ status: "succeeded", output: null }) } },
   };
   const open = async (name: string, localGateway: string, options: { online?: boolean; localRetryMs?: number } = {}) => {
     const { credential } = await gateway.registry.enroll({
@@ -62,7 +61,6 @@ async function setup() {
       credential,
       directory: join(directory, name),
       drivers: [driver],
-      policy: denyToolPolicy(),
       allowLoopback: true,
       reconnectMs: 100,
       localRetryMs: options.localRetryMs,
@@ -148,7 +146,7 @@ it.skipIf(!privateAddress)(
 it("says why it cannot reach the gateway: a closed port, then a refused credential", async () => {
   const directory = await mkdtemp(join(tmpdir(), "local-route-"));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
-  const gateway = await DeviceGateway.open({ directory: join(directory, "gateway"), authenticate: async () => tenant, authorize: () => true });
+  const gateway = await DeviceGateway.open({ directory: join(directory, "gateway"), authenticate: async () => tenant });
   cleanup.push(() => gateway.close());
   const { port } = await listen(gateway, "127.0.0.1");
   const unused = createServer();
@@ -162,7 +160,6 @@ it("says why it cannot reach the gateway: a closed port, then a refused credenti
       credential: { ...credential, secret },
       directory: join(directory, name),
       drivers: [],
-      policy: denyToolPolicy(),
       allowLoopback: true,
       reconnectMs: 100,
     });

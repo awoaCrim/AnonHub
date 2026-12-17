@@ -16,7 +16,6 @@ const invocation = (input: unknown, platform = "onebot") =>
     method: "execute",
     input,
     conversation: { tenantId: "11111111-1111-4111-8111-111111111111", platform, botId: "bot", kind: "direct", conversationId: "private:owner" },
-    actors: [],
     expiresAt: Date.now() + 10_000,
   }) as DeviceInvocation;
 afterEach(async () => {

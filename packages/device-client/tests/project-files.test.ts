@@ -38,7 +38,6 @@ function call(method: string, input: Record<string, unknown>): DeviceInvocation 
     method,
     expiresAt: Date.now() + 30_000,
     conversation: { tenantId: "11111111-1111-4111-8111-111111111111", botId: "bot", platform: "test", kind: "direct", conversationId: "me" },
-    actors: [{ platform: "test", userId: "me" }],
     input,
   };
 }

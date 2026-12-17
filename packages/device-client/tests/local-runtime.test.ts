@@ -3,7 +3,6 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { denyToolPolicy } from "@yesimbot/contracts";
 import { expect, it } from "vitest";
 
 import { loadLocalRuntimeConfig, startLocalDeviceRuntime } from "../src/local-runtime.js";
@@ -20,13 +19,15 @@ it("loads a local Linux desktop and rejects remote or duplicate desktop drivers"
       createdAt: 1,
       stateDirectory: "state",
       workspaceRoot: "workspace",
-      policy: denyToolPolicy(),
       capabilities: { files: true, shell: true, desktop: { endpoint: "http://127.0.0.1:18200/sse" } },
     };
     const file = join(root, "local.json");
     const save = (value: unknown) => writeFile(file, JSON.stringify(value), { mode: 0o600 });
     await save(config);
+    // A file written before the local tool policy was removed still loads; the old field is dropped.
+    await save({ ...config, policy: { version: 1, direct: { enabled: false, tools: [] }, group: { enabled: false, tools: [] }, actors: [] } });
     const loaded = await loadLocalRuntimeConfig(file, tenantId);
+    expect(loaded).not.toHaveProperty("policy");
     const runtime = await startLocalDeviceRuntime(loaded);
     try {
       expect((await runtime.list())[0].capabilities).toEqual(["workspace.files", "computer.shell", "computer.desktop"]);

@@ -5,7 +5,7 @@ import { createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
+import { type DeviceInvocation } from "@yesimbot/contracts";
 import { OperationStore } from "@yesimbot/device-store";
 import { afterEach, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -26,13 +26,12 @@ function invocation(): DeviceInvocation {
     capability: "computer.desktop",
     method: "remote",
     input: {},
-    actors: [],
     conversation: { tenantId: tenant, botId: "webui", platform: "yesimbot-viewer", kind: "direct", conversationId: "control" },
     expiresAt: Date.now() + 10_000,
   };
 }
 
-async function fixture(allowed = true, optedIn = true) {
+async function fixture(optedIn = true) {
   const directory = await mkdtemp(join(tmpdir(), "desktop-stream-"));
   clean.push(() => rm(directory, { force: true, recursive: true }));
   let native: Socket | undefined;
@@ -53,7 +52,6 @@ async function fixture(allowed = true, optedIn = true) {
   const gateway = await DeviceGateway.open({
     directory: join(directory, "gateway"),
     authenticate: async (req) => (authorized && req.headers.authorization === `Bearer ${token}` ? tenant : undefined),
-    authorize: () => true,
   });
   const server = createServer((req, res) => void gateway.handleHttp(req, res));
   gateway.attach(server);
@@ -69,7 +67,6 @@ async function fixture(allowed = true, optedIn = true) {
     platform: "linux",
     capabilities: ["computer.desktop"],
   });
-  const policy: ToolPolicy = { version: 1, direct: { enabled: allowed, tools: ["*"] }, group: { enabled: false, tools: [] }, actors: [] };
   const clientDirectory = join(directory, "client");
   const execute = vi.fn(async () => ({ status: "succeeded" as const, output: {} }));
   const client = await DeviceClient.open({
@@ -77,9 +74,8 @@ async function fixture(allowed = true, optedIn = true) {
     gateway: gatewayUrl,
     allowLoopback: true,
     credential,
-    policy,
     desktopPort: optedIn ? (tcp.address() as { port: number }).port : undefined,
-    drivers: [{ capability: "computer.desktop", methods: { ui: { contexts: ["direct"], execute } } }],
+    drivers: [{ capability: "computer.desktop", methods: { ui: { execute } } }],
     reconnectMs: 20,
   });
   clean.push(() => client.close());
@@ -155,7 +151,7 @@ it("carries an RFB handshake and binary keyboard/pointer bytes both ways without
   }
 });
 it("rejects foreign tenants, non-viewer scope, browser-origin access and clients without opt-in", async () => {
-  const f = await fixture(true, false);
+  const f = await fixture(false);
   expect((await f.sdk.list())[0].features).not.toContain("desktop-stream");
   await expect(f.sdk.openDesktop(f.credential.deviceId, invocation(), { data() {}, close() {} }, new AbortController().signal)).rejects.toThrow();
   const active = await fixture();
@@ -177,12 +173,7 @@ it("rejects foreign tenants, non-viewer scope, browser-origin access and clients
   expect(f.native()).toBeUndefined();
   expect(active.native()).toBeUndefined();
 });
-it("enforces local policy and closes an active stream on device disconnect without replay", async () => {
-  const denied = await fixture(false);
-  const deniedClose = vi.fn();
-  await denied.sdk.openDesktop(denied.credential.deviceId, invocation(), { data() {}, close: deniedClose }, new AbortController().signal);
-  await vi.waitFor(() => expect(deniedClose).toHaveBeenCalled());
-  expect(denied.native()).toBeUndefined();
+it("closes an active stream on device disconnect without replay", async () => {
   const f = await fixture();
   const closed = vi.fn();
   await f.sdk.openDesktop(f.credential.deviceId, invocation(), { data() {}, close: closed }, new AbortController().signal);

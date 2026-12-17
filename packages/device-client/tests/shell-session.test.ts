@@ -34,7 +34,6 @@ async function shell() {
       method: "exec",
       expiresAt: Date.now() + 60_000,
       conversation: conversation(chat),
-      actors: [{ platform: "test", userId: chat }],
       input,
     };
     const result: OperationResult = await driver.methods.exec!.execute(invocation, new AbortController().signal);

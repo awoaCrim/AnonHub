@@ -236,7 +236,7 @@ it("lets a running tool finish and gives a message sent meanwhile to the next st
       tools: [
         {
           name: "lookup",
-          capability: { platforms: ["web"], sensitive: false, executionKind: "read" },
+          capability: { platforms: ["web"], executionKind: "read" },
           inputSchema: jsonSchema({ type: "object" }),
           execute,
         },

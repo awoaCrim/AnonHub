@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../src/transports", () => ({ connectMcpServer: mocks.connectMcpServer }));
 
 vi.mock("koishi-plugin-yesimbot/kernel", async () => ({
-  ...(await import("../../../core/src/tool-access.js")),
   ...(await import("../../../core/src/tool-policy.js")),
   ...(await import("../../../core/src/config-forms.js")),
   ...(await import("../../../packages/contracts/src/parts.js")),

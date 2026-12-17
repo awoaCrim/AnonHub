@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { link, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type DeviceCredential, type DeviceInvocation, type ToolPolicy } from "@yesimbot/contracts";
+import { type DeviceCredential, type DeviceInvocation } from "@yesimbot/contracts";
 import { bindDeviceDirectory, OperationStore, ResourceBindings } from "@yesimbot/device-store";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -14,12 +14,6 @@ import { DeviceExecutor } from "../src/executor.js";
 const tenant = "11111111-1111-4111-8111-111111111111",
   device = "22222222-2222-4222-8222-222222222222";
 const credential: DeviceCredential = { version: 1, tenantId: tenant, deviceId: device, secret: "a".repeat(64) };
-const policy: ToolPolicy = {
-  version: 1,
-  direct: { enabled: true, tools: ["*"] },
-  group: { enabled: true, tools: ["*"] },
-  actors: [{ kind: "any", platform: "test", conversationId: "*", userId: "allowed" }],
-};
 const directories: string[] = [],
   executors: DeviceExecutor[] = [];
 afterEach(async () => {
@@ -39,7 +33,6 @@ function invocation(extra: Partial<DeviceInvocation> = {}): DeviceInvocation {
     method: "exec",
     expiresAt: Date.now() + 30_000,
     conversation: { tenantId: tenant, botId: "bot", platform: "test", kind: "direct", conversationId: "allowed" },
-    actors: [{ platform: "test", userId: "allowed" }],
     input: { command: "printf test" },
     ...extra,
   };
@@ -50,76 +43,46 @@ it("does not execute an interrupted operation again after its durable journal is
     execute = vi.fn(async () => {
       throw new Error("interrupted");
     });
-  const drivers = [{ capability: "computer.shell" as const, methods: { exec: { contexts: ["direct" as const], execute } } }];
-  const first = new DeviceExecutor(credential, drivers, await OperationStore.open(directory), policy);
+  const drivers = [{ capability: "computer.shell" as const, methods: { exec: { execute } } }];
+  const first = new DeviceExecutor(credential, drivers, await OperationStore.open(directory));
   const request = invocation();
   expect(await first.execute(request)).toMatchObject({ status: "unknown" });
   await first.close();
-  const second = new DeviceExecutor(credential, drivers, await OperationStore.open(directory), policy);
+  const second = new DeviceExecutor(credential, drivers, await OperationStore.open(directory));
   executors.push(second);
   expect(await second.execute(request)).toMatchObject({ status: "unknown" });
   expect(execute).toHaveBeenCalledTimes(1);
   expect(await second.execute({ ...request, input: { command: "different" } })).toMatchObject({ status: "rejected", code: "operation_id_conflict" });
 });
 
-it("rejects a foreign identity, actor-less or mixed batch, and expired commands before native execution", async () => {
+it("rejects a foreign tenant and expired commands before native execution", async () => {
   const execute = vi.fn(async () => ({ status: "succeeded" as const, output: {} }));
-  const executor = new DeviceExecutor(
-    credential,
-    [{ capability: "computer.shell", methods: { exec: { contexts: ["direct", "group"], execute } } }],
-    await OperationStore.open(await temp()),
-    policy,
-  );
+  const executor = new DeviceExecutor(credential, [{ capability: "computer.shell", methods: { exec: { execute } } }], await OperationStore.open(await temp()));
   executors.push(executor);
   const request = invocation();
-  // Sender limits apply to group chats; private chats are gated by the bot's channel allowlist.
-  const group = { ...request.conversation, kind: "group" as const, conversationId: "room" };
-  for (const input of [
-    invocation({ conversation: group, actors: [] }),
-    invocation({ conversation: group, actors: [...request.actors, { platform: "test", userId: "denied" }] }),
-    invocation({ expiresAt: 1 }),
-    invocation({ conversation: { ...request.conversation, tenantId: randomUUID() } }),
-  ])
+  for (const input of [invocation({ expiresAt: 1 }), invocation({ conversation: { ...request.conversation, tenantId: randomUUID() } })])
     expect(await executor.execute(input)).toMatchObject({ status: "rejected" });
   expect(execute).not.toHaveBeenCalled();
 });
 
-it("lets anyone through a group's sender list when the chat takes no sender check, but keeps group chats and tools as set", async () => {
+it("runs every chat's call, direct or group, whoever sent it, with no local check of its own", async () => {
   const execute = vi.fn(async () => ({ status: "succeeded" as const, output: {} }));
-  const drivers = [{ capability: "computer.shell" as const, methods: { exec: { contexts: ["direct" as const, "group" as const], execute } } }];
-  const executor = new DeviceExecutor(credential, drivers, await OperationStore.open(await temp()), policy);
+  const drivers = [{ capability: "computer.shell" as const, methods: { exec: { execute } } }];
+  const executor = new DeviceExecutor(credential, drivers, await OperationStore.open(await temp()));
   executors.push(executor);
   const group = { ...invocation().conversation, kind: "group" as const, conversationId: "room" };
-  const stranger = [{ platform: "test", userId: "denied" }];
-  expect(await executor.execute(invocation({ conversation: group, actors: stranger }))).toEqual({ status: "rejected", code: "policy_denied" });
-  expect(await executor.execute(invocation({ conversation: group, actors: stranger, everyone: true }))).toEqual({ status: "succeeded", output: {} });
-  const off = new DeviceExecutor(credential, drivers, await OperationStore.open(await temp()), { ...policy, group: { enabled: false, tools: [] } });
-  executors.push(off);
-  expect(await off.execute(invocation({ conversation: group, actors: stranger, everyone: true }))).toEqual({ status: "rejected", code: "policy_denied" });
-  expect(execute).toHaveBeenCalledOnce();
+  expect(await executor.execute(invocation())).toEqual({ status: "succeeded", output: {} });
+  expect(await executor.execute(invocation({ conversation: group }))).toEqual({ status: "succeeded", output: {} });
+  // An older host still sends its senders; they are dropped, not checked.
+  const older = { ...invocation({ conversation: group }), actors: [{ platform: "test", userId: "stranger" }], everyone: true } as DeviceInvocation;
+  expect(await executor.execute(older)).toEqual({ status: "succeeded", output: {} });
+  expect(execute).toHaveBeenCalledTimes(3);
 });
 
-it("no longer refuses a sensitive group operation by itself; the device's own local consent still decides", async () => {
-  const directory = await temp();
-  const execute = vi.fn(async () => ({ status: "succeeded" as const }));
-  const driver = { capability: "computer.shell" as const, methods: { exec: { contexts: ["direct" as const, "group" as const], execute } } };
-  const executor = new DeviceExecutor(credential, [driver], await OperationStore.open(directory), policy);
+it("answers method_unavailable for a method its drivers do not have", async () => {
+  const executor = new DeviceExecutor(credential, [], await OperationStore.open(await temp()));
   executors.push(executor);
-  const request = invocation();
-  expect(await executor.execute({ ...request, conversation: { ...request.conversation, kind: "group" } })).toEqual({ status: "succeeded" });
-  expect(execute).toHaveBeenCalledOnce();
-
-  // A device whose owner left group chats off still refuses the same call.
-  const closedExecute = vi.fn(async () => ({ status: "succeeded" as const }));
-  const closed = new DeviceExecutor(
-    credential,
-    [{ capability: "computer.shell" as const, methods: { exec: { contexts: ["direct" as const, "group" as const], execute: closedExecute } } }],
-    await OperationStore.open(await temp()),
-    { ...policy, group: { enabled: false, tools: [] } },
-  );
-  executors.push(closed);
-  expect(await closed.execute({ ...request, conversation: { ...request.conversation, kind: "group" } })).toEqual({ status: "rejected", code: "policy_denied" });
-  expect(closedExecute).not.toHaveBeenCalled();
+  expect(await executor.execute(invocation())).toEqual({ status: "rejected", code: "method_unavailable" });
 });
 
 it("binds local state to one device and binds private media tokens to their originating conversation", async () => {
@@ -190,7 +153,7 @@ it("executes a bounded local shell command with the explicit workspace as cwd", 
   }
 });
 
-it("never journals a screen-view read, yet keeps policy, cancellation and ID-conflict checks", async () => {
+it("never journals a screen-view read, yet keeps cancellation and ID-conflict checks", async () => {
   const directory = await temp();
   const store = await OperationStore.open(directory);
   let release!: () => void;
@@ -201,13 +164,8 @@ it("never journals a screen-view read, yet keeps policy, cancellation and ID-con
         signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
       }),
   );
-  const desktop = [{ capability: "computer.desktop" as const, methods: { execute: { contexts: ["direct" as const], execute } } }];
-  const viewer = (enabled: boolean): ToolPolicy => ({
-    ...policy,
-    platforms: { "yesimbot-viewer": { direct: { enabled, tools: ["computer.desktop.execute"] }, group: { enabled: false, tools: [] }, actors: [] } },
-  });
-  const viewerPolicy = viewer(true);
-  const executor = new DeviceExecutor(credential, desktop, store, viewerPolicy);
+  const desktop = [{ capability: "computer.desktop" as const, methods: { execute: { execute } } }];
+  const executor = new DeviceExecutor(credential, desktop, store);
   executors.push(executor);
   const view = (operationId = randomUUID()): DeviceInvocation => ({
     operationId,
@@ -215,7 +173,6 @@ it("never journals a screen-view read, yet keeps policy, cancellation and ID-con
     method: "execute",
     input: { actions: [] },
     conversation: { tenantId: tenant, botId: "webui", platform: "yesimbot-viewer", kind: "direct", conversationId: "screen" },
-    actors: [],
     expiresAt: Date.now() + 10_000,
   });
   const first = view();
@@ -242,11 +199,6 @@ it("never journals a screen-view read, yet keeps policy, cancellation and ID-con
   expect(await effect).toMatchObject({ status: "succeeded" });
   expect(store.get(journaled.operationId)?.result).toMatchObject({ status: "succeeded" });
   expect(await executor.execute(view(journaled.operationId))).toEqual({ status: "rejected", code: "operation_id_conflict" });
-
-  // The viewer scope still goes through the client's own local policy.
-  const denied = new DeviceExecutor(credential, desktop, await OperationStore.open(await temp()), viewer(false));
-  executors.push(denied);
-  expect(await denied.execute(view())).toEqual({ status: "rejected", code: "policy_denied" });
   expect(execute).toHaveBeenCalledTimes(3);
 });
 

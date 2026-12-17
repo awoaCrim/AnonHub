@@ -10,7 +10,6 @@ import {
   createToolPolicyHooks,
   guardToolPolicy,
   hasAllowedTools,
-  toolActors,
   toolAllowed,
   type ChannelPlugin,
   type ChannelPluginSetupContext,
@@ -381,7 +380,7 @@ export class WorkspaceService implements ChannelPlugin {
   private async openWorkspace(
     resources: ChannelResources,
     uri: URL,
-    options: { signal: AbortSignal; maxBytes: number; actorIds?: readonly string[] },
+    options: { signal: AbortSignal; maxBytes: number },
   ): Promise<{ bytes: Uint8Array; mediaType?: string; filename?: string }> {
     const binding = this.readableBinding(resources);
     const relativePath = parseWorkspaceUri(uri.href);
@@ -399,11 +398,7 @@ export class WorkspaceService implements ChannelPlugin {
   }
 
   /** A computer's file, which the web chat downloads from there; the cloud workspace's files are only copied. */
-  private async locateWorkspace(
-    resources: ChannelResources,
-    uri: URL,
-    options: { signal: AbortSignal; actorIds?: readonly string[] },
-  ): Promise<ResourceLocation | undefined> {
+  private async locateWorkspace(resources: ChannelResources, uri: URL, options: { signal: AbortSignal }): Promise<ResourceLocation | undefined> {
     const binding = this.readableBinding(resources);
     if (!binding.device) return undefined;
     const relativePath = parseWorkspaceUri(uri.href);
@@ -424,19 +419,17 @@ export class WorkspaceService implements ChannelPlugin {
   }
 
   /**
-   * render's `path`: the same conversation workspace and permission as read_file (the bound device's
+   * render's `path`: the same conversation workspace as read_file (the bound device's
    * isolated directory, or the cloud workspace root), never outside it.
    */
   private renderFileReader(resources: ChannelResources): WorkspaceFileReader {
-    return async (relativePath, { signal, maxBytes, messages }) => {
+    return async (relativePath, { signal, maxBytes }) => {
       const binding = this.readableBinding(resources);
       if (binding.device) {
-        const actorIds = toolActors(messages, binding.scope.platform).map((actor) => actor.userId);
         try {
           return await readDeviceFile(this.deps.host.devices, binding.scope, binding.device(), relativePath, {
             signal,
             maxBytes,
-            actorIds,
             clock: this.deps.clock,
           });
         } catch (error) {

@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DeviceInvocation, ToolPolicy } from "@yesimbot/contracts";
+import type { DeviceInvocation } from "@yesimbot/contracts";
 import { manualClock, type Clock } from "@yesimbot/foundation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -17,12 +17,6 @@ import { DeviceGateway } from "../src/gateway.js";
 const runtimeToken = "a".repeat(64);
 const tenant = "11111111-1111-4111-8111-111111111111",
   foreign = "22222222-2222-4222-8222-222222222222";
-const policy: ToolPolicy = {
-  version: 1,
-  direct: { enabled: true, tools: ["computer.shell.exec"] },
-  group: { enabled: false, tools: [] },
-  actors: [{ kind: "direct", platform: "wechat", conversationId: "crimson", userId: "crimson", botId: "anon" }],
-};
 const directories: string[] = [],
   clients: DeviceClient[] = [],
   gateways: DeviceGateway[] = [],
@@ -40,7 +34,6 @@ async function fixture(clock?: Clock) {
     ...(clock ? { clock } : {}),
     directory: join(directory, "gateway"),
     authenticate: async (req) => (["Bearer runtime-a", `Bearer ${runtimeToken}`].includes(req.headers.authorization ?? "") ? tenant : undefined),
-    authorize: (invocation) => invocation.actors.every((actor) => actor.platform === "wechat" && actor.userId === "crimson"),
   });
   gateways.push(gateway);
   const server = createServer((req, res) => void gateway.handleHttp(req, res));
@@ -48,12 +41,7 @@ async function fixture(clock?: Clock) {
   gateway.attach(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const enroll = async (
-    tenantId: string,
-    drivers: DeviceDriver[],
-    clientPolicy = policy,
-    announced: { projectRoots?: string[]; workspaceRoot?: string } = {},
-  ) => {
+  const enroll = async (tenantId: string, drivers: DeviceDriver[], announced: { projectRoots?: string[]; workspaceRoot?: string } = {}) => {
     const pair = gateway.registry.createPairing(tenantId);
     const { credential } = await gateway.registry.enroll({
       code: pair.code,
@@ -67,7 +55,6 @@ async function fixture(clock?: Clock) {
       credential,
       directory: clientDirectory,
       drivers,
-      policy: clientPolicy,
       allowLoopback: true,
       reconnectMs: 100,
       ...announced,
@@ -88,14 +75,13 @@ function invocation(overrides: Partial<DeviceInvocation> = {}): DeviceInvocation
     method: "exec",
     expiresAt: Date.now() + 30_000,
     conversation: { tenantId: tenant, botId: "anon", platform: "wechat", kind: "direct", conversationId: "crimson" },
-    actors: [{ platform: "wechat", userId: "crimson" }],
     input: { command: "example" },
     ...overrides,
   };
 }
 
 function driver(execute = vi.fn(async () => ({ status: "succeeded" as const, output: "done" }))): DeviceDriver {
-  return { capability: "computer.shell", methods: { exec: { contexts: ["direct", "group"], execute } } };
+  return { capability: "computer.shell", methods: { exec: { execute } } };
 }
 
 describe("real WebSocket device transport", () => {
@@ -185,7 +171,7 @@ describe("real WebSocket device transport", () => {
   it("lists what a connected client announced, its project directories and workspace root, to the runtime", async () => {
     const { url, enroll, directory } = await fixture();
     const workspaceRoot = join(directory, "workspace");
-    const a = await enroll(tenant, [driver()], policy, { projectRoots: ["/srv/app"], workspaceRoot });
+    const a = await enroll(tenant, [driver()], { projectRoots: ["/srv/app"], workspaceRoot });
     const sdk = new GatewayClient({ gateway: url, allowLoopback: true, tenantId: tenant, token: runtimeToken });
     expect((await sdk.list()).find((device) => device.deviceId === a.credential.deviceId)).toMatchObject({
       online: true,
@@ -194,7 +180,7 @@ describe("real WebSocket device transport", () => {
     });
   });
 
-  it("routes to the exact tenant-owned device, denies cross-tenant/group/actor requests, and never falls back", async () => {
+  it("routes to the exact tenant-owned device, denies cross-tenant requests, runs group calls, and never falls back", async () => {
     const { gateway, enroll } = await fixture();
     const callA = vi.fn(async () => ({ status: "succeeded" as const, output: "A" })),
       callB = vi.fn(async () => ({ status: "succeeded" as const, output: "B" }));
@@ -204,10 +190,8 @@ describe("real WebSocket device transport", () => {
     expect(await gateway.invoke(tenant, randomUUID(), invocation())).toMatchObject({ status: "rejected" });
     const group = invocation();
     group.conversation.kind = "group";
-    expect(await gateway.invoke(tenant, a.credential.deviceId, group)).toMatchObject({ status: "rejected", code: "policy_denied" });
-    expect(await gateway.invoke(tenant, a.credential.deviceId, invocation({ actors: [{ platform: "wechat", userId: "someone" }] }))).toMatchObject({
-      status: "rejected",
-    });
+    // Neither the gateway nor the client checks who asks or which kind of chat it is.
+    expect(await gateway.invoke(tenant, a.credential.deviceId, group)).toEqual({ status: "succeeded", output: "A" });
     const request = invocation();
     expect(await gateway.invoke(tenant, a.credential.deviceId, request)).toEqual({ status: "succeeded", output: "A" });
     expect(await gateway.invoke(tenant, a.credential.deviceId, request)).toEqual({ status: "succeeded", output: "A" });
@@ -215,7 +199,7 @@ describe("real WebSocket device transport", () => {
       status: "rejected",
       code: "operation_id_conflict",
     });
-    expect(callA).toHaveBeenCalledTimes(1);
+    expect(callA).toHaveBeenCalledTimes(2);
     expect(callB).not.toHaveBeenCalled();
   });
 
@@ -325,7 +309,7 @@ it("cannot replay an operation by selecting a replacement device", async () => {
 it("transports an 8 MiB file over authenticated HTTP and WebSocket while retaining the ordinary command limit", async () => {
   const f = await fixture();
   const driver = new LocalFilesDriver(join(f.directory, "files"));
-  const { credential } = await f.enroll(tenant, [driver], { ...policy, direct: { enabled: true, tools: ["workspace.files.write", "workspace.files.read"] } });
+  const { credential } = await f.enroll(tenant, [driver]);
   const data = Buffer.alloc(8 * 1024 * 1024, 3).toString("base64");
   const request = invocation({ capability: "workspace.files", method: "write", input: { path: "upload.bin", data } });
   const response = await fetch(f.url + "/v1/invoke", {

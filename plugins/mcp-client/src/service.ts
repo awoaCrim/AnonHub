@@ -237,11 +237,10 @@ export class McpService {
           requiresConfirmation: this.config.mcpServers[name]?.requireConfirmation !== false && classifyToolRisk(tool.name, tool.description) === "side-effect",
           tool: {
             name: exposedName,
-            // A tool its server declares read-only is a lookup anyone may have the bot make; any other is for admins.
+            // A tool its server declares read-only reads; any other writes.
             capability: {
               platforms: PLATFORMS.map((platform) => platform.id),
-              sensitive: tool.annotations?.readOnlyHint !== true,
-              executionKind: "service",
+              executionKind: tool.annotations?.readOnlyHint === true ? "read" : "service",
             },
             description: tool.description,
             inputSchema: jsonSchema(tool.inputSchema),

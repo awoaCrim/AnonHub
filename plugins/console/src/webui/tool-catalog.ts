@@ -1,4 +1,4 @@
-import { authorizeToolCapability, builtinToolDeclarations, OPTIONAL_MEMBER_PLUGINS } from "@yesimbot/contracts";
+import { authorizeToolCapability, builtinToolDeclarations, isReadOnlyTool, OPTIONAL_MEMBER_PLUGINS } from "@yesimbot/contracts";
 import { PLATFORMS } from "@yesimbot/contracts/platforms";
 
 import type { AdminAuth } from "../admin-auth.js";
@@ -31,11 +31,11 @@ export function toolCatalog(): ToolCatalog {
         label: platform.id === "web" ? platform.label : `${platform.label}${kind === "direct" ? "私聊" : "群聊"}`,
       })),
     );
-  const rows = new Map<string, { plugin: string; name: string; sensitive: boolean; allowed: boolean[] }>();
+  const rows = new Map<string, { plugin: string; name: string; write: boolean; allowed: boolean[] }>();
   columns.forEach((column, index) => {
     for (const item of builtinToolDeclarations(column.platform)) {
       // A name declared by Core and by a plugin is shown once, under the plugin.
-      const row = rows.get(item.name) ?? { plugin: item.pluginId, name: item.name, sensitive: item.capability.sensitive, allowed: columns.map(() => false) };
+      const row = rows.get(item.name) ?? { plugin: item.pluginId, name: item.name, write: !isReadOnlyTool(item.capability), allowed: columns.map(() => false) };
       if (row.plugin === "core" && item.pluginId !== "core") row.plugin = item.pluginId;
       row.allowed[index] ||= authorizeToolCapability({ conversation: { platform: column.platform, kind: column.kind } }, item.capability).allowed;
       rows.set(item.name, row);

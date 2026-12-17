@@ -20,8 +20,7 @@ export const MEMBER_INFRASTRUCTURE = new Set([
 const fields: Record<string, string[][]> = {
   "managed-context": [["session"]],
   yesimbot: [["basePath"], ["logLevel"], ["session"]],
-  // The bot never reads or changes 管理员 (`admins`): only the account holder sets it, in the 平台 page.
-  "self-service:yesimbot": [["basePath"], ["logLevel"], ["session"], ["admins"]],
+  "self-service:yesimbot": [["basePath"], ["logLevel"], ["session"]],
   "yesimbot-workspace": [
     ["bash", "mounts"],
     ["storage", "path"],

@@ -127,7 +127,7 @@ async function fixture(blockAt: "tool" | "finish", batch?: "ordinary" | "will" |
         tools: [
           {
             name: "lookup",
-            capability: { platforms: ["web"], sensitive: false, executionKind: "read" },
+            capability: { platforms: ["web"], executionKind: "read" },
             inputSchema: jsonSchema({ type: "object", properties: {} }),
             async execute() {
               if (blockAt === "tool") {

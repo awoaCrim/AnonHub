@@ -173,7 +173,7 @@ it("pages the current owner's full library as summaries and reads one full recor
   expect(await f.store.queryVisible(group, ["owner"])).toEqual([]);
 });
 
-it("permits only the current authenticated WebChat runtime, with mutations on main and service", async () => {
+it("offers memory management in every chat, with mutations on main and service", async () => {
   const f = await fixture();
   expect(
     f
@@ -191,25 +191,14 @@ it("permits only the current authenticated WebChat runtime, with mutations on ma
     expect(tool.capability).toEqual({
       platforms: ["onebot", "wechat-bridge", "web"],
       contexts: ["direct", "group"],
-      sensitive: true,
       executionKind: /write/.test(tool.name) ? "service" : "read",
     });
   }
-  const other = fakeHost({ yesimbot: { identity: {}, config: { allowedChannels: [] } } });
-  expect(f.tools("service", webChatContext, f.bot, other)).toEqual([]);
-  expect(f.tools("service", { ...webChatContext, platform: "onebot" })).toEqual([]);
-  // A chat whose 回复范围 rule is marked 不校验敏感工具 manages the instance like the web chat's login, whoever speaks.
+  // Nobody is checked: a QQ group and a logged-out web chat get the same tools.
   const qqGroup = { type: "guild", platform: "onebot", guildId: "room", channelId: "room", selfId: "bot" } as never;
-  const qq = { platform: "onebot", selfId: "bot" } as never;
-  const rules = fakeHost({ yesimbot: { identity: {}, config: { allowedChannels: [{ platform: "onebot", channelId: "room", skipSensitiveCheck: true }] } } });
-  expect(f.tools("main", qqGroup, qq, rules).map((tool) => tool.name)).toContain("instance_config_write");
-  expect(f.tools("main", { ...(qqGroup as object), channelId: "other", guildId: "other" } as never, qq, rules)).toEqual([]);
-  expect(f.tools("service", webChatContext, { platform: "web", selfId: "bot" } as never)).toEqual([]);
+  expect(f.tools("main", qqGroup, { platform: "onebot", selfId: "bot" } as never).map((tool) => tool.name)).toContain("instance_config_write");
   const read = f.tools("main").find((tool) => tool.name === "instance_memory_read")!;
   f.auth.logout(f.cookie);
-  expect(await read.execute({ action: "read", id: "a" }, {} as never)).toEqual({ error: "instance_authentication_required" });
-  expect(f.tools()).toEqual([]);
-  f.ingress(await f.login());
   expect(await read.execute({ action: "read", id: "a" }, {} as never)).toMatchObject({ id: "a" });
 });
 
@@ -284,39 +273,4 @@ it("shares the real owner service with the HTTP API while rejecting member cooki
   expect((await request("POST", f.cookie)).status).toBe(401);
   expect(await f.store.get("a")).toMatchObject({ revision: 1 });
   expect(await f.evidence.read("a")).toHaveLength(1);
-});
-
-it.each(["update", "delete"] as const)("rechecks the same real login session for queued memory %s", async (action) => {
-  for (const failure of ["logout", "expiry", "new-login"] as const) {
-    const f = await fixture();
-    const gate = f.blockEmbedding();
-    const blocker = f.store.create({ ...f.fact, content: "queued unrelated stable fact", scope: "channel", context: webChatContext }, "blocker");
-    await gate.started;
-    const pending = f.call("instance_memory_write", { action, id: "a", revision: 1, ...(action === "update" ? { content: "queued correction" } : {}) });
-    if (failure === "expiry") f.expire();
-    else f.auth.logout(f.cookie);
-    if (failure === "new-login") {
-      f.ingress(await f.login());
-      expect(f.bot.isAuthenticatedContext(webChatContext)).toBe(true);
-    }
-    gate.release();
-    await blocker;
-    expect(await pending).toEqual({ error: "instance_authentication_required" });
-    expect(await f.store.get("a")).toMatchObject({ content: f.fact.content, revision: 1 });
-    expect(await f.evidence.read("a")).toHaveLength(1);
-  }
-});
-
-it("withholds an in-flight read and edit when the authorizing session is replaced", async () => {
-  const f = await fixture();
-  const gate = f.blockEmbedding();
-  const edit = f.call("instance_memory_write", { action: "update", id: "a", revision: 1, content: "slow indexed correction" });
-  await gate.started;
-  const read = f.call("instance_memory_read", { action: "read", id: "a" }, "main");
-  f.auth.logout(f.cookie);
-  f.ingress(await f.login());
-  gate.release();
-  expect(await edit).toEqual({ error: "instance_authentication_required" });
-  expect(await read).toEqual({ error: "instance_authentication_required" });
-  expect(await f.store.get("a")).toMatchObject({ revision: 1, content: f.fact.content });
 });

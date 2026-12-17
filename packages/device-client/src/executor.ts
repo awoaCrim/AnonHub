@@ -1,7 +1,4 @@
 import {
-  authorizeTool,
-  authorizeToolCapability,
-  deviceToolCapability,
   deviceInvocationSchema,
   isScreenViewRead,
   MAX_DEVICE_FRAME_BYTES,
@@ -10,7 +7,6 @@ import {
   type DeviceCredential,
   type DeviceInvocation,
   type OperationResult,
-  type ToolPolicy,
 } from "@yesimbot/contracts";
 import { OperationStore } from "@yesimbot/device-store";
 import { type Clock, systemClock } from "@yesimbot/foundation";
@@ -26,7 +22,6 @@ export class DeviceExecutor {
     private readonly credential: Pick<DeviceCredential, "tenantId" | "deviceId">,
     drivers: readonly DeviceDriver[],
     private readonly store: OperationStore,
-    private readonly policy: ToolPolicy,
     private readonly clock: Clock = systemClock(),
   ) {
     for (const driver of drivers) {
@@ -41,23 +36,7 @@ export class DeviceExecutor {
     if (Buffer.byteLength(JSON.stringify(invocation)) > deviceInputLimit(invocation)) return rejected("input_too_large");
     const driver = this.drivers.get(invocation.capability),
       method = driver?.methods[invocation.method];
-    if (
-      !method ||
-      !authorizeToolCapability(
-        { conversation: invocation.conversation },
-        deviceToolCapability(invocation.capability, invocation.method, invocation.conversation.platform),
-      ).allowed ||
-      !authorizeTool(
-        { conversation: invocation.conversation, actors: invocation.actors, everyone: invocation.everyone === true },
-        {
-          name: `${invocation.capability}.${method.grant ?? invocation.method}`,
-          pluginId: invocation.capability,
-          contexts: [...method.contexts],
-        },
-        this.policy,
-      ).allowed
-    )
-      return rejected("policy_denied");
+    if (!method) return rejected("method_unavailable");
     if (isScreenViewRead(invocation)) return this.view(invocation, method);
     let claim;
     try {

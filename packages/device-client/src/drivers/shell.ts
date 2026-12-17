@@ -111,9 +111,9 @@ export class LocalShellDriver implements DeviceDriver {
   private stopped = false;
 
   readonly methods: DeviceDriver["methods"] = {
-    exec: { contexts: ["direct", "group"], execute: (invocation, signal) => this.exec(invocation, signal) },
-    start: { contexts: ["direct", "group"], grant: "exec", execute: (invocation, signal) => this.start(invocation, signal) },
-    job: { contexts: ["direct", "group"], grant: "exec", execute: (invocation, signal) => this.job(invocation, signal) },
+    exec: { execute: (invocation, signal) => this.exec(invocation, signal) },
+    start: { execute: (invocation, signal) => this.start(invocation, signal) },
+    job: { execute: (invocation, signal) => this.job(invocation, signal) },
   };
 
   constructor(

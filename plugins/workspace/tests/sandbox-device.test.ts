@@ -16,7 +16,6 @@ const call = (capability: DeviceInvocation["capability"], method: string, input:
   capability,
   method,
   conversation,
-  actors: [],
   input,
   expiresAt: Date.now() + 60_000,
 });
