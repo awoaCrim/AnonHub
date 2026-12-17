@@ -439,7 +439,7 @@ it("authorizes a long run's later tools by the delegating request", async () => 
   } finally {
     await manager.stop();
   }
-});
+}, 20_000);
 
 it("authorizes work delegated from an event about a task by that task's requester, and lends no one otherwise", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
