@@ -137,7 +137,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     for (const name of ["电脑", "电脑二", "资料", "资料二"])
       await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
-    const created = await create.execute({ agent: "电脑", kind: "computer", timeLimitMinutes: 30, instruction: "Only render provided HTML" }, {
+    const created = await create.execute({ agent: "电脑", timeLimitMinutes: 30, instruction: "Only render provided HTML" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
@@ -149,7 +149,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
     expect(prompts.join("\n")).toContain("asset://" + attachmentId);
     expect(prompts.join("\n")).not.toMatch(/PARENT_CHAT_INSTRUCTION|PARENT_QUOTE_INSTRUCTION/);
 
-    const eventTask = await create.execute({ agent: "电脑二", kind: "computer", timeLimitMinutes: 30, instruction: "Only render second HTML" }, {
+    const eventTask = await create.execute({ agent: "电脑二", timeLimitMinutes: 30, instruction: "Only render second HTML" }, {
       turnId: "event-turn",
       toolCallId: "delegate",
       messages: [parentEvent()],
@@ -220,7 +220,7 @@ it("scopes parent carriers in a legacy waiting task before formatting its resume
     channel: "channel",
     session: "s.jsonl",
     key: "legacy-task",
-    kind: "content",
+    kind: "task",
     instruction: "LEGACY_DELEGATED_INSTRUCTION",
   });
   await manager.store.update(record.id, (row) => {
@@ -360,7 +360,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
       { role: "tool", content: [{ type: "tool-result", toolCallId: "w1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
     ];
     await plugin.prepareStep!(parent as never, { turnId: "turn", stepNumber: 0 } as never);
-    const created = await create.execute({ agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "Render report.html" }, {
+    const created = await create.execute({ agent: "资料", timeLimitMinutes: 30, instruction: "Render report.html" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
@@ -375,7 +375,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
     expect(first).not.toContain("PARENT_CHAT_INSTRUCTION");
 
     // A task created in a later turn does not inherit an earlier request.
-    const later = await create.execute({ agent: "资料二", kind: "content", timeLimitMinutes: 30, instruction: "Second task" }, {
+    const later = await create.execute({ agent: "资料二", timeLimitMinutes: 30, instruction: "Second task" }, {
       turnId: "later",
       toolCallId: "delegate",
       messages: [],
@@ -427,7 +427,7 @@ it("authorizes a further segment's tools by the delegating request although that
   try {
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     await manager.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
-    const created = await create.execute({ agent: "电脑", kind: "computer", timeLimitMinutes: 30, instruction: "Copy every page" }, {
+    const created = await create.execute({ agent: "电脑", timeLimitMinutes: 30, instruction: "Copy every page" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
@@ -491,7 +491,7 @@ it("authorizes work delegated from an event about a task by that task's requeste
   try {
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     const delegate = async (tag: string, messages: AgentMessage[]) => {
-      const created = await create.execute({ kind: "computer", timeLimitMinutes: 30, instruction: `TAG-${tag}`, agent: tag, fresh: true }, {
+      const created = await create.execute({ timeLimitMinutes: 30, instruction: `TAG-${tag}`, agent: tag, fresh: true }, {
         turnId: `turn-${tag}`,
         toolCallId: "delegate",
         messages,
@@ -552,7 +552,7 @@ it("authorizes a stopped task steered by task_control by the request that create
     await manager.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
     const created = await tools
       .find((tool) => tool.name === "task_create")!
-      .execute({ agent: "电脑", kind: "computer", timeLimitMinutes: 30, instruction: "work" }, {
+      .execute({ agent: "电脑", timeLimitMinutes: 30, instruction: "work" }, {
         turnId: "turn",
         toolCallId: "delegate",
         messages: [parentMessage()],

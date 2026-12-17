@@ -22,7 +22,7 @@ async function fixture(status: TaskStatus = "unknown") {
   });
   const notify = vi.fn(async () => "delivered" as const);
   const tasks = new Tasks(directory, { prepare, notify, diagnostic: vi.fn(), changed: vi.fn() });
-  const { record } = await tasks.store.create({ key: "heartbeat", channel: "web:owner", session: "today", kind: "service", instruction: "创建心跳计划" });
+  const { record } = await tasks.store.create({ key: "heartbeat", channel: "web:owner", session: "today", kind: "task", instruction: "创建心跳计划" });
   const original = await tasks.store.update(record.id, (task) => {
     task.status = status;
     task.result = "创建请求已提交，但没有收到最终回执。";
@@ -223,7 +223,7 @@ it("leaves every schedule's runs out of the list, a heartbeat's too, except one 
 
 it("lists a run in a group once it used a tool or waits for the user, not what a bot only said there", async () => {
   const h = await fixture("succeeded");
-  const add = async (key: string, kind: "computer" | "schedule" = "computer") => {
+  const add = async (key: string, kind: "task" | "schedule" = "computer") => {
     const { record } = await h.tasks.store.create({ key, channel: "web:owner", session: "today", kind, instruction: key, agent: "运维", group: "g1" });
     return record.id;
   };

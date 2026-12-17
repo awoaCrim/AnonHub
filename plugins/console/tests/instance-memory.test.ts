@@ -101,7 +101,7 @@ async function fixture() {
   };
   await evidence.append(memory.id, [source]);
   const config = new ConfigStore(ctx, { selfService: true });
-  const tools = (role: "main" | "service" = "service", scope = webChatContext, transport = bot, runtime = ctx) =>
+  const tools = (role: "main" | "task" = "task", scope = webChatContext, transport = bot, runtime = ctx) =>
     createInstanceTools(runtime, config, {
       scope,
       bot: transport,
@@ -173,7 +173,7 @@ it("pages the current owner's full library as summaries and reads one full recor
   expect(await f.store.queryVisible(group, ["owner"])).toEqual([]);
 });
 
-it("offers memory management in every chat, with mutations on main and service", async () => {
+it("offers memory management in every chat, to the main agent and every task", async () => {
   const f = await fixture();
   expect(
     f
@@ -183,10 +183,10 @@ it("offers memory management in every chat, with mutations on main and service",
   ).toEqual(["instance_memory_read", "instance_memory_write"]);
   expect(
     f
-      .tools("computer" as never)
+      .tools("task" as never)
       .filter((tool) => tool.name.startsWith("instance_memory_"))
       .map((tool) => tool.name),
-  ).toEqual(["instance_memory_read"]);
+  ).toEqual(["instance_memory_read", "instance_memory_write"]);
   for (const tool of f.tools().filter((entry) => entry.name.startsWith("instance_memory_"))) {
     expect(tool.capability).toEqual({
       platforms: ["onebot", "wechat-bridge", "web"],

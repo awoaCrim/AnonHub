@@ -18,11 +18,9 @@ it("lets the main agent use admitted content tools directly and still advertises
   const boundary = runtimeToolBoundary({ platform: "onebot", kind: "group" }, "main");
   const main = (await boundary.filterTools!(tools, context))!;
   expect(main.map((item) => item.name)).toEqual(["task_create", "render", "search_web"]);
-  expect(main[0]!.description).toContain("content: render");
-  expect(main[0]!.description).toContain("service: 无可用执行工具");
-  expect(main[0]!.description).not.toContain("search_web");
+  expect(main[0]!.description).toContain("）：render, search_web");
   expect((await boundary.beforeToolCall!({ toolName: "render" } as never, context))?.type).toBe("allow");
-  const worker = (await runtimeToolBoundary({ platform: "onebot", kind: "group" }, "content").filterTools!(tools, context))!;
+  const worker = (await runtimeToolBoundary({ platform: "onebot", kind: "group" }, "task").filterTools!(tools, context))!;
   expect(worker.map((item) => item.name)).toEqual(["render", "search_web"]);
 });
 
@@ -35,8 +33,7 @@ it("offers write tools only in a group that allows them, never unregistered tool
   const main = (await boundary.filterTools!(tools, context))!;
   expect(main.map((item) => item.name)).toEqual(["task_create", "bash", "computer_exec"]);
   expect(main[0]!.description).not.toContain("foreign");
-  expect(main[0]!.description).toContain("content: bash");
-  expect(main[0]!.description).toContain("computer: bash, computer_exec");
+  expect(main[0]!.description).toContain("）：bash, computer_exec");
   expect(tools[0]!.description).toBe("original description");
   // Several people speaking in one turn changes nothing.
   expect((await boundary.beforeToolCall!({ toolName: "bash" } as never, turn("someone", "anyone")))?.type).toBe("allow");
@@ -51,12 +48,12 @@ it("updates the delegation summary when the admitted tool catalog changes withou
   const boundary = runtimeToolBoundary({ platform: "onebot", kind: "group" }, "main");
   const initial = (await boundary.filterTools!([tool("core", "task_create"), tool("yesimbot-workspace", "render")], context))!;
   const later = (await boundary.filterTools!(initial, context))!;
-  expect(later[0]!.description?.match(/当前会话可委派/g)).toHaveLength(1);
-  expect(later[0]!.description?.match(/content: render/g)).toHaveLength(1);
+  expect(later[0]!.description?.match(/后台 bot 在本会话能用的工具/g)).toHaveLength(1);
+  expect(later[0]!.description?.match(/render/g)).toHaveLength(1);
 });
 
-// Background tasks were seen carrying stickers, memory and mail tools.
-it("gives each kind of background task its own tools, and tells the main agent which reading is whose", async () => {
+// Background tasks were seen carrying stickers and memory tools; the rest is the work, whatever it is.
+it("gives a background task every working tool but chat and memory, and tells the main agent which they are", async () => {
   const tools = [
     tool("core", "task_create"),
     tool("core", "read"),
@@ -77,18 +74,28 @@ it("gives each kind of background task its own tools, and tells the main agent w
     tool("yesimbot-memorizer", "remember"),
   ];
   const scope = { platform: "onebot", kind: "direct" as const };
-  const names = async (role: "computer" | "content" | "service") =>
+  const names = async (role: "task" | "schedule") =>
     ((await runtimeToolBoundary(scope, role, ["task_report"]).filterTools!(tools, context)) ?? []).map((item) => item.name);
-  expect(await names("computer")).toEqual(["read", "read_file", "bash", "computer_exec", "search_web"]);
-  expect(await names("content")).toEqual(["read", "read_file", "bash", "search_web", "generate_image", "gmail", "xiaoheihe", "onebot_ocr_image"]);
-  expect(await names("service")).toEqual(["read", "read_file", "search_web", "gmail", "gmail_send", "schedule_list", "schedule_create", "xiaoheihe"]);
-  // The main agent keeps every tool, and learns which kind of task can read what; reading every task has goes unlisted.
+  const working = [
+    "read",
+    "read_file",
+    "bash",
+    "computer_exec",
+    "search_web",
+    "generate_image",
+    "gmail",
+    "gmail_send",
+    "schedule_list",
+    "schedule_create",
+    "xiaoheihe",
+    "onebot_ocr_image",
+  ];
+  expect(await names("task")).toEqual(working);
+  expect(await names("schedule")).toEqual([...working, "recall"]);
+  // The main agent keeps every tool, and learns which ones a bot can be given.
   const main = (await runtimeToolBoundary(scope, "main").filterTools!(tools, context))!;
   expect(main).toHaveLength(tools.length);
   const summary = main.find((item) => item.name === "task_create")!.description!;
-  expect(summary).toContain("computer: bash, computer_exec");
-  expect(summary).toContain("content: bash, generate_image, gmail, onebot_ocr_image, xiaoheihe");
-  expect(summary).toContain("service: gmail, gmail_send, schedule_create, schedule_list, xiaoheihe");
-  for (const hidden of ["read_file", "search_web", "sticker_search", "sticker_steal", "recall", "remember"])
-    expect(summary).not.toMatch(new RegExp(`\\b${hidden}\\b`));
+  expect(summary).toContain(`）：${[...working].sort().join(", ")}`);
+  for (const hidden of ["sticker_search", "sticker_steal", "recall", "remember"]) expect(summary).not.toMatch(new RegExp(`\\b${hidden}\\b`));
 });

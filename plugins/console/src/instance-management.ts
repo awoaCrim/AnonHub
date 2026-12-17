@@ -64,7 +64,7 @@ MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加�
 interface InstanceToolContext {
   scope: ChannelContext;
   bot: ChatAccount;
-  role: "main" | "computer" | "content" | "service" | "schedule";
+  role: "main" | "task" | "schedule";
   logSecrets: Set<string>;
   groups: BotGroups;
 }
@@ -215,7 +215,6 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   ];
   const work = createWorkTools(ctx, tool, () => store.permitted("yesimbot-schedule"), groups, role === "main");
   reads.push(...work.reads);
-  if (role !== "main" && role !== "service" && role !== "schedule") return reads;
   return [
     ...reads,
     ...work.writes,
@@ -321,7 +320,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   ];
 }
 
-/** Register as a normal channel plugin, so service workers receive the same trusted stores. */
+/** Register as a normal channel plugin, so background tasks receive the same trusted stores. */
 export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, groups: BotGroups) {
   const store = new ConfigStore(ctx, { selfService: true });
   ctx.on("internal/schema", () => store.catalog.invalidate());

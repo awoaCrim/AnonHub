@@ -237,7 +237,7 @@ describe("WorkspacePlugin", () => {
       const scope = { type: "direct", platform: "web", selfId: "bot", channelId: "alice", userId: "alice" } as const;
       await fixture.plugin.setup(scope);
       await fixture.plugin.setup(scope, undefined, {
-        executionRole: "computer",
+        executionRole: "task",
         computer: taskComputer,
         imageProjection: new EphemeralImageProjectionStore(),
       } as never);
@@ -488,18 +488,22 @@ describe("WorkspacePlugin", () => {
   });
 
   // Content and service tasks do not use the computer.
-  it("gives computer tools and screen guidance only to the main conversation and computer tasks", async () => {
+  it("gives computer tools and screen guidance wherever there is a computer, never to a 子 bot given none", async () => {
     const deviceId = "22222222-2222-4222-8222-222222222222";
     const fixture = await createWorkspace({ computer: { deviceId } });
     try {
       await fixture.plugin.start();
       const scope = { type: "direct" as const, platform: "onebot", channelId: "private:user", userId: "user", selfId: "bot" };
       const seen: Record<string, { computer: boolean; files: boolean; screen: boolean; skill?: string }> = {};
-      for (const role of [undefined, "computer", "content", "service"] as const) {
+      for (const role of [undefined, "task", "schedule", "no-computer"] as const) {
         const plugin = await fixture.plugin.setup(
           scope,
           undefined,
-          role ? { imageProjection: new EphemeralImageProjectionStore(), executionRole: role } : undefined,
+          role === "no-computer"
+            ? { imageProjection: new EphemeralImageProjectionStore(), executionRole: "task", computer: null }
+            : role
+              ? { imageProjection: new EphemeralImageProjectionStore(), executionRole: role }
+              : undefined,
         );
         const names = ((typeof plugin!.tools === "function" ? await (plugin!.tools as Function)({}) : plugin!.tools) as { name: string }[]).map(
           (tool) => tool.name,
@@ -509,7 +513,7 @@ describe("WorkspacePlugin", () => {
         seen[String(role)] = {
           computer: names.includes("computer_exec"),
           files: names.includes("read_file") && prompt.includes("里面的文件用相对路径"),
-          // The main conversation reads how to use the screen in the computer skill; a computer task has it in its prompt.
+          // The main conversation reads how to use the screen in the computer skill; a task has it in its prompt.
           screen: (skill?.instructions ?? prompt).includes("不要用命令行截图再 read"),
           ...(skill ? { skill: `${skill.name}:${skill.tools.includes("computer_exec")}` } : {}),
         };
@@ -518,9 +522,9 @@ describe("WorkspacePlugin", () => {
       const withoutComputer = { computer: false, files: true, screen: false };
       expect(seen).toEqual({
         undefined: { ...withComputer, skill: "computer:true" },
-        computer: withComputer,
-        content: withoutComputer,
-        service: withoutComputer,
+        task: withComputer,
+        schedule: withComputer,
+        "no-computer": withoutComputer,
       });
     } finally {
       await fixture.plugin.stop();

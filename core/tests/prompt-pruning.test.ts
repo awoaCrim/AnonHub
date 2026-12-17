@@ -93,24 +93,19 @@ describe("one table decides which tools a conversation has, and prompts follow i
 });
 
 // A task's prompt says nothing about chat or about other tasks' tools.
-describe("a background task gets its own kind's tools, and its prompt follows them", () => {
+describe("a background task gets every working tool, and its prompt follows them", () => {
   const tool = (name: string): AgentTool => ({ name, description: name, inputSchema: { type: "object" } as never, execute: vi.fn() });
   const names = async (plugin: AgentPlugin) =>
     ((await (typeof plugin.tools === "function" ? plugin.tools({} as never) : plugin.tools)) ?? []).map((item) => item.name);
   const direct = { platform: "onebot", kind: "direct" as const };
 
-  it("lists, per kind of task, the built-in tools its prompt may not mention", () => {
-    const computer = unavailableBuiltinTools(direct, "computer");
-    expect(computer).toEqual(
-      expect.arrayContaining(["send_message", "sticker_search", "recall", "remember", "gmail", "xiaoheihe", "generate_image", "render", "schedule_list"]),
-    );
-    for (const usable of ["read", "read_file", "bash", "computer_exec", "search_web"]) expect(computer).not.toContain(usable);
-    const content = unavailableBuiltinTools(direct, "content");
-    expect(content).toEqual(expect.arrayContaining(["computer_exec", "schedule_list", "gmail_send", "sticker_search", "recall"]));
-    for (const usable of ["gmail", "xiaoheihe", "onebot_get_forward_message", "generate_image", "render", "bash"]) expect(content).not.toContain(usable);
-    const service = unavailableBuiltinTools(direct, "service");
-    expect(service).toEqual(expect.arrayContaining(["bash", "generate_image", "onebot_get_forward_message", "remember", "sticker_steal"]));
-    for (const usable of ["gmail", "gmail_send", "schedule_list", "schedule_create", "xiaoheihe_publish", "read_file"]) expect(service).not.toContain(usable);
+  it("lists the built-in tools a task's prompt may not mention: chat and bot management only", () => {
+    const task = unavailableBuiltinTools(direct, "task");
+    expect(task).toEqual(expect.arrayContaining(["send_message", "sticker_search", "recall", "remember", "task_agent"]));
+    for (const usable of ["read", "read_file", "bash", "computer_exec", "search_web", "gmail_send", "render", "schedule_list", "xiaoheihe"])
+      expect(task).not.toContain(usable);
+    // A schedule run reads memory; neither writes it.
+    expect(unavailableBuiltinTools(direct, "schedule")).not.toContain("recall");
     // The main conversation is not narrowed.
     expect(unavailableBuiltinTools(direct, "main")).toEqual(unavailableBuiltinTools(direct));
   });
@@ -121,7 +116,7 @@ describe("a background task gets its own kind's tools, and its prompt follows th
       tools: [tool("sticker_search"), tool("sticker_send")],
       appendSystemPrompt: () => "表情包可按当前语境自主选用；需要时用 sticker_search 查询。发送使用 sticker_send。",
     };
-    for (const role of ["computer", "content", "service"] as const) {
+    for (const role of ["task", "schedule"] as const) {
       const plugin = protectPluginTools(stickers, direct, "yesimbot-sticker-manager", undefined, role);
       expect(await names(plugin)).toEqual([]);
       expect(await plugin.appendSystemPrompt?.({} as never)).toBeUndefined();
@@ -131,25 +126,16 @@ describe("a background task gets its own kind's tools, and its prompt follows th
     expect(await main.appendSystemPrompt?.({} as never)).toContain("sticker_send");
   });
 
-  it("keeps the tools a task's kind may use and only the sentences about them", async () => {
+  it("keeps a task every working tool and the sentences about them", async () => {
     const workspace: AgentPlugin = {
       name: "workspace",
       tools: [tool("read_file"), tool("bash"), tool("render"), tool("computer_exec")],
       appendSystemPrompt: () => "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。用 computer_exec 在电脑上跑命令。",
     };
-    const run = async (role: "computer" | "content" | "service") => {
-      const removed = vi.fn();
-      const plugin = protectPluginTools(workspace, direct, "yesimbot-workspace", removed, role);
-      return { tools: await names(plugin), prompt: await plugin.appendSystemPrompt?.({} as never) };
-    };
-    expect(await run("computer")).toEqual({
-      tools: ["read_file", "bash", "computer_exec"],
-      prompt: "用 readFile 读文件。用 bash 跑命令。用 computer_exec 在电脑上跑命令。",
+    const plugin = protectPluginTools(workspace, direct, "yesimbot-workspace", vi.fn(), "task");
+    expect({ tools: await names(plugin), prompt: await plugin.appendSystemPrompt?.({} as never) }).toEqual({
+      tools: ["read_file", "bash", "render", "computer_exec"],
+      prompt: "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。用 computer_exec 在电脑上跑命令。",
     });
-    expect(await run("content")).toEqual({
-      tools: ["read_file", "bash", "render"],
-      prompt: "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。",
-    });
-    expect(await run("service")).toEqual({ tools: ["read_file"], prompt: "用 readFile 读文件。" });
   });
 });

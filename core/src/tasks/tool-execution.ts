@@ -31,11 +31,12 @@ const BUILTIN: Record<string, ToolExecutionKind> = {
   edit_file: "content",
 };
 
-const DELEGATION_SUMMARY = "\n\n当前会话可委派的后台工具（已按本平台和本会话过滤；每类任务都有的读取工具不列出）：";
+const DELEGATION_SUMMARY = "\n\n后台 bot 在本会话能用的工具（已按本平台和本会话过滤；电脑工具要给 bot 配了电脑才有）：";
 
 export type ToolExecutionKind = "communication" | "read" | "computer" | "content" | "service";
 
-export type ExecutionRole = "main" | "computer" | "content" | "service" | "schedule";
+/** The main conversation, work handed to a bot, or a silent schedule's run. */
+export type ExecutionRole = "main" | "task" | "schedule";
 
 /** What the execution boundary reads of a tool; a declaration alone is enough. */
 export type ExecutionSubject = Pick<AgentTool, "name" | "capability" | "executionKind">;
@@ -50,17 +51,13 @@ export function executionKind(tool: ExecutionSubject): ToolExecutionKind {
  * the main agent may use every tool it is granted, the computer and browser included, and hands long or multi-step
  * work to a background task by its own judgement. Workers never talk to users or spawn work.
  *
- * A worker gets the tools of its own kind of work: a declaration's
- * `workers` names the tasks that may use it; otherwise its execution kind decides. A schedule task, a silent
- * schedule run in the background, gets every kind: it does what the main conversation would have done for it.
+ * A worker gets every tool but those that talk, and those a declaration's `workers` keeps from it. Which of them a
+ * 子 bot uses is its own tool list; the computer tools come with the computer it was given.
  */
 export function executionAllowed(tool: ExecutionSubject, role: ExecutionRole): boolean {
-  const kind = executionKind(tool);
   if (role === "main") return true;
-  if (kind === "communication") return false;
-  const workers = tool.capability?.workers;
-  if (workers) return workers.includes(role);
-  return role === "schedule" || kind === "read" || kind === role || (role === "computer" && kind === "content");
+  if (executionKind(tool) === "communication") return false;
+  return tool.capability?.workers?.includes(role) ?? true;
 }
 
 /** Gates the final catalog and executable closures, including tools added by extension hooks. */
@@ -89,7 +86,7 @@ export function executionBoundary(role: ExecutionRole, terminalNames: readonly s
         ),
     beforeToolCall: (call) => {
       const tool = toolsByName.get(call.toolName);
-      return tool && allowed(tool) ? { type: "allow" } : { type: "block", reason: "这个工具不在你这类任务里，请委派对应的任务。", retry: false };
+      return tool && allowed(tool) ? { type: "allow" } : { type: "block", reason: "后台任务不能用这个工具，它留在主对话里。", retry: false };
     },
   };
 }
@@ -115,28 +112,11 @@ export function runtimeToolBoundary(
   };
 }
 
-/**
- * Describe only admitted tools; a hidden main-agent tool can still belong to a worker. Reading every task can do
- * (files, search) is left out; reading only some tasks can do (mail, other conversations) is named.
- */
+/** Describe only admitted tools; a hidden main-agent tool can still belong to a worker. */
 function describeDelegation(tools: readonly AgentTool[]): AgentTool[] {
-  const everyTask = (tool: AgentTool) => (["content", "service", "computer"] as const).every((role) => executionAllowed(tool, role));
-  const summary = (["content", "service", "computer"] as const)
-    .map((role) => {
-      const names = [
-        ...new Set(
-          tools
-            .filter((tool) => {
-              const kind = executionKind(tool);
-              return kind !== "communication" && executionAllowed(tool, role) && !(kind === "read" && everyTask(tool));
-            })
-            .map((tool) => tool.name),
-        ),
-      ].sort();
-      return `${role}: ${names.length ? names.join(", ") : "无可用执行工具"}`;
-    })
-    .join("\n");
+  const names = [...new Set(tools.filter((tool) => executionAllowed(tool, "task")).map((tool) => tool.name))].sort();
+  const summary = names.length ? names.join(", ") : "无";
   return tools.map((tool) =>
-    tool.name === "task_create" ? { ...tool, description: (tool.description ?? "").split(DELEGATION_SUMMARY)[0] + DELEGATION_SUMMARY + "\n" + summary } : tool,
+    tool.name === "task_create" ? { ...tool, description: (tool.description ?? "").split(DELEGATION_SUMMARY)[0] + DELEGATION_SUMMARY + summary } : tool,
   );
 }

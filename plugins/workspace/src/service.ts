@@ -184,10 +184,10 @@ export class WorkspaceService implements ChannelPlugin {
     const granted = (name: string) => toolAllowed(conversation, { name, pluginId: this.id, contexts: ["direct", "group"] });
     // The conversation's chat model can change between turns; computer tools read it at call time.
     let currentModel: (() => LanguageModel) | undefined;
-    // Content and service tasks do not use the computer: no computer tools, and no screen guidance.
+    // A 子 bot given no computer gets no computer tools, and no screen guidance.
     const role = runtime?.executionRole ?? "main";
     const computerTools =
-      this.config.computer && own !== null && (role === "main" || role === "computer" || role === "schedule")
+      this.config.computer && own !== null
         ? createWorkspaceComputerTools(
             this.deps.host.devices,
             accessScope,
@@ -290,9 +290,8 @@ export class WorkspaceService implements ChannelPlugin {
       appendSystemPrompt: async () => {
         const workspace = await this.workspaceAt(root);
         if (!hasAllowedTools(conversation, descriptors)) return [];
-        // The workspace is for bash; a conversation without it hears only about what it can use, and a service task
-        // never runs commands.
-        const bash = granted("bash") && role !== "service";
+        // The workspace is for bash; a conversation without it hears only about what it can use.
+        const bash = granted("bash");
         return bash || computerTools.length
           ? [...(bash ? [formatWorkspacePrompt(workspace)] : []), ...(computerTools.length ? [computerPrompt] : [])].filter(Boolean)
           : [];

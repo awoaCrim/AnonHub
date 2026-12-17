@@ -17,7 +17,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-const input = { channel: "channel-a", session: "first.jsonl", kind: "computer" as const, instruction: "每日签到" };
+const input = { channel: "channel-a", session: "first.jsonl", kind: "task" as const, instruction: "每日签到" };
 
 async function directory() {
   const path = await mkdtemp(join(tmpdir(), "yib-handoff-expiry-"));

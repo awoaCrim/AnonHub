@@ -28,7 +28,7 @@ const LIMITS = { name: 40, persona: AGENT_PERSONA_MAX, said: 32_000, tools: 100,
 const AGENTS_BODY_BYTES = 4 * 1024 * 1024;
 
 /** Every worker has these whatever it is given (Core's `AGENT_BASE_TOOLS`), so they are not offered as a choice. */
-const ALWAYS = ["read", "read_tool_output"];
+const ALWAYS = ["read", "read_tool_output", "task_history", "group_history"];
 
 /** A member's run in a group answers until it speaks there or gets to work in this run. */
 export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt" | "workedAt">): boolean {
@@ -36,10 +36,15 @@ export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt
   return row.status === "queued" || (row.status === "running" && !since(row.saidAt) && !since(row.workedAt));
 }
 
-/** Tools a 子 bot can be given: everything declared except talking in a conversation and managing tasks. */
+/** Tools a 子 bot can be given: every one a background task may use; the computer tools come with its computer. */
 function toolChoices(): string[] {
   const names = builtinToolDeclarations().flatMap((item) =>
-    item.capability.executionKind === "communication" || ALWAYS.includes(item.name) ? [] : [item.name],
+    item.capability.executionKind === "communication" ||
+    item.capability.executionKind === "computer" ||
+    item.capability.workers?.includes("task") === false ||
+    ALWAYS.includes(item.name)
+      ? []
+      : [item.name],
   );
   return [...new Set(names)].sort();
 }
@@ -75,7 +80,7 @@ function parse(body: Record<string, unknown>) {
   if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
   if (persona !== undefined && !text(persona, LIMITS.persona)) return undefined;
   if (lessons !== undefined && typeof lessons !== "string") return undefined;
-  if (tools !== undefined && (!Array.isArray(tools) || !tools.length || tools.length > LIMITS.tools || tools.some((tool) => !text(tool, LIMITS.tool) || !tool)))
+  if (tools !== undefined && (!Array.isArray(tools) || tools.length > LIMITS.tools || tools.some((tool) => !text(tool, LIMITS.tool) || !tool)))
     return undefined;
   if (computer !== undefined && computer !== null && (!text(computer, 80) || !computer)) return undefined;
   if (model !== undefined && (!text(model, LIMITS.model) || !model)) return undefined;

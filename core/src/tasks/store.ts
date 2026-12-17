@@ -9,7 +9,8 @@ import { MAX_TASK_AFTER, MIN_TASK_MINUTES } from "./limits.js";
 import { taskPlanSchema, type TaskPlan } from "./plan.js";
 import { isTaskSource, type TaskSource } from "./source.js";
 
-export type TaskKind = "computer" | "content" | "service" | "schedule";
+/** Work handed to a bot, or a silent schedule's run. */
+export type TaskKind = "task" | "schedule";
 
 export type TaskStatus = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
 
@@ -203,6 +204,8 @@ export class TaskStore {
       }
       this.records = new Map(rows.map((row) => [row.id, row]));
       for (const record of this.records.values()) {
+        // Tasks were once split by kind of operation (computer, content, service); all of them are work handed to a bot.
+        if (record.kind !== "schedule") record.kind = "task";
         // A task cut off by a process loss carries on on its own transcript once the host is ready (`Tasks.resumeInterrupted`).
         // Nothing is replayed: a call still running at the loss is not run again, the worker is told its effect is
         // unknown and checks it first. One that ran is queued again; one cut off too often goes to the main conversation.

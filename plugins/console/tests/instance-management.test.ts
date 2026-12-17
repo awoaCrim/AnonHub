@@ -91,8 +91,7 @@ async function fixture() {
   const groupsChanged = vi.fn();
   const forget = vi.fn(async () => {});
   const groups = new BotGroups(join(directory, "groups.json"), { now: () => 1000 }, groupsChanged, forget, async () => "主角");
-  const tools = (role: "main" | "computer" | "content" | "service" = "service") =>
-    createInstanceTools(host, store, { scope: webChatContext, bot, role, logSecrets, groups });
+  const tools = (role: "main" | "task" | "schedule" = "task") => createInstanceTools(host, store, { scope: webChatContext, bot, role, logSecrets, groups });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>
     tools(role)
       .find((tool) => tool.name === name)!
@@ -116,22 +115,20 @@ async function fixture() {
   };
 }
 
-it("registers the same instance service for every role, with writes for the main agent and a service worker only, and schedules for the main agent alone", async () => {
+it("registers the same instance service for every role, with writes for the main agent and every task, and schedules for the main agent alone", async () => {
   const f = await fixture();
   installInstanceManagement(f.host, f.logSecrets, f.groups);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
   const main = plugin.setup(webChatContext, f.bot, { executionRole: "main" });
-  const worker = plugin.setup(webChatContext, f.bot, { executionRole: "service" });
-  const computer = plugin.setup(webChatContext, f.bot, { executionRole: "computer" });
+  const worker = plugin.setup(webChatContext, f.bot, { executionRole: "task" });
   const writes = ["instance_config_write", "instance_extension_write", "instance_mcp_script_install", "instance_task_control"];
   const schedules = ["instance_schedules", "instance_schedule_update", "instance_schedule_delete"];
-  // Like Muse, the main agent makes simple instance changes itself; a computer or content worker only reads.
+  // Like Muse, the main agent makes simple instance changes itself; a task may too, whatever its work.
   for (const role of [main, worker]) expect(role.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(writes));
   expect(main.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_config_read", "instance_tasks", "instance_connections", ...schedules]));
-  expect(computer.tools.every((tool) => tool.capability.executionKind === "read")).toBe(true);
-  expect(computer.tools.map((tool) => tool.name)).toContain("instance_tasks");
+  expect(worker.tools.map((tool) => tool.name)).toContain("instance_tasks");
   // A background task keeps its own conversation's schedules through schedule_*, never a second set over them.
-  for (const role of [worker, computer]) for (const name of schedules) expect(role.tools.map((tool) => tool.name)).not.toContain(name);
+  for (const role of [worker]) for (const name of schedules) expect(role.tools.map((tool) => tool.name)).not.toContain(name);
   expect(worker.tools.every((tool) => tool.capability.platforms.includes("web"))).toBe(true);
   // Its rules are a skill, read when instance work comes up; the tools come with it.
   expect(main.appendSystemPrompt).toBeUndefined();
@@ -271,8 +268,7 @@ it("copies an MCP script from the conversation's computer into this instance and
     expect(await install({ path: "fxtwitter-mcp.mjs", name })).toEqual({ error: "invalid_mcp_script_name" });
   Object.assign(f.core, { devices: { workspaceDevice: () => undefined, invoke } });
   expect(await install({ path: "fxtwitter-mcp.mjs" })).toEqual({ error: "mcp_computer_unavailable" });
-  // A computer or content worker never changes the instance.
-  expect(f.tools("computer").map((tool) => tool.name)).not.toContain("instance_mcp_script_install");
+  expect(f.tools("task").map((tool) => tool.name)).toContain("instance_mcp_script_install");
 });
 
 it("restores the previous configuration when an apply fails and never reads unschematized secrets", async () => {
@@ -308,7 +304,7 @@ it("reads connections without touching the chat: public account fields and the s
 });
 
 // Connectors, MCP and extensions are added by the user or by the bot itself.
-it("lets the main agent and a service worker install and remove an extension from npm, never a computer worker", async () => {
+it("lets the main agent and a task install and remove an extension from npm", async () => {
   const f = await fixture();
   expect(await f.call("instance_extension_write", { action: "install", name: "yesimbot-extension-weather" }, "main")).toEqual({
     name: "yesimbot-extension-weather",
@@ -321,7 +317,7 @@ it("lets the main agent and a service worker install and remove an extension fro
   });
   expect(await f.call("instance_extension_write", { action: "remove", name: "yesimbot-extension-weather" })).toEqual({ ok: true });
   expect(f.extensions.remove).toHaveBeenCalledWith("yesimbot-extension-weather");
-  expect(f.tools("computer").some((tool) => tool.name === "instance_extension_write")).toBe(false);
+  expect(f.tools("task").some((tool) => tool.name === "instance_extension_write")).toBe(true);
 });
 
 it("lets the bot and a member's own console edit an installed extension, which neither the catalog nor the grant lists", async () => {
@@ -357,7 +353,7 @@ it("lets the main agent see and manage background tasks across every conversatio
       id: id(1),
       channel: "direct-onebot-1",
       session: "s.jsonl",
-      kind: "computer",
+      kind: "task",
       status: "running",
       instruction: "很长的说明".repeat(40),
       createdAt: 1,
@@ -368,7 +364,7 @@ it("lets the main agent see and manage background tasks across every conversatio
       id: id(2),
       channel: "shared-onebot-216",
       session: "s.jsonl",
-      kind: "content",
+      kind: "task",
       status: "waiting",
       instruction: "等人工",
       createdAt: 2,
@@ -380,7 +376,7 @@ it("lets the main agent see and manage background tasks across every conversatio
       id: id(10 + n),
       channel: "direct-web-bot-owner",
       session: "s.jsonl",
-      kind: "service",
+      kind: "task",
       status: "succeeded",
       instruction: `done ${n}`,
       result: "ok",
@@ -510,7 +506,7 @@ it("lets the main agent, and no worker, make, change and remove the web chat's g
     ],
   };
   Object.assign(f.core, { tasks: { characters, agents: { list: async () => [{ name: "运维" }, { name: "巡检" }] } } });
-  for (const role of ["computer", "content", "service"] as const) expect(f.tools(role).some((tool) => tool.name.startsWith("instance_group"))).toBe(false);
+  for (const role of ["task", "schedule"] as const) expect(f.tools(role).some((tool) => tool.name.startsWith("instance_group"))).toBe(false);
   const write = (value: unknown) => f.call("instance_group_write", value, "main");
 
   const made = (await write({ action: "create", title: " 运维群 ", members: ["运维", "助手", "运维"] })) as { id: string };

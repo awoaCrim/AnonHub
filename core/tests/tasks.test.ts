@@ -16,7 +16,7 @@ async function fixture() {
   dirs.push(path);
   return { path, store: new TaskStore(path) };
 }
-const input = { key: "turn:call", channel: "channel-a", session: "first.jsonl", kind: "computer" as const, instruction: "检查签到状态" };
+const input = { key: "turn:call", channel: "channel-a", session: "first.jsonl", kind: "task" as const, instruction: "检查签到状态" };
 it("persists task records on the Windows file-flush path", async () => {
   const { path, store } = await fixture();
   const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
@@ -78,10 +78,10 @@ it("allows direct verification but denies unrestricted computer tools to the mai
   expect(executionKind(tool("computer_exec", "read"))).toBe("computer");
 });
 it("workers cannot talk to users or recursively spawn work", () => {
-  for (const role of ["computer", "content", "service"] as const)
+  for (const role of ["task", "schedule"] as const)
     for (const name of ["send_message", "reply_owner", "task_create"]) expect(executionAllowed(tool(name), role)).toBe(false);
-  expect(executionAllowed(tool("computer_exec"), "computer")).toBe(true);
-  expect(executionAllowed(tool("computer_exec"), "service")).toBe(false);
+  // Every other tool goes to every task, whatever it does; a 子 bot's own list and computer narrow it.
+  for (const name of ["computer_exec", "bash", "write_file", "gmail_send", "read_file"]) expect(executionAllowed(tool(name), "task")).toBe(true);
 });
 
 it("runs the worker independently, reports once, and keeps execution tools out of the main bot", async () => {
@@ -343,7 +343,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
       row.pauseReason = "context_budget";
     });
     // In the turn that received its result, a new task carries on its work.
-    const next = (await create.execute({ agent: "接续", kind: "content", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
+    const next = (await create.execute({ agent: "接续", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
       turnId: "result-1",
       toolCallId: "c",
       messages: [resultOf(paused.id)],
@@ -351,7 +351,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     expect(next.continues).toEqual({ taskId: paused.id, depth: 1 });
     expect((await manager.store.get(paused.id))?.continuedBy).toBe(next.id);
     // A user's own request starts a new chain.
-    const fresh = (await create.execute({ agent: "新请求", kind: "content", timeLimitMinutes: 30, instruction: "新的请求" }, {
+    const fresh = (await create.execute({ agent: "新请求", timeLimitMinutes: 30, instruction: "新的请求" }, {
       turnId: "user",
       toolCallId: "c",
       messages: [],
@@ -360,14 +360,14 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     // A chain longer than the limit stops and reports instead of looping.
     let previous = next;
     for (let depth = 2; depth <= MAX_TASK_CONTINUATIONS; depth++) {
-      previous = (await create.execute({ agent: "续做", kind: "content", timeLimitMinutes: 30, instruction: `续做 ${depth}` }, {
+      previous = (await create.execute({ agent: "续做", timeLimitMinutes: 30, instruction: `续做 ${depth}` }, {
         turnId: `result-${depth}`,
         toolCallId: "c",
         messages: [resultOf(previous.id)],
       } as never)) as TaskRecord;
       expect(previous.continues?.depth).toBe(depth);
     }
-    const refused = (await create.execute({ agent: "再续做", kind: "content", timeLimitMinutes: 30, instruction: "再续做" }, {
+    const refused = (await create.execute({ agent: "再续做", timeLimitMinutes: 30, instruction: "再续做" }, {
       turnId: "result-last",
       toolCallId: "c",
       messages: [resultOf(previous.id)],
@@ -392,7 +392,7 @@ it("rejects malformed continuation links when loading the store", async () => {
     key: "k",
     channel: "c",
     session: "s",
-    kind: "content",
+    kind: "task",
     instruction: "i",
     status: "succeeded",
     createdAt: 1,

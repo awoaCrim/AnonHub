@@ -102,13 +102,16 @@ async function fixture() {
 
 it("lets the account holder set up, change and remove a 子 bot, lessons included", async () => {
   const h = await fixture();
-  expect((await h.post({ name: "运维", duty: "服务器上的运维" })).body).toEqual({ message: "task_agent_config_required" });
+  expect((await h.post({ name: "运维", persona: "谨慎" })).body).toEqual({ message: "task_agent_config_required" });
   expect((await h.post({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"], computer: "nope" })).body).toEqual({
     message: "task_agent_computer_unknown",
   });
   const created = await h.post({ name: "运维", duty: "服务器上的运维", persona: "谨慎", tools: ["computer_exec"], computer: COMPUTER });
   expect(created.body).toMatchObject({ name: "运维", duty: "服务器上的运维", persona: "谨慎", tools: ["computer_exec"], computer: COMPUTER, lessons: "" });
   expect(created.body).not.toHaveProperty("sessions");
+  // No tools named: it has them all.
+  expect((await h.post({ name: "运维", tools: [] })).body).toMatchObject({ tools: [] });
+  await h.post({ name: "运维", tools: ["computer_exec"] });
   // Only the named fields change; the lessons are the bot's own file, which the holder may correct.
   expect((await h.post({ name: "运维", lessons: "改配置前先备份。" })).body).toMatchObject({ persona: "谨慎", lessons: "改配置前先备份。" });
   // Lessons have no length cap, as the bot writes them.
@@ -127,7 +130,7 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
 
 it("refuses malformed requests and anyone but the account holder", async () => {
   const h = await fixture();
-  for (const body of [{}, { name: "" }, { name: "a", tools: [] }, { name: "a", duty: "b", tools: ["x"], extra: 1 }, { name: "a", remove: false }])
+  for (const body of [{}, { name: "" }, { name: "a", tools: [1] }, { name: "a", duty: "b", tools: ["x"], extra: 1 }, { name: "a", remove: false }])
     expect(await h.post(body)).toMatchObject({ status: 400, body: { message: "invalid_agent_request" } });
   h.current.session = { role: "member" };
   expect(await h.post({ name: "a", duty: "b", tools: ["x"] })).toMatchObject({ status: 403, body: { message: "owner_required" } });
@@ -216,7 +219,7 @@ it("hands the account holder's word to the members named with @, or to every one
   expect((await h.post(first, `${groups}/messages`)).body).toEqual({ messageId: clientId(1) });
   const { messages } = (await h.get(`${groups}/messages`, { id })).body as { messages: { id: string; role: string; text: string }[] };
   expect(messages.filter((message) => message.role === "user")).toMatchObject([{ id: clientId(1), text: "@运维二组 查一下磁盘" }]);
-  expect(await h.tasks.store.list("web")).toMatchObject([{ agent: "运维二组", group: id, kind: "content", instruction: "@运维二组 查一下磁盘" }]);
+  expect(await h.tasks.store.list("web")).toMatchObject([{ agent: "运维二组", group: id, kind: "task", instruction: "@运维二组 查一下磁盘" }]);
   expect((await h.post({ conversation: id, text: "@运维 在吗", clientId: clientId(2) }, `${groups}/messages`)).body).toEqual({ messageId: clientId(2) });
   expect((await h.tasks.store.list("web")).map((task) => task.agent).sort()).toEqual(["运维", "运维二组"]);
   await h.tasks.stop();

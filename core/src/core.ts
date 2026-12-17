@@ -33,7 +33,7 @@ import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
-import { taskRole, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
+import { Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
@@ -400,7 +400,6 @@ export class YesImBotCore implements CoreService {
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
         // A 子 bot works on the computer it was given, or on none; a 普通 bot and other tasks use the conversation's.
         const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
-        const role = taskRole(record, agent);
         const computer = agent && !agent.character ? (agent.computer ?? null) : undefined;
         // A 普通 bot switches computers for itself, apart from the main bot.
         const ownBot = agent?.character ? record.agent : undefined;
@@ -408,7 +407,7 @@ export class YesImBotCore implements CoreService {
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
-          executionRole: role,
+          executionRole: record.kind,
           taskSource,
           ...(computer === undefined ? {} : { computer }),
           ...(ownBot ? { bot: ownBot } : {}),
@@ -430,7 +429,7 @@ export class YesImBotCore implements CoreService {
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
             toolBoundary: runtimeToolBoundary(
               { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" },
-              role,
+              record.kind,
               WORKER_TOOLS,
               writeToolsOffered(scope, this.config.allowedChannels),
             ),

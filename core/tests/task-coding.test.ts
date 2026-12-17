@@ -412,7 +412,7 @@ it("follows its job again after a restart instead of sending twice, and does not
     key: "k",
     channel: origin.channel,
     session: origin.session,
-    kind: "computer",
+    kind: "task",
     instruction: "x",
     coding: { cli: "claude", project: "/work/app", deviceId: COMPUTER, session: SESSION, message: "m" },
   });

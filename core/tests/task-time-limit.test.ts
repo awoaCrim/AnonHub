@@ -51,23 +51,23 @@ it("needs a time limit for every delegation, within its bounds", async () => {
     const create = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     for (const name of ["资料"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
     expect(((await asSchema(create.inputSchema).jsonSchema) as { required: string[] }).required).toContain("timeLimitMinutes");
-    expect(await create.execute({ agent: "资料", kind: "content", instruction: "整理资料" }, execution("none"))).toMatchObject({
+    expect(await create.execute({ agent: "资料", instruction: "整理资料" }, execution("none"))).toMatchObject({
       ok: false,
       executionStatus: "not_started",
       error: { code: "task_time_limit_required" },
     });
     for (const [index, timeLimitMinutes] of [0, 12.5, 481, "30"].entries())
-      expect(await create.execute({ agent: "资料", kind: "content", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`))).toMatchObject({
+      expect(await create.execute({ agent: "资料", instruction: "整理资料", timeLimitMinutes }, execution(`bad-${index}`))).toMatchObject({
         ok: false,
         error: { code: "task_time_limit_invalid" },
       });
     expect(await manager.store.list()).toEqual([]);
     // An estimate below the shortest reminder counts as the shortest.
-    const short = await create.execute({ agent: "资料", kind: "content", instruction: "看一眼", timeLimitMinutes: 3 }, execution("short"));
+    const short = await create.execute({ agent: "资料", instruction: "看一眼", timeLimitMinutes: 3 }, execution("short"));
     expect(short).toMatchObject({ timeLimitMinutes: 5 });
     await manager.store.update((short as TaskRecord).id, (row) => void (row.status = "cancelled"));
-    const created = await create.execute({ agent: "资料", kind: "content", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
-    expect(created).toMatchObject({ kind: "content", timeLimitMinutes: 45 });
+    const created = await create.execute({ agent: "资料", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
+    expect(created).toMatchObject({ kind: "task", timeLimitMinutes: 45 });
     expect(await manager.store.get((created as TaskRecord).id)).toMatchObject({ timeLimitMinutes: 45 });
   } finally {
     await manager.stop();
@@ -76,7 +76,7 @@ it("needs a time limit for every delegation, within its bounds", async () => {
 
 it("refuses a stored time limit out of bounds", async () => {
   const path = await directory();
-  const row = { id: "11111111-1111-4111-8111-111111111111", channel: "c", session: "s", key: "k", kind: "content", instruction: "x", status: "succeeded" };
+  const row = { id: "11111111-1111-4111-8111-111111111111", channel: "c", session: "s", key: "k", kind: "task", instruction: "x", status: "succeeded" };
   await writeFile(join(path, "tasks.json"), JSON.stringify([{ ...row, createdAt: 0, updatedAt: 0, timeLimitMinutes: 1 }]));
   await expect(new TaskStore(path).load()).rejects.toThrow("task_store_invalid");
 });
@@ -208,7 +208,7 @@ it("posts an overtime notice that is neither a user request nor a result, and on
     channel: "channel",
     session: "session.jsonl",
     key: "overtime",
-    kind: "computer",
+    kind: "task",
     instruction: `检查雨云服务器上的 komari 上报${"，再核对一遍".repeat(30)}TAIL_MARK`,
     status: "running",
     timeLimitMinutes: 30,

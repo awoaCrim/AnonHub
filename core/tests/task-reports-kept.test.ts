@@ -63,7 +63,7 @@ async function harness(steps: Step[], hold?: Promise<void>) {
 
 it("keeps a waiting task's report when the main conversation ends it", async () => {
   const { manager } = await harness([]);
-  const { record } = await manager.store.create({ ...origin, key: "waiting", kind: "computer", instruction: "上传 komari-agent" });
+  const { record } = await manager.store.create({ ...origin, key: "waiting", kind: "task", instruction: "上传 komari-agent" });
   await manager.store.update(record.id, (row) => {
     row.status = "waiting";
     row.result = "已经上传并校验 /tmp/komari-agent，sha256 一致；剩下启动服务。";
@@ -111,7 +111,7 @@ it("starts a continuation with the first delegation and every earlier round's re
     const { record } = await manager.store.create({
       ...origin,
       key,
-      kind: "computer",
+      kind: "task",
       instruction,
       ...(continues ? { continues: { taskId: continues, depth: 1 } } : {}),
     });
@@ -141,7 +141,7 @@ it("tells where a task cut off by a process loss had got to, from its transcript
   const path = await mkdtemp(join(tmpdir(), "yib-task-kept-"));
   dirs.push(path);
   const store = new TaskStore(path);
-  const { record } = await store.create({ ...origin, key: "lost", kind: "computer", instruction: "装 komari-agent" });
+  const { record } = await store.create({ ...origin, key: "lost", kind: "task", instruction: "装 komari-agent" });
   await store.update(record.id, (row) => {
     row.status = "running";
     // Cut off too often to carry on by itself: the main conversation is told how far it got.

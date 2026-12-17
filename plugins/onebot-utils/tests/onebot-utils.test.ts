@@ -179,9 +179,9 @@ describe("onebot-utils plugin", () => {
   });
 
   // A background task never talks in the chat.
-  it("keeps quoting and reactions out of background tasks, and group management guidance for service tasks", async () => {
+  it("keeps quoting and reactions out of background tasks, and gives them group management guidance", async () => {
     const seen: Record<string, { quote: boolean; reaction: boolean; moderation: boolean }> = {};
-    for (const role of [undefined, "main", "computer", "content", "service"] as const) {
+    for (const role of [undefined, "main", "task", "schedule"] as const) {
       const { ctx, plugins } = createContext();
       const plugin = new OnebotUtilsPlugin(
         ctx as never,
@@ -204,9 +204,8 @@ describe("onebot-utils plugin", () => {
     expect(seen).toEqual({
       undefined: chat,
       main: chat,
-      computer: { quote: false, reaction: false, moderation: false },
-      content: { quote: false, reaction: false, moderation: false },
-      service: { quote: false, reaction: false, moderation: true },
+      task: { quote: false, reaction: false, moderation: true },
+      schedule: { quote: false, reaction: false, moderation: true },
     });
   });
 

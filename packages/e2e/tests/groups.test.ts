@@ -131,7 +131,7 @@ it("has the main bot in a group as it is in the private chat, live, handing work
       if (JSON.stringify(next.messages).includes("备份正常")) return once(next, "备份查完了");
       return called(next, "task_create")
         ? once(next, "交给后台了")
-        : { toolCalls: [{ name: "task_create", input: { agent: "运维", kind: "content", instruction: "核对备份", timeLimitMinutes: 10 } }] };
+        : { toolCalls: [{ name: "task_create", input: { agent: "运维", instruction: "核对备份", timeLimitMinutes: 10 } }] };
     };
     await speak("@凛 备份也核对一下");
     await waitUntil(async () => (await messages()).some(([who, text]) => who === "凛" && text === "备份查完了"), 30_000, debug);

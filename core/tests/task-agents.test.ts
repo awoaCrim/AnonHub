@@ -94,12 +94,12 @@ async function harness(reports: Record<string, unknown>[]) {
 it("lets the main bot configure a 子 bot, and delegates only to one that exists", async () => {
   const { manager, create, status, configure, settled, requests } = await harness([{ status: "succeeded", result: "额度正常" }]);
   try {
-    expect(await create.execute({ agent: "agy 管家", kind: "computer", instruction: "看额度", timeLimitMinutes: 10 }, execution("a"))).toMatchObject({
+    expect(await create.execute({ agent: "agy 管家", instruction: "看额度", timeLimitMinutes: 10 }, execution("a"))).toMatchObject({
       ok: false,
       error: { code: "task_agent_unknown" },
     });
-    // A new one needs its duty and its tools.
-    expect(await configure.execute({ name: "agy 管家", duty: "照看 agy 账号的激活和额度" }, execution("b"))).toMatchObject({
+    // A new one needs the work it is responsible for.
+    expect(await configure.execute({ name: "agy 管家", persona: "话少" }, execution("b"))).toMatchObject({
       ok: false,
       error: { code: "task_agent_config_required" },
     });
@@ -112,8 +112,8 @@ it("lets the main bot configure a 子 bot, and delegates only to one that exists
         execution("d"),
       ),
     ).toMatchObject({ name: "agy 管家", persona: "话少，只报结论。", tools: ["computer_exec"], computer: COMPUTER });
-    const task = (await create.execute({ agent: "agy 管家", kind: "computer", instruction: "看额度", timeLimitMinutes: 10 }, execution("e"))) as { id: string };
-    expect(await manager.store.get(task.id)).toMatchObject({ agent: "agy 管家", kind: "computer" });
+    const task = (await create.execute({ agent: "agy 管家", instruction: "看额度", timeLimitMinutes: 10 }, execution("e"))) as { id: string };
+    expect(await manager.store.get(task.id)).toMatchObject({ agent: "agy 管家", kind: "task" });
     expect(await status.execute({}, execution("s"))).toMatchObject({
       agents: [{ name: "agy 管家", duty: "照看 agy 账号的激活和额度", tools: ["computer_exec"], computer: COMPUTER, taskId: task.id }],
     });
@@ -146,16 +146,13 @@ it("lets a bot search and read its earlier work of this conversation, and none o
   const { manager, requests, create, configure, settled } = await harness(script);
   try {
     await configure.execute({ name: "运维", duty: "照看服务器", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
-    const first = (await create.execute(
-      { agent: "运维", kind: "computer", instruction: "改 Komari 面板的到期时间", timeLimitMinutes: 10 },
-      execution("a"),
-    )) as { id: string };
+    const first = (await create.execute({ agent: "运维", instruction: "改 Komari 面板的到期时间", timeLimitMinutes: 10 }, execution("a"))) as { id: string };
     await settled(first.id);
     script[2] = { call: { name: "task_history", input: { id: first.id } } };
     script[4] = { call: { name: "task_history", input: { id: first.id } } };
     expect(requests[0]!.system).toContain("你之前做过的工作用 task_history 查。");
     // A fresh session of this conversation finds it by keywords and reads it in full.
-    const second = (await create.execute({ agent: "运维", kind: "computer", instruction: "再改一台", timeLimitMinutes: 10, fresh: true }, execution("b"))) as {
+    const second = (await create.execute({ agent: "运维", instruction: "再改一台", timeLimitMinutes: 10, fresh: true }, execution("b"))) as {
       id: string;
     };
     expect(second.id).not.toBe(first.id);
@@ -167,7 +164,7 @@ it("lets a bot search and read its earlier work of this conversation, and none o
     const tools = manager.plugin({ channel: "channel-b", session: "b.jsonl" }).tools as AgentTool[];
     const third = (await tools
       .find((tool) => tool.name === "task_create")!
-      .execute({ agent: "运维", kind: "computer", instruction: "看看", timeLimitMinutes: 10 }, execution("c"))) as { id: string };
+      .execute({ agent: "运维", instruction: "看看", timeLimitMinutes: 10 }, execution("c"))) as { id: string };
     await settled(third.id);
     expect(requests[5]!.messages).toContain("task_not_found");
   } finally {
@@ -179,7 +176,7 @@ it("gives a 子 bot that edits or writes files readFile too, which a computer's 
   const { manager, requests, create, configure, settled } = await harness([{ status: "succeeded", result: "改好了" }]);
   try {
     await configure.execute({ name: "改配置", duty: "改服务器配置", tools: ["edit_file"] }, execution("a"));
-    const task = (await create.execute({ agent: "改配置", kind: "content", instruction: "改 nginx 配置", timeLimitMinutes: 10 }, execution("b"))) as {
+    const task = (await create.execute({ agent: "改配置", instruction: "改 nginx 配置", timeLimitMinutes: 10 }, execution("b"))) as {
       id: string;
     };
     await settled(task.id);
@@ -200,10 +197,7 @@ it("opens a new session for a bot only when asked, however full its session ther
   try {
     await configure.execute({ name: "资料", duty: "查资料", tools: ["bash"] }, execution("a"));
     const work = async (instruction: string, key: string, fresh?: boolean) => {
-      const task = (await create.execute(
-        { agent: "资料", kind: "content", instruction, timeLimitMinutes: 10, ...(fresh ? { fresh } : {}) },
-        execution(key),
-      )) as {
+      const task = (await create.execute({ agent: "资料", instruction, timeLimitMinutes: 10, ...(fresh ? { fresh } : {}) }, execution(key))) as {
         id: string;
       };
       await settled(task.id);
@@ -223,14 +217,23 @@ it("opens a new session for a bot only when asked, however full its session ther
   }
 });
 
-it("refuses computer work for a 子 bot without a computer, and removes one with its lessons", async () => {
-  const { path, manager, create, configure } = await harness([]);
+it("gives a 子 bot every tool when it names none, else the named ones with the computer's, and changes or removes it", async () => {
+  const { path, manager, create, configure, requests, settled } = await harness([
+    { status: "succeeded", result: "查完了" },
+    { status: "succeeded", result: "又查完了" },
+  ]);
   try {
-    await configure.execute({ name: "资料", duty: "查资料写总结", tools: ["bash"] }, execution("a"));
-    expect(await create.execute({ agent: "资料", kind: "computer", instruction: "开浏览器", timeLimitMinutes: 10 }, execution("b"))).toMatchObject({
-      ok: false,
-      error: { code: "task_agent_no_computer" },
-    });
+    await configure.execute({ name: "资料", duty: "查资料写总结" }, execution("a"));
+    const all = (await create.execute({ agent: "资料", instruction: "查一下", timeLimitMinutes: 10 }, execution("b"))) as { id: string };
+    await settled(all.id);
+    expect(requests[0]!.tools).toEqual(expect.arrayContaining(["computer_exec", "bash", "gmail_send", "read_file", "edit_file"]));
+    await configure.execute({ name: "资料", tools: ["bash"] }, execution("b2"));
+    const named = (await create.execute({ agent: "资料", instruction: "再查", timeLimitMinutes: 10, fresh: true }, execution("b3"))) as { id: string };
+    await settled(named.id);
+    // Whether a computer tool is there at all is the computer's: the workspace offers none to a 子 bot without one.
+    expect(requests[1]!.tools).toEqual(expect.arrayContaining(["bash", "computer_exec"]));
+    expect(requests[1]!.tools).not.toContain("gmail_send");
+    expect(requests[1]!.tools).not.toContain("edit_file");
     // Changing it keeps what was not named; null takes the computer away again.
     expect(await configure.execute({ name: "资料", computer: COMPUTER }, execution("c"))).toMatchObject({
       duty: "查资料写总结",
@@ -259,17 +262,14 @@ it("resumes an idle 子 bot's session with only the new work, and keeps its less
   ]);
   try {
     await configure.execute({ name: "agy 管家", duty: "照看 agy 账号的激活和额度", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
-    const first = (await create.execute({ agent: "agy 管家", kind: "computer", instruction: "激活 agy", timeLimitMinutes: 10 }, execution("a"))) as {
+    const first = (await create.execute({ agent: "agy 管家", instruction: "激活 agy", timeLimitMinutes: 10 }, execution("a"))) as {
       id: string;
     };
     await settled(first.id);
     expect(requests[0]!.system).not.toContain("之前的任务记下的经验");
     expect(await readFile(join(path, "agents", `${encodeURIComponent("agy 管家")}.md`), "utf8")).toBe("激活入口在设置页；重置后额度栏显示 0。\n");
 
-    const second = (await create.execute(
-      { agent: "agy 管家", kind: "computer", instruction: "它被重置了，再激活一次", timeLimitMinutes: 15 },
-      execution("b"),
-    )) as {
+    const second = (await create.execute({ agent: "agy 管家", instruction: "它被重置了，再激活一次", timeLimitMinutes: 15 }, execution("b"))) as {
       id: string;
     };
     expect(second.id).toBe(first.id);
@@ -290,10 +290,10 @@ it("resumes an idle 子 bot's session with only the new work, and keeps its less
   }
 });
 
-it("opens another session for a 子 bot that is busy or does another kind of work now", async () => {
+it("opens another session for a 子 bot that is busy", async () => {
   const { manager, create } = await harness([]);
   // The first session never finishes while the second delegation comes in.
-  await manager.store.create({ ...origin, key: "busy", kind: "computer", agent: "运维", instruction: "装 komari" });
+  await manager.store.create({ ...origin, key: "busy", kind: "task", agent: "运维", instruction: "装 komari" });
   try {
     const busy = (await manager.store.list(origin.channel))[0]!;
     await manager.store.update(busy.id, (row) => {
@@ -301,14 +301,9 @@ it("opens another session for a 子 bot that is busy or does another kind of wor
     });
     await manager.agents.save("运维", { duty: "服务器上的运维", tools: ["computer_exec", "bash"], computer: COMPUTER });
     await manager.agents.session("运维", origin.channel, busy.id);
-    const other = (await create.execute({ agent: "运维", kind: "computer", instruction: "看磁盘", timeLimitMinutes: 10 }, execution("a"))) as { id: string };
+    const other = (await create.execute({ agent: "运维", instruction: "看磁盘", timeLimitMinutes: 10 }, execution("a"))) as { id: string };
     expect(other.id).not.toBe(busy.id);
     expect((await manager.agents.get("运维"))?.sessions[origin.channel]).toBe(other.id);
-    await manager.store.update(other.id, (row) => {
-      row.status = "succeeded";
-    });
-    const content = (await create.execute({ agent: "运维", kind: "content", instruction: "写周报", timeLimitMinutes: 10 }, execution("b"))) as { id: string };
-    expect(content.id).not.toBe(other.id);
   } finally {
     await manager.stop();
   }
@@ -321,7 +316,7 @@ it("opens a new session for a bot whose session belongs to an archived conversat
   ]);
   try {
     await configure.execute({ name: "资料", duty: "整理资料", tools: ["bash"] }, execution("0"));
-    const work = { agent: "资料", kind: "content", instruction: "整理", timeLimitMinutes: 10 };
+    const work = { agent: "资料", instruction: "整理", timeLimitMinutes: 10 };
     const first = (await create.execute(work, execution("a"))) as { id: string };
     await settled(first.id);
     const after = { ...origin, session: "next.jsonl" };
@@ -383,7 +378,7 @@ it("answers the account holder's word in the group it was said in, and wakes no 
     manager.useGroups(groups);
     await manager.say("g1", "@运维 查一下磁盘", "group:1");
     const first = await newest("g1");
-    expect(first).toMatchObject({ agent: "运维", kind: "computer", group: "g1", instruction: "@运维 查一下磁盘" });
+    expect(first).toMatchObject({ agent: "运维", kind: "task", group: "g1", instruction: "@运维 查一下磁盘" });
     await settled(first.id);
     // More for the same bot in the group carries on in its session there.
     await manager.say("g1", "@运维 把旧日志清掉", "group:2");
@@ -414,7 +409,7 @@ it("answers the account holder's word in the group it was said in, and wakes no 
     expect(notify).not.toHaveBeenCalled();
 
     // What the main bot hands the bot is between the two: its own session, its result to the main bot, in no group.
-    const main = (await create.execute({ agent: "运维", kind: "computer", instruction: "装个软件", timeLimitMinutes: 10 }, execution("m"))) as { id: string };
+    const main = (await create.execute({ agent: "运维", instruction: "装个软件", timeLimitMinutes: 10 }, execution("m"))) as { id: string };
     expect([first.id, other.id]).not.toContain(main.id);
     await settled(main.id);
     await vi.waitFor(() => expect(notify).toHaveBeenCalledOnce());
@@ -898,7 +893,7 @@ it("has a new bot choose its default model, which its work starts and resumes on
   const configure = tools.find((tool) => tool.name === "task_agent")!;
   const create = tools.find((tool) => tool.name === "task_create")!;
   const delegate = async (agent: string, call: string, extra: object = {}) => {
-    const task = (await create.execute({ agent, kind: "content", instruction: "写", timeLimitMinutes: 10, ...extra }, execution(call))) as { id: string };
+    const task = (await create.execute({ agent, instruction: "写", timeLimitMinutes: 10, ...extra }, execution(call))) as { id: string };
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
     return task.id;
   };
@@ -932,7 +927,7 @@ it("does not resume a schedule's run or a paused task another task took over", a
       row.status = "succeeded";
     });
     await expect(manager.update(run.id, "再查一次", origin.channel)).rejects.toMatchObject({ code: "task_already_finished" });
-    const { record: paused } = await manager.store.create({ ...origin, key: "p", kind: "content", instruction: "整理" });
+    const { record: paused } = await manager.store.create({ ...origin, key: "p", kind: "task", instruction: "整理" });
     await manager.store.update(paused.id, (row) => {
       row.status = "waiting";
       row.pauseReason = "context_budget";
@@ -1014,11 +1009,11 @@ it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGEN
     expect(await instructions.read("id-小编")).toBe("先列提纲");
     // A 子 bot cannot take its name, and the main bot hands itself nothing.
     expect(await manager.saveAgent("小编", { duty: "x", tools: ["bash"] }).catch((error: { code: string }) => error.code)).toBe("task_agent_name_taken");
-    expect(await create.execute({ agent: "凛", kind: "content", instruction: "写周报", timeLimitMinutes: 10 }, execution("e"))).toMatchObject({
+    expect(await create.execute({ agent: "凛", instruction: "写周报", timeLimitMinutes: 10 }, execution("e"))).toMatchObject({
       error: { code: "task_character_main" },
     });
     expect(await status.execute({}, execution("s"))).toMatchObject({ agents: [{ name: "小编", type: "bot", duty: "负责写周报的编辑" }] });
-    const task = (await create.execute({ agent: "小编", kind: "computer", instruction: "写周报", timeLimitMinutes: 10 }, execution("f"))) as { id: string };
+    const task = (await create.execute({ agent: "小编", instruction: "写周报", timeLimitMinutes: 10 }, execution("f"))) as { id: string };
     await settled(task.id);
     expect(requests[0]!.system).toContain("你是「小编」，这次在后台做事");
     expect(requests[0]!.system).toContain("负责写周报的编辑\n你做事的约定（AGENTS.md）：\n先列提纲");
@@ -1028,7 +1023,7 @@ it("lets the main bot make a 普通 bot and hand it work, with its SOUL and AGEN
       expect(await readFile(join(path, "characters", "id-小编", "AGENTS.md"), "utf8")).toBe("先列提纲\n\n## 经验\n\n周报模板在共享盘。\n"),
     );
     // Its latest task here is its session.
-    const again = (await create.execute({ agent: "小编", kind: "computer", instruction: "再写一份", timeLimitMinutes: 10 }, execution("g"))) as { id: string };
+    const again = (await create.execute({ agent: "小编", instruction: "再写一份", timeLimitMinutes: 10 }, execution("g"))) as { id: string };
     expect(again.id).toBe(task.id);
     await settled(task.id);
     // Its session keeps the prompt it started with; the lessons are there from its next session or compaction on.

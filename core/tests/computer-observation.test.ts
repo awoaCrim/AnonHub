@@ -54,7 +54,7 @@ it("gives the main agent the granted computer tools in full, like a computer wor
     description: `original ${name}`,
     execute: vi.fn(async () => ({ ok: true })),
   }));
-  for (const role of ["main", "computer"] as const) {
+  for (const role of ["main", "task"] as const) {
     const boundary = executionBoundary(role);
     const projected = (await (boundary.filterTools as Function)(tools)) as AgentTool[];
     expect(projected.map((tool) => tool.name)).toEqual(tools.map((tool) => tool.name));
@@ -67,7 +67,4 @@ it("gives the main agent the granted computer tools in full, like a computer wor
   }
   expect(tools[0]!.execute).toHaveBeenCalledTimes(2);
   expect(tools[2]!.execute).toHaveBeenCalledTimes(2);
-  // A content worker still cannot operate the computer.
-  const content = (await (executionBoundary("content").filterTools as Function)(tools)) as AgentTool[];
-  expect(content.map((tool) => tool.name)).toEqual(["write_file"]);
 });

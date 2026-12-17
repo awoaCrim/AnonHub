@@ -186,7 +186,7 @@ describe("MemoryAgentPlugin", () => {
     expect((await factory.setup({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, { selfId: "bot" })).prepareStep).toBeUndefined();
     // The library is the main bot's alone: a background bot gets neither its prompt nor its tools.
     expect(
-      await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" }, { executionRole: "computer" }),
+      await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" }, { executionRole: "task" }),
     ).toBeNull();
     await plugin.stop();
   });

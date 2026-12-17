@@ -117,7 +117,7 @@ describe("background-task model policy", () => {
     const path = await directory();
     const prepare = vi.fn();
     const manager = new Tasks(path, { modelChoices: () => ["p:new"], prepare, notify: async () => "delivered", diagnostic() {}, changed() {} });
-    const { record } = await manager.store.create({ ...origin, kind: "content", key: "same", instruction: "original", modelRef: "p:old" });
+    const { record } = await manager.store.create({ ...origin, kind: "task", key: "same", instruction: "original", modelRef: "p:old" });
     await manager.store.update(record.id, (row) => {
       row.status = "waiting";
     });
@@ -142,7 +142,7 @@ describe("background-task model policy", () => {
       diagnostic() {},
       changed() {},
     });
-    const { record } = await manager.store.create({ ...origin, kind: "content", key: "legacy", instruction: "old task" });
+    const { record } = await manager.store.create({ ...origin, kind: "task", key: "legacy", instruction: "old task" });
     await manager.store.update(record.id, (row) => {
       row.status = "waiting";
     });
@@ -186,18 +186,12 @@ describe("background-task model policy", () => {
     try {
       for (const name of ["资料"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
       choices = ["p:first"];
-      const rejected = await invoke(
-        "task_create",
-        { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" },
-        "invalid",
-      );
+      const rejected = await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid");
       expect(rejected).toMatchObject({ ok: false, executionStatus: "not_started", changed: false, error: { code: "task_model_not_allowed" } });
-      expect(
-        await invoke("task_create", { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid"),
-      ).toEqual(rejected);
+      expect(await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid")).toEqual(rejected);
       expect(await manager.store.list()).toHaveLength(0);
 
-      const { record } = await manager.store.create({ ...origin, kind: "content", key: "waiting", instruction: "keep", modelRef: "p:second" });
+      const { record } = await manager.store.create({ ...origin, kind: "task", key: "waiting", instruction: "keep", modelRef: "p:second" });
       await manager.store.update(record.id, (row) => {
         row.status = "waiting";
         row.handoff = { id: "22222222-2222-4222-8222-222222222222", state: "pending", instruction: "login", requestedAt: 0 };
@@ -215,16 +209,10 @@ describe("background-task model policy", () => {
         await create(input);
         throw new Error("failure after write");
       });
-      const unknown = await invoke(
-        "task_create",
-        { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "written", model: "p:first" },
-        "written",
-      );
+      const unknown = await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written");
       expect(unknown).toMatchObject({ code: "execution_unknown", executionStatus: "unknown" });
       expect((await manager.store.list()).find((item) => item.key === "turn:written")?.modelRef).toBe("p:first");
-      expect(
-        await invoke("task_create", { agent: "资料", kind: "content", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written"),
-      ).toMatchObject({
+      expect(await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written")).toMatchObject({
         code: "execution_unknown",
       });
     } finally {
@@ -258,7 +246,7 @@ async function serviceFixture(taskModels?: string[]) {
     ...origin,
     id: "11111111-1111-4111-8111-111111111111",
     key: "call",
-    kind: "content",
+    kind: "task",
     instruction: "work",
     status: "queued",
     createdAt: 0,

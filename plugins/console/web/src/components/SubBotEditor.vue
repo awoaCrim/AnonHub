@@ -48,7 +48,8 @@
       </div>
       <div class="field">
         <span class="field-name">工具</span>
-        <ToggleGroup v-model="draft.tools" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
+        <ToggleGroup v-model="toolSelection" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
+          <ToggleGroupItem :value="ALL_TOOLS" class="px-3 text-xs">全部</ToggleGroupItem>
           <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{ tool }}</ToggleGroupItem>
         </ToggleGroup>
       </div>
@@ -86,7 +87,7 @@ const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools
 const emit = defineEmits<{ close: [] }>();
 type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
-  task_agent_config_required: "要写明 AGENTS.md，并至少选一个工具。",
+  task_agent_config_required: "要写明 AGENTS.md。",
   task_agent_model_required: "要选择默认模型。",
   task_model_not_allowed: "此模型已不可用，请重新选择。",
   task_agent_name_taken: "已经有这个名字的 Bot。",
@@ -138,17 +139,22 @@ function dirty(id: Tab): boolean {
 /** What its work runs on now: its own choice while that is offered, else the first; a new bot has to choose. */
 const model = computed(() => (draft.value?.model && props.models.includes(draft.value.model) ? draft.value.model : props.bot ? (props.models[0] ?? "") : ""));
 const modelOptions = computed((): PickerOption[] => props.models.map((value) => ({ value, label: value })));
-/** A 子 bot without a duty or without tools can do nothing. */
+/** A 子 bot without a duty can do nothing; one without tools has them all. */
 const valid = computed(
-  () =>
-    !!draft.value &&
-    !!draft.value.name.trim() &&
-    !!draft.value.duty.trim() &&
-    draft.value.tools.length > 0 &&
-    (!!props.bot || props.models.length < 2 || !!model.value),
+  () => !!draft.value && !!draft.value.name.trim() && !!draft.value.duty.trim() && (!!props.bot || props.models.length < 2 || !!model.value),
 );
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */
 const toolChoices = computed(() => [...new Set([...props.tools, ...(draft.value?.tools ?? [])])]);
+/** No tool picked is every tool: 全部 is on then, and picking it clears the others. */
+const ALL_TOOLS = "*";
+const toolSelection = computed({
+  get: () => (draft.value?.tools.length ? draft.value.tools : [ALL_TOOLS]),
+  set: (next: string[]) => {
+    if (!draft.value) return;
+    const all = next.includes(ALL_TOOLS) && draft.value.tools.length > 0;
+    draft.value.tools = all ? [] : next.filter((tool) => tool !== ALL_TOOLS);
+  },
+});
 const computerOptions = computed((): PickerOption[] => [
   { value: "", label: "不使用" },
   // A device that only stores files is no computer to work on.

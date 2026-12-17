@@ -37,8 +37,8 @@ export const TASK_ERRORS = defineErrors({
     status: 404,
   },
   task_agent_config_required: {
-    model: "这是一个新的子 bot：要写清 duty（它负责什么）和 tools（它可以用的工具，至少一个），没有保存。",
-    user: "新的子 bot 要写明职责和可以用的工具。",
+    model: "这是一个新的子 bot：要写清 duty（它负责哪项工作），没有保存。",
+    user: "新的子 bot 要写明职责。",
     status: 400,
   },
   task_agent_model_required: {
@@ -62,7 +62,7 @@ export const TASK_ERRORS = defineErrors({
     status: 409,
   },
   task_character_config: {
-    model: "普通 bot 新建时要写 persona（它的 SOUL.md），不配 tools 和 computer：它在后台能用各类工作的全部工具。没有保存。",
+    model: "普通 bot 新建时要写 persona（它的 SOUL.md），不配 tools 和 computer：它在后台能用全部工具。没有保存。",
     user: "普通 Bot 要写人设，不单独配工具和电脑。",
     status: 400,
   },
@@ -90,11 +90,6 @@ export const TASK_ERRORS = defineErrors({
     model: "没有这台电脑，没有保存。computer 填已接入电脑的编号；不让它用电脑就不填。",
     user: "没有这台电脑。",
     status: 400,
-  },
-  task_agent_no_computer: {
-    model: "这个子 bot 没有配电脑，不能接 computer 类的工作，没有创建任务。交给配了电脑的子 bot，或先用 task_agent 给它指定一台电脑。",
-    user: "这个子 bot 没有配电脑。",
-    status: 409,
   },
   task_coding_no_computer: {
     model: "没有当前可用的电脑，没有执行。先用 computer_switch 看有哪些电脑、是否在线。",
@@ -170,7 +165,6 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_avatar_invalid,
   TASK_ERRORS.task_avatar_unavailable,
   TASK_ERRORS.task_agent_computer_unknown,
-  TASK_ERRORS.task_agent_no_computer,
   TASK_ERRORS.task_coding_no_computer,
   TASK_ERRORS.task_coding_client_old,
   TASK_ERRORS.task_coding_update,

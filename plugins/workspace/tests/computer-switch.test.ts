@@ -76,7 +76,7 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
   );
   await plugin.start();
   const tools = async (scope: typeof direct | typeof group, bot?: string) => {
-    const setup = await plugin.setup(scope as never, undefined, bot ? ({ executionRole: "computer", bot, imageProjection: undefined } as never) : undefined);
+    const setup = await plugin.setup(scope as never, undefined, bot ? ({ executionRole: "task", bot, imageProjection: undefined } as never) : undefined);
     return (setup!.tools as AgentTool[]).reduce<Record<string, AgentTool>>((all, tool) => ({ ...all, [tool.name]: tool }), {});
   };
   return { baseDir, ctx, plugin, invoke, tools, resolve: (scope: unknown, bot?: string) => resolver!(scope, bot) };

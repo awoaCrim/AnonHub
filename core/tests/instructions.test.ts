@@ -32,7 +32,7 @@ it("puts the main bot's AGENTS.md into its prompt, and gives a background task n
   expect(use).toHaveBeenCalledTimes(2);
   const plugin = (await instructions.setup(scope, {}))!;
   expect(await plugin.appendSystemPrompt!({} as never)).toBe("# 做事约定和经验（AGENTS.md）\n\n运维的事交给运维 Bot");
-  expect(await instructions.setup(scope, {}, { executionRole: "content" } as never)).toBeNull();
+  expect(await instructions.setup(scope, {}, { executionRole: "task" } as never)).toBeNull();
 });
 
 it("applies the bot's own rewrite when its turn ends, so the turn's replies still go out", async () => {

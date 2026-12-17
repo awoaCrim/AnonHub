@@ -120,15 +120,13 @@ export class OnebotUtils {
       pluginId: this.id,
       contexts: GROUP_TOOLS.includes(tool.name) ? ["group"] : ["direct", "group"],
     }));
-    // A background task never talks in the chat: no quoting or reactions, and group management only for a service
-    // or schedule task, which may carry it out.
+    // A background task never talks in the chat: no quoting or reactions; group management it may carry out.
     const role = runtime?.executionRole ?? "main";
     const reactions = role === "main" && !!this.config.encourageReactions && tools.some((tool) => tool.name === TOOLS.CREATE_REACTION);
     const hooks = createToolPolicyHooks(conversation, descriptors);
     const guarded = guardToolPolicy(tools, conversation, descriptors);
     // Essence, moderation and the bot's own profile are occasional: they come with the qq-admin skill.
-    const manages = role === "main" || role === "service" || role === "schedule";
-    const admin = manages ? ADMIN_RULES.filter(([name]) => guarded.some((tool) => tool.name === name)) : [];
+    const admin = ADMIN_RULES.filter(([name]) => guarded.some((tool) => tool.name === name));
     return {
       name: "onebot-utils",
       tools: guarded,

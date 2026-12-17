@@ -6,6 +6,7 @@ import type { ChatAccount } from "../accounts.js";
 import type { ChannelContext } from "../channels/index.js";
 import { mergeSkills, type Skill, type SkillfulPlugin } from "../skills/index.js";
 import type { TaskSource } from "../tasks/source.js";
+import type { ExecutionRole } from "../tasks/tool-execution.js";
 import { protectPluginTools } from "../tool-policy.js";
 import type { Awaitable } from "../types.js";
 import { AGENT_ERRORS } from "./errors.js";
@@ -28,7 +29,7 @@ export interface MainAgentRoleProvider {
 }
 
 export interface ChannelPluginSetupContext {
-  readonly executionRole?: "main" | "computer" | "content" | "service" | "schedule";
+  readonly executionRole?: ExecutionRole;
   /** Validated host-captured task origin; never read from model instructions. */
   readonly taskSource?: TaskSource;
   /** A 子 bot's own computer: a device ID, or `null` when it uses none. Absent: the computer its bot uses now. */

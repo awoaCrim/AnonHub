@@ -13,8 +13,8 @@ export const AGENT_PERSONA_MAX = 16000;
 export const MAX_AGENTS = 20;
 
 /**
- * A 子 bot of this instance (user, 2026-12-02): the main bot, or the account holder, gives it a name, what it is
- * responsible for, a persona, the tools it may use and the computer it works on. Every conversation delegates to the
+ * A 子 bot of this instance (user, 2026-12-02), one per piece of work rather than per kind of operation (user,
+ * 2026-12-17): the main bot, or the account holder, gives it a name, the work it is responsible for, a persona, the tools it may use and the computer it works on. Every conversation delegates to the
  * same ones; in each conversation its latest task is its session there, which more work for it resumes while it is idle.
  */
 export interface TaskAgent {
@@ -22,7 +22,7 @@ export interface TaskAgent {
   readonly duty: string;
   /** Its persona and tone (its SOUL.md); may be empty. */
   readonly persona: string;
-  /** Names of the tools it may use, a part of what its kind of task offers. */
+  /** Names of the tools it may use; empty: every tool a task has. The computer tools come with `computer`. */
   readonly tools: readonly string[];
   /** The device it works on; absent: it uses no computer. */
   readonly computer?: string;
@@ -39,7 +39,7 @@ export interface TaskAgent {
 /**
  * A 普通 bot (user, 2026-12-02): a character of its own, with everything the main bot has, so any of them can be made
  * the main bot. Its folder holds its card (SOUL.md) and AGENTS.md, whose 经验 section its tasks keep. Unlike a 子 bot it has no tool list: in
- * the background it has every tool its kind of task offers, and the conversation's computer.
+ * the background it has every tool a task has, and the conversation's computer.
  */
 export interface CharacterBot {
   readonly id: string;

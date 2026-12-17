@@ -16,11 +16,8 @@ export const extension = defineExtension({
     ctx.provide("yesimbotXiaoheihe", service);
     const unregisterTools = ctx.core.agent.use({
       id: moduleConfig.id,
-      async setup(scope, bot, runtime) {
+      async setup(scope, bot) {
         const conversation = await ctx.core.identity.conversation({ ...scope, selfId: scope.selfId ?? bot.selfId });
-        // The emoji list serves posting; a task that cannot post does not need it.
-        const posts =
-          !runtime?.executionRole || runtime.executionRole === "main" || runtime.executionRole === "service" || runtime.executionRole === "schedule";
         return protectPluginTools(
           createXiaoheihePlugin(
             {
@@ -32,7 +29,7 @@ export const extension = defineExtension({
               },
             },
             scope,
-            async () => (posts ? ((await service.account?.nativeEmojiPrompt()) ?? "") : ""),
+            async () => (await service.account?.nativeEmojiPrompt()) ?? "",
           ),
           conversation,
           moduleConfig.id,

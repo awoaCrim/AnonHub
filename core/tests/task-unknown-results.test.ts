@@ -22,7 +22,7 @@ async function directory() {
   return path;
 }
 
-const input = { key: "turn:call", channel: "channel-a", session: "first.jsonl", kind: "computer" as const, instruction: "检查服务器上报" };
+const input = { key: "turn:call", channel: "channel-a", session: "first.jsonl", kind: "task" as const, instruction: "检查服务器上报" };
 
 function reportStream(id: string) {
   return {
@@ -179,7 +179,7 @@ it("tells the main conversation to check an unknown result itself rather than as
     channel: "channel",
     session: "session.jsonl",
     key: "unknown",
-    kind: "computer",
+    kind: "task",
     instruction: "重启上报服务",
     status: "unknown",
     result: "服务中断，需要核实已执行操作。",

@@ -75,7 +75,7 @@ describe("background-task image input", () => {
       channel: "channel",
       session: "session.jsonl",
       key: "image",
-      kind: "content",
+      kind: "task",
       instruction: "inspect the image",
       status: "queued",
       createdAt: 0,

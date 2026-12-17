@@ -46,7 +46,7 @@ it("retries a background task's model requests like the chat does", async () => 
     channel: "channel",
     session: "session.jsonl",
     key: "retries",
-    kind: "computer",
+    kind: "task",
     instruction: "check the server",
     status: "queued",
     createdAt: 0,
