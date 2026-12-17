@@ -14,6 +14,7 @@ import { TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -109,7 +110,7 @@ it("tells the main conversation once per limit while the task keeps running, and
   await manager.start();
   try {
     const task = await manager.create(origin, "computer", "检查服务器上报", "key", [], { timeLimitMinutes: 5 });
-    await vi.waitFor(() => expect(looks).toBe(2));
+    await waitForTask(() => expect(looks).toBe(2));
     const running = (await manager.store.get(task.id))!;
     expect(running).toMatchObject({ status: "running", timeLimitMinutes: 5 });
     const due = running.deadlineAt!;
@@ -117,14 +118,14 @@ it("tells the main conversation once per limit while the task keeps running, and
 
     expect(await manager.checkOvertime(due - 1)).toBe(0);
     expect(await manager.checkOvertime(due)).toBe(1);
-    await vi.waitFor(() => expect(overtime).toHaveBeenCalledTimes(1));
+    await waitForTask(() => expect(overtime).toHaveBeenCalledTimes(1));
     expect(overtime.mock.calls[0]?.[0]).toMatchObject({ id: task.id, status: "running" });
     expect(overtime.mock.calls[0]?.[1]).toContain("一共调用了 1 次工具（probe ×1）");
     // Told once for this limit; the next notice comes one more limit later.
     expect(await manager.checkOvertime(due)).toBe(0);
     expect((await manager.store.get(task.id))!.deadlineAt).toBe(due + 5 * 60_000);
     expect(await manager.checkOvertime(due + 5 * 60_000)).toBe(1);
-    await vi.waitFor(() => expect(overtime).toHaveBeenCalledTimes(2));
+    await waitForTask(() => expect(overtime).toHaveBeenCalledTimes(2));
 
     // More time counts from the later of now and the current limit.
     const extend = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_control")!;
@@ -147,7 +148,7 @@ it("tells the main conversation once per limit while the task keeps running, and
     // None of it stopped the task: it goes on and reports.
     expect((await manager.store.get(task.id))!.status).toBe("running");
     release();
-    await vi.waitFor(async () =>
+    await waitForTask(async () =>
       expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "上报正常", notification: "delivered" }),
     );
     await expect(manager.extend(task.id, 30)).rejects.toMatchObject({ code: "task_not_running" });

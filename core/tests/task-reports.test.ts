@@ -15,6 +15,7 @@ import { DEFAULT_TASK_LIMITS, type TaskLimits } from "../src/tasks/limits.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { taskDelegation } from "../src/tasks/store.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -111,7 +112,7 @@ it("rejects malformed report values and oversize fields as correctable local err
   const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "report actual result", "report-values");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "corrected report", artifacts: ["asset://existing-resource"] });
     expect(requests).toBe(bad.length + 1);
     expect(diagnostic).not.toHaveBeenCalled();
@@ -130,7 +131,7 @@ it.each([null, "", "  "])("accepts a succeeded report whose handoff is %j as one
   const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "summarize", "empty-handoff");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     const record = (await manager.store.get(task.id))!;
     expect(record).toMatchObject({ status: "succeeded", result: "整理完成" });
     expect(record.handoff).toBeUndefined();
@@ -151,7 +152,7 @@ it("keeps a finished report's handoff as part of its result instead of refusing 
   const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "render HTML", "report");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     const record = (await manager.store.get(task.id))!;
     expect(record).toMatchObject({ status: "failed", result: `${result}\n\n需要用户处理：请检查后台服务` });
     expect(record.handoff).toBeUndefined();
@@ -188,7 +189,7 @@ it("lets the worker report again when task_report itself fails once, without an 
   const { manager, toolFailed } = await fixture(async () => ({ config: { model, plugins: [flaky] } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "check", "flaky-report");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "检查完成" });
     expect(requests).toBe(2);
     expect(toolFailed).toHaveBeenCalledWith(task.id, "task_report", "report_store_busy");
@@ -212,7 +213,7 @@ it("keeps an unaccepted report as a bounded unverified draft when the correction
   const { manager } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "render HTML", "draft");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     const record = (await manager.store.get(task.id))!;
     expect(record.status).toBe("failed");
     expect(record.result).toContain("模型认证失败");
@@ -244,7 +245,7 @@ it("keeps unknown external effects unknown when a subsequent model request fails
   }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "execute once", "unknown");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     const record = (await manager.store.get(task.id))!;
     expect(record.status).toBe("unknown");
     expect(record.result).toContain("结果未确认");
@@ -265,7 +266,7 @@ it("reports known setup failures with a safe code and keeps arbitrary exception 
   try {
     const known = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "render", "known");
     const unknown = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "render", "private");
-    await vi.waitFor(async () => expect((await manager.store.get(unknown.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(unknown.id))?.notification).toBe("delivered"));
     expect((await manager.store.get(known.id))?.result).toContain("task_bot_unavailable");
     expect((await manager.store.get(known.id))?.result).toContain("机器人当前不可用");
     expect((await manager.store.get(unknown.id))?.result).toContain("worker_failed");
@@ -324,7 +325,7 @@ it("compacts a worker's session near its window with its own model and carries o
   await manager.start();
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "compaction");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
     expect(requests).toHaveLength(3);
     // The summary request: the older history, no tools.
     expect(requests[1]).toContain("较早的经过");
@@ -369,13 +370,13 @@ it("saves what a worker learns as soon as it writes it, as the main bot's lesson
   await manager.start();
   try {
     const first = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "探一下再核对", "lessons");
-    await vi.waitFor(async () => expect((await manager.store.get(first.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await manager.store.get(first.id))?.status).toBe("succeeded"));
     // On disk at once, as the 经验 section of the main bot's AGENTS.md; the prompt of the task that wrote it stays as it was.
     expect(await readFile(join(root, "AGENTS.md"), "utf8")).toBe("先查再改\n\n## 经验\n\n探针要先登录才能用。\n");
     expect(systems[1]).not.toContain("探针要先登录才能用。");
     // The next task of no bot starts with them.
     const second = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "再探一次", "again");
-    await vi.waitFor(async () => expect((await manager.store.get(second.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await manager.store.get(second.id))?.status).toBe("succeeded"));
     expect(systems.at(-1)).toContain("探针要先登录才能用。");
   } finally {
     await manager.stop();
@@ -399,11 +400,11 @@ it("keeps a session's prompt from run to run, and its delegation beside later wo
   const { manager } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "第一件事", "pinned");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     const prefix = (await manager.store.get(task.id))!.prefix;
     expect(prefix).toBeTruthy();
     await manager.update(task.id, "第二件事", "channel");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.result).toBe("第二件事也办完了。"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.result).toBe("第二件事也办完了。"));
     expect((await manager.store.get(task.id))!.prefix).toBe(prefix);
     expect(systems[1]).toBe(systems[0]);
     expect(await manager.store.get(task.id)).toMatchObject({ instruction: "第一件事", updates: ["后续：第二件事"] });
@@ -430,15 +431,15 @@ it("waits out a passing outage of the model service, longer each time, and carri
   const { manager } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage");
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await waitForTask(() => expect(requests).toHaveLength(1));
     expect((await manager.store.get(task.id))?.status).toBe("running");
     // The first wait is 30 s, the next twice that.
     await vi.advanceTimersByTimeAsync(30_000);
-    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    await waitForTask(() => expect(requests).toHaveLength(2));
     await vi.advanceTimersByTimeAsync(59_000);
     expect(requests).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1_000);
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
     expect(requests[2]).toContain("模型服务刚才中断了一次");
     expect(requests[2]).toContain("整理资料");
   } finally {
@@ -460,9 +461,9 @@ it("fails a task the model service has kept waiting longer than its outage limit
   const { manager } = await fixture(async () => ({ config: { model } }), { outageMinutes: 1 });
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage-limit");
-    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    await waitForTask(() => expect(requests).toHaveLength(1));
     await vi.advanceTimersByTimeAsync(30_000);
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("failed"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("failed"));
     expect(requests).toHaveLength(2);
   } finally {
     vi.useRealTimers();

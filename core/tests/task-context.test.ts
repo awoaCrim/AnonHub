@@ -23,6 +23,7 @@ import { Tasks } from "../src/tasks/manager.js";
 import { captureTaskSource } from "../src/tasks/source.js";
 import { toolActors } from "../src/tool-policy.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -143,7 +144,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
       toolCallId: "delegate",
       messages: [parentMessage()],
     } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.notification).toBe("delivered"));
     expect((await manager.store.get(created.id))?.source).toMatchObject({ actorIds: ["owner"], messageIds: ["native-id"] });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(prompts.join("\n")).toContain("Only render provided HTML");
@@ -155,7 +156,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
       toolCallId: "delegate",
       messages: [parentEvent()],
     } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(eventTask.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(eventTask.id))?.notification).toBe("delivered"));
     expect((await manager.store.get(eventTask.id))?.source).toBeUndefined();
     expect(prompts.join("\n")).toContain("Only render second HTML");
     expect(prompts.join("\n")).not.toMatch(/PARENT_SCHEDULE_|current runtime event/);
@@ -257,7 +258,7 @@ it("scopes parent carriers in a legacy waiting task before formatting its resume
   await manager.start();
   try {
     await manager.update(record.id, "RESUME_ONLY_UNFINISHED_PART", "channel");
-    await vi.waitFor(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
     expect((await manager.store.get(record.id))?.status).toBe("succeeded");
     expect((await manager.store.get(record.id))?.source).toBeUndefined();
     expect(requests).toBe(2);
@@ -366,7 +367,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
       toolCallId: "delegate",
       messages: [parentMessage()],
     } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.notification).toBe("delivered"));
     const first = prompts[0]!;
     expect(first).toContain("以下是委派这项任务时主对话的上下文");
     expect(first).toContain("PARENT_CONTEXT_MARK");
@@ -381,7 +382,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
       toolCallId: "delegate",
       messages: [],
     } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(later.id))?.notification).toBe("delivered"));
+    await waitForTask(async () => expect((await manager.store.get(later.id))?.notification).toBe("delivered"));
     const second = prompts.find((prompt) => prompt.includes("Second task"))!;
     expect(second).not.toContain("PARENT_CONTEXT_MARK");
   } finally {
@@ -433,7 +434,7 @@ it("authorizes a long run's later tools by the delegating request", async () => 
       toolCallId: "delegate",
       messages: [parentMessage()],
     } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
     expect(seen.length).toBeGreaterThan(50);
     expect(seen.every((actors) => JSON.stringify(actors) === JSON.stringify([{ platform: "onebot", userId: "owner" }]))).toBe(true);
   } finally {
@@ -494,7 +495,7 @@ it("authorizes work delegated from an event about a task by that task's requeste
         toolCallId: "delegate",
         messages,
       } as never);
-      await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+      await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
       return created;
     };
     for (const name of ["asked", "event", "stray"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
@@ -555,7 +556,7 @@ it("authorizes a stopped task steered by task_control by the request that create
         toolCallId: "delegate",
         messages: [parentMessage()],
       } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("waiting"), { timeout: 10_000 });
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("waiting"), { timeout: 10_000 });
     // Steered from a turn with no chat message of its own.
     await tools
       .find((tool) => tool.name === "task_control")!
@@ -564,7 +565,7 @@ it("authorizes a stopped task steered by task_control by the request that create
         toolCallId: "steer",
         messages: [],
       } as never);
-    await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
     expect(seen).toEqual([[{ platform: "onebot", userId: "owner" }], [{ platform: "onebot", userId: "owner" }]]);
   } finally {
     await manager.stop();

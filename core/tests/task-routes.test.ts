@@ -12,6 +12,7 @@ import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { RouteCooldowns } from "../src/tasks/routes.js";
 import type { TaskRecord } from "../src/tasks/store.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
+import { waitForTask } from "./helpers/wait.js";
 
 // User, 2026-12-17: a 子 bot's model can be a named route, like CLIProxyAPI's: its models in order, the first that
 // works taking the work.
@@ -157,7 +158,7 @@ describe("a task on a route", () => {
     await manager.start();
     try {
       const task = await manager.create(origin, "content", "work", "work", [], { model: "编码" });
-      await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+      await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
       expect(requests).toEqual(["first", "second"]);
       expect(reroute).toHaveBeenCalledWith(expect.objectContaining({ id: task.id, modelRef: "编码" }), "p:first", "rate_limit");
       expect((await manager.store.get(task.id))?.result).toBe("做完了");

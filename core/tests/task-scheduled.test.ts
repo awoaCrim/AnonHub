@@ -11,6 +11,7 @@ import type { EventRecord } from "../src/messages/index.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { executionAllowed } from "../src/tasks/tool-execution.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -137,18 +138,18 @@ it("tells a group the result of its schedule when there is something to tell, an
     expect(await manager.runScheduled(due, request("b"))).toMatchObject({ task: { group: "g1", notification: "skipped" } });
     // The result alone: nobody in the group asked for it, and the main conversation hears nothing.
     const said = [{ agent: "运维", from: "agent", text: "第 1 次", status: "succeeded" }];
-    await vi.waitFor(async () => expect(await manager.groupLog.read("g1", 10)).toMatchObject(said));
+    await waitForTask(async () => expect(await manager.groupLog.read("g1", 10)).toMatchObject(said));
     expect(notify).not.toHaveBeenCalled();
     // One that left the group does it for the main conversation.
     members = [];
     const left = await manager.runScheduled(due, request("d"));
     expect(left.kind === "run" && left.task).toMatchObject({ agent: "运维" });
     expect(left.kind === "run" && left.task.group).toBeUndefined();
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    await waitForTask(() => expect(notify).toHaveBeenCalledTimes(1));
     await manager.removeAgent("运维");
     const gone = await manager.runScheduled(due, request("c"));
     expect(gone.kind === "run" && gone.task.group).toBeUndefined();
-    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
+    await waitForTask(() => expect(notify).toHaveBeenCalledTimes(2));
     expect(await manager.groupLog.read("g1", 10)).toHaveLength(1);
   } finally {
     await manager.stop();
@@ -265,7 +266,7 @@ it("stops a silent schedule's run past its time limit instead of asking the main
   try {
     const settled = manager.runScheduled(due, { instruction: "定时任务「签到」\n签到", key: "schedule:sched-2:a" });
     let running: Awaited<ReturnType<typeof manager.store.list>>[number] | undefined;
-    await vi.waitFor(async () => {
+    await waitForTask(async () => {
       running = (await manager.store.list()).find((task) => task.status === "running");
       expect(running).toBeDefined();
     });
@@ -282,7 +283,7 @@ it("stops a silent schedule's run past its time limit instead of asking the main
 it("resolves a scheduled run still going when Core stops", async () => {
   const { manager } = await fixture(hanging());
   const settled = manager.runScheduled(due, { instruction: "定时任务「签到」\n签到", key: "schedule:sched-3:a" });
-  await vi.waitFor(async () => expect((await manager.store.list())[0]?.status).toBe("running"));
+  await waitForTask(async () => expect((await manager.store.list())[0]?.status).toBe("running"));
   await manager.stop();
   await expect(settled).resolves.toEqual({ kind: "closed" });
 });

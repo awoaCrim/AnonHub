@@ -11,6 +11,7 @@ import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { MAX_AUTO_RESUMES, TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -72,7 +73,7 @@ it("carries a task cut off by a process loss on by itself once the host is ready
   expect(await manager.store.get(queued.id)).toMatchObject({ status: "queued" });
   expect(requests).toHaveLength(0);
   manager.resumeInterrupted();
-  await vi.waitFor(async () => {
+  await waitForTask(async () => {
     for (const id of [running.id, queued.id]) expect(await manager.store.get(id)).toMatchObject({ status: "succeeded" });
   });
   const resumed = requests.filter((request) => request.includes("服务刚才重启"));
@@ -120,7 +121,7 @@ it("carries a task cut off by a host shutdown (a release) on after the restart, 
   await after.start();
   expect(await after.store.get(task.id)).toMatchObject({ status: "queued", interruptions: 1 });
   after.resumeInterrupted();
-  await vi.waitFor(async () => expect(await after.store.get(task.id)).toMatchObject({ status: "succeeded" }));
+  await waitForTask(async () => expect(await after.store.get(task.id)).toMatchObject({ status: "succeeded" }));
   expect(requests.filter((request) => request.includes("服务刚才重启"))).toHaveLength(1);
   await after.stop();
 });
@@ -142,7 +143,7 @@ it("hands a task cut off too often in a row to the main conversation once, witho
     prepare = vi.fn();
   const manager = new Tasks(path, { prepare, notify, diagnostic: vi.fn(), changed: vi.fn() });
   await manager.start();
-  await vi.waitFor(async () => {
+  await waitForTask(async () => {
     for (const id of [running.id, queued.id]) expect(await manager.store.get(id)).toMatchObject({ status: "unknown", notification: "delivered" });
   });
   expect(notify.mock.calls.map(([record]) => record.id).sort()).toEqual([running.id, queued.id].sort());
@@ -215,7 +216,7 @@ it("writes nothing after stop: a result answered later stays claimed", async () 
   const notify = vi.fn(() => new Promise<"delivered">((resolve) => (answer = resolve)));
   const manager = new Tasks(path, { prepare: vi.fn(), notify, diagnostic: vi.fn(), changed: vi.fn() });
   await manager.start();
-  await vi.waitFor(() => expect(notify).toHaveBeenCalled());
+  await waitForTask(() => expect(notify).toHaveBeenCalled());
   await manager.stop();
   answer("delivered");
   await new Promise((resolve) => setTimeout(resolve, 20));

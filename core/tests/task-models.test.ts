@@ -12,6 +12,7 @@ import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "../src/tasks/models.js";
 import { TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -74,7 +75,7 @@ describe("background-task model policy", () => {
       const first = await manager.create(origin, "content", "first", "first");
       const second = await manager.create(origin, "content", "second", "second", [], { model: "p:second" });
       // The two run side by side; their requests come in either order.
-      await vi.waitFor(async () => expect((await manager.store.list()).map((task) => task.notification)).toEqual(["delivered", "delivered"]));
+      await waitForTask(async () => expect((await manager.store.list()).map((task) => task.notification)).toEqual(["delivered", "delivered"]));
       expect(first.modelRef).toBe("p:first");
       expect(second.modelRef).toBe("p:second");
       expect([...requests].sort()).toEqual(["p:first", "p:second"]);
@@ -82,7 +83,7 @@ describe("background-task model policy", () => {
       expect(await manager.store.list()).toHaveLength(2);
       allowed = ["p:first"];
       await manager.update(second.id, "continue");
-      await vi.waitFor(async () => expect((await manager.store.get(second.id))?.notification).toBe("delivered"));
+      await waitForTask(async () => expect((await manager.store.get(second.id))?.notification).toBe("delivered"));
       expect((await manager.store.get(second.id))?.status).toBe("failed");
       expect((await manager.store.get(second.id))?.modelRef).toBe("p:second");
       expect((await manager.store.get(second.id))?.result).toContain("可用列表");
@@ -104,7 +105,7 @@ describe("background-task model policy", () => {
     await manager.start();
     try {
       const record = await manager.create(origin, "content", "legacy host", "legacy");
-      await vi.waitFor(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
+      await waitForTask(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
       expect((await manager.store.get(record.id))?.status).toBe("waiting");
       expect(record).not.toHaveProperty("modelRef");
       expect((await new TaskStore(path).get(record.id))?.modelRef).toBeUndefined();
@@ -149,7 +150,7 @@ describe("background-task model policy", () => {
     await manager.start();
     try {
       await manager.update(record.id, "resume");
-      await vi.waitFor(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
+      await waitForTask(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
       expect((await manager.store.get(record.id))?.modelRef).toBe("p:first");
       expect(requests).toHaveBeenCalledTimes(1);
       choices = ["p:second"];

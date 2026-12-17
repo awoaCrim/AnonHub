@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Tasks } from "../src/tasks/manager.js";
 import { LiveSteps, mergeSteps, TranscriptSteps, workValue } from "../src/tasks/steps.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -138,7 +139,7 @@ it("shows a running task's finished commands and the one it is running now, then
   await manager.start();
   try {
     const task = await manager.create({ channel: "c", session: "s.jsonl" }, "computer", "下载 komari-agent", "key", [], { timeLimitMinutes: 30 });
-    await vi.waitFor(async () => expect((await manager.steps(task.id)).steps).toHaveLength(2));
+    await waitForTask(async () => expect((await manager.steps(task.id)).steps).toHaveLength(2));
     const running = await manager.steps(task.id);
     expect(running.total).toBe(2);
     // A call a script made is named after the script's call.
@@ -158,7 +159,7 @@ it("shows a running task's finished commands and the one it is running now, then
     expect((await manager.steps(task.id, 1)).steps.map((step) => step.id)).toEqual([running.steps[1]!.id]);
     release();
     // The result is handed over after the task ends; stopping before that write lands leaves it writing into a removed directory.
-    await vi.waitFor(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
+    await waitForTask(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
     const done = await manager.steps(task.id);
     expect(done.steps.map((step) => [step.id.split("/")[0], step.tool, step.status])).toEqual([
       ["call-1", "computer_exec", "ok"],

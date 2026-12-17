@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { CODING_SCRIPT } from "../src/tasks/coding-script.js";
 import { ExecutorStream, followJob, scriptCommand, type ComputerShell, type ShellJob } from "../src/tasks/executor.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { waitForTask } from "./helpers/wait.js";
 
 // Owner's decision: the main bot manages the Claude Code / Codex sessions on the owner's computer; the task machinery
 // carries a send or a watch, and the way the turn ended is reported to the conversation.
@@ -220,7 +221,7 @@ it("sends a message into a session as a task whose steps and report come from th
   });
   try {
     const task = await sendNew(h, { name: "新会话" });
-    await vi.waitFor(async () => expect(await h.status(task.id)).toBe("succeeded"));
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("succeeded"));
     const record = (await h.manager.store.get(task.id))!;
     expect(h.shell.runs[0]).toEqual({ cmd: "run", cli: "claude", project: "/work/app", name: "新会话", message: "做点事" });
     expect(record.coding).toMatchObject({ cli: "claude", project: "/work/app", session: SESSION, deviceId: COMPUTER });
@@ -229,7 +230,7 @@ it("sends a message into a session as a task whose steps and report come from th
     expect(record.result).toContain("最后的回复：改好了 a.ts。");
     expect(record.result).toContain("还有 45 分钟");
     expect(record.result).toContain("额度：Current session: 4% used");
-    await vi.waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
+    await waitForTask(() => expect(h.notify).toHaveBeenCalledTimes(1));
     const { steps } = await h.manager.steps(task.id);
     expect(steps).toMatchObject([
       { tool: "bash", status: "ok", input: { command: "ls" } },
@@ -252,11 +253,11 @@ it.each([
   h.shell.respond = () => ({ output: lines(text("做到一半"), ending), exitCode: 0 });
   try {
     const task = await sendTo(h);
-    await vi.waitFor(async () => expect(await h.status(task.id)).toBe(status));
+    await waitForTask(async () => expect(await h.status(task.id)).toBe(status));
     const record = (await h.manager.store.get(task.id))!;
     for (const part of expected) expect(record.result).toContain(part);
     expect(record.result).toContain(`会话「${SESSION.slice(0, 8)}」`);
-    await vi.waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
+    await waitForTask(() => expect(h.notify).toHaveBeenCalledTimes(1));
   } finally {
     await h.manager.stop();
   }
@@ -268,7 +269,7 @@ it("names the project the script found for a session given by its ID", async () 
   h.shell.respond = () => ({ output: lines({ yesimbot: "info", project: "/work/found" }, end("idle", "会话现在没有在运行。")), exitCode: 0 });
   try {
     const task = await sendTo(h);
-    await vi.waitFor(async () => expect(await h.status(task.id)).toBe("succeeded"));
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("succeeded"));
     expect((await h.manager.store.get(task.id))!.result).toContain("（/work/found）");
   } finally {
     await h.manager.stop();
@@ -280,7 +281,7 @@ it("reports a script that ended without saying how", async () => {
   h.shell.respond = () => ({ output: "node: bad option\n", exitCode: 9 });
   try {
     const task = await sendTo(h);
-    await vi.waitFor(async () => expect(await h.status(task.id)).toBe("failed"));
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("failed"));
     expect((await h.manager.store.get(task.id))!.result).toContain("退出码 9");
   } finally {
     await h.manager.stop();
@@ -302,16 +303,16 @@ it("reports a question the session waits on with its options, then answers it wi
       : { output: lines(text("先问一下。"), asked, end("asking")), exitCode: 0 };
   try {
     const watching = await h.send.execute({ id: SESSION, cli: "claude" }, execution("w"));
-    await vi.waitFor(async () => expect(await h.status((watching as { id: string }).id)).toBe("succeeded"));
+    await waitForTask(async () => expect(await h.status((watching as { id: string }).id)).toBe("succeeded"));
     const report = (await h.manager.store.get((watching as { id: string }).id))!.result!;
     expect(h.shell.runs[0]).toEqual({ cmd: "run", cli: "claude", id: SESSION });
     expect(report).toContain("在等主人回答");
     expect(report).toContain("1. 用哪个数据库？（选项：SQLite / Postgres）");
     expect(report).toContain("2. 要不要迁移？");
-    await vi.waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
+    await waitForTask(() => expect(h.notify).toHaveBeenCalledTimes(1));
     // The answer is a message to the same session; its task follows the turn on from there.
     const answer = await sendTo(h, { message: "SQLite" }, "a");
-    await vi.waitFor(async () => expect(await h.status(answer.id)).toBe("succeeded"));
+    await waitForTask(async () => expect(await h.status(answer.id)).toBe("succeeded"));
     expect(h.shell.runs[1]).toEqual({ cmd: "run", cli: "claude", id: SESSION, message: "SQLite" });
     expect((await h.manager.store.get(answer.id))!.result).toContain("用 SQLite 做完了。");
   } finally {
@@ -324,7 +325,7 @@ it("says a finished turn whose last words are a question is waiting for an answe
   h.shell.respond = () => ({ output: lines(text("要我顺手升级依赖吗？"), end("completed")), exitCode: 0 });
   try {
     const task = await sendTo(h);
-    await vi.waitFor(async () => expect(await h.status(task.id)).toBe("succeeded"));
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("succeeded"));
     expect((await h.manager.store.get(task.id))!.result).toContain("向主人提问，它在等回答");
   } finally {
     await h.manager.stop();
@@ -354,18 +355,18 @@ it("stops the job and a Claude turn it sent when the task is cancelled, but only
   h.shell.respond = (args) => (args.cmd === "stop" ? { output: lines({ yesimbot: "result", stopped: true }), exitCode: 0 } : { output: lines(text("在做")) });
   try {
     const sent = await sendTo(h);
-    await vi.waitFor(async () => expect((await h.manager.store.get(sent.id))?.codingJob).toBeDefined());
+    await waitForTask(async () => expect((await h.manager.store.get(sent.id))?.codingJob).toBeDefined());
     const job = (await h.manager.store.get(sent.id))!.codingJob!;
     await h.manager.cancel(sent.id);
-    await vi.waitFor(() => expect(h.shell.stopped).toEqual([job]));
-    await vi.waitFor(() => expect(h.shell.runs.at(-1)).toEqual({ cmd: "stop", cli: "claude", id: SESSION }));
+    await waitForTask(() => expect(h.shell.stopped).toEqual([job]));
+    await waitForTask(() => expect(h.shell.runs.at(-1)).toEqual({ cmd: "stop", cli: "claude", id: SESSION }));
     expect(await h.status(sent.id)).toBe("cancelled");
 
     const before = h.shell.runs.length;
     const watched = (await h.send.execute({ id: SESSION, cli: "claude" }, execution("w"))) as { id: string };
-    await vi.waitFor(async () => expect((await h.manager.store.get(watched.id))?.codingJob).toBeDefined());
+    await waitForTask(async () => expect((await h.manager.store.get(watched.id))?.codingJob).toBeDefined());
     await h.manager.cancel(watched.id);
-    await vi.waitFor(() => expect(h.shell.stopped).toHaveLength(2));
+    await waitForTask(() => expect(h.shell.stopped).toHaveLength(2));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.shell.runs).toHaveLength(before + 1);
   } finally {
@@ -378,7 +379,7 @@ it("does not take supplements for a coding task", async () => {
   h.shell.respond = () => ({ output: lines(text("好"), end("completed")), exitCode: 0 });
   try {
     const task = await sendTo(h);
-    await vi.waitFor(async () => expect(await h.status(task.id)).toBe("succeeded"));
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("succeeded"));
     expect(await h.update.execute({ id: task.id, action: "update", instruction: "再加一句" }, execution("u"))).toMatchObject({
       ok: false,
       error: { code: "task_coding_update" },
@@ -392,7 +393,7 @@ it("follows its job again after a restart instead of sending twice, and does not
   const h = await harness();
   h.shell.respond = () => ({ output: lines(text("好"), end("completed")), exitCode: undefined });
   const task = await sendTo(h);
-  await vi.waitFor(async () => expect((await h.manager.store.get(task.id))?.codingJob).toBeDefined());
+  await waitForTask(async () => expect((await h.manager.store.get(task.id))?.codingJob).toBeDefined());
   await h.manager.stop();
   // The host went down while the job ran: the task stays running, its job still on the computer.
   h.shell.jobs.get([...h.shell.jobs.keys()][0]!)!.exitCode = 0;
@@ -400,7 +401,7 @@ it("follows its job again after a restart instead of sending twice, and does not
   await again.start();
   try {
     again.resumeInterrupted();
-    await vi.waitFor(async () => expect((await again.store.get(task.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await again.store.get(task.id))?.status).toBe("succeeded"));
     expect(h.shell.commands).toHaveLength(1);
   } finally {
     await again.stop();
@@ -422,7 +423,7 @@ it("follows its job again after a restart instead of sending twice, and does not
   await restarted.start();
   try {
     restarted.resumeInterrupted();
-    await vi.waitFor(async () => expect((await restarted.store.get(stuck.record.id))?.status).toBe("failed"));
+    await waitForTask(async () => expect((await restarted.store.get(stuck.record.id))?.status).toBe("failed"));
     expect((await restarted.store.get(stuck.record.id))!.result).toContain("不知道这一轮是否已经发出");
     expect(lost.shell.commands).toHaveLength(0);
   } finally {

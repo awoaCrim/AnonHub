@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { compactionSettings } from "../src/tasks/compaction.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -77,7 +78,7 @@ it("keeps a worker's plan with its task, past a compaction, and shows the main c
   await manager.start();
   try {
     const task = await manager.create(origin, "content", "核对后台配置", "plan");
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
     // After the compaction the worker reads its plan back with the handoff.
     expect(requests).toHaveLength(3);
     expect(requests[2]).toContain("后台已登录，配置还没核对。");

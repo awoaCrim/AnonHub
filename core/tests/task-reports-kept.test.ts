@@ -9,6 +9,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Tasks } from "../src/tasks/manager.js";
 import { MAX_AUTO_RESUMES, TaskStore } from "../src/tasks/store.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 // Pipeline audit of the 雨云 komari-agent tasks, 2026-11-20: reports lost on cancel, continuations starting blind,
 // and a report that left out what it changed.
@@ -87,7 +88,7 @@ it("keeps what a running task did, and its last words, when it is cancelled", as
   );
   try {
     const task = await manager.create(origin, "computer", "装 komari-agent", "key", [], { timeLimitMinutes: 30 });
-    await vi.waitFor(() => expect(executed).toHaveLength(2));
+    await waitForTask(() => expect(executed).toHaveLength(2));
     const cancelled = await manager.cancel(task.id, origin.channel);
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.result).toContain("任务已取消；已完成的外部操作不会自动撤销。");
@@ -98,7 +99,7 @@ it("keeps what a running task did, and its last words, when it is cancelled", as
     );
     expect(cancelled.result).toContain("代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n先备份配置。");
     release();
-    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.status).toBe("cancelled"));
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("cancelled"));
     expect((await manager.store.get(task.id))?.result).toBe(cancelled.result);
   } finally {
     release();
@@ -127,7 +128,7 @@ it("starts a continuation with the first delegation and every earlier round's re
   const second = await round("second", "接着装 komari-agent", "agent 已经解压在 /tmp/komari-agent-1.5.11；pip 要换清华源才能装上。", first.id);
   const task = await manager.create(origin, "computer", "接着启动 komari-agent", "third", [], { continues: second.id, timeLimitMinutes: 30 });
   // The result is handed over after the task ends; stopping before that write lands leaves it writing into a removed directory.
-  await vi.waitFor(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
+  await waitForTask(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
   const prompt = prompts[0]!;
   expect(prompt).toContain("已经接力 2 轮");
   expect(prompt).toContain("最初的委派：\\n在雨云服务器上装好 komari-agent。装之前先停掉游戏客户端。");
@@ -169,7 +170,7 @@ it("tells where a task cut off by a process loss had got to, from its transcript
   const notify = vi.fn(async () => "delivered" as const);
   const manager = new Tasks(path, { prepare: vi.fn(), notify, diagnostic: vi.fn(), changed: vi.fn() });
   await manager.start();
-  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+  await waitForTask(() => expect(notify).toHaveBeenCalledTimes(1));
   const result = (await manager.store.get(record.id))!.result!;
   expect(result).toContain("进程中断，执行结果需要核实；未自动重新执行。");
   expect(result).toContain("停止前代理一共调用了 2 次工具（computer_exec ×2）");
@@ -187,7 +188,7 @@ it("lists what a task changed with its report, leaving out what it only read", a
   ]);
   const task = await manager.create(origin, "computer", "清理临时文件", "key", [], { timeLimitMinutes: 30 });
   // The result is handed over after the task ends; stopping before that write lands leaves it writing into a removed directory.
-  await vi.waitFor(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
+  await waitForTask(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
   const result = (await manager.store.get(task.id))!.result!;
   expect(result).toBe("清理完毕\n执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- computer_exec command=rm -f /tmp/q.py /tmp/sftp_put.py → 完成");
   // Read for a person, the list is apart from the report, whatever follows it and however long the report is.

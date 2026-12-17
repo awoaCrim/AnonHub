@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { type ComputerShell, type ShellJob } from "../src/tasks/executor.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { waitForTask } from "./helpers/wait.js";
 
 // User, 2026-12-17: a 子 bot has a type (pi, claude, codex) fixed when it is made, and a computer and workspace; the
 // main bot hands work to each the same way.
@@ -126,7 +127,7 @@ it("hands work to a Claude Code bot as a turn of its CLI in its workspace, carry
   try {
     await h.agent.execute({ name: "码农", duty: "维护站点", persona: "话少。", engine: "claude", computer: COMPUTER, workspace: "/work/site" }, execution("a"));
     const first = (await h.create.execute({ agent: "码农", instruction: "改首页标题", timeLimitMinutes: 10 }, execution("c1"))) as { id: string };
-    await vi.waitFor(async () => expect((await h.manager.store.get(first.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await h.manager.store.get(first.id))?.status).toBe("succeeded"));
     expect(h.shell.runs[0]).toMatchObject({ cmd: "run", cli: "claude", project: "/work/site", name: "码农" });
     // A new session first reads who the bot is.
     expect(h.shell.runs[0]!.message).toContain("你是子 bot「码农」，负责：维护站点");
@@ -137,17 +138,17 @@ it("hands work to a Claude Code bot as a turn of its CLI in its workspace, carry
     // Its report is what it last said.
     expect(record.result).toBe("首页改好了。");
     expect(record).not.toHaveProperty("modelRef");
-    await vi.waitFor(() => expect(h.notify).toHaveBeenCalledTimes(1));
+    await waitForTask(() => expect(h.notify).toHaveBeenCalledTimes(1));
     expect(h.prepare).not.toHaveBeenCalled();
 
     const second = (await h.create.execute({ agent: "码农", instruction: "再改页脚", timeLimitMinutes: 10 }, execution("c2"))) as { id: string };
     expect(second.id).not.toBe(first.id);
-    await vi.waitFor(async () => expect((await h.manager.store.get(second.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await h.manager.store.get(second.id))?.status).toBe("succeeded"));
     expect(h.shell.runs[1]).toMatchObject({ cmd: "run", cli: "claude", id: SESSION, message: "再改页脚" });
 
     // Asked afresh, it starts a new session.
     const third = (await h.create.execute({ agent: "码农", instruction: "换个思路", timeLimitMinutes: 10, fresh: true }, execution("c3"))) as { id: string };
-    await vi.waitFor(async () => expect((await h.manager.store.get(third.id))?.status).toBe("succeeded"));
+    await waitForTask(async () => expect((await h.manager.store.get(third.id))?.status).toBe("succeeded"));
     expect(h.shell.runs[2]).not.toHaveProperty("id");
     // Supplements go through a new delegation, which carries on its session.
     await expect(h.manager.update(third.id, "补一句", origin.channel)).rejects.toMatchObject({ code: "task_coding_update" });
@@ -171,11 +172,11 @@ it("answers in a group as a Claude Code bot, telling the group alone and carryin
   try {
     await h.agent.execute({ name: "码农", duty: "维护站点", engine: "claude", computer: COMPUTER, workspace: "/work/site" }, execution("a"));
     await h.manager.say("g1", "@码农 改首页", "group:1");
-    await vi.waitFor(() => expect(said()).toHaveLength(1));
+    await waitForTask(() => expect(said()).toHaveLength(1));
     expect(said()).toEqual(["改好了。"]);
     expect(h.shell.runs[0]!.message).toContain("改首页");
     await h.manager.say("g1", "@码农 再改页脚", "group:2");
-    await vi.waitFor(() => expect(said()).toHaveLength(2));
+    await waitForTask(() => expect(said()).toHaveLength(2));
     expect(h.shell.runs[1]).toMatchObject({ cli: "claude", id: SESSION });
     expect(h.shell.runs[1]!.message).toContain("再改页脚");
     expect(h.notify).not.toHaveBeenCalled();
