@@ -37,7 +37,7 @@ export const SCHEDULE_ERRORS = defineErrors({
   },
   heartbeat_requires_recurring: { model: "心跳必须使用周期规则 cron，不能使用一次性规则 at。", user: "心跳必须是周期任务。", status: 400 },
   schedule_limit_reached: { model: "当前会话启用的定时任务已达上限，请先取消或暂停一些再创建。", user: "当前会话的定时任务已达上限。", status: 409 },
-  schedule_not_found: { model: "当前会话没有这个定时任务。", user: "找不到这个定时任务。", status: 404 },
+  schedule_not_found: { model: "没有这个定时任务，用 schedule_list（all=true）查 id。", user: "找不到这个定时任务。", status: 404 },
   invalid_schedule_state: { model: "定时任务当前的状态不允许这个操作。", user: "定时任务当前的状态不允许这个操作。", status: 409 },
   schedule_changed: { model: "定时任务已被修改，请重新读取后再改。", user: "定时任务已被修改，请刷新后再试。", status: 409 },
   schedules_unavailable: { model: "定时任务服务暂时不可用。", user: "定时任务服务暂时不可用。", status: 503 },

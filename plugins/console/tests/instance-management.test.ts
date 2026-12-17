@@ -115,20 +115,19 @@ async function fixture() {
   };
 }
 
-it("registers the same instance service for every role, with writes for the main agent and every task, and schedules for the main agent alone", async () => {
+it("registers the same instance service for every role, with writes for the main agent and every task", async () => {
   const f = await fixture();
   installInstanceManagement(f.host, f.logSecrets, f.groups);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
   const main = plugin.setup(webChatContext, f.bot, { executionRole: "main" });
   const worker = plugin.setup(webChatContext, f.bot, { executionRole: "task" });
   const writes = ["instance_config_write", "instance_extension_write", "instance_mcp_script_install", "instance_task_control"];
-  const schedules = ["instance_schedules", "instance_schedule_update", "instance_schedule_delete"];
   // Like Muse, the main agent makes simple instance changes itself; a task may too, whatever its work.
   for (const role of [main, worker]) expect(role.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(writes));
-  expect(main.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_config_read", "instance_tasks", "instance_connections", ...schedules]));
+  expect(main.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_config_read", "instance_tasks", "instance_connections"]));
   expect(worker.tools.map((tool) => tool.name)).toContain("instance_tasks");
-  // A background task keeps its own conversation's schedules through schedule_*, never a second set over them.
-  for (const role of [worker]) for (const name of schedules) expect(role.tools.map((tool) => tool.name)).not.toContain(name);
+  // Schedules have one set of tools, schedule_*, never a second one here.
+  for (const role of [main, worker]) expect(role.tools.some((tool) => tool.name.startsWith("instance_schedule"))).toBe(false);
   expect(worker.tools.every((tool) => tool.capability.platforms.includes("web"))).toBe(true);
   // Its rules are a skill, read when instance work comes up; the tools come with it.
   expect(main.appendSystemPrompt).toBeUndefined();
@@ -420,80 +419,6 @@ it("lets the main agent see and manage background tasks across every conversatio
   expect(await f.call("instance_task_control", { id: id(1), action: "update" }, "main")).toEqual({ error: "invalid_instance_request" });
   expect(await f.call("instance_task_control", { id: "../x", action: "cancel" }, "main")).toEqual({ error: "invalid_instance_request" });
   expect(tasks.cancel).toHaveBeenCalledOnce();
-});
-
-it("lets the main agent see, change and delete schedules across every conversation, bound to their revision", async () => {
-  const f = await fixture();
-  const revision = "c".repeat(64);
-  const row = (id: string, prompt: string) => ({
-    id,
-    revision,
-    title: `t-${id}`,
-    prompt,
-    notes: null,
-    platform: "onebot",
-    selfId: "1",
-    channelId: "216",
-    type: "guild",
-    kind: "cron",
-    at: null,
-    cron: "0 9 * * *",
-    state: "enabled",
-    purpose: "task",
-    delivery: "channel",
-    nextRunAt: "2026-11-18T01:00:00.000Z",
-    lastResult: { occurrenceAt: "x", status: "completed", finishedAt: "y", notified: true, raw: "provider secret" },
-    private: "hidden",
-  });
-  const manager = {
-    list: vi.fn(async () => [row("a", "早报".repeat(100)), row("b", "签到")]),
-    runs: vi.fn(async () => ({
-      runs: [
-        { id: "r1", scheduleId: "a", status: "completed", error: { code: "turn_failed", message: "raw" } },
-        { id: "r2", scheduleId: "other" },
-      ],
-      nextCursor: "n1",
-      retainedLimit: 50,
-    })),
-    update: vi.fn(async (id: string, current: string) => {
-      if (current !== revision) throw Error("schedule_changed");
-    }),
-    delete: vi.fn(async () => {}),
-  };
-  const get = f.ctx.get.bind(f.ctx);
-  vi.spyOn(f.ctx, "get").mockImplementation(((name: string) => (name === "yesimbotSchedule" ? manager : get(name))) as never);
-  const listed = (await f.call("instance_schedules", {}, "main")) as { schedules: { id: string; prompt: string; channelId: string }[] };
-  expect(listed.schedules.map((item) => [item.id, item.channelId])).toEqual([
-    ["a", "216"],
-    ["b", "216"],
-  ]);
-  expect(Array.from(listed.schedules[0]!.prompt)).toHaveLength(121);
-  expect(JSON.stringify(listed)).not.toMatch(/provider secret|hidden/);
-  const one = (await f.call("instance_schedules", { id: "a" }, "main")) as {
-    schedule: { prompt: string };
-    runs: { id: string; error?: unknown }[];
-    nextCursor: string;
-  };
-  expect(one.schedule.prompt).toBe("早报".repeat(100));
-  expect(one.runs).toEqual([expect.objectContaining({ id: "r1", error: { code: "turn_failed", message: "执行轮次失败，未确认任务完成。" } })]);
-  expect(one.nextCursor).toBe("n1");
-  expect(await f.call("instance_schedules", { id: "zz" }, "main")).toEqual({ error: "schedule_not_found" });
-
-  expect(await f.call("instance_schedule_update", { id: "a", revision, patch: { title: "新早报" } }, "main")).toMatchObject({
-    ok: true,
-    schedule: { id: "a" },
-  });
-  expect(manager.update).toHaveBeenCalledWith("a", revision, { title: "新早报" });
-  expect(await f.call("instance_schedule_update", { id: "a", revision: "d".repeat(64), patch: { title: "x" } }, "main")).toEqual({ error: "schedule_changed" });
-  expect(await f.call("instance_schedule_update", { id: "a", revision, patch: { state: "paused" } }, "main")).toEqual({ error: "invalid_schedule" });
-  expect(await f.call("instance_schedule_update", { id: "a", revision, patch: { kind: "cron" } }, "main")).toEqual({ error: "invalid_schedule" });
-  expect(await f.call("instance_schedule_delete", { id: "b", revision }, "main")).toEqual({ ok: true, id: "b" });
-  expect(manager.delete).toHaveBeenCalledWith("b", revision);
-  expect(await f.call("instance_schedule_delete", { id: "b", revision: "short" }, "main")).toEqual({ error: "invalid_instance_request" });
-  // The schedule plugin must be one this instance may manage.
-  vi.spyOn(f.store, "permitted").mockReturnValue(false);
-  expect(await f.call("instance_schedules", {}, "main")).toEqual({ error: "schedules_not_permitted" });
-  expect(manager.update).toHaveBeenCalledTimes(2);
 });
 
 it("lets the main agent, and no worker, make, change and remove the web chat's groups of bots", async () => {

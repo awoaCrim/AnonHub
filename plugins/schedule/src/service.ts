@@ -18,10 +18,10 @@ import type { ManagedScheduleUpdate, Schedule, ScheduleCreateInput, ScheduleRuns
 /** Changing a plan is rarer than making one: schedule_update comes with this skill. */
 const SCHEDULE_EDIT_SKILL = {
   name: "schedule-edit",
-  description: "修改、暂停、恢复或取消当前会话已有的定时任务和心跳，或替换它们的做法记录（notes）。",
+  description: "修改、暂停、恢复或取消已有的定时任务和心跳（本会话或其他会话的），或替换它们的做法记录（notes）。",
   instructions: `# 修改定时任务
 
-- 先用 schedule_list 找到计划的 id，再用 schedule_update 改。
+- 先用 schedule_list 找到计划的 id（别的会话的用 all=true），再用 schedule_update 改。
 - 标题和提示词是用户定的，只在用户要求时改；notes 是你自己的做法记录，整段替换，不记密码、cookie、token 或验证码。
 - 暂停用 state=paused，恢复用 state=enabled；cancelled 不可逆，只在确定不要了时用。`,
   tools: ["schedule_update"],

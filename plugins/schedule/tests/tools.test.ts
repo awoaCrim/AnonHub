@@ -12,11 +12,15 @@ const TOOL_NAMES = ["schedule_create", "schedule_list", "schedule_update"] as co
 
 const scope = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" } satisfies ScheduleScope;
 
-type StoreDouble = { create: Mock; list: Mock; update: Mock; pause: Mock; resume: Mock; cancel: Mock };
+type StoreDouble = { create: Mock; list: Mock; update: Mock; pause: Mock; resume: Mock; cancel: Mock; find: Mock; listAll: Mock; listRunsManaged: Mock };
 
 function createStoreDouble() {
   return {
     create: vi.fn(),
+    // A schedule of the current conversation unless a test says otherwise.
+    find: vi.fn(async (id: string) => ({ schedule: makeSchedule({ id }), scope })),
+    listAll: vi.fn(),
+    listRunsManaged: vi.fn(),
     list: vi.fn(),
     update: vi.fn(),
     pause: vi.fn(),
@@ -156,11 +160,65 @@ describe("schedule agent tools", () => {
     expect(validate({ id: "s-1", state: "completed" })).toBe(false);
   });
 
-  it("list schema accepts an empty object only", () => {
+  it("list schema takes all, id and before, and no channel target", () => {
     const [, listTool] = createTools(createStoreDouble());
     const validate = validator(listTool);
     expect(validate({})).toBe(true);
-    expect(validate({ id: "s-1" })).toBe(false);
+    expect(validate({ all: true })).toBe(true);
+    expect(validate({ id: "s-1", before: "c1" })).toBe(true);
+    expect(validate({ channelId: "room-2" })).toBe(false);
+  });
+
+  it("lists every conversation's schedules with where each runs, and one schedule in full with its runs", async () => {
+    const store = createStoreDouble();
+    const other = makeSchedule({ id: "s-9", channelId: "room-2", nextRunAt: "2030-01-01T00:00:00.000Z", prompt: "签到" });
+    store.listAll.mockResolvedValue([
+      { ...makeSchedule({ nextRunAt: null }), revision: "r" },
+      { ...other, revision: "r" },
+    ]);
+    const [, listTool] = createTools(store);
+    expect(await execute(listTool, { all: true })).toEqual([
+      expect.objectContaining({ id: "s-9", platform: "test", type: "shared", channelId: "room-2" }),
+      expect.objectContaining({ id: "s-1", channelId: "room-1" }),
+    ]);
+    expect(JSON.stringify(await execute(listTool, { all: true }))).not.toMatch(/revision|prompt|requesters/);
+
+    store.find.mockResolvedValue({ schedule: other, scope: { ...scope, channelId: "room-2" } });
+    store.listRunsManaged.mockResolvedValue({
+      runs: [
+        {
+          id: "r1",
+          scheduleId: "s-9",
+          occurrenceAt: "o",
+          recordedAt: "x",
+          status: "failed",
+          purpose: "task",
+          delivery: "channel",
+          error: { code: "turn_failed", message: "执行轮次失败" },
+        },
+      ],
+      nextCursor: null,
+      retainedLimit: 50,
+    });
+    expect(await execute(listTool, { id: "s-9" })).toEqual({
+      schedule: expect.objectContaining({ id: "s-9", channelId: "room-2", prompt: "签到", at: "2030-01-01T00:00:00.000Z" }),
+      runs: [{ occurrenceAt: "o", status: "failed", error: "执行轮次失败" }],
+      nextCursor: null,
+    });
+    store.find.mockRejectedValue(reject("schedule_not_found", "schedule zz not found"));
+    expect(await execute(listTool, { id: "zz" })).toMatchObject({ error: { code: "schedule_not_found" } });
+  });
+
+  it("changes another conversation's schedule where it lives", async () => {
+    const store = createStoreDouble();
+    const there = { ...scope, channelId: "room-2" };
+    store.find.mockResolvedValue({ schedule: makeSchedule({ id: "s-9", channelId: "room-2" }), scope: there });
+    store.update.mockResolvedValue(makeSchedule({ id: "s-9", channelId: "room-2", title: "早报" }));
+    store.pause.mockResolvedValue(makeSchedule({ id: "s-9", channelId: "room-2", title: "早报", state: "paused" }));
+    const [, , updateTool] = createTools(store);
+    await execute(updateTool, { id: "s-9", title: "早报", state: "paused" });
+    expect(store.update).toHaveBeenCalledWith(there, "s-9", { title: "早报" });
+    expect(store.pause).toHaveBeenCalledWith(there, "s-9");
   });
 
   it("create persists a once schedule through the captured scope and returns its projection", async () => {

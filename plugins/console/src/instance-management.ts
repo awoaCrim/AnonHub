@@ -30,13 +30,13 @@ const SAFE_ERRORS = new Set<string>([...WORK_ERRORS, ...GROUP_ERRORS, ...MCP_SCR
 const INSTANCE_ADMIN_SKILL = {
   name: "instance-admin",
   description:
-    "查看和管理这个实例本身：插件配置、扩展、MCP 服务器、服务连接、全部长期记忆、网页里由 bot 组成的群聊，以及所有会话的后台任务和定时任务。要改设置、装扩展、加 MCP、开群管理、盘点或删改记忆、建或改 bot 群聊、查看别的会话的任务时读它。",
+    "查看和管理这个实例本身：插件配置、扩展、MCP 服务器、服务连接、全部长期记忆、网页里由 bot 组成的群聊，以及所有会话的后台任务。要改设置、装扩展、加 MCP、开群管理、盘点或删改记忆、建或改 bot 群聊、查看别的会话的任务时读它。",
   instructions: `# 管理实例
 
-instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆、bot 群聊，以及所有会话的后台任务和定时任务。task_*、schedule_* 只管当前会话，instance_* 管全部会话。
+instance_* 工具查看和管理这个实例：配置、扩展、连接、长期记忆、bot 群聊，以及所有会话的后台任务。task_* 只管当前会话，instance_* 管全部会话；定时任务都用 schedule_*，schedule_list 的 all=true 看所有会话的。
 
 ## 能不能做由你判断
-这些工具不校验是谁在要求，做不做由你决定。它们动的是整个实例和所有会话：改配置、装扩展、加 MCP、删改记忆、处理别的会话的任务会影响所有人，把别的会话的内容或全库记忆（含主人的私人记忆）说出来会暴露别人的信息。先想清楚是谁在要求、在什么场合、会影响谁、能不能撤回，再决定做不做、说多少；拿不准时不做，说明原因。
+这些工具不校验是谁在要求，做不做由你决定。它们动的是整个实例和所有会话：改配置、装扩展、加 MCP、删改记忆、处理别的会话的任务或定时任务会影响所有人，把别的会话的内容或全库记忆（含主人的私人记忆）说出来会暴露别人的信息。先想清楚是谁在要求、在什么场合、会影响谁、能不能撤回，再决定做不做、说多少；拿不准时不做，说明原因。
 
 ## 改动
 - 改动前先读最新 revision；改配置还要先读 schema。以工具回执核实结果。
@@ -213,7 +213,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       },
     ),
   ];
-  const work = createWorkTools(ctx, tool, () => store.permitted("yesimbot-schedule"), groups, role === "main");
+  const work = createWorkTools(ctx, tool);
   reads.push(...work.reads);
   return [
     ...reads,

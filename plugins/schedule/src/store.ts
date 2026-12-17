@@ -120,7 +120,24 @@ export class ScheduleStore {
     return this.mutate(async () => this.updateRow(await this.fetchRow(scope, id), input));
   }
 
-  /** Runtime-local administrative API. Never exposed as a cross-channel agent tool. */
+  /** Any conversation's schedule by ID, with the conversation it belongs to: the bot's tools reach every conversation's plans. */
+  public find(id: string): Promise<{ schedule: Schedule; scope: ScheduleScope }> {
+    return this.mutate(async () => {
+      const row = (await this.table.get({ id }))[0];
+      if (!row) throw reject("schedule_not_found", `schedule ${id} not found`);
+      const scope = {
+        type: row.type,
+        platform: row.platform,
+        selfId: row.selfId,
+        channelId: row.channelId,
+        ...(row.userId ? { userId: row.userId } : {}),
+        ...(row.groupId ? { groupId: row.groupId } : {}),
+      } as ScheduleScope;
+      return { schedule: toSchedule(row), scope };
+    });
+  }
+
+  /** Every conversation's schedules, with the revision the console's pages edit against. */
   public listAll(): Promise<Array<Schedule & { revision: string }>> {
     return this.mutate(async () =>
       (await this.table.get({})).map((row) => {
@@ -148,7 +165,7 @@ export class ScheduleStore {
     return this.mutate(async () => runSnapshot(await this.fetchRow(scope, id), before));
   }
 
-  /** Owner-only, runtime-local management surface, like listAll. */
+  /** Any schedule's run history by ID, like find. */
   public listRunsManaged(id: string, before?: string): Promise<ScheduleRunsSnapshot> {
     return this.mutate(async () => {
       const row = (await this.table.get({ id }))[0];

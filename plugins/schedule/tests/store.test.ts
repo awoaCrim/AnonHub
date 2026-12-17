@@ -174,13 +174,16 @@ describe("ScheduleStore", () => {
     expect(await store.list(scope)).toEqual(before);
   });
 
-  it.each(["update", "paused", "enabled", "cancelled"])("reports a missing scoped schedule from %s without changing another conversation", async (name) => {
+  it("changes another conversation's schedule in that conversation, and refuses an unknown one unchanged", async () => {
     const created = await store.create(otherScope, { title: "别的会话", prompt: "保持", kind: "once", at: FUTURE });
-    const before = await store.listAll();
     const tool = createScheduleTools(sharedScope, store).find((item) => item.name === "schedule_update")!;
+    await tool.execute({ id: created.id, title: "改名", state: "paused" } as never, {} as never);
+    expect((await store.list(otherScope)).find((row) => row.id === created.id)).toMatchObject({ title: "改名", state: "paused" });
+    expect(await store.list(sharedScope)).toEqual([]);
+    const before = await store.listAll();
     const root = await journalDirectory();
-    const input = name === "update" ? { id: created.id, title: "改名" } : { id: created.id, state: name };
-    const result = await createFileToolJournal(root).execute({ turnId: "wrong-scope", toolCallId: name, toolName: "schedule_update", input }, async () =>
+    const input = { id: "missing", title: "改名" };
+    const result = await createFileToolJournal(root).execute({ turnId: "missing", toolCallId: "missing", toolName: "schedule_update", input }, async () =>
       tool.execute(input, {} as never),
     );
     expect(result).toMatchObject({ ok: false, executionStatus: "not_started", changed: false, error: { code: "schedule_not_found" } });

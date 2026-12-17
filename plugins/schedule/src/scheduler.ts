@@ -24,7 +24,7 @@ const LOCAL_HEARTBEAT = "本计划只属于当前会话：不读取其他会话�
 
 /** The owner's web conversation may look across the whole instance. */
 const INSTANCE_HEARTBEAT =
-  "这是主人的网页主对话，心跳照看的是整个实例：可以用 instance-admin 技能里的 instance_tasks、instance_schedules 看各会话的后台任务和定时任务，用 cross-chat 技能里的 list_conversations、read_conversation 看各群聊和私聊的近况，用已连接的服务（邮箱、日历等）看有没有要主人处理的事。失败、卡住的能接着做就接着做；只把需要主人知道或决定的事告诉主人，转述只带必要信息。不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
+  "这是主人的网页主对话，心跳照看的是整个实例：可以用 instance-admin 技能里的 instance_tasks 看各会话的后台任务，用 schedule_list（all=true）看各会话的定时任务，用 cross-chat 技能里的 list_conversations、read_conversation 看各群聊和私聊的近况，用已连接的服务（邮箱、日历等）看有没有要主人处理的事。失败、卡住的能接着做就接着做；只把需要主人知道或决定的事告诉主人，转述只带必要信息。不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
 
 /** A heartbeat's notes: the things the bot looks after, kept by the bot itself (OpenClaw's HEARTBEAT.md). */
 const HEARTBEAT_NOTES = "你记着在照看的事";
