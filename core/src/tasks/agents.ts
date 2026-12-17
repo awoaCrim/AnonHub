@@ -5,6 +5,7 @@ import type { RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
 import { splitLists, type ResultList } from "./changes.js";
+import type { CodingCli } from "./executor.js";
 
 /** How long a 子 bot's persona may be. */
 export const AGENT_PERSONA_MAX = 16000;
@@ -17,6 +18,9 @@ export const MAX_AGENTS = 20;
  * 2026-12-17): the main bot, or the account holder, gives it a name, the work it is responsible for, a persona, the tools it may use and the computer it works on. Every conversation delegates to the
  * same ones; in each conversation its latest task is its session there, which more work for it resumes while it is idle.
  */
+/** What runs a 子 bot's work: pi (Core's own), or a coding CLI on its computer. */
+export type AgentEngine = "pi" | CodingCli;
+
 export interface TaskAgent {
   readonly name: string;
   readonly duty: string;
@@ -26,6 +30,13 @@ export interface TaskAgent {
   readonly tools: readonly string[];
   /** The device it works on; absent: it uses no computer. */
   readonly computer?: string;
+  /**
+   * What runs its work (user, 2026-12-17), set when it is made and never changed: absent, Core's own engine (pi) with
+   * the instance's models and tools; `claude` or `codex`, that CLI in its workspace on its computer.
+   */
+  readonly engine?: CodingCli;
+  /** The directory it works in on its computer; a Claude Code / Codex bot's project. */
+  readonly workspace?: string;
   /** Per conversation (`TaskRecord.channel`), its latest task there: the session the next piece of work resumes. */
   readonly sessions: Readonly<Record<string, string>>;
   readonly createdAt: number;
@@ -79,12 +90,14 @@ export interface CharacterBots {
   folder(id: string): string;
 }
 
-/** What a save changes; `computer: null` takes its computer away. */
+/** What a save changes; `null` takes a computer or workspace away. `engine` only takes on a new bot. */
 export interface TaskAgentChange {
   duty?: string;
   persona?: string;
   tools?: readonly string[];
   computer?: string | null;
+  workspace?: string | null;
+  engine?: AgentEngine;
   model?: string;
 }
 
@@ -105,6 +118,8 @@ export class AgentRegistry {
   save(name: string, change: TaskAgentChange): Promise<TaskAgent> {
     return this.change(name, (current) => {
       const computer = change.computer === undefined ? current?.computer : (change.computer ?? undefined);
+      const workspace = change.workspace === undefined ? current?.workspace : (change.workspace ?? undefined);
+      const engine = current ? current.engine : change.engine === "pi" ? undefined : change.engine;
       const model = change.model ?? current?.model;
       return {
         name,
@@ -112,6 +127,8 @@ export class AgentRegistry {
         persona: change.persona ?? current?.persona ?? "",
         tools: [...new Set(change.tools ?? current?.tools ?? [])],
         ...(computer ? { computer } : {}),
+        ...(workspace ? { workspace } : {}),
+        ...(engine ? { engine } : {}),
         ...(model ? { model } : {}),
         sessions: current?.sessions ?? {},
       };

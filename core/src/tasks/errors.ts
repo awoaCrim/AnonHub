@@ -91,6 +91,16 @@ export const TASK_ERRORS = defineErrors({
     user: "没有这台电脑。",
     status: 400,
   },
+  task_agent_engine_fixed: {
+    model: "子 bot 建好后不能换类型（engine），没有保存。要换类型就新建一个子 bot。",
+    user: "子 bot 的类型建好后不能改。",
+    status: 409,
+  },
+  task_agent_workspace_required: {
+    model: "claude、codex 类型的子 bot 要有 computer 和 workspace（它在那台电脑上的项目目录），没有保存。",
+    user: "Claude Code / Codex 类型的子 bot 要选电脑并填工作目录。",
+    status: 400,
+  },
   task_coding_no_computer: {
     model: "没有当前可用的电脑，没有执行。先用 computer_switch 看有哪些电脑、是否在线。",
     user: "没有可用的电脑。",
@@ -112,7 +122,8 @@ export const TASK_ERRORS = defineErrors({
     status: 503,
   },
   task_coding_update: {
-    model: "这是 Claude Code / Codex 会话的任务，不能用 update 补充；要给会话发消息用 coding_session_send。",
+    model:
+      "这个任务是电脑上的 Claude Code / Codex 在做，不能用 update 补充：交给 bot 的，用 task_create 再交给它，会接着它的会话做（还在做的话排在这一轮之后）；直接给会话发消息用 coding_session_send。",
     user: "这个任务是电脑上的编程会话，不能补充说明。",
     status: 409,
   },
@@ -165,6 +176,8 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_avatar_invalid,
   TASK_ERRORS.task_avatar_unavailable,
   TASK_ERRORS.task_agent_computer_unknown,
+  TASK_ERRORS.task_agent_engine_fixed,
+  TASK_ERRORS.task_agent_workspace_required,
   TASK_ERRORS.task_coding_no_computer,
   TASK_ERRORS.task_coding_client_old,
   TASK_ERRORS.task_coding_update,

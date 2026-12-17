@@ -452,6 +452,8 @@ export class Tasks {
       background?: AgentMessage;
       /** Who it acts for when `context` holds no request of its own (a schedule's run acts for whoever set it up). */
       source?: TaskSource;
+      /** A Claude Code / Codex bot starts a new session of its CLI instead of carrying on its last one. */
+      fresh?: boolean;
     } = {},
   ) {
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
@@ -459,18 +461,21 @@ export class Tasks {
     if (existing) return existing;
     const timeLimitMinutes = options.timeLimitMinutes;
     if (!withinBudget(timeLimitMinutes, this.minutes)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
-    const after = [...new Set(options.after ?? [])];
+    // A Claude Code / Codex bot's work is its CLI on its computer, not Core's worker: nothing of the main bot changes.
+    const agent = options.agent ? await this.agents.get(options.agent) : undefined;
+    const cli = agent?.engine ? await this.cliWork(origin, agent, instruction, options) : undefined;
+    const after = [...new Set([...(options.after ?? []), ...(cli?.after ? [cli.after] : [])])];
     if (after.length > MAX_TASK_AFTER) throw taskError(TASK_ERRORS.task_after_invalid);
     for (const other of after) if ((await this.store.get(other))?.channel !== origin.channel) throw taskError(TASK_ERRORS.task_after_invalid);
     const parent = options.continues ? await this.store.get(options.continues) : undefined;
     const continues = parent && parent.channel === origin.channel ? { taskId: parent.id, depth: (parent.continues?.depth ?? 0) + 1 } : undefined;
     if (continues && continues.depth > this.limits.maxContinuations) throw taskError(TASK_ERRORS.task_continuation_limit);
-    const choices = this.host.modelChoices?.(origin);
-    if (!choices && options.model !== undefined) throw taskError(TASK_ERRORS.task_model_not_allowed);
+    const choices = cli ? undefined : this.host.modelChoices?.(origin);
+    if (!cli && !choices && options.model !== undefined) throw taskError(TASK_ERRORS.task_model_not_allowed);
     const modelRef = choices
       ? selectTaskModel(choices, options.model ?? (options.agent ? botModel(choices, await this.bot(options.agent)) : undefined))
       : undefined;
-    await this.host.validateModel?.({ channel: origin.channel, modelRef }, origin);
+    if (!cli) await this.host.validateModel?.({ channel: origin.channel, modelRef }, origin);
     const source =
       captureTaskSource(origin.scope, context) ??
       (options.source && origin.scope && taskSourceMatchesScope(options.source, origin.scope) ? options.source : undefined);
@@ -490,6 +495,7 @@ export class Tasks {
       ...(continues ? { continues } : {}),
       ...(timeLimitMinutes !== undefined ? { timeLimitMinutes } : {}),
       ...(after.length ? { after } : {}),
+      ...(cli ? { coding: cli.target } : {}),
     });
     // A budget-paused task waits for nothing once another task carries on its work.
     if (result.created && parent?.status === "waiting" && parent.pauseReason === "context_budget" && parent.handoff?.state !== "pending")
@@ -505,6 +511,37 @@ export class Tasks {
       this.changed();
     }
     return result.record;
+  }
+  /**
+   * A Claude Code / Codex bot's piece of work: one turn of its CLI in its workspace on its computer, carrying on its
+   * latest session of this conversation unless asked afresh, and after its turn still under way there. A new session
+   * first reads who the bot is.
+   */
+  private async cliWork(
+    origin: TaskOrigin,
+    agent: TaskAgent,
+    instruction: string,
+    options: { background?: AgentMessage; fresh?: boolean },
+  ): Promise<{ target: CodingTarget; after?: string }> {
+    const rows = (await this.store.list(origin.channel)).filter(
+      (row) => row.agent === agent.name && row.session === origin.session && row.coding?.cli === agent.engine && row.createdAt >= agent.createdAt,
+    );
+    const busy = rows.find((row) => row.status === "queued" || row.status === "running");
+    const session = options.fresh ? undefined : rows.find((row) => row.coding?.session)?.coding?.session;
+    const persona = agent.persona.trim() ? `\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n${agent.persona.trim()}` : "";
+    const brief = session || busy ? "" : `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}`;
+    const background = options.background ? taskContextText([options.background]).join("\n\n") : "";
+    return {
+      target: {
+        cli: agent.engine!,
+        project: agent.workspace!,
+        deviceId: agent.computer!,
+        name: agent.name,
+        ...(session ? { session } : {}),
+        message: [brief, background, instruction].filter(Boolean).join("\n\n"),
+      },
+      ...(busy && !options.fresh ? { after: busy.id } : {}),
+    };
   }
   /** The computer the conversation's bot uses now, ready for the coding script, and who the call acts for. */
   private async codingShell(origin: TaskOrigin, execution: { messages: readonly AgentMessage[]; abortSignal?: AbortSignal }) {
@@ -970,8 +1007,15 @@ export class Tasks {
     const duty = change.duty?.trim();
     if (!current && !duty) throw taskError(TASK_ERRORS.task_agent_config_required);
     if (!current && (await this.agents.list()).length >= MAX_AGENTS) throw taskError(TASK_ERRORS.task_agent_limit);
+    // Its engine is what it was made with: changing it would leave its sessions to an engine that cannot read them.
+    if (current && change.engine !== undefined && change.engine !== (current.engine ?? "pi")) throw taskError(TASK_ERRORS.task_agent_engine_fixed);
+    const engine = current ? current.engine : change.engine === "pi" ? undefined : change.engine;
+    const workspace = change.workspace === undefined ? current?.workspace : change.workspace?.trim() || null;
+    // A Claude Code / Codex bot works in its project on its computer, with that CLI's own model.
+    if (engine && !((change.computer === undefined ? current?.computer : change.computer) && workspace))
+      throw taskError(TASK_ERRORS.task_agent_workspace_required);
     // With one model, or the conversation's own, there is nothing to choose: the bot follows it.
-    if (!current && !change.model && this.models().length > 1) throw taskError(TASK_ERRORS.task_agent_model_required);
+    if (!current && !engine && !change.model && this.models().length > 1) throw taskError(TASK_ERRORS.task_agent_model_required);
     if (change.model) this.checkModel(change.model);
     if (change.computer) {
       const computers = (await this.host.computers?.()) ?? [];
@@ -979,6 +1023,7 @@ export class Tasks {
     }
     const saved = await this.agents.save(name, {
       ...change,
+      ...(change.workspace === undefined ? {} : { workspace }),
       ...(duty ? { duty } : {}),
       ...(change.persona === undefined ? {} : { persona: change.persona.trim() }),
     });
@@ -1090,7 +1135,8 @@ export class Tasks {
       // A private word is answered privately, until a word for everyone comes.
       const privateTo = word.to === name ? word.agent : undefined;
       if (privateTo) note = `${privateNote(privateTo)}${note}`;
-      if (!session || session.continuedBy || session.pauseReason === "context_budget") {
+      // A Claude Code / Codex member takes each word as a new turn of its CLI session.
+      if (!session || session.continuedBy || session.pauseReason === "context_budget" || session.coding) {
         const background = missed.length ? createUserMessage(`（背景，不是新的要求）群里之前的消息：\n${missed.join("\n")}`) : undefined;
         const instruction = `${word.from === "owner" ? word.text : groupLine(word)}${note}`;
         await this.create(origin, "task", instruction, key, [], {
@@ -1202,6 +1248,7 @@ export class Tasks {
           const taskId = agent.sessions[origin.channel];
           const session = taskId && !input.fresh ? await this.store.get(taskId) : undefined;
           if (
+            !agent.engine &&
             session &&
             session.channel === origin.channel &&
             session.session === origin.session &&
@@ -1227,6 +1274,7 @@ export class Tasks {
             continues: receivedTaskResult(execution.messages),
             timeLimitMinutes: input.timeLimitMinutes,
             after: input.after,
+            fresh: input.fresh,
           });
           await this.agents.session(name, origin.channel, created.id);
           return created;
@@ -1236,7 +1284,7 @@ export class Tasks {
         name: "task_agent",
         executionKind: "communication",
         description:
-          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create）；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。",
+          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create）；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
           type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
@@ -1248,6 +1296,13 @@ export class Tasks {
             .describe("人设和语气（SOUL.md），可用 # 身份、# 性格、# 说话方式 等小标题；身份的第一行用来介绍它"),
           tools: z.array(z.string().min(1).max(80)).max(100).optional().describe("只用这些工具；空数组表示都能用"),
           computer: z.string().min(1).max(80).nullable().optional().describe("用哪台电脑（编号）；null 表示不再用电脑"),
+          workspace: z.string().min(1).max(500).nullable().optional().describe("它在那台电脑上的工作目录"),
+          engine: z
+            .enum(["pi", "claude", "codex"])
+            .optional()
+            .describe(
+              "子 bot 用什么做事，只在新建时设：pi（默认）用这里的模型和工具；claude、codex 在它电脑的工作目录里用 Claude Code / Codex，要有 computer 和 workspace",
+            ),
           ...(models && models.length > 1
             ? {
                 model: z
@@ -1526,6 +1581,13 @@ export class Tasks {
       if (!this.host.shell) throw taskError(TASK_ERRORS.task_coding_unavailable);
       shell = await this.host.shell(record, target.deviceId, controller.signal);
       this.executions.set(id, stream);
+      // A bot's turn queued behind its other turn carries on the session that one started.
+      if (!target.session && record.agent && record.after?.length) {
+        const before = (await Promise.all(record.after.map((other) => this.store.get(other)))).find(
+          (row) => row?.agent === record.agent && row?.coding?.session,
+        );
+        if (before?.coding?.session) target.session = before.coding.session;
+      }
       // A task cut off by a restart finds its job still on the computer: it is followed again from the start of its output.
       job = record.codingJob;
       if (!job) {
@@ -1552,9 +1614,11 @@ export class Tasks {
         if (row.status === "cancelled") return;
         const report = codingReport({ ...target, ...(stream.session ? { session: stream.session } : {}) }, stream, view, this.clock.now());
         row.status = report.status;
-        row.result = report.result;
+        // A bot's turn that ended well reports in its own words, as a worker's report does.
+        row.result = (row.agent && stream.ended?.reason === "completed" && stream.final) || report.result;
         row.pauseReason = undefined;
-        row.notification = "pending";
+        // A group's result is told in the group (`announce`), as a worker's is.
+        row.notification = row.group ? "delivered" : "pending";
       });
     } catch (error) {
       if (this.stopped || controller.signal.reason === "shutdown") {
@@ -2295,7 +2359,7 @@ function characterAgent(bot: CharacterBot, model?: string, channel = "", tasks: 
 function agentBrief(agent: TaskAgent, lessons: string, conventions: string) {
   const persona = agent.persona.trim() ? `\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n${agent.persona.trim()}` : "";
   const learned = lessons ? `\n${LESSONS_HEADING}\n${lessons}` : "";
-  const work = `\n你之前做过的工作用 ${WORKER_HISTORY_TOOL} 查。`;
+  const work = `${agent.workspace ? `\n你在电脑上的工作目录：${agent.workspace}` : ""}\n你之前做过的工作用 ${WORKER_HISTORY_TOOL} 查。`;
   if (agent.character)
     return `你是「${agent.name}」，这次在后台做事${persona}${conventions ? `\n你做事的约定（AGENTS.md）：\n${conventions}` : ""}${learned}${work}\n`;
   return `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}${learned}${work}\n`;

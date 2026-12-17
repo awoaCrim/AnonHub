@@ -32,7 +32,12 @@
     </template>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
-      <div v-if="models.length > 1" class="field">
+      <div class="field">
+        <span class="field-name">类型</span>
+        <PickerMenu v-if="!bot" field label="类型" :model-value="draft.engine ?? 'pi'" :options="engineOptions" @update:model-value="setEngine" />
+        <span v-else class="text-sm">{{ ENGINES[draft.engine ?? "pi"] }}</span>
+      </div>
+      <div v-if="models.length > 1 && !draft.engine" class="field">
         <span class="field-name">默认模型</span>
         <PickerMenu field label="默认模型" :model-value="model" :options="modelOptions" @update:model-value="draft.model = $event" />
       </div>
@@ -46,7 +51,11 @@
           @update:model-value="draft.computer = $event || undefined"
         />
       </div>
-      <div class="field">
+      <label v-if="draft.computer || draft.engine" class="field">
+        <span class="field-name">工作目录</span>
+        <Input v-model="workspace" maxlength="500" placeholder="/home/me/project" class="font-mono" />
+      </label>
+      <div v-if="!draft.engine" class="field">
         <span class="field-name">工具</span>
         <ToggleGroup v-model="toolSelection" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
           <ToggleGroupItem :value="ALL_TOOLS" class="px-3 text-xs">全部</ToggleGroupItem>
@@ -93,7 +102,23 @@ const ERRORS: Record<string, string> = {
   task_agent_name_taken: "已经有这个名字的 Bot。",
   task_agent_limit: "Bot 已经太多了。",
   task_agent_computer_unknown: "这台电脑已经不在了，请重新选择。",
+  task_agent_workspace_required: "Claude Code / Codex 要选电脑并填工作目录。",
+  task_agent_engine_fixed: "Bot 的类型建好后不能改。",
 };
+/** What runs a 子 bot's work: pi here, or that CLI on its computer. Chosen when it is made. */
+const ENGINES = { pi: "pi", claude: "Claude Code", codex: "Codex" } as const;
+const engineOptions: PickerOption[] = Object.entries(ENGINES).map(([value, label]) => ({ value, label }));
+function setEngine(value: string) {
+  if (!draft.value) return;
+  draft.value.engine = value === "claude" || value === "codex" ? value : undefined;
+}
+/** Its workspace as typed; blank is none. */
+const workspace = computed({
+  get: () => draft.value?.workspace ?? "",
+  set: (value: string) => {
+    if (draft.value) draft.value.workspace = value.trim() ? value : undefined;
+  },
+});
 const tab = ref<Tab>("persona");
 const draft = ref<BotView>();
 const avatar = ref<string>();
@@ -130,7 +155,9 @@ function dirty(id: Tab): boolean {
   if (id === "config")
     return (
       now.name !== saved.value.name ||
+      (now.engine ?? "") !== (saved.value.engine ?? "") ||
       (now.computer ?? "") !== (saved.value.computer ?? "") ||
+      (now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ||
       now.model !== saved.value.model ||
       now.tools.join("\n") !== saved.value.tools.join("\n")
     );
@@ -141,7 +168,12 @@ const model = computed(() => (draft.value?.model && props.models.includes(draft.
 const modelOptions = computed((): PickerOption[] => props.models.map((value) => ({ value, label: value })));
 /** A 子 bot without a duty can do nothing; one without tools has them all. */
 const valid = computed(
-  () => !!draft.value && !!draft.value.name.trim() && !!draft.value.duty.trim() && (!!props.bot || props.models.length < 2 || !!model.value),
+  () =>
+    !!draft.value &&
+    !!draft.value.name.trim() &&
+    !!draft.value.duty.trim() &&
+    // Claude Code / Codex works in a directory of its computer, with that CLI's own model.
+    (draft.value.engine ? !!draft.value.computer && !!draft.value.workspace?.trim() : !!props.bot || props.models.length < 2 || !!model.value),
 );
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */
 const toolChoices = computed(() => [...new Set([...props.tools, ...(draft.value?.tools ?? [])])]);
@@ -156,7 +188,7 @@ const toolSelection = computed({
   },
 });
 const computerOptions = computed((): PickerOption[] => [
-  { value: "", label: "不使用" },
+  ...(draft.value?.engine ? [] : [{ value: "", label: "不使用" }]),
   // A device that only stores files is no computer to work on.
   ...props.computers.filter(isComputerDevice).map((device) => ({ value: device.deviceId, label: device.name })),
   // Its computer is gone from the list: still shown as what it is set to.
@@ -194,7 +226,15 @@ async function save() {
     name,
     ...(dirty("duty") ? { duty: now.duty } : {}),
     ...(dirty("persona") ? { persona: now.persona } : {}),
-    ...(dirty("config") ? { tools: now.tools, computer: now.computer ?? null, ...(now.model !== saved.value.model ? { model: now.model } : {}) } : {}),
+    ...(dirty("config")
+      ? {
+          tools: now.tools,
+          computer: now.computer ?? null,
+          workspace: now.workspace?.trim() || null,
+          ...(!props.bot && now.engine ? { engine: now.engine } : {}),
+          ...(now.model !== saved.value.model ? { model: now.model } : {}),
+        }
+      : {}),
     ...(props.bot && dirty("lessons") ? { lessons: now.lessons } : {}),
   };
   if (!(await send(request))) return;

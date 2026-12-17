@@ -18,6 +18,10 @@ export interface BotView {
   tools: string[];
   /** The device it works on; absent: no computer. */
   computer?: string;
+  /** The directory it works in on its computer. */
+  workspace?: string;
+  /** What a 子 bot's work runs on, set when it is made: absent, pi; or that CLI on its computer. */
+  engine?: "claude" | "codex";
   /** The model its work runs on (`BotsSnapshot.models`); absent: the first of those. */
   model?: string;
   /** Its picture's version, when it has one: `subBotAvatarUrl` builds the address. */
@@ -65,7 +69,18 @@ export type BotGroupsActivity = Record<string, { said: number; replying: string[
 
 /** `POST /yesimbot/api/v1/agents`: sets up a 子 bot or changes the named fields; `remove` deletes it with its lessons. */
 export type SubBotRequest =
-  | { name: string; duty?: string; persona?: string; tools?: string[]; computer?: string | null; model?: string; lessons?: string }
+  | {
+      name: string;
+      duty?: string;
+      persona?: string;
+      tools?: string[];
+      computer?: string | null;
+      workspace?: string | null;
+      /** Only for a new one. */
+      engine?: "pi" | "claude" | "codex";
+      model?: string;
+      lessons?: string;
+    }
   | { name: string; remove: true };
 
 /** `POST /yesimbot/api/v1/agents/files`: a 普通 bot's files; without `character`, the main bot's. */
