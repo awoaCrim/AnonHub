@@ -12,7 +12,6 @@
         <span>密码</span>
         <Input v-model="password" :class="input" type="password" autocomplete="current-password" required maxlength="4096" :disabled="busy" />
       </label>
-      <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
       <Button variant="default" size="lg" class="submit" :disabled="busy || !password">{{ busy ? "正在登录…" : "登录" }}</Button>
     </form>
     <nav class="legal" aria-label="应用与政策"><a href="/about.html">应用介绍</a><a href="/privacy.html">隐私政策</a><a href="/terms.html">服务条款</a></nav>
@@ -22,12 +21,12 @@
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
-import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { useLive, useSession } from "../context";
 import { ApiError } from "../lib/api";
 import { safeReturnPath } from "../lib/session";
+import { dismissToast, toast } from "../lib/toast";
 import BrandMark from "../shell/BrandMark.vue";
 
 const session = useSession();
@@ -38,18 +37,19 @@ const input = "h-12 rounded-xl border-transparent bg-group-tile px-4 text-base s
 const username = ref("");
 const password = ref("");
 const busy = ref(false);
-const error = ref("");
+
+let shown: number | undefined;
 
 async function submit() {
   if (busy.value) return;
   busy.value = true;
-  error.value = "";
+  if (shown !== undefined) dismissToast(shown);
   try {
     await session.login(username.value, password.value);
     live.reset();
     await router.replace(safeReturnPath(route.query.returnTo));
   } catch (cause) {
-    error.value = loginError(cause);
+    shown = toast(loginError(cause), "danger");
   } finally {
     password.value = "";
     busy.value = false;

@@ -11,6 +11,7 @@
     </AppShell>
   </RouteScope>
   <RouterView v-else />
+  <Toasts />
 </template>
 <script setup lang="ts">
 import { computed } from "vue";
@@ -18,6 +19,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import AppShell from "./shell/AppShell.vue";
 import { RouteScope, settingsBackground } from "./shell/settings-window";
+import Toasts from "./shell/Toasts.vue";
 
 const route = useRoute();
 const router = useRouter();

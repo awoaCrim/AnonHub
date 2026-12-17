@@ -4,7 +4,6 @@
       <Teleport defer to="#page-actions">
         <Button v-if="!current && selected !== 'owner'" variant="default" class="rounded-full" :disabled="state.busy" @click="openCreate">添加好友</Button>
       </Teleport>
-      <Alert v-if="state.error" variant="destructive" as="p" role="alert">{{ state.error }}</Alert>
 
       <!-- One instance at a time, full width; the page title (实例 › name) leads back to all of them. -->
       <div v-if="selected === 'owner'" key="owner" class="view-enter">
@@ -48,7 +47,6 @@
             <DialogTitle>添加好友</DialogTitle>
             <DialogDescription class="sr-only">新好友的账号与功能授权</DialogDescription>
           </DialogHeader>
-          <Alert v-if="state.error" variant="destructive" role="alert">{{ state.error }}</Alert>
           <AccountCreateForm :view="view" @close="creating = false" />
         </DialogContent>
       </Dialog>
@@ -95,12 +93,11 @@ toastNotices(
   () => state.notice,
   () => (state.notice = ""),
 );
-// Failed actions show as toasts; a page that could not be read keeps its error and retry in place.
 toastErrors(
   () => state.error,
   () => (state.error = ""),
-  () => !state.accounts.length,
   () => state.busy,
+  () => (state.accounts.length ? undefined : () => void view.refresh()),
 );
 const creating = ref(false);
 let createTrigger: HTMLElement | undefined;

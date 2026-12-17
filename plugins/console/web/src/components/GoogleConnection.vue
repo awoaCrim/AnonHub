@@ -1,9 +1,5 @@
 <template>
   <div class="connections-page stack">
-    <Alert v-if="state.error" variant="destructive" role="alert">
-      {{ state.error }} <Button variant="outline" size="sm" :disabled="state.loading" @click="control.load">重试</Button>
-    </Alert>
-
     <Card class="service gap-0 overflow-hidden p-0" as-child
       ><section aria-labelledby="google-title">
         <header class="service-head">
@@ -118,7 +114,6 @@ import { toast, toastErrors } from "../lib/toast";
 import { createGoogleConnections } from "../state/google-connections";
 import LoadingRows from "./LoadingRows.vue";
 import ResponsiveDialog from "./ResponsiveDialog.vue";
-import { Alert } from "./ui/alert";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -230,8 +225,8 @@ toastErrors(
   () => {
     state.error = "";
   },
-  () => !state.snapshot,
   () => !!state.busy || state.loading,
+  () => (state.snapshot ? undefined : () => void control.load()),
 );
 // Coming back to the page (from Google, another tab) shows what changed meanwhile.
 const refresh = () => {

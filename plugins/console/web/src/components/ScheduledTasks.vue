@@ -2,9 +2,6 @@
   <section ref="taskList" class="tasks" :aria-label="instanceWide ? '我的定时计划' : '本会话定时任务'" :aria-busy="loading">
     <h4 v-if="group" class="text-xs font-normal text-muted-foreground">定时任务</h4>
     <Alert v-if="!enabled" variant="warn" as="p">定时任务已关闭，任务不会执行。</Alert>
-    <Alert v-if="error && !selected" variant="destructive" as="p" role="alert"
-      >{{ error }}<span v-if="snapshot?.available"> 以下是上次加载的列表。</span></Alert
-    >
     <LoadingRows v-if="!snapshot && loading" label="正在读取计划" />
     <p v-else-if="snapshot && !snapshot.available" class="arrive text-sm text-muted-foreground">暂不可用</p>
     <p v-else-if="snapshot?.available && !tasks.length" class="arrive text-sm text-muted-foreground">暂无计划</p>
@@ -83,7 +80,6 @@
           <DialogHeader
             ><DialogTitle class="break-words leading-snug">{{ editing ? "修改计划" : selected.title }}</DialogTitle></DialogHeader
           >
-          <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
           <ScheduleEditor v-if="editing === selected.id" :key="selected.id" ref="scheduleEditor" :task="selected" @saved="saved" @cancel="cancelEditing" />
           <template v-else>
             <p class="text-xs text-muted-foreground">{{ states[selected.state] ?? selected.state }}</p>
@@ -253,7 +249,6 @@ function restoreFocus(event: Event) {
   target?.focus();
 }
 const loading = ref(false);
-const error = ref("");
 let generation = 0;
 let disposed = false;
 onBeforeUnmount(() => {
@@ -303,12 +298,15 @@ function destination(task: ScheduledTask): string {
 async function load() {
   const token = ++generation;
   loading.value = true;
-  error.value = "";
   try {
     const result = await api<SchedulesSnapshot>("/yesimbot/api/v1/schedules", undefined, { fresh: true });
     if (!disposed && token === generation) snapshot.value = result;
   } catch {
-    if (!disposed && token === generation) error.value = "定时任务加载失败，请点击刷新重试。";
+    if (!disposed && token === generation)
+      toast(`定时任务加载失败，请点击刷新重试。${snapshot.value?.available ? " 以下是上次加载的列表。" : ""}`, "danger", undefined, {
+        label: "重试",
+        run: () => void load(),
+      });
   } finally {
     if (!disposed && token === generation) loading.value = false;
   }
@@ -359,9 +357,8 @@ async function toggle(task: ScheduledTask) {
     const index = list ? list.findIndex((item) => item.id === task.id) : -1;
     if (result.task && list && index >= 0) list[index] = result.task;
     else await load();
-    error.value = "";
   } catch (cause) {
-    error.value = cause instanceof ApiError && cause.code === "schedule_changed" ? "计划刚被改过，已重新读取。" : "没有改成，请重试。";
+    toast(cause instanceof ApiError && cause.code === "schedule_changed" ? "计划刚被改过，已重新读取。" : "没有改成，请重试。", "danger");
     await load();
   } finally {
     switching.value = "";

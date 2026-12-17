@@ -119,8 +119,8 @@ async function harness(role: "owner" | "member" = "owner", part: "speaking" | "r
         "../lib/toast": {
           toast,
           toastNotices() {},
-          toastErrors(source: vue.WatchSource<string>, clear: () => void, inPage: () => boolean) {
-            vue.watch(source, (error) => error && !inPage() && clear());
+          toastErrors(source: vue.WatchSource<string>, clear: () => void) {
+            vue.watch(source, (error) => error && clear());
           },
         },
         "../shell/TopicFeedback.vue": { default: vue.defineComponent({ setup: () => () => null }) },

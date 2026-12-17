@@ -1,8 +1,5 @@
 <template>
   <SettingsGroup id="reply-triggers" class="scroll-mt-6" title="回复触发">
-    <Alert v-if="editor.state.error && !editor.state.config" variant="destructive" class="m-2 w-auto">
-      {{ editor.state.error }} <Button variant="outline" size="sm" :disabled="busy" @click="load">重试</Button>
-    </Alert>
     <fieldset v-if="editor.state.config" class="contents" :disabled="busy || !editable">
       <GroupRow title="触发条件">
         <template #below>
@@ -66,7 +63,6 @@ import { createAutosave } from "../state/autosave";
 import { createConfigFieldsEditor, schemaDefault } from "../state/config-fields";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Skeleton } from "./ui/skeleton";
@@ -99,13 +95,12 @@ const debounceEditable = computed(() => !!plugins.data?.writable && !!debounce.e
 toastErrors(
   () => editor.state.error,
   () => (editor.state.error = ""),
-  () => !editor.state.config,
   () => editor.state.busy,
+  () => (editor.state.config ? undefined : () => void load()),
 );
 toastErrors(
   () => quiet.state.error,
   () => (quiet.state.error = ""),
-  () => false,
   () => quiet.state.busy,
 );
 

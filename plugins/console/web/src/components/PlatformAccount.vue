@@ -1,8 +1,5 @@
 <template>
   <div class="grid min-w-0 gap-7">
-    <Alert v-if="loadError && !editor.state.config" variant="destructive" as="p" role="alert"
-      >{{ loadError }} <Button variant="outline" size="sm" :disabled="editor.state.loading" @click="load">重试</Button></Alert
-    >
     <!-- A member's WeChat stays built in. -->
     <WechatConnection v-if="wechat && entry && !session.state.features.tenant" :writable="writable" @mode="wechatMode = $event" />
     <SettingsGroup title="账号">
@@ -80,7 +77,6 @@ import { createConfigFieldsEditor, readPath } from "../state/config-fields";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import PickerMenu from "./PickerMenu.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Switch } from "./ui/switch";
@@ -150,18 +146,11 @@ const autosave = createAutosave({
   notify: (text, undo) => toast(text, "ok", undefined, undo && { label: "撤销", run: undo }),
 });
 const value = autosave.value;
-const loadError = ref("");
 toastErrors(
   () => editor.state.error,
   () => (editor.state.error = ""),
-  () => !editor.state.config,
   () => editor.state.busy,
-);
-watch(
-  () => [editor.state.error, editor.state.config] as const,
-  ([error, config]) => {
-    if (!config) loadError.value = error;
-  },
+  () => (editor.state.config ? undefined : load),
 );
 const toggling = ref(false);
 const editable = computed(() => props.writable && !!entry.value && !entry.value.locked && !editor.state.loading && !toggling.value);
@@ -207,7 +196,6 @@ function remove(list: ListDefinition, id: string) {
 }
 
 function load() {
-  loadError.value = "";
   return editor.load(entry.value?.path ?? "");
 }
 watch(

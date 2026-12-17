@@ -43,9 +43,6 @@
           <img :src="shownImage" :alt="attachment?.name" :class="{ actual }" :title="actual ? '适应窗口' : '原始大小'" @click="actual = !actual" />
         </div>
         <p v-else-if="loading" class="center text-sm text-muted-foreground" aria-busy="true">正在打开…</p>
-        <div v-else-if="error" class="center">
-          <Alert variant="warn" as="p">{{ error }}</Alert>
-        </div>
         <article v-else-if="mode === 'preview' && format.view === 'markdown' && text !== undefined" class="document">
           <ChatMarkdown :text="text" />
         </article>
@@ -85,8 +82,8 @@ import type { ChatAttachment } from "../../../src/shared/chat";
 import { escapeHtml, formatJson, highlightCode, parseTable, TABLE_ROWS } from "../lib/file-preview";
 import { fileFormat } from "../lib/file-types";
 import { formatBytes } from "../lib/format";
+import { toast } from "../lib/toast";
 import ChatMarkdown from "./ChatMarkdown.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
@@ -102,7 +99,6 @@ const TEXT_LIMIT = 500_000;
 const props = defineProps<{ attachment?: ChatAttachment }>();
 const emit = defineEmits<{ close: [] }>();
 const loading = ref(false),
-  error = ref(""),
   text = ref<string>(),
   /** The highlighted source, when the file is shown as code. */
   code = ref<string>(),
@@ -156,43 +152,43 @@ onBeforeUnmount(() => {
   release();
 });
 
-watch(
-  () => props.attachment,
-  async (attachment) => {
-    const token = ++generation;
-    release();
-    text.value = code.value = table.value = undefined;
-    error.value = "";
-    truncated.value = actual.value = copied.value = false;
-    mode.value = "preview";
-    loading.value = false;
-    if (!attachment?.url || attachment.kind === "image") return;
-    loading.value = true;
-    try {
-      const response = await fetch(attachment.url, { credentials: "same-origin", headers: { Accept: "*/*" } });
-      if (!response.ok) {
-        const reason = ((await response.json().catch(() => ({}))) as { message?: string }).message;
-        throw Error(reason === "computer_offline" ? "电脑不在线，连接后才能打开此文件。" : "无法打开此文件，文件可能已被删除。");
-      }
-      const type = response.headers.get("content-type") ?? "";
-      const blob = await response.blob();
-      if (token !== generation) return;
-      const { view, type: mediaType } = format.value;
-      if (type.startsWith("image/")) fileImage.value = blobUrl.value = URL.createObjectURL(blob);
-      else if (type.startsWith("text/")) {
-        const words = await blob.text();
-        if (token !== generation) return;
-        truncated.value = words.length > TEXT_LIMIT;
-        text.value = truncated.value ? words.slice(0, TEXT_LIMIT) : words;
-      } else if (mediaType && (view !== "pdf" || navigator.pdfViewerEnabled)) blobUrl.value = URL.createObjectURL(new Blob([blob], { type: mediaType }));
-    } catch (cause) {
-      if (token === generation) error.value = cause instanceof Error && /[一-龥]/.test(cause.message) ? cause.message : "网络连接不上，稍后再试。";
-    } finally {
-      if (token === generation) loading.value = false;
+async function open(attachment = props.attachment) {
+  const token = ++generation;
+  release();
+  text.value = code.value = table.value = undefined;
+  truncated.value = actual.value = copied.value = false;
+  mode.value = "preview";
+  loading.value = false;
+  if (!attachment?.url || attachment.kind === "image") return;
+  loading.value = true;
+  try {
+    const response = await fetch(attachment.url, { credentials: "same-origin", headers: { Accept: "*/*" } });
+    if (!response.ok) {
+      const reason = ((await response.json().catch(() => ({}))) as { message?: string }).message;
+      throw Error(reason === "computer_offline" ? "电脑不在线，连接后才能打开此文件。" : "无法打开此文件，文件可能已被删除。");
     }
-  },
-  { immediate: true },
-);
+    const type = response.headers.get("content-type") ?? "";
+    const blob = await response.blob();
+    if (token !== generation) return;
+    const { view, type: mediaType } = format.value;
+    if (type.startsWith("image/")) fileImage.value = blobUrl.value = URL.createObjectURL(blob);
+    else if (type.startsWith("text/")) {
+      const words = await blob.text();
+      if (token !== generation) return;
+      truncated.value = words.length > TEXT_LIMIT;
+      text.value = truncated.value ? words.slice(0, TEXT_LIMIT) : words;
+    } else if (mediaType && (view !== "pdf" || navigator.pdfViewerEnabled)) blobUrl.value = URL.createObjectURL(new Blob([blob], { type: mediaType }));
+  } catch (cause) {
+    if (token === generation)
+      toast(cause instanceof Error && /[一-龥]/.test(cause.message) ? cause.message : "网络连接不上，稍后再试。", "danger", undefined, {
+        label: "重试",
+        run: () => props.attachment === attachment && void open(attachment),
+      });
+  } finally {
+    if (token === generation) loading.value = false;
+  }
+}
+watch(() => props.attachment, open, { immediate: true });
 
 // What the text looks like in the chosen mode: a table is parsed once, source and code are highlighted as asked.
 watch([text, mode], async ([words, shown]) => {
@@ -225,7 +221,7 @@ async function copy() {
     clearTimeout(copiedTimer);
     copiedTimer = setTimeout(() => (copied.value = false), 1500);
   } catch {
-    error.value = "复制失败，请手动选择文字。";
+    toast("复制失败，请手动选择文字。", "danger");
   }
 }
 </script>

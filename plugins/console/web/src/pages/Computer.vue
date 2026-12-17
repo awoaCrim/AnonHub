@@ -1,6 +1,5 @@
 <template>
   <div class="page computer">
-    <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }} <Button variant="outline" size="sm" @click="refresh">重试</Button></Alert>
     <Card class="gap-0 p-5 max-sm:p-4" as-child v-if="available === false"
       ><section class="card empty-state">
         <h3>设备连接尚未配置</h3>
@@ -161,7 +160,7 @@ import { setFeatureEnabled } from "../lib/features";
 import { formatBytes, formatTime, onlineLabel } from "../lib/format";
 import { addPluginInstance } from "../lib/plugin-actions";
 import { flattenPlugins, pluginError } from "../lib/plugin-config";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { pages } from "../nav";
 import Icon from "../shell/Icon.vue";
@@ -190,6 +189,16 @@ function openDetails(deviceId: string) {
 }
 let disposed = false,
   timer: ReturnType<typeof setTimeout> | undefined;
+// The list is polled: its error stays until a read succeeds, so one failure is one toast; 重试 starts afresh.
+toastErrors(
+  error,
+  () => {},
+  undefined,
+  () => () => {
+    error.value = "";
+    void refresh();
+  },
+);
 async function refresh(fresh = true) {
   try {
     const result = await loadDevices(fresh);

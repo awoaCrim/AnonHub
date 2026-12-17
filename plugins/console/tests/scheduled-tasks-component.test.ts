@@ -30,7 +30,6 @@ interface SnapshotFixture {
 
 interface Bindings {
   loading: vue.Ref<boolean>;
-  error: vue.Ref<string>;
   editing: vue.Ref<string>;
   selectedId: vue.Ref<string>;
   scheduleEditor: vue.Ref<{ cancel(): Promise<void> } | undefined>;
@@ -117,12 +116,12 @@ it("loads fresh on mount and capability changes, and uses the scheduler timezone
   h.dispose();
 });
 
-it("keeps the last list on failure, clears error on retry and ignores late or disposed reads", async () => {
+it("keeps the last list on failure, ignores late or disposed reads", async () => {
   const h = harness();
   await vi.waitFor(() => expect(h.state.loading.value).toBe(false));
   h.api.mockRejectedValueOnce(new Error("offline"));
   await h.state.load();
-  expect(h.state.error.value).toContain("加载失败");
+  expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("加载失败"), "danger", undefined, expect.objectContaining({ label: "重试" }));
   expect(h.state.snapshot.value).toEqual({ available: true, tasks: [] });
   let resolve!: (value: SnapshotFixture) => void;
   h.api.mockImplementationOnce(
@@ -136,7 +135,6 @@ it("keeps the last list on failure, clears error on retry and ignores late or di
   resolve({ available: false, tasks: [] });
   await pending;
   expect(h.state.snapshot.value!.available).toBe(true);
-  expect(h.state.error.value).toBe("");
   h.api.mockImplementationOnce(
     () =>
       new Promise((r) => {

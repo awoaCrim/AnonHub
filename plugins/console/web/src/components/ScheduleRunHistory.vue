@@ -12,12 +12,6 @@
         <DialogDescription class="break-words text-sm [overflow-wrap:anywhere]">{{ task.title }}</DialogDescription>
       </DialogHeader>
       <div ref="content" class="min-h-0 min-w-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
-        <Alert v-if="state.error" variant="destructive" class="mb-4">
-          <div class="min-w-0 flex-1 space-y-2">
-            <p role="alert">{{ state.error }}<span v-if="state.runs.length"> 以下保留上次读取的记录。</span></p>
-            <Button variant="outline" size="sm" :disabled="state.loading" @click="state.failedMore ? history.retry() : refresh()">重试</Button>
-          </div>
-        </Alert>
         <section v-if="selected" class="space-y-5" aria-label="本次执行详情">
           <div class="flex items-start gap-3 rounded-lg border p-4">
             <component :is="iconFor(selected)" class="mt-1 size-5 shrink-0" :class="tone(selected)" />
@@ -117,8 +111,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 
 import type { ScheduledTask, ScheduleRun } from "../../../src/shared/schedules";
 import { formatScheduleTime, runDescription, runDuration, runInProgress, runLabel } from "../lib/schedule-runs";
+import { toastErrors } from "../lib/toast";
 import { createScheduleRunHistory } from "../state/schedule-runs";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -126,6 +120,13 @@ const props = defineProps<{ task: ScheduledTask }>();
 const emit = defineEmits<{ close: []; "close-auto-focus": [event: Event] }>();
 const history = createScheduleRunHistory();
 const { state } = history;
+// The history clears its error when a read starts, so each failed read is one toast.
+toastErrors(
+  () => (state.error ? `${state.error}${state.runs.length ? " 以下保留上次读取的记录。" : ""}` : ""),
+  () => {},
+  () => state.loading,
+  () => () => void (state.failedMore ? history.retry() : refresh()),
+);
 const content = ref<HTMLElement>();
 const selectedRun = ref<ScheduleRun>();
 const selected = computed(() => state.runs.find((run) => run.id === selectedRun.value?.id) ?? selectedRun.value);

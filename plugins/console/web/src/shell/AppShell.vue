@@ -110,7 +110,6 @@
         <div :key="route.matched[0]?.path" class="page-enter"><slot /></div>
       </main>
     </div>
-    <Toasts />
     <ConfirmDialog />
     <ReconnectOverlay :reconnecting="reconnecting" />
   </div>
@@ -141,7 +140,6 @@ import Icon from "./Icon.vue";
 import { pageCrumb } from "./page-crumb";
 import { fullPage, widePage } from "./page-width";
 import ReconnectOverlay from "./ReconnectOverlay.vue";
-import Toasts from "./Toasts.vue";
 
 /** The page in the shell; while the 设置 window is open, the page under it. */
 const route = useRoute();

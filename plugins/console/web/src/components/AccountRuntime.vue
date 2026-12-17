@@ -7,7 +7,6 @@
         }}</Button>
       </GroupRow>
     </SettingsGroup>
-    <Alert v-if="state.error || state.refreshError" role="alert" variant="destructive" as="p">{{ state.error || state.refreshError }}</Alert>
     <form class="grid min-w-0 gap-7" @submit.prevent="!loggingOut && view.start()">
       <SettingsGroup title="我的 bot">
         <GroupRow
@@ -32,7 +31,7 @@
       </SettingsGroup>
       <div class="flex flex-wrap justify-end gap-2">
         <Button
-          v-if="!state.runtime || state.error || state.refreshError"
+          v-if="!state.runtime || state.refreshError"
           type="button"
           variant="outline"
           class="rounded-full"
@@ -60,10 +59,10 @@ import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue
 import { useRouter } from "vue-router";
 
 import { useLive, useSession } from "../context";
+import { toastErrors } from "../lib/toast";
 import { createRuntimeState, runtimeLabels } from "../state/accounts-state";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
@@ -73,6 +72,18 @@ const live = useLive();
 const router = useRouter();
 const view = createRuntimeState();
 const { state } = view;
+toastErrors(
+  () => state.error,
+  () => (state.error = ""),
+  () => state.submitting,
+);
+// The status is polled: its error stays until a read succeeds, so one failure is one toast.
+toastErrors(
+  () => state.refreshError,
+  () => {},
+  undefined,
+  () => () => void view.refresh(),
+);
 const loggingOut = ref(false);
 let active = false;
 let pollRevision = 0;

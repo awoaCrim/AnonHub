@@ -69,6 +69,7 @@ function harness(overrides: Record<string, unknown> = {}) {
         },
         "../lib/api": { api, ApiError },
         "../lib/editor-guard": { trackEditor: () => {} },
+        "../lib/toast": { toastErrors: () => {} },
         "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "凛", main: true }, { name: "运维" }], tools: [], groups } }) },
         "../lib/dialog": { confirmDiscard },
         "./PickerMenu.vue": { default: {} },

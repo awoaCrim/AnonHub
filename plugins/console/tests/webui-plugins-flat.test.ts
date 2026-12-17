@@ -43,7 +43,7 @@ it("ignores legacy group filters, preserves nested instance paths, refuses group
     "../context": { useSession: () => ({ state: { role: "owner", username: "" } }) },
     "../lib/api": { api },
     "../lib/features": { setFeatureEnabled },
-    "../lib/toast": { toast: () => {} },
+    "../lib/toast": { toast: () => {}, toastErrors() {} },
     "../lib/plugin-config": pluginConfig,
     "../lib/capabilities": capabilities,
     "@yesimbot/contracts/platforms": platformRegistry,

@@ -35,7 +35,6 @@
       <form id="extension-install" class="install-form" @submit.prevent="install">
         <label class="text-sm" for="extension-name">npm 包名</label>
         <Input id="extension-name" v-model="spec" autocomplete="off" spellcheck="false" autocapitalize="off" required :disabled="busy" />
-        <Alert v-if="error" variant="destructive">{{ error }}</Alert>
       </form>
       <template #footer>
         <Button variant="outline" type="button" :disabled="busy" @click="setInstallOpen(false)">取消</Button>
@@ -52,12 +51,11 @@ import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { trackEditor } from "../lib/editor-guard";
 import { EXTENSIONS_ENDPOINT as endpoint, extensionError, packageSpec, type ExtensionItem } from "../lib/extensions";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import PluginSettings from "./PluginSettings.vue";
 import SettingsSubpage from "./SettingsSubpage.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
@@ -74,6 +72,7 @@ const selected = computed(() => items.value.find((item) => item.name === selecte
 const spec = ref("");
 const busy = ref(false);
 const error = ref("");
+toastErrors(error, () => (error.value = ""), busy);
 const installOpen = ref(false);
 const installing = computed(() => items.value.some((item) => item.status === "installing"));
 /** Installs started here: one that went through is said once; one that failed says why on its row. */

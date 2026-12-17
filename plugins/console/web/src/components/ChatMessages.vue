@@ -5,10 +5,9 @@
       <h3>网页对话未开启</h3>
       <p>当前服务器版本不支持网页对话。</p>
     </div>
-    <div v-else-if="!state.snapshot && !state.loadError" class="loading" aria-busy="true">
+    <div v-else-if="!state.snapshot" class="loading" aria-busy="true">
       <Skeleton v-for="n in 3" :key="n" class="skeleton" :style="{ width: `${[56, 38, 64][n - 1]}%` }"></Skeleton>
     </div>
-    <Alert v-else-if="!state.snapshot" variant="warn" as="p">{{ state.loadError }}</Alert>
     <div v-else-if="!messages.length && !typing" class="empty-state">
       <h3>{{ empty }}</h3>
     </div>
@@ -110,12 +109,12 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type { BotView } from "../../../src/shared/agents";
 import type { ChatAttachment, ChatMessage } from "../../../src/shared/chat";
 import { formatTime } from "../lib/format";
+import { toastErrors } from "../lib/toast";
 import type { createWebChat } from "../state/web-chat";
 import ChatAttachments from "./ChatAttachments.vue";
 import ChatMarkdown from "./ChatMarkdown.vue";
 import FoldText from "./FoldText.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 
@@ -132,6 +131,12 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ open: [attachment: ChatAttachment]; "edit-bot": [name: string] }>();
 const { state, messages, typing, activity, turnFailure } = props.chat;
+toastErrors(
+  () => state.loadError,
+  () => (state.loadError = ""),
+  undefined,
+  () => () => void props.chat.load(),
+);
 
 /** A clickable option is sent as the user's reply, as if typed. */
 function choose(choice: string) {

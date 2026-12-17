@@ -16,7 +16,6 @@
       <DialogHeader>
         <DialogTitle class="truncate leading-normal">{{ group ? group.title : "新建群聊" }}</DialogTitle>
       </DialogHeader>
-      <Alert v-if="error" variant="destructive" role="alert">{{ error }}</Alert>
       <form class="grid gap-6" @submit.prevent="save">
         <label class="grid gap-2 text-sm font-medium">名称<Input v-model="title" maxlength="40" required /></label>
         <div class="grid gap-2">
@@ -41,8 +40,7 @@ import { computed, ref, watch } from "vue";
 import type { BotGroup, BotGroupRequest, BotView } from "../../../src/shared/agents";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
-import { toast } from "../lib/toast";
-import { Alert } from "./ui/alert";
+import { toast, toastErrors } from "../lib/toast";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -57,6 +55,7 @@ const title = ref(""),
   foldLong = ref(true),
   busy = ref(false),
   error = ref("");
+toastErrors(error, () => (error.value = ""), busy);
 /** The main bot is in every group. A member whose bot was removed stays listed, so it can be taken out. */
 const choices = computed(() => [...new Set([...props.bots.map((bot) => bot.name), ...(props.group?.members ?? [])])].filter((name) => name !== props.main));
 watch(

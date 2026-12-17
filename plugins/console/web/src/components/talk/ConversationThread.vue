@@ -47,10 +47,7 @@
 
     <div ref="scrollerEl" class="messages" role="log" aria-live="polite" :aria-label="`${label}的记录`" @scroll.passive="onScroll">
       <div class="column">
-        <Alert v-if="error" variant="destructive" as="p" role="alert"
-          >{{ error }} <Button variant="outline" size="sm" type="button" @click="reload">重试</Button></Alert
-        >
-        <div v-if="!loaded && !error" class="loading" aria-busy="true">
+        <div v-if="!loaded" class="loading" aria-busy="true">
           <Skeleton v-for="n in 4" :key="n" class="skeleton" :style="{ width: `${[52, 70, 38, 60][n - 1]}%`, height: n % 2 ? '40px' : '56px' }"></Skeleton>
         </div>
         <template v-else-if="loaded">
@@ -190,6 +187,7 @@ import { readableReplies, readableTimeline, withoutDeliveredSends } from "../../
 import { formatSessionName, formatTime } from "../../lib/format";
 import { senderName } from "../../lib/talk";
 import { platformName } from "../../lib/terms";
+import { toastErrors } from "../../lib/toast";
 import { isWebPlatform } from "../../lib/web-platform";
 import { buildTurnGroups, decisionLabel, eventTitle, foldToolResults, mergeEntries, visibleNodes, type MainNode } from "../../pages/conversation-detail-model";
 import BotAvatar from "../../shell/BotAvatar.vue";
@@ -198,7 +196,6 @@ import type { ConversationAssetView, ConversationChannelSummary, ConversationDet
 import ChatMarkdown from "../ChatMarkdown.vue";
 import ConversationRecordDialog from "../ConversationRecordDialog.vue";
 import ScheduledTasks from "../ScheduledTasks.vue";
-import { Alert } from "../ui/alert";
 import { Badge, badgeTone } from "../ui/badge";
 import { Button } from "../ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
@@ -274,6 +271,12 @@ const entries = ref<ConversationEntryView[]>([]);
 const loaded = ref(false);
 const loadingMore = ref(false);
 const error = ref("");
+toastErrors(
+  error,
+  () => (error.value = ""),
+  undefined,
+  () => (loaded.value ? () => void loadMore() : reload),
+);
 /** The file being read backward and where in it; older files follow once it is exhausted. */
 const older = shallowRef<{ file: number; cursor?: string; more: boolean }>({ file: -1, more: false });
 let generation = 0;

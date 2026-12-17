@@ -34,7 +34,6 @@
           <span v-if="item.dirty" class="size-1 rounded-full bg-primary" role="img" aria-label="未保存"></span>
         </button>
       </div>
-      <Alert v-if="error" variant="destructive" role="alert" class="mx-5 mt-4 w-auto">{{ error }}</Alert>
       <div class="flex min-h-0 flex-1 flex-col"><slot /></div>
       <div class="editor-bar flex items-center gap-2 border-t">
         <span class="mr-auto truncate font-mono text-[11px] text-muted-foreground">{{ meta }}</span>
@@ -48,7 +47,6 @@
 import { DocumentText as FileText, Setting2 as Settings } from "reicon-vue";
 import { computed, ref } from "vue";
 
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -62,7 +60,6 @@ const props = defineProps<{
   tabs: { id: T; label: string; note?: string; dirty?: boolean }[];
   /** The open file's text, for the status line. */
   text?: string;
-  error?: string;
   busy?: boolean;
   valid?: boolean;
   creating?: boolean;

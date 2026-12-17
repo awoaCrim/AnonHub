@@ -16,18 +16,18 @@ afterEach(() => {
 function errors() {
   const error = ref(""),
     retrying = ref(false),
-    inPage = ref(false);
+    retry = ref(false);
   const scope = effectScope();
   scopes.push(scope);
   scope.run(() =>
     toastErrors(
       error,
       () => (error.value = ""),
-      () => inPage.value,
       retrying,
+      () => (retry.value ? () => {} : undefined),
     ),
   );
-  return { error, retrying, inPage, scope };
+  return { error, retrying, retry, scope };
 }
 
 it("returns the notification ID so an operation can dismiss its own message", () => {
@@ -82,13 +82,36 @@ it("keeps independently owned errors and ordinary notifications when one source 
   expect(toasts.map((item) => item.id)).toEqual([external]);
 });
 
-it("keeps an unread page's error next to its retry action", async () => {
+it("offers 重试 on a failed load and runs it once, closing the toast", async () => {
+  const run = vi.fn();
+  const error = ref("");
+  const scope = effectScope();
+  scopes.push(scope);
+  scope.run(() =>
+    toastErrors(
+      error,
+      () => (error.value = ""),
+      undefined,
+      () => run,
+    ),
+  );
+  error.value = "读取失败";
+  await nextTick();
+  expect(error.value).toBe("");
+  expect(toasts.map((item) => [item.text, item.tone, item.action?.label])).toEqual([["读取失败", "danger", "重试"]]);
+  toasts[0]!.action!.run();
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("offers no 重试 for a failed action", async () => {
   const source = errors();
-  source.inPage.value = true;
+  source.error.value = "保存失败";
+  await nextTick();
+  expect(toasts[0]!.action).toBeUndefined();
+  source.retry.value = true;
   source.error.value = "读取失败";
   await nextTick();
-  expect(source.error.value).toBe("读取失败");
-  expect(toasts).toEqual([]);
+  expect(toasts.map((item) => item.action?.label)).toEqual(["重试"]);
 });
 
 it("clears a failed friend creation's notification before retrying and showing the successful login share", async () => {
@@ -104,7 +127,6 @@ it("clears a failed friend creation's notification before retrying and showing t
     toastErrors(
       () => view.state.error,
       () => (view.state.error = ""),
-      () => !view.state.accounts.length,
       () => view.state.busy,
     ),
   );

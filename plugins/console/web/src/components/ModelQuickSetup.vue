@@ -92,8 +92,8 @@ const { state } = view;
 toastErrors(
   () => state.error,
   () => (state.error = ""),
-  () => false,
   () => state.loading || state.saving,
+  () => (state.draft ? undefined : () => void view.reload()),
 );
 const fieldClass = "w-56 max-w-full rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile";
 const form = reactive({ endpoint: "openai-chat" as ConnectionEndpoint, baseURL: "", apiKey: "", model: "" });

@@ -12,7 +12,6 @@
   </GroupRow>
   <SettingsSubpage :open="qrOpen" title="扫码登录" dialog-class="sm:max-w-md" @update:open="setQrOpen">
     <div class="login">
-      <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
       <div class="qr-frame">
         <img v-if="qrImage" class="qr-image" :src="qrImage" alt="微信登录二维码" />
         <div v-else class="qr-placeholder">{{ waiting ? "正在获取二维码…" : "二维码已失效" }}</div>
@@ -32,10 +31,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { WechatLoginStatus, WechatQrCode } from "../../../src/shared/wechat";
 import { adminRequest } from "../lib/admin-request";
 import { confirmDialog } from "../lib/dialog";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsSubpage from "./SettingsSubpage.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 
 defineProps<{ writable: boolean }>();
@@ -44,6 +42,7 @@ const status = ref<WechatLoginStatus>();
 const qr = ref<WechatQrCode>();
 const busy = ref(false);
 const error = ref("");
+toastErrors(error, () => (error.value = ""), busy);
 const qrOpen = ref(false);
 const waiting = computed(() => status.value?.login?.state === "awaiting_scan" || status.value?.login?.state === "awaiting_approval");
 const qrImage = computed(() => (waiting.value && qr.value && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(qr.value.image) ? qr.value.image : ""));

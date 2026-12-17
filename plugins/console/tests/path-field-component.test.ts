@@ -65,7 +65,7 @@ interface BrowserBindings {
   listing: vue.Ref<FileListing | undefined>;
   canConfirm: vue.Ref<boolean>;
   loading: vue.Ref<boolean>;
-  error: vue.Ref<string>;
+  error: vue.Ref<boolean>;
   open(dir: string): Promise<void>;
   confirm(): void;
   activate(entry: FileEntry): void;
@@ -82,6 +82,7 @@ function component<T extends object>(file: string, props: Record<string, unknown
   const unmount: Array<() => void> = [];
   const objectUrl = { createObjectURL: vi.fn(() => "blob:preview"), revokeObjectURL: vi.fn() };
   const fetch = vi.fn();
+  const toast = vi.fn();
   runInNewContext(transpile(script.content), {
     module,
     exports: module.exports,
@@ -93,6 +94,7 @@ function component<T extends object>(file: string, props: Record<string, unknown
       ({
         vue: { ...vue, onMounted() {}, onUnmounted: (fn: () => void) => unmount.push(fn), inject: (_key: unknown, fallback: unknown) => fallback },
         "../lib/files": files,
+        "../lib/toast": { toast },
         "./schema-model": { SCHEMA_SCOPE: Symbol("scope") },
         "../components/ui/dialog": dialogs,
       })[name] ??
@@ -121,6 +123,7 @@ function component<T extends object>(file: string, props: Record<string, unknown
     dispose,
     objectUrl,
     fetch,
+    toast,
     render: () => renderToString(vue.createSSRApp({ render: () => rendered.exports.render({}, [], props, vue.proxyRefs(bindings)) })),
   };
 }
@@ -320,7 +323,8 @@ it("cannot confirm an old directory or activate old rows while another directory
   await pending;
   expect(h.listFiles).toHaveBeenLastCalledWith(".");
   expect(h.bindings.loading.value).toBe(false);
-  expect(h.bindings.error.value).toBe("读取失败");
+  expect(h.bindings.error.value).toBe(true);
+  expect(h.toast).toHaveBeenCalledWith("读取失败", "danger", undefined, expect.objectContaining({ label: "重试" }));
   h.bindings.confirm();
   h.bindings.activate(entry("card.png"));
   expect(h.emit).not.toHaveBeenCalled();
@@ -338,7 +342,7 @@ it("keeps selection locked through fallback and can choose the successfully load
   fallback.resolve(listing("."));
   await pending;
   expect(h.bindings.loading.value).toBe(false);
-  expect(h.bindings.error.value).toBe("");
+  expect(h.bindings.error.value).toBe(false);
   h.bindings.confirm();
   expect(h.emit).toHaveBeenCalledExactlyOnceWith("choose", ".");
 });
@@ -355,7 +359,7 @@ it.each(["close", "dispose", "disable"])("invalidates a pending directory reques
   await pending;
   expect(h.listFiles).toHaveBeenCalledOnce();
   expect(h.bindings.listing.value).toBeUndefined();
-  expect(h.bindings.error.value).toBe("");
+  expect(h.bindings.error.value).toBe(false);
   h.bindings.confirm();
   expect(h.emit.mock.calls.filter(([name]) => name === "choose")).toEqual([]);
 });

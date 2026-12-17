@@ -1,6 +1,5 @@
 <template>
   <div class="system">
-    <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }} <Button variant="outline" size="sm" @click="loadSystem">重试</Button></Alert>
     <!-- Memory as bars (user, 2026-11-22, showing Muse's usage bars as the better design). -->
     <SettingsGroup v-if="panel.data" title="资源">
       <GroupRow v-for="item in memory" :key="item.label" :title="item.label" :value="formatMemoryRatio(item.ratio)">
@@ -74,6 +73,7 @@ import { api } from "../lib/api";
 import { onCacheRefresh } from "../lib/cache";
 import { formatTime } from "../lib/format";
 import { useRouteState } from "../lib/route-state";
+import { toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import TopicFeedback from "../shell/TopicFeedback.vue";
 import { formatMemoryRatio, formatUptime } from "./overview-model";
@@ -126,6 +126,12 @@ const levelLabel = {
   warn: "警告",
   debug: "调试",
 };
+toastErrors(
+  error,
+  () => (error.value = ""),
+  undefined,
+  () => () => void loadSystem(),
+);
 async function loadSystem() {
   try {
     system.value = await api<SystemSnapshot>("/yesimbot/api/v1/system");

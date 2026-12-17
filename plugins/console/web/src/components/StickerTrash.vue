@@ -1,6 +1,5 @@
 <template>
   <SettingsGroup title="回收站">
-    <Alert v-if="state.error" variant="destructive" as="p" role="alert">{{ state.error }}</Alert>
     <LoadingRows v-if="!state.trash && state.loading" :count="1" label="正在读取回收站" />
     <p v-else-if="state.trash && !items.length" class="empty">暂无</p>
     <ul v-else class="items">
@@ -21,15 +20,21 @@ import { computed, onBeforeUnmount, onMounted } from "vue";
 
 import type { TrashedSticker } from "../../../src/shared/stickers";
 import { confirmDialog } from "../lib/dialog";
+import { toastErrors } from "../lib/toast";
 import { createStickerTrash, stickerImageUrl } from "../state/sticker-trash";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import LoadingRows from "./LoadingRows.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 
 /** 能力 · 表情包: what the model deleted, which the owner can bring back or remove for good. */
 const control = createStickerTrash(),
   state = control.state;
+toastErrors(
+  () => state.error,
+  () => (state.error = ""),
+  () => state.loading || !!state.busy,
+  () => (state.trash ? undefined : () => void control.load()),
+);
 const items = computed(() => (state.trash?.available ? state.trash.items : []));
 
 async function purge(item: TrashedSticker) {

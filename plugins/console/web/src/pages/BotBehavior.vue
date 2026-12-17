@@ -2,9 +2,6 @@
   <div class="behavior">
     <TopicFeedback :state="subscription.state" label="机器人配置" />
     <Alert v-if="subscription.state.data && !core" as="p">当前运行环境没有可编辑的机器人核心。</Alert>
-    <Alert v-if="editor.state.error && !editor.state.config" variant="destructive" as="p" role="alert">
-      {{ editor.state.error }} <Button variant="outline" size="sm" :disabled="busy" @click="load()">重试读取</Button>
-    </Alert>
     <SettingsGroup v-if="core && !editor.state.config && editor.state.loading" :title="CARDS[part][0]" aria-busy="true">
       <div class="grid gap-2 p-2"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
     </SettingsGroup>
@@ -12,12 +9,6 @@
       <SettingsGroup v-for="block in blocks" :key="block.title" :title="block.title">
         <fieldset :disabled="busy || !writable" class="contents">
           <template v-for="section in block.sections" :key="section.rows[0]!.path.join('.')">
-            <Alert v-if="section.requires === 'session' && sharedSessions && policy.state.error" variant="destructive" as="p" role="alert" class="m-2 w-auto">
-              {{ policy.state.error }}
-              <Button variant="outline" size="sm" type="button" :disabled="busy" @click="retryPolicy">{{
-                policy.state.config ? "检查服务器状态" : "重试读取"
-              }}</Button>
-            </Alert>
             <div v-if="section.requires === 'session' && sharedSessions && policy.state.loading" class="grid gap-2 p-2" aria-busy="true">
               <Skeleton v-for="n in 2" :key="n" class="h-10" />
             </div>
@@ -57,7 +48,6 @@ import type { PluginSchemaSnapshot, PluginsSnapshot } from "../../../src/shared/
 import GroupRow from "../components/group/GroupRow.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
 import { Alert } from "../components/ui/alert";
-import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Skeleton } from "../components/ui/skeleton";
 import { Switch } from "../components/ui/switch";
@@ -183,14 +173,14 @@ onUnmounted(policy.dispose);
 toastErrors(
   () => policy.state.error,
   () => (policy.state.error = ""),
-  () => !policy.state.config,
   () => policy.state.busy,
+  () => () => void retryPolicy(),
 );
 toastErrors(
   () => editor.state.error,
   () => (editor.state.error = ""),
-  () => !editor.state.config,
   () => editor.state.busy,
+  () => (editor.state.config ? undefined : () => void load()),
 );
 const autosave = createAutosave({
   read: (path) => readPath(target(path).state.value, path),

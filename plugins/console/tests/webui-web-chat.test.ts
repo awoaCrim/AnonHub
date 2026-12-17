@@ -273,7 +273,7 @@ function mount(
     "../lib/api": { api: request, ApiError },
     "../lib/dialog": { confirmDialog: async () => true },
     "../lib/plugin-config": { flattenPlugins: () => [] },
-    "../lib/toast": { toast, dismissToast },
+    "../lib/toast": { toast, dismissToast, toastErrors() {} },
     "../state/accounts-health": { relativeTime: () => "" },
     "../state/web-chat": { createWebChat: () => createWebChat(request as never) },
     "./ChatComposer.vue": { default: {} },
@@ -625,7 +625,7 @@ it("groups one side's messages within five minutes and puts a centred time at ea
       { id: "b4", role: "bot", text: "又过了十五分钟", at: today(0, 41) },
     ]),
   );
-  const view = part<Rows>("ChatMessages", { chat, empty: "" }, { "../lib/format": { formatTime } });
+  const view = part<Rows>("ChatMessages", { chat, empty: "" }, { "../lib/format": { formatTime }, "../lib/toast": { toastErrors() {} } });
   const day = new Date(earlier);
   const label = `${day.getMonth() + 1} 月 ${day.getDate()} 日`;
   expect(view.rows.value.map((row) => [row.message.id, row.first, row.last, row.stamp])).toEqual([
@@ -648,7 +648,7 @@ it("keeps the members of a group apart, says how work ended when not well, and s
       { id: "b1", role: "bot", sender: "巡检", text: "没查成", at: 3, outcome: "failed" },
     ]),
   );
-  const view = part<Rows>("ChatMessages", { chat, empty: "" }, { "../lib/format": { formatTime } });
+  const view = part<Rows>("ChatMessages", { chat, empty: "" }, { "../lib/format": { formatTime }, "../lib/toast": { toastErrors() {} } });
   expect(view.rows.value.map((row) => [row.message.id, row.first, row.last, view.statusText(row.message)])).toEqual([
     ["a1", true, false, ""],
     ["a2", false, true, ""],

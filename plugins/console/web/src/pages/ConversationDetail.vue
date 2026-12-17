@@ -47,7 +47,6 @@
       </div>
     </header>
 
-    <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
     <Card class="gap-3 p-5 max-sm:p-4" as-child v-if="loading && !detail"
       ><div class="card stack">
         <Skeleton v-for="n in 5" :key="n" class="skeleton" :style="{ height: n % 2 ? '44px' : '64px', width: n % 2 ? '60%' : '80%' }"></Skeleton></div
@@ -172,7 +171,6 @@ import { useRoute, useRouter } from "vue-router";
 
 import ChatMarkdown from "../components/ChatMarkdown.vue";
 import ConversationRecordDialog from "../components/ConversationRecordDialog.vue";
-import { Alert } from "../components/ui/alert";
 import { Badge, badgeTone } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
@@ -184,6 +182,7 @@ import { readableTimeline, readableReplies } from "../lib/conversation-replies";
 import { formatBytes, formatSessionName, formatTime } from "../lib/format";
 import { historyReturnTo } from "../lib/history-navigation";
 import { useRouteState } from "../lib/route-state";
+import { toastErrors } from "../lib/toast";
 import BrandMark from "../shell/BrandMark.vue";
 import type { ConversationDetail as DetailPayload, ConversationRequest } from "../state/history-types";
 import {
@@ -217,6 +216,12 @@ const TIMELINE_BOTTOM_THRESHOLD = 2;
 const detail = ref<DetailPayload>();
 const loading = ref(false);
 const error = ref("");
+toastErrors(
+  error,
+  () => {},
+  undefined,
+  () => () => void (detail.value ? loadMore() : loadLatest(true)),
+);
 const query = useRouteState(props.embedded ? "recordQ" : "q", "");
 const filter = useRouteState<RecordFilter>(props.embedded ? "recordType" : "filter", "all");
 const runtimeDetails = ref(false);
@@ -285,11 +290,13 @@ async function loadLatest(reset = false): Promise<void> {
   }
   const preserveExistingDetail = !reset && Boolean(detail.value);
   loading.value = true;
-  error.value = "";
+  // The page is polled: an error stays until a read succeeds, so one failure is one toast.
+  if (reset) error.value = "";
   try {
     const request: ConversationRequest = { channel: channel.value, session: sessionName.value, limit: CONVERSATION_PAGE_SIZE };
     const latest = await props.loadPage(request);
     if (disposed || generation !== loadGeneration) return;
+    error.value = "";
     if (!preserveExistingDetail || !detail.value) {
       detail.value = latest;
       await nextTick();

@@ -180,6 +180,7 @@ function extensions() {
     {},
     {
       "../lib/api": { api: request, ApiError },
+      "../lib/toast": { toast() {}, toastErrors() {} },
       "../lib/extensions": extensionsLib,
       "../lib/dialog": { confirmDialog: async () => true, confirmDiscard },
       "../lib/editor-guard": { trackEditor: (dirty: () => boolean, busy: () => boolean) => (guard = { dirty, busy }) },
@@ -208,6 +209,7 @@ it("renders the extensions overview and install action as visible page content",
     {
       vue: { ...vue, onMounted() {} },
       "../lib/api": { api: vi.fn(), ApiError },
+      "../lib/toast": { toast() {}, toastErrors() {} },
       "../lib/extensions": extensionsLib,
       "../lib/editor-guard": { trackEditor() {} },
       "../lib/dialog": { confirmDiscard: async () => true, confirmDialog: async () => true },
@@ -278,7 +280,7 @@ it("keeps only the latest requested prompt preview and ignores a late error", as
     .fn()
     .mockImplementationOnce(() => first.promise)
     .mockImplementationOnce(() => second.promise);
-  const h = state("components/PromptOverview.vue", {}, { "../lib/api": { api: request, ApiError } });
+  const h = state("components/PromptOverview.vue", {}, { "../lib/api": { api: request, ApiError }, "../lib/toast": { toastErrors() {} } });
   h.bindings.openKey.value = "role";
   const old = h.bindings.load("old"),
     latest = h.bindings.load("latest");

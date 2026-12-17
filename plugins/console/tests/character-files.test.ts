@@ -25,7 +25,7 @@ function setup<T>(file: string, imports: Record<string, unknown>, props: object 
   });
   const emit = vi.fn(),
     toast = vi.fn();
-  imports["../lib/toast"] = { toast };
+  imports["../lib/toast"] = { toast, toastErrors() {} };
   const scope = vue.effectScope();
   const state = scope.run(() => module.exports.default.setup(vue.reactive(props), { expose() {}, emit }))!;
   return { state, emit, dispose: () => scope.stop() };
@@ -51,7 +51,7 @@ function memoryFile(api: ReturnType<typeof vi.fn>) {
     "../lib/dialog": { confirmDialog: vi.fn(async () => true) },
     "../lib/document-summary": summary,
     "../lib/format": { formatTime: () => "刚刚" },
-    "../lib/toast": { toast() {} },
+    "../lib/toast": { toast() {}, toastErrors() {} },
     "@yesimbot/contracts/platforms": { platformLabel: (value: string) => value },
   });
 }
@@ -158,7 +158,7 @@ function editor(props: { bot?: object; create?: boolean }, empty = false) {
       "../lib/api": { api },
       "../lib/dialog": { confirmDialog: vi.fn(async () => true) },
       "../lib/plugin-config": pluginConfig,
-      "../lib/toast": { toast() {} },
+      "../lib/toast": { toast() {}, toastErrors() {} },
       "../lib/use-topic": { useTopic: (name: string) => topics[name] },
       "../shell/bot-identity": { injectBotIdentity: () => vue.ref({ name: "AnonHub" }) },
       "../state/role-editor": { createRoleEditor: () => view, cardPictureUrl },

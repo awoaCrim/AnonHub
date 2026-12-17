@@ -6,10 +6,7 @@
         <Button variant="outline" size="sm" type="button" :disabled="busy || !writable" @click="openAdd">添加规则</Button>
       </template>
       <div v-if="!config" class="p-2">
-        <Alert v-if="error" variant="destructive" as="p" role="alert"
-          >{{ error }} <Button variant="outline" size="sm" :disabled="busy" @click="load()">重试读取</Button></Alert
-        >
-        <Skeleton v-else class="h-10" aria-busy="true" />
+        <Skeleton class="h-10" aria-busy="true" />
       </div>
       <template v-else>
         <GroupRow
@@ -102,7 +99,6 @@ import SettingsGroup from "./group/SettingsGroup.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SettingsSubpage from "./SettingsSubpage.vue";
 import SuggestInput from "./SuggestInput.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 import { Switch } from "./ui/switch";
@@ -138,8 +134,8 @@ const config = ref<PluginConfigSnapshot>(),
 toastErrors(
   error,
   () => (error.value = ""),
-  () => !config.value,
   () => busy.value,
+  () => (config.value ? undefined : load),
 );
 const rules = computed(() => platformRules(saved.value, props.platform));
 const ruleKey = (rule: ReplyRule) => JSON.stringify([rule.platform, rule.channelId, ruleType(rule)]);

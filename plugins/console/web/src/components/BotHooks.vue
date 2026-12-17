@@ -1,8 +1,5 @@
 <template>
   <div class="grid min-w-0 gap-6">
-    <Alert v-if="error" variant="destructive" as="p" role="alert"
-      >{{ error }} <Button variant="outline" size="sm" :disabled="busy || loading" @click="load">刷新状态</Button></Alert
-    >
     <p v-if="loading" class="muted text-sm" role="status">正在读取通知链接…</p>
     <SettingsGroup v-if="!loading && !shown.length" label="通知链接">
       <GroupRow title="账号" value="未接入" tone="idle" :icon="Webhook" />
@@ -55,11 +52,10 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { trackEditor } from "../lib/editor-guard";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import SettingsSubpage from "./SettingsSubpage.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Switch } from "./ui/switch";
@@ -72,6 +68,12 @@ const bots = ref<Bot[]>([]),
   loading = ref(true),
   error = ref(""),
   helpOpen = ref(false);
+toastErrors(
+  error,
+  () => (error.value = ""),
+  () => busy.value || loading.value,
+  () => (bots.value.length ? undefined : () => void load()),
+);
 trackEditor(
   () => false,
   () => busy.value,

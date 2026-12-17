@@ -54,6 +54,7 @@ export function createXiaoheiheConnection(options: { request?: typeof api; inter
   async function login() {
     if (disposed || state.busy) return;
     state.busy = true;
+    state.error = "";
     try {
       const result = await request<XiaoheiheConnection>(`${XIAOHEIHE_PATH}/login`, {}, { signal: controller.signal });
       if (disposed) return;

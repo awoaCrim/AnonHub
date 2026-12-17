@@ -5,7 +5,6 @@
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
     :text="{ persona: soul, memory: memory.text, agents, config: undefined }[tab]"
-    :error="error || state.error"
     :busy="busy || state.busy || state.loading"
     :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
@@ -83,7 +82,7 @@ import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { addPluginInstance } from "../lib/plugin-actions";
 import { flattenPlugins, pluginError } from "../lib/plugin-config";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { injectBotIdentity } from "../shell/bot-identity";
 import BotAvatar from "../shell/BotAvatar.vue";
@@ -124,6 +123,13 @@ const tab = ref<CharacterFile>("persona"),
   pictureInput = ref<HTMLInputElement>(),
   busy = ref(false),
   error = ref("");
+toastErrors(error, () => (error.value = ""), busy);
+toastErrors(
+  () => state.error,
+  () => (state.error = ""),
+  () => state.busy || state.loading,
+  () => (state.snapshot ? undefined : () => void view.load(state.path, props.bot?.character)),
+);
 const main = computed(() => !props.create && (!props.bot || !!props.bot.main));
 const locked = computed(() => state.loading || !plugins.data?.writable || !!entry.value?.locked);
 /** The card in the editor; absent while the bot has none. */

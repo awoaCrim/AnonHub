@@ -42,22 +42,29 @@ export function toastNotices(source: WatchSource<string | undefined>, clear: () 
 }
 
 /**
- * Action errors (a failed save) become toasts while the page is usable; errors while nothing is
- * loaded stay in the page, next to their retry button. Each source owns one toast until its next
- * attempt (`retrying`) or disposal; other operations' notices are left alone. An editor that rereads
- * the server copy after a failed save must not count that reread as an attempt, or the toast closes
+ * Every error becomes a toast; nothing stays in the page. Each source owns one toast until its next
+ * attempt (`retrying`) or disposal; other operations' notices are left alone. A failed load offers
+ * 重试: `retry` is asked when the error arrives and returns the reload to run, or nothing when the
+ * failure was an action (a failed save) that a reload would not repeat. An editor that rereads the
+ * server copy after a failed save must not count that reread as an attempt, or the toast closes
  * as it opens: pass its save state, not its loading state.
  */
-export function toastErrors(source: WatchSource<string | undefined>, clear: () => void, inPage: () => boolean, retrying?: WatchSource<boolean>): void {
+export function toastErrors(
+  source: WatchSource<string | undefined>,
+  clear: () => void,
+  retrying?: WatchSource<boolean>,
+  retry?: () => (() => void) | undefined,
+): void {
   let current: number | undefined;
   const dismiss = () => {
     if (current !== undefined) dismissToast(current);
     current = undefined;
   };
   watch(source, (text) => {
-    if (!text || inPage()) return;
+    if (!text) return;
     dismiss();
-    current = toast(text, "danger");
+    const run = retry?.();
+    current = toast(text, "danger", undefined, run && { label: "重试", run });
     clear();
   });
   if (retrying)

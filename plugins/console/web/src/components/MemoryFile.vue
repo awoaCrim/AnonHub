@@ -1,8 +1,5 @@
 <template>
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
-    <Alert v-if="error" variant="destructive" role="alert" class="mx-5 mb-3 w-auto"
-      >{{ error }}<Button variant="outline" size="sm" :disabled="loading || busy" @click="load">重新读取</Button></Alert
-    >
     <LoadingRows v-if="loading && !loaded" class="px-5" label="正在读取记忆" />
     <p v-if="loaded && !items.length" class="px-5 py-1 font-mono text-[13px] text-muted-foreground">暂无记忆</p>
     <section v-for="item in items" :key="item.id" class="entry" :data-memory-id="item.id">
@@ -35,12 +32,11 @@ import { confirmDialog } from "../lib/dialog";
 import { documentTitle } from "../lib/document-summary";
 import { formatTime } from "../lib/format";
 import { platformName } from "../lib/terms";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import AttachmentViewer from "./AttachmentViewer.vue";
 import ChatAttachments from "./ChatAttachments.vue";
 import LoadingRows from "./LoadingRows.vue";
 import PickerMenu from "./PickerMenu.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 
 type Visibility = "owner" | "conversation" | "shared";
@@ -86,6 +82,12 @@ watch(
   {
     immediate: true,
   },
+);
+toastErrors(
+  error,
+  () => (error.value = ""),
+  () => loading.value || busy.value,
+  () => (loaded.value ? undefined : () => void load()),
 );
 let disposed = false;
 onBeforeUnmount(() => (disposed = true));

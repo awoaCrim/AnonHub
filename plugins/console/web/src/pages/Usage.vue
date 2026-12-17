@@ -6,7 +6,6 @@
           loadingAccounts ? "刷新中…" : "刷新"
         }}</Button></template
       >
-      <Alert v-if="accountsError" variant="destructive" class="m-2 w-auto">用户用量暂时无法读取，请重试。</Alert>
       <GroupRow
         v-for="account in accountRows"
         :key="account.id"
@@ -106,8 +105,7 @@ const session = useSession();
 const isAdmin = computed(() => session.state.role === "owner" && session.state.features.accounts);
 const ownUsage = useTopic<UsagePayload>("usage");
 const accounts = ref<AccountsUsageResponse["accounts"]>([]);
-const loadingAccounts = ref(false),
-  accountsError = ref(false);
+const loadingAccounts = ref(false);
 const selectedUser = ref("self");
 const accountRows = computed(() => [{ id: "self", username: session.state.username, usage: ownUsage.data ?? null }, ...accounts.value]);
 const selectedName = computed(() => accountRows.value.find((row) => row.id === selectedUser.value)?.username ?? session.state.username);
@@ -140,9 +138,8 @@ async function loadAccounts() {
     if (disposed) return;
     accounts.value = result.accounts;
     if (selectedUser.value !== "self" && !result.accounts.some((row) => row.id === selectedUser.value)) selectedUser.value = "self";
-    accountsError.value = false;
   } catch {
-    if (!disposed) accountsError.value = true;
+    if (!disposed) toast("用户用量暂时无法读取，请重试。", "danger", undefined, { label: "重试", run: () => void loadAccounts() });
   } finally {
     loadingAccounts.value = false;
   }

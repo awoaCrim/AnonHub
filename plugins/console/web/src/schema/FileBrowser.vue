@@ -25,9 +25,8 @@
         ><span class="sr-only">筛选</span><Input v-model="filter" type="search" placeholder="筛选当前文件夹" :disabled="unavailable"
       /></label>
       <div class="fb-list" role="listbox" :aria-busy="loading" aria-label="文件列表">
-        <Alert v-if="error" variant="destructive" as="p">{{ error }}</Alert>
-        <template v-else-if="loading && !listing"><Skeleton v-for="n in 5" :key="n" class="skeleton" style="height: 34px; margin: 4px 0"></Skeleton></template>
-        <template v-else>
+        <template v-if="loading && !listing"><Skeleton v-for="n in 5" :key="n" class="skeleton" style="height: 34px; margin: 4px 0"></Skeleton></template>
+        <template v-else-if="!error">
           <Button variant="ghost" class="h-auto min-h-9 whitespace-normal" as-child v-if="listing?.parent"
             ><button type="button" class="fb-row" :disabled="unavailable" @click="open(listing.parent)">
               <span class="fb-icon" aria-hidden="true">↰</span><span class="fb-name">上一级</span>
@@ -72,12 +71,12 @@ import { X } from "reicon-vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
 import type { FileEntry, FileListing } from "../../../src/shared/files";
-import { Alert } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Skeleton } from "../components/ui/skeleton";
 import { fileError, formatBytes, listFiles } from "../lib/files";
+import { toast } from "../lib/toast";
 
 const props = defineProps<{
   start: string;
@@ -91,7 +90,8 @@ const emit = defineEmits<{ choose: [path: string]; close: [] }>();
 
 const listing = ref<FileListing>();
 const loading = ref(false);
-const error = ref("");
+// Set by a failed read: nothing is listed or confirmable until the next one succeeds.
+const error = ref(false);
 const picked = ref<string>();
 const filter = ref("");
 const closed = ref(false);
@@ -125,7 +125,7 @@ async function open(dir: string) {
   if (disposed || unavailable.value) return;
   const current = ++token;
   loading.value = true;
-  error.value = "";
+  error.value = false;
   picked.value = undefined;
   filter.value = "";
   try {
@@ -140,7 +140,8 @@ async function open(dir: string) {
     if (!disposed && current === token) listing.value = result;
   } catch (e) {
     if (disposed || current !== token) return;
-    error.value = fileError(e);
+    error.value = true;
+    toast(fileError(e), "danger", undefined, { label: "重试", run: () => void open(dir) });
   } finally {
     if (!disposed && current === token) loading.value = false;
   }

@@ -27,7 +27,7 @@ function state<T>(file: string, props: Record<string, unknown>, imports: Record<
     },
     "vue-router": { routeLocationKey: Symbol("route"), routerKey: Symbol("router"), onBeforeRouteUpdate() {} },
     "../lib/plugin-config": pluginConfig,
-    "../lib/toast": { toast() {} },
+    "../lib/toast": { toast() {}, toastErrors() {} },
     "../lib/editor-guard": { trackEditor() {} },
     ...imports,
   };

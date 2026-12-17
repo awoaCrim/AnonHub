@@ -36,7 +36,6 @@
       >{{ form.purpose === "heartbeat" ? "心跳方式" : "发送方式"
       }}<PickerMenu v-model="form.delivery" field :options="form.purpose === 'heartbeat' ? HEARTBEAT_DELIVERY_OPTIONS : DELIVERY_OPTIONS" :disabled="busy"
     /></label>
-    <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
     <DialogFooter>
       <Button type="button" variant="outline" :disabled="busy" @click="cancel">取消</Button
       ><Button type="submit" variant="default" :disabled="busy || !dirty">{{ busy ? "保存中…" : "保存" }}</Button>
@@ -52,9 +51,9 @@ import type { ScheduledTask } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { trackEditor } from "../lib/editor-guard";
 import type { PickerOption } from "../lib/picker";
+import { toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import PickerMenu from "./PickerMenu.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { DialogFooter } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -169,6 +168,7 @@ const dirty = computed(() => JSON.stringify(form) !== original);
 const terminal = props.task.state === "completed" || props.task.state === "cancelled";
 const busy = ref(false);
 const error = ref("");
+toastErrors(error, () => (error.value = ""), busy);
 let disposed = false;
 onBeforeUnmount(() => {
   disposed = true;

@@ -11,13 +11,10 @@
         /></label>
       </header>
 
-      <Alert v-if="error" variant="destructive" as="p" role="alert"
-        >{{ error }} <Button variant="outline" size="sm" type="button" :disabled="loading" @click="load(data?.conversation)">重试</Button></Alert
-      >
-      <div v-else-if="!data" class="loading" aria-busy="true">
+      <div v-if="!data && loading" class="loading" aria-busy="true">
         <Skeleton v-for="n in 6" :key="n" class="skeleton row-skeleton"></Skeleton>
       </div>
-      <ol v-else class="segments">
+      <ol v-else-if="data" class="segments">
         <li v-for="(segment, index) in data.segments" :key="segment.key" class="segment" :class="{ off: !segment.enabled }">
           <div class="segment-row">
             <button type="button" class="segment-trigger" :disabled="!segment.text" @click="setOpen(segment.key, true)">
@@ -59,12 +56,12 @@ import type { PromptOverview, PromptSegmentSource, PromptSegmentView } from "../
 import { api, ApiError } from "../lib/api";
 import { featureLink } from "../lib/features";
 import type { PickerOption } from "../lib/picker";
+import { toastErrors } from "../lib/toast";
 import { settingsPages } from "../nav";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SettingsSubpage from "./SettingsSubpage.vue";
-import { Alert } from "./ui/alert";
 import { Badge, type BadgeVariants } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -100,6 +97,12 @@ const roleTab = (_tab: string): Link => ({ path: "/", query: { document: "role" 
 const data = ref<PromptOverview>();
 const loading = ref(false);
 const error = ref("");
+toastErrors(
+  error,
+  () => (error.value = ""),
+  loading,
+  () => () => void load(data.value?.conversation),
+);
 const openKey = ref("");
 const toolsOpen = ref(false);
 

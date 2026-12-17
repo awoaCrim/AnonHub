@@ -6,13 +6,10 @@
       </GroupRow>
       <GroupRow v-if="status" title="状态" :value="status" tone="danger" :to="logs" />
     </SettingsGroup>
-    <Alert v-if="error" variant="destructive" as="p" role="alert">
-      {{ error }} <Button variant="outline" size="sm" type="button" @click="load">重试读取</Button>
-    </Alert>
-    <SettingsGroup v-else-if="!snapshot" :label="label" aria-busy="true">
+    <SettingsGroup v-if="!snapshot && !error" :label="label" aria-busy="true">
       <div class="grid gap-2 p-2"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
     </SettingsGroup>
-    <PluginFields v-else :key="entry.name" :path="entry.path" :name="entry.name" :label="label" :snapshot="snapshot" :writable="writable" />
+    <PluginFields v-else-if="snapshot" :key="entry.name" :path="entry.path" :name="entry.name" :label="label" :snapshot="snapshot" :writable="writable" />
   </div>
 </template>
 <script setup lang="ts">
@@ -24,13 +21,11 @@ import { useSession } from "../context";
 import { api } from "../lib/api";
 import { setFeatureEnabled } from "../lib/features";
 import { flattenPlugins, pluginError, pluginIdentity, pluginName } from "../lib/plugin-config";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import GroupRow from "./group/GroupRow.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import PluginFields from "./PluginFields.vue";
-import { Alert } from "./ui/alert";
-import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 import { Switch } from "./ui/switch";
 
@@ -59,6 +54,13 @@ const logs = computed(() => (entry.value?.status === "failed" && session.state.r
 const snapshot = ref<PluginSchemaSnapshot>();
 
 const error = ref("");
+// The error stays until the next read starts, so the page shows no skeleton for a read that failed.
+toastErrors(
+  error,
+  () => {},
+  undefined,
+  () => () => void load(),
+);
 
 let disposed = false,
   generation = 0;

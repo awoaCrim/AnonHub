@@ -21,7 +21,6 @@
       </header>
 
       <LoadingRows v-if="!connection && state.loading" :count="1" label="正在读取小黑盒状态" class="px-3 pb-3" />
-      <Alert v-if="state.error" variant="destructive" as="p" role="alert" class="mx-5 mb-4 w-auto">{{ state.error }}</Alert>
 
       <div v-if="connection && !connection.available" class="body">
         <p class="muted">小黑盒未运行。请在<RouterLink :to="extensionLink">能力</RouterLink>中启用，并设置小黑盒账号 ID。</p>
@@ -58,6 +57,7 @@ import { InfoCircle as CircleAlert } from "reicon-vue";
 import { computed, onBeforeUnmount, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 
+import { toastErrors } from "../lib/toast";
 import { settingsPages } from "../nav";
 import { createXiaoheiheConnection } from "../state/xiaoheihe-connection";
 import LoadingRows from "./LoadingRows.vue";
@@ -69,6 +69,13 @@ import { Card } from "./ui/card";
 /** 能力 · 小黑盒: the configured account, whether it is logged in, and the QR login (owner only). */
 const control = createXiaoheiheConnection(),
   state = control.state;
+// Polling repeats a failed read: the error stays until a read succeeds, so one failure is one toast.
+toastErrors(
+  () => state.error,
+  () => {},
+  () => state.busy,
+  () => (state.connection ? undefined : () => void control.load()),
+);
 const connection = computed(() => state.connection);
 const pending = computed(() => !!connection.value?.available && connection.value.login.state === "pending");
 const extensionLink = { path: settingsPages.extensions.path, query: { section: "yesimbot-xiaoheihe" } };

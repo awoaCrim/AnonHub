@@ -6,7 +6,6 @@
     :title="bot ? bot.name : '新建子 Bot'"
     :tabs="tabs"
     :text="tab === 'config' ? undefined : draft[tab]"
-    :error="error"
     :busy="busy"
     :valid="valid"
     :creating="!bot"
@@ -70,7 +69,7 @@ import { api, ApiError } from "../lib/api";
 import { isComputerDevice } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import BotFileWindow from "./BotFileWindow.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
@@ -99,6 +98,7 @@ const draft = ref<BotView>();
 const avatar = ref<string>();
 const busy = ref(false),
   error = ref("");
+toastErrors(error, () => (error.value = ""), busy);
 const tabs = computed((): { id: Tab; label: string; note?: string; dirty: boolean }[] =>
   [
     { id: "persona" as const, label: "SOUL.md", note: "人设" },

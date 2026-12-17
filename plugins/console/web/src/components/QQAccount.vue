@@ -1,7 +1,5 @@
 <template>
   <div class="grid min-w-0 gap-7">
-    <Alert v-if="state.error" variant="destructive" as="p" role="alert">{{ state.error }}</Alert>
-
     <template v-if="state.status?.loggedIn">
       <SettingsGroup title="账号">
         <GroupRow
@@ -38,7 +36,6 @@
       <Alert v-if="state.status.message && state.status.online !== false" variant="warn" as="p" role="status">
         {{ state.status.available ? "部分账号信息暂时无法读取" : "登录服务暂时无法读取" }}
       </Alert>
-      <Alert v-if="state.logoutRequested" as="p" role="status">{{ state.notice }}</Alert>
     </template>
 
     <SettingsGroup v-else title="登录">
@@ -92,7 +89,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { useSession } from "../context";
 import { confirmDialog } from "../lib/dialog";
 import { formatTime, onlineLabel } from "../lib/format";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import { restartInstance } from "../state/instance-ops";
 import { createNapCatState } from "../state/napcat-state";
 import { createQQPasswordLogin } from "../state/qq-password-login";
@@ -107,6 +104,17 @@ import { Button } from "./ui/button";
 const props = withDefaults(defineProps<{ base?: string }>(), { base: "napcat" });
 const model = createNapCatState(undefined, props.base);
 const state = model.state;
+// The status is polled: its error stays until a read succeeds, so one failure is one toast.
+toastErrors(
+  () => state.error,
+  () => {},
+  undefined,
+  () => (state.status ? undefined : () => void model.refresh()),
+);
+watch(
+  () => state.logoutRequested,
+  (requested) => requested && toast(state.notice),
+);
 /** Lives here, not in the tab, so switching tabs keeps a verification in progress. */
 const passwordLogin = createQQPasswordLogin(undefined, props.base);
 const method = ref<"qr" | "password">("qr");

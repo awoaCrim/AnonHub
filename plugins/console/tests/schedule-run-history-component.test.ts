@@ -61,6 +61,7 @@ function harness() {
         vue: { ...vue, onMounted: (callback: () => void) => (mount = callback), onBeforeUnmount: (callback: () => void) => (cleanup = callback) },
         "../state/schedule-runs": { createScheduleRunHistory: () => history },
         "../lib/schedule-runs": scheduleRuns,
+        "../lib/toast": { toastErrors: () => {} },
       })[name] ?? ui(name),
   });
   const scope = vue.effectScope();

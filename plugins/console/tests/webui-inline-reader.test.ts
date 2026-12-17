@@ -97,6 +97,7 @@ function reader(embedded = true) {
         "vue-router": { useRoute: () => route, useRouter: () => ({ push: () => {} }) },
         "../lib/route-state": { useRouteState: (key: string, fallback: unknown) => (state[key] ??= vue.ref(fallback)) },
         "../lib/history-navigation": navigation,
+        "../lib/toast": { toastErrors() {} },
         "../lib/format": formatting,
         "../lib/conversation-replies": replies,
         "../lib/conversation-record": recordDetails,

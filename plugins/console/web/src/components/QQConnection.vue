@@ -1,6 +1,5 @@
 <template>
   <div class="grid min-w-0 gap-7">
-    <Alert v-if="error" variant="destructive" as="p" role="alert">{{ error }}</Alert>
     <SettingsGroup v-if="connection && !session.state.features.local" label="接入方式">
       <GroupRow title="接入方式" :icon="Plug">
         <Segmented :model-value="connection.mode" :options="MODES" label="接入方式" :disabled="busy" @update:model-value="change" />
@@ -31,13 +30,12 @@ import type { PanelAdapter } from "../../../src/shared/panel";
 import type { QQConnection } from "../../../src/shared/qq";
 import { useSession } from "../context";
 import { api } from "../lib/api";
-import { toast } from "../lib/toast";
+import { toast, toastErrors } from "../lib/toast";
 import { ADAPTER_STATE, platformTone } from "../pages/platforms-model";
 import GroupRow from "./group/GroupRow.vue";
 import Segmented from "./group/Segmented.vue";
 import SettingsGroup from "./group/SettingsGroup.vue";
 import QQAccount from "./QQAccount.vue";
-import { Alert } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
@@ -58,6 +56,12 @@ const PATH = "/yesimbot/qq/connection";
 const connection = ref<QQConnection>();
 const busy = ref(false);
 const error = ref("");
+toastErrors(
+  error,
+  () => (error.value = ""),
+  busy,
+  () => (connection.value ? undefined : () => void load()),
+);
 const adapter = computed(() => props.adapters.find((item) => item.enabled) ?? props.adapters[0]);
 const fields = computed((): { title: string; icon: IconComponent; value: string }[] => {
   const { path, token } = connection.value ?? {};
@@ -70,7 +74,7 @@ const fields = computed((): { title: string; icon: IconComponent; value: string 
   ];
 });
 
-onMounted(async () => {
+async function load() {
   try {
     connection.value = await api<QQConnection>(PATH, undefined, { fresh: true });
     // The desktop app has no NapCat of its own: its QQ is always an external client.
@@ -78,7 +82,8 @@ onMounted(async () => {
   } catch {
     error.value = "无法读取 QQ 的接入方式，请刷新页面。";
   }
-});
+}
+onMounted(load);
 
 async function change(mode: QQConnection["mode"]) {
   if (busy.value || mode === connection.value?.mode) return;

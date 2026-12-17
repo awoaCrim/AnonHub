@@ -75,7 +75,7 @@ it("password form submits a valid QQ number once and clears the password field r
   const model = passwordModel();
   const view = compile<{ uin: vue.Ref<string>; password: vue.Ref<string>; valid: vue.ComputedRef<boolean>; submit(): void }>(
     "QQPasswordLogin.vue",
-    { "./TencentCaptcha.vue": captchaStub },
+    { "./TencentCaptcha.vue": captchaStub, "../lib/toast": { toastErrors() {}, toastNotices() {} } },
     { model, available: true },
   );
   const form = view.bindings;
@@ -96,7 +96,11 @@ it("password form submits a valid QQ number once and clears the password field r
 
 it("password form shows the device code only as a PNG data URL and offers renew and cancel", async () => {
   const model = passwordModel();
-  const view = compile("QQPasswordLogin.vue", { "./TencentCaptcha.vue": captchaStub }, { model, available: true });
+  const view = compile(
+    "QQPasswordLogin.vue",
+    { "./TencentCaptcha.vue": captchaStub, "../lib/toast": { toastErrors() {}, toastNotices() {} } },
+    { model, available: true },
+  );
   Object.assign(model.state, { phase: "device", deviceImage: "data:image/png;base64,AAAA", notice: "请扫码" });
   let html = await view.html();
   expect(html).toContain('src="data:image/png;base64,AAAA"');
@@ -110,7 +114,11 @@ it("password form shows the device code only as a PNG data URL and offers renew 
 
 it("password form shows QQ's captcha in place, with a way out", async () => {
   const model = passwordModel();
-  const view = compile("QQPasswordLogin.vue", { "./TencentCaptcha.vue": captchaStub }, { model, available: true });
+  const view = compile(
+    "QQPasswordLogin.vue",
+    { "./TencentCaptcha.vue": captchaStub, "../lib/toast": { toastErrors() {}, toastNotices() {} } },
+    { model, available: true },
+  );
   Object.assign(model.state, { phase: "captcha", captcha: { appId: "2081081773" } });
   const html = await view.html();
   expect(html).toContain("安全验证");
@@ -141,7 +149,7 @@ function qqPage(status: NapCatStatus, options: { qrCode?: string; deadQrId?: str
       "../context": { useSession: () => ({ state: { features: { accounts: options.accounts ?? false } } }) },
       "../lib/dialog": { confirmDialog: async () => true },
       "../lib/format": { formatTime, onlineLabel },
-      "../lib/toast": { toast: vi.fn() },
+      "../lib/toast": { toast: vi.fn(), toastErrors() {}, toastNotices() {} },
       "../state/instance-ops": { restartInstance },
       "../state/napcat-state": { createNapCatState: () => napcat },
       "../state/qq-password-login": { createQQPasswordLogin: () => password },

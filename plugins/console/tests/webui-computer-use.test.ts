@@ -56,7 +56,7 @@ async function mount(config: Record<string, unknown>) {
     "../lib/plugin-actions": { addPluginInstance: vi.fn() },
     "../lib/plugin-config": pluginConfig,
     "../lib/route-state": { useRouteState: () => vue.ref("mine") },
-    "../lib/toast": { toast: vi.fn() },
+    "../lib/toast": { toast: vi.fn(), toastErrors() {} },
     "../lib/use-topic": { useTopic: () => topic },
     "../state/config-fields": {
       createConfigFieldsEditor: (fields: string[], options: object) => createConfigFieldsEditor(fields, { ...options, request: request as never }),

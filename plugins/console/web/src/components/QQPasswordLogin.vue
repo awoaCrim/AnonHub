@@ -5,8 +5,6 @@
       <label class="field"
         >密码<Input v-model="password" :class="FIELD" type="password" autocomplete="new-password" maxlength="128" :disabled="locked"
       /></label>
-      <Alert v-if="state.error" variant="destructive" as="p" role="alert">{{ state.error }}</Alert>
-      <Alert v-else-if="state.notice && phase === 'form'" as="p" role="status">{{ state.notice }}</Alert>
       <Alert v-if="!available" variant="warn" as="p" role="status">QQ 登录服务暂时不可用，恢复后即可登录。</Alert>
       <div class="row">
         <Button type="submit" variant="default" :disabled="locked || !valid">{{ phase === "submitting" ? "正在登录…" : "登录" }}</Button>
@@ -48,6 +46,7 @@
 <script lang="ts" setup>
 import { computed, ref } from "vue";
 
+import { toastErrors, toastNotices } from "../lib/toast";
 import type { createQQPasswordLogin } from "../state/qq-password-login";
 import TencentCaptcha from "./TencentCaptcha.vue";
 import { Alert } from "./ui/alert";
@@ -58,6 +57,14 @@ const FIELD = "rounded-[10px] border-transparent bg-group-tile shadow-none dark:
 const props = defineProps<{ model: ReturnType<typeof createQQPasswordLogin>; available: boolean }>();
 const state = props.model.state;
 const phase = computed(() => state.phase);
+toastErrors(
+  () => state.error,
+  () => (state.error = ""),
+);
+toastNotices(
+  () => (phase.value === "form" ? state.notice : ""),
+  () => (state.notice = ""),
+);
 const uin = ref("");
 const password = ref("");
 const locked = computed(() => phase.value === "submitting" || !props.available);

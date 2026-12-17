@@ -3,7 +3,6 @@
     <SettingsGroup v-if="!state.draft && state.loading" label="模型" aria-busy="true">
       <div class="grid gap-2 p-2" role="status"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
     </SettingsGroup>
-    <Alert v-if="state.error && !state.draft" role="alert" variant="destructive" as="p">{{ state.error }}</Alert>
     <Alert v-if="state.draft && !state.draft.writable" role="alert" variant="warn" as="p">
       {{ state.draft.reason || "当前配置不可编辑" }}
     </Alert>
@@ -28,12 +27,11 @@ import { createModelsPage, MODELS_PAGE } from "../state/models-page";
 const view = createModelSettingsState();
 provide(MODELS_PAGE, createModelsPage(view));
 const { state } = view;
-// A failed save shows as a toast; a page that could not be read keeps its error and retry in place.
 toastErrors(
   () => state.error,
   () => (state.error = ""),
-  () => !state.draft,
   () => state.loading || state.saving,
+  () => (state.draft ? undefined : () => void view.reload()),
 );
 onBeforeUnmount(
   onCacheRefresh((path) => {
