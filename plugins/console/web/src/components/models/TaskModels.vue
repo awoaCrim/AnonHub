@@ -37,13 +37,28 @@
       </GroupRow>
       <div v-if="!choices.length" class="state-line">{{ query.trim() ? "没有匹配的模型" : "没有可用的聊天模型" }}</div>
     </SettingsGroup>
+    <SettingsGroup title="路由">
+      <template #actions>
+        <Button variant="ghost" size="sm" :disabled="!editable" @click="editRoute()"><Plus />新建</Button>
+      </template>
+      <GroupRow
+        v-for="route in routes"
+        :key="route.name"
+        :title="route.name"
+        :value="route.models.map(labelOf).join(' → ')"
+        clickable
+        @open="editRoute(route)"
+      />
+    </SettingsGroup>
+    <TaskRouteEditor :open="routeOpen" :route="editing" @close="routeOpen = false" />
   </SettingsSubpage>
 </template>
 
 <script setup lang="ts">
-import { ChevronRight } from "reicon-vue";
+import { ChevronRight, Plus } from "reicon-vue";
 import { computed, inject, ref } from "vue";
 
+import type { TaskRoute } from "../../../../src/model-settings-types";
 import { MODELS_PAGE } from "../../state/models-page";
 import GroupRow from "../group/GroupRow.vue";
 import SettingsGroup from "../group/SettingsGroup.vue";
@@ -52,6 +67,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
+import TaskRouteEditor from "./TaskRouteEditor.vue";
 
 /** 子 Bot: the models the bots' work may use, the first one by default. Each tick saves at once, with 撤销. */
 const { view, state, editable } = inject(MODELS_PAGE)!;
@@ -66,6 +82,9 @@ const choices = computed(() => {
   const search = query.value.trim().toLowerCase();
   return [...missing, ...available.map((choice) => ({ ...choice, unavailable: false }))].filter((choice) => choice.label.toLowerCase().includes(search));
 });
+const routes = computed(() => state.draft?.taskRoutes ?? []);
+const routeOpen = ref(false);
+const editing = ref<TaskRoute>();
 function openPicker() {
   query.value = "";
   open.value = true;
@@ -85,6 +104,16 @@ function makeDefault(value: string) {
 
 function clear() {
   save([]);
+}
+
+function editRoute(route?: TaskRoute) {
+  editing.value = route;
+  routeOpen.value = true;
+}
+
+/** A model as the page names it elsewhere; one gone since keeps its reference. */
+function labelOf(model: string) {
+  return view.modelChoices().find((choice) => choice.value === model)?.label ?? model;
 }
 </script>
 <style scoped>

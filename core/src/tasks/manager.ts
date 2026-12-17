@@ -222,6 +222,14 @@ export interface WorkerSetup {
   release?: () => Promise<void>;
 }
 
+/** The model a task on a route goes on with after its own failed. */
+export interface WorkerModelSwap {
+  modelRef: string;
+  model: WorkerSetup["config"]["model"];
+  modelLimit?: WorkerModelLimit;
+  images: boolean;
+}
+
 export interface TaskHost {
   /** The configured bounds (`tasks` in the config); the defaults without one. */
   readonly limits?: TaskLimits;
@@ -229,7 +237,9 @@ export interface TaskHost {
   modelRetries?(): number;
   /** Core-owned ordered choices, never supplied by task tool arguments. Omit for legacy hosts. */
   modelChoices?(origin?: TaskOrigin): readonly string[];
-    /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
+  /** A task on a route whose model `failed` with `failure`: the route's next model, or none to wait as without a route. */
+  reroute?(record: TaskRecord, failed: string, failure: string): Promise<WorkerModelSwap | undefined>;
+  /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
   origin?(channel: string): Promise<TaskOrigin | undefined>;
   /** How often bots may wake each other in a group after one word of the account holder; `null`: as often as they like. */
   groupRelays?: number | null;
@@ -2155,6 +2165,21 @@ export class Tasks {
         // within `outageMinutes`; anything else ends the run.
         const detail = typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail ?? "");
         const failure = settled.reason === "model_error" ? pi.failure(modelKey) : undefined;
+        const swap = failure?.modelFailure && setup.modelRef ? await this.host.reroute?.(record, setup.modelRef, failure.modelFailure) : undefined;
+        if (swap && typeof swap.model === "object" && swap.model.specificationVersion === "v3") {
+          // The same conversation goes on with the route's next model; its handoffs are written by that one too.
+          pi.useModel(modelKey, swap.model, {
+            contextWindow: workerWindow(swap.modelLimit),
+            ...(swap.modelLimit?.output ? { maxTokens: swap.modelLimit.output } : {}),
+            images: swap.images,
+          });
+          setup.modelRef = swap.modelRef;
+          setup.modelLimit = swap.modelLimit;
+          setup.images = swap.images;
+          setup.config = { ...setup.config, model: swap.model };
+          input = OUTAGE_RESUMED;
+          continue;
+        }
         if (!PASSING_MODEL_FAILURES.has(failure?.modelFailure ?? "") || outageWaited + outageWait > this.limits.outageMinutes * 60_000)
           throw workerTurnFailed(failure ?? { name: "WorkerRunError", message: `${settled.reason} ${detail}`.trim() }, newId());
         await pause(outageWait, controller.signal);

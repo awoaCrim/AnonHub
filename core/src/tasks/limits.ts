@@ -23,6 +23,8 @@ export interface TaskLimits {
    * all: 500s and network drops that outlasted it failed tasks that had not run a single tool.
    */
   readonly outageMinutes: number;
+  /** A model of a route that failed is passed over this long (seconds) while the route has another. */
+  readonly routeCooldownSeconds: number;
 }
 
 export const DEFAULT_TASK_LIMITS: TaskLimits = {
@@ -32,6 +34,7 @@ export const DEFAULT_TASK_LIMITS: TaskLimits = {
   maxRunning: 4,
   handoffHours: 24,
   outageMinutes: 30,
+  routeCooldownSeconds: 60,
 };
 
 /** The shortest time limit a task can have (minutes). */

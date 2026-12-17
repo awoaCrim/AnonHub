@@ -122,6 +122,13 @@ export interface ModelSettingsSave {
   roles: ModelSettingsRoles;
   /** Ordered background-worker model references. Omission retains the saved list; empty follows the current model. */
   taskModels?: string[];
+  /** Named routes a 子 bot's model can be: models in order, the first that works taking the work. Omission retains them. */
+  taskRoutes?: TaskRoute[];
+}
+
+export interface TaskRoute {
+  name: string;
+  models: string[];
 }
 
 export interface ModelSettingsSnapshot extends ModelSettingsSave {
