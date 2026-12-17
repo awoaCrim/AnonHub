@@ -149,7 +149,6 @@ it.each(["ttl", "capacity", "abort", "replacement", "copied-result"])(
     const receipt = JSON.parse((projected as { value: [{ text: string }] }).value[0].text);
     expect(receipt).toMatchObject({
       status: "succeeded",
-      imageMode: "unavailable",
       error: "image_projection_unavailable",
       screenshot: expect.stringContaining("没有看到"),
     });
@@ -306,4 +305,32 @@ it("lets a computer without a connected browser start one", async () => {
     await tool("computer_exec").execute({ command: "firefox-esr https://example.test/" } as never, ctx());
     expect(invoke).toHaveBeenCalledTimes(2);
   }
+});
+
+it("shows the model one level of JSON for a browser screenshot receipt, without bookkeeping", async () => {
+  const text = JSON.stringify({ action: "click_at", ok: true, scale: 1, version: "1" });
+  const invoke = vi.fn(async () => ({ status: "succeeded", output: { data: "AQID", mediaType: "image/jpeg", text, width: 1279, height: 678 } }));
+  const tool = createWorkspaceComputerTools(
+    { invoke, activity: new ComputerActivity() } as never,
+    { platform: "test", channelId: "channel", type: "direct" },
+    { deviceId: "test" },
+    new EphemeralImageProjectionStore(),
+    (name) => name === "computer_browser",
+    undefined,
+    { mode: "native" },
+  )[0]!;
+  const execution = { runtime: { id: "runtime" }, toolCallId: "browser", turnId: "turn", messages: [] } as never;
+  const seen = await tool.execute({ action: "screenshot", targetId: "tab1" }, execution);
+  const model = (await tool.toModelOutput!({ toolCallId: "browser", output: seen } as never)) as { value: Array<{ type: string; text?: string }> };
+  const receipt = JSON.parse(model.value[0]!.text!);
+  expect(receipt).toMatchObject({
+    status: "succeeded",
+    width: 1279,
+    height: 678,
+    text: { action: "click_at", ok: true },
+    screenshot: expect.stringContaining("图的像素"),
+  });
+  expect(receipt).not.toHaveProperty("imageMode");
+  expect(receipt).not.toHaveProperty("durationMs");
+  expect(model.value[0]!.text).not.toContain("\\");
 });

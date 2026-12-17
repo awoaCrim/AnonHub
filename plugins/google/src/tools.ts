@@ -86,18 +86,20 @@ export function createGoogleTools(manager: GoogleManager, save?: SaveFile): Agen
       async (input, context) => {
         const account = await resolve(manager, input.accountId, "gmail", "read");
         const signal = context.abortSignal;
+        const own = async () => (await manager.snapshot()).accounts.find((one) => one.id === account)?.email;
         const message = (messageId: string) =>
           manager.api<GmailMessage>(account, "gmail", "read", `/messages/${encode(messageId)}`, { query: { format: "full" }, signal });
         if (input.action === "labels") return manager.api(account, "gmail", "read", "/labels", { query: { fields: "labels(id,name,type)" }, signal });
         if (input.action === "read" && input.messageIds) {
           const messages: unknown[] = [];
+          const email = await own();
           for (let start = 0; start < input.messageIds.length; start += 4)
             messages.push(
-              ...(await Promise.all(input.messageIds.slice(start, start + 4).map(async (one) => mailView(await message(one), true, BATCH_BODY_CHARS)))),
+              ...(await Promise.all(input.messageIds.slice(start, start + 4).map(async (one) => mailView(await message(one), true, BATCH_BODY_CHARS, email)))),
             );
           return { messages };
         }
-        if (input.action === "read") return mailView(await message(required(input.messageId, "messageId", "read")), true);
+        if (input.action === "read") return mailView(await message(required(input.messageId, "messageId", "read")), true, undefined, await own());
         if (input.action === "attachment") {
           const messageId = required(input.messageId, "messageId", "attachment");
           const found = findAttachment(await message(messageId), required(input.attachment, "attachment", "attachment"));
@@ -126,7 +128,8 @@ export function createGoogleTools(manager: GoogleManager, save?: SaveFile): Agen
             signal: context.abortSignal,
           },
         );
-        const messages: unknown[] = [];
+        const email = await own();
+        const messages: Array<ReturnType<typeof mailView>> = [];
         const rows = Array.isArray(result.messages) ? result.messages.slice(0, input.limit) : [];
         for (let start = 0; start < rows.length; start += 4) {
           messages.push(
@@ -137,12 +140,23 @@ export function createGoogleTools(manager: GoogleManager, save?: SaveFile): Agen
                     query: { format: "metadata", fields: "id,threadId,labelIds,snippet,payload(headers)" },
                     signal: context.abortSignal,
                   }),
+                  false,
+                  undefined,
+                  email,
                 ),
               ),
             )),
           );
         }
-        return { messages, nextPageToken: result.nextPageToken, estimatedTotal: result.resultSizeEstimate };
+        // Labels every listed mail carries (INBOX of an inbox search) are said once instead of on each item.
+        const shared = messages.length > 1 ? (messages[0]!.labels ?? []).filter((label) => messages.every((one) => one.labels?.includes(label))) : [];
+        const listed = shared.length ? messages.map((one) => ({ ...one, labels: one.labels?.filter((label) => !shared.includes(label)) })) : messages;
+        return {
+          ...(shared.length ? { commonLabels: shared } : {}),
+          messages: listed,
+          nextPageToken: result.nextPageToken,
+          estimatedTotal: result.resultSizeEstimate,
+        };
       },
     ),
     tool(

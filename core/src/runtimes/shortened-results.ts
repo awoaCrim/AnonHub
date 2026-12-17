@@ -53,7 +53,8 @@ export function shortenToolResults(messages: readonly ModelMessage[], count: num
 
 function shortenedNote(part: ToolResultPart, bytes: number): string {
   // A result cut to a preview keeps its archive, which read_tool_output still pages through.
-  const outputId = /"outputId":"([^"]+)"/.exec(JSON.stringify(part.output) ?? "")?.[1];
+  // The preview's facts line is JSON inside a text result, so its quotes may arrive escaped.
+  const outputId = /\\?"outputId\\?":\\?"([a-f0-9-]{36})/.exec(JSON.stringify(part.output) ?? "")?.[1];
   const archived = outputId ? `完整结果仍可用 read_tool_output（id ${outputId}）读取` : "需要其中的信息就重新查看";
   return `[较早的 ${part.toolName} 结果（约 ${Math.ceil(bytes / 1024)} KB）已从这次请求中省略，对话记录里还在；${archived}]`;
 }

@@ -74,6 +74,28 @@ async function buildPlugin(serverName = "tools", toolNames: string[] = ["listSna
 }
 
 describe("mcp-client media outputs", () => {
+  it("hands a JSON text block on without its indentation and empty fields, and other text as it is", async () => {
+    const { client, agentPlugin } = await buildPlugin();
+    const json = JSON.stringify(
+      { mode: "search", preset: null, category: "", filters: [], meta: {}, hits: [{ name: "a", tags: [] }, null], ok: false, count: 0 },
+      null,
+      2,
+    );
+    client.callTool.mockResolvedValueOnce({
+      content: [
+        { type: "text", text: json },
+        { type: "text", text: "{ 不是 JSON" },
+      ],
+    });
+    const tool = agentPlugin.tools![0]!;
+    const output = await tool.execute({}, {} as never);
+    if (typeof tool.toModelOutput !== "function") throw new Error("toModelOutput unavailable");
+    expect(await tool.toModelOutput({ output, toolCallId: "call-1" })).toEqual({
+      type: "text",
+      value: '{"mode":"search","hits":[{"name":"a"},null],"ok":false,"count":0}\n{ 不是 JSON',
+    });
+  });
+
   it("persists supported inline images as artifact references", async () => {
     const { client, agentPlugin, artifactForTool, artifactPut } = await buildPlugin();
     client.callTool.mockResolvedValueOnce({ content: [{ type: "image", data: PNG_BASE64, mimeType: "image/png" }] });

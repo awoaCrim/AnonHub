@@ -139,7 +139,7 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
                 texts.map((part) => part.text),
               );
               // Bound all text parts together. Keep every native media part in its original order.
-              const bounded = await preview(serialized, metadata, (value) => jsonBytes([{ type: "text", text: JSON.stringify(value) }]));
+              const bounded = await preview(serialized, metadata, (value) => jsonBytes([{ type: "text", text: previewText(value) }]));
               let inserted = false;
               return {
                 ...projected,
@@ -147,7 +147,7 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
                   if (part.type !== "text") return [part];
                   if (inserted) return [];
                   inserted = true;
-                  return [{ ...part, text: JSON.stringify(bounded) }];
+                  return [{ ...part, text: previewText(bounded) }];
                 }),
               };
             }
@@ -160,8 +160,8 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
             const metadata = projectionMetadata(context.output, text, projected.value);
             if (projected.type === "error-text" || projected.type === "error-json") metadata.isError = true;
             if (projected.type === "text" || projected.type === "error-text") {
-              const bounded = await preview(serialized, metadata, (value) => jsonBytes({ type: projected.type, value: JSON.stringify(value) }));
-              return { ...projected, value: JSON.stringify(bounded) };
+              const bounded = await preview(serialized, metadata, (value) => jsonBytes({ type: projected.type, value: previewText(value) }));
+              return { ...projected, value: previewText(bounded) };
             }
             const bounded = await preview(serialized, metadata, (value) => jsonBytes({ type: projected.type, value }));
             return { ...projected, value: bounded };
@@ -184,7 +184,8 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
         isError: call.isError || source.isError === true || output.isError === true,
         exitCode: typeof output.exitCode === "number" ? output.exitCode : undefined,
       };
-      return { result: await preview(serialized, metadata, jsonBytes) };
+      // A string result reaches the model as text, so the preview's head and tail are read as they are, not re-escaped.
+      return { result: previewText(await preview(serialized, metadata, (value) => jsonBytes(previewText(value)))) };
     },
   };
 }
@@ -250,6 +251,16 @@ async function archiveOutput(directory: string, bytes: Buffer, clock: Clock): Pr
     // A completed command must not become a retryable tool failure if storage fails.
     return;
   }
+}
+
+/**
+ * A preview as the model reads it: one JSON line saying what was cut and how to read the rest (outputId, sizes,
+ * status), then the start and the end of the result exactly as they are. Inside a JSON string they were escaped once
+ * more, every quote of a JSON result doubled.
+ */
+function previewText(preview: Record<string, unknown>): string {
+  const { head, tail, ...facts } = preview;
+  return `${JSON.stringify(facts)}\n----- 开头 -----\n${String(head)}\n----- 结尾 -----\n${String(tail)}`;
 }
 
 function jsonBytes(value: unknown): number {

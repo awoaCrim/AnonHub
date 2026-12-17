@@ -15,6 +15,8 @@ import {
   normalizeImageCandidates,
   normalizeUrlList,
   REQUEST_TIMEOUT_MS,
+  cleanPageText,
+  tidyResult,
 } from "../utils.js";
 
 /** An exhausted (quota) key is probed again after this long; a top-up or plan change then takes effect without a restart. */
@@ -165,7 +167,7 @@ class TavilyBackend implements SearchBackend {
 
         if (validUrls.length > 0) {
           const output = await this.scrape(validUrls, input.query, input.render === true);
-          results.push(...output.results);
+          results.push(...output.results.map((result) => (result.content ? { ...result, content: cleanPageText(result.content) } : result)));
         }
 
         return { provider: this.name, results };
@@ -233,14 +235,14 @@ class TavilyBackend implements SearchBackend {
       const response = await this.post<TavilySearchResponse>(TAVILY_SEARCH_ENDPOINT, body);
 
       const rawResults = Array.isArray(response.results) ? response.results : [];
-      const mapped = rawResults.map((result) => ({ title: result.title ?? "", url: result.url ?? "", snippet: result.content ?? "", score: result.score }));
+      const mapped = rawResults.map((result) => tidyResult({ title: result.title, url: result.url ?? "", snippet: result.content }));
       const filtered = filterBlockedResults(mapped, this.blacklist);
       const deduped = dedupeByUrl(filtered);
 
-      return { provider: this.name, query: input.query, results: deduped };
+      return { provider: this.name, results: deduped };
     } catch (error) {
       log.warn("tavily.search_failed", { ...errorFields(error) });
-      return { provider: this.name, query: input.query, results: [], ...searchFailure(error) };
+      return { provider: this.name, results: [], ...searchFailure(error) };
     }
   }
 

@@ -1,5 +1,5 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
-import type { TaskRecord } from "koishi-plugin-yesimbot/kernel";
+import { taskReceipt, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { Host } from "./host.js";
@@ -86,12 +86,12 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
         if (instruction !== undefined && typeof instruction !== "string") throw Error("invalid_instance_request");
         authorize();
         try {
-          if (value.action === "cancel") return await tasks().cancel(id);
+          if (value.action === "cancel") return taskReceipt(await tasks().cancel(id));
           if (value.action === "update") {
             if (!instruction) throw Error("invalid_instance_request");
-            return await tasks().update(id, instruction);
+            return taskReceipt(await tasks().update(id, instruction));
           }
-          if (value.action === "resolve_handoff") return await tasks().resolveHandoff(id, taskId(value.handoffId), instruction ?? "");
+          if (value.action === "resolve_handoff") return taskReceipt(await tasks().resolveHandoff(id, taskId(value.handoffId), instruction ?? ""));
         } catch (cause) {
           // A task model error carries its code; the plain ones are their message.
           const code = cause instanceof Error ? ("code" in cause && typeof cause.code === "string" ? cause.code : cause.message) : "";

@@ -183,8 +183,10 @@ it("reads projected schemas and masked config while preserving fields and reject
 it("keeps infrastructure and shared Google app settings outside self-service edits", async () => {
   const f = await fixture();
   const snapshot = await f.call("instance_config_read", { action: "list" });
-  expect(snapshot.tree.map((entry) => entry.name)).not.toContain("http");
-  expect(snapshot.tree.map((entry) => entry.name)).not.toContain("native-operator-plugin");
+  expect(snapshot.tree.map((entry) => String(entry.path).split(":")[0])).not.toContain("http");
+  expect(snapshot.tree.map((entry) => String(entry.path).split(":")[0])).not.toContain("native-operator-plugin");
+  // Each module by its path and state: no repeated key/name/label, no flags that are false.
+  for (const entry of snapshot.tree) expect(Object.keys(entry).filter((key) => ["key", "name", "enabled", "group"].includes(key))).toEqual([]);
   expect(await f.call("instance_config_read", { action: "read", path: "http:host" })).toMatchObject({ error: "not_found" });
   expect(await f.call("instance_config_read", { action: "read", path: "yesimbot-model-provider:models" })).toMatchObject({ error: "locked" });
   expect(await f.call("instance_config_read", { action: "read", path: "native-operator-plugin:private" })).toMatchObject({ error: "not_permitted" });
@@ -409,9 +411,9 @@ it("lets the main agent see and manage background tasks across every conversatio
 
   expect(await f.call("instance_task_control", { id: id(1), action: "cancel" }, "main")).toEqual({ id: id(1), status: "cancelled" });
   expect(tasks.cancel).toHaveBeenCalledWith(id(1));
-  expect(await f.call("instance_task_control", { id: id(1), action: "update", instruction: "  也看看日志  " }, "main")).toMatchObject({
-    instruction: "也看看日志",
-  });
+  // The receipt names the task and its state; the instruction just written is not echoed back.
+  expect(await f.call("instance_task_control", { id: id(1), action: "update", instruction: "  也看看日志  " }, "main")).not.toHaveProperty("instruction");
+  expect(tasks.update).toHaveBeenCalledWith(id(1), "也看看日志");
   expect(await f.call("instance_task_control", { id: id(2), action: "resolve_handoff", handoffId: id(9) }, "main")).toMatchObject({ status: "running" });
   expect(tasks.resolveHandoff).toHaveBeenCalledWith(id(2), id(9), "");
   // Interrupted tasks have no reminder to close any more; the main conversation checks them itself.

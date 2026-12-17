@@ -9,20 +9,16 @@ export interface SearchRuntimeConfig {
 }
 
 export interface SearchResult {
-  title: string;
+  /** Left out when it only repeats the URL. */
+  title?: string;
   url: string;
   snippet: string;
-  score?: number;
-  rawContent?: string;
-  favicon?: string;
-  publishedAt?: string;
   metadata?: unknown;
 }
 
 /** The failure fields are present only when the call failed; they are `searchFailure(error)` beside the empty `results`. */
 export interface WebSearchOutput extends Partial<SearchToolFailure> {
   provider: string;
-  query: string;
   results: SearchResult[];
 }
 

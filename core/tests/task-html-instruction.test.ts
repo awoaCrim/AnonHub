@@ -45,7 +45,11 @@ it("refuses a delegation that carries a whole HTML document and says how to rend
       { agent: "资料", timeLimitMinutes: 30, instruction: "用 render 渲染工作目录里的 briefing.html，标题保留 <h1>" },
       execution("path"),
     );
-    expect(created).toMatchObject({ kind: "task", instruction: "用 render 渲染工作目录里的 briefing.html，标题保留 <h1>" });
+    expect(created).toMatchObject({ agent: "资料", status: "queued" });
+    expect(await manager.store.get((created as TaskRecord).id)).toMatchObject({
+      kind: "task",
+      instruction: "用 render 渲染工作目录里的 briefing.html，标题保留 <h1>",
+    });
   } finally {
     await manager.stop();
   }

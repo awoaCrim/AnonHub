@@ -67,7 +67,7 @@ it("needs a time limit for every delegation, within its bounds", async () => {
     expect(short).toMatchObject({ timeLimitMinutes: 5 });
     await manager.store.update((short as TaskRecord).id, (row) => void (row.status = "cancelled"));
     const created = await create.execute({ agent: "资料", instruction: "整理资料", timeLimitMinutes: 45 }, execution("ok"));
-    expect(created).toMatchObject({ kind: "task", timeLimitMinutes: 45 });
+    expect(created).toMatchObject({ agent: "资料", timeLimitMinutes: 45 });
     expect(await manager.store.get((created as TaskRecord).id)).toMatchObject({ timeLimitMinutes: 45 });
   } finally {
     await manager.stop();

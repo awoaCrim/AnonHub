@@ -22,4 +22,6 @@ export * from "./retry.js";
 
 export * from "./storage.js";
 
+export * from "./text.js";
+
 export * from "./time.js";

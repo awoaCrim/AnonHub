@@ -1,7 +1,7 @@
-import { AppError } from "@yesimbot/foundation";
+import { AppError, stripInvisible, withoutTracking } from "@yesimbot/foundation";
 
 import { modelText, SEARCH_ERRORS } from "./errors.js";
-import type { ImageSearchCandidate } from "./types.js";
+import type { ImageSearchCandidate, SearchResult } from "./types.js";
 
 export const MAX_IMAGE_CANDIDATES = 8;
 
@@ -147,6 +147,58 @@ export function normalizeImageCandidates(
   }
 
   return candidates;
+}
+
+/** A search result as the model reads it: no score, no title that only repeats the URL, no tracking in the URL, one-line snippet. */
+export function tidyResult(result: { title?: string; url: string; snippet?: string; metadata?: unknown }): SearchResult {
+  const url = withoutTracking(result.url.trim());
+  const title = stripInvisible(result.title ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const snippet = stripInvisible(result.snippet ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return {
+    ...(title && title !== url && title !== result.url.trim() ? { title } : {}),
+    url,
+    snippet,
+    ...(result.metadata && Object.keys(result.metadata).length ? { metadata: result.metadata } : {}),
+  };
+}
+
+/**
+ * Page text with only clear noise taken out: invisible padding, whitespace-only lines and blank runs, images without a
+ * description, links that stay on the site or inside the page (kept as their text), tracking in absolute link URLs, and a
+ * line repeated right after itself. Lines of fenced code are kept as they are. Nothing is dropped by guessing what the main text is.
+ */
+export function cleanPageText(text: string): string {
+  const out: string[] = [];
+  let fenced = false;
+  let previous = "";
+  for (const raw of stripInvisible(text.replace(/\r\n?/g, "\n")).split("\n")) {
+    if (/^\s*(```|~~~)/.test(raw)) {
+      fenced = !fenced;
+      out.push(raw.trimEnd());
+      continue;
+    }
+    if (fenced) {
+      out.push(raw);
+      continue;
+    }
+    const line = raw
+      .replace(/!\[\s*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]*)\]\((?:\/(?!\/)|#)[^)]*\)/g, "$1")
+      .replace(/\]\((https?:\/\/[^)\s]+)/g, (_whole, url: string) => `](${withoutTracking(url)}`)
+      .replace(/[ \t]+/g, " ")
+      .trim();
+    if (line && line === previous && line.length >= 4) continue;
+    if (line) previous = line;
+    out.push(line);
+  }
+  return out
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function normalizeCandidateText(value: unknown): string | undefined {

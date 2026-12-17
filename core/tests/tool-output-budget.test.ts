@@ -28,12 +28,25 @@ async function fixture() {
   return { dir, plugin: toolOutputBudget(dir) };
 }
 const hook = {} as ToolHookContext;
+
+/** A preview read back: its facts line, then the start and the end of the result as they were shown. */
+type Preview = { [key: string]: unknown; outputId: string; head: string; tail: string };
+
+function previewOf(value: unknown): Preview {
+  const text = String(value);
+  const newline = text.indexOf("\n");
+  const [head, tail] = text
+    .slice(newline + 1)
+    .replace(/^----- 开头 -----\n/, "")
+    .split("\n----- 结尾 -----\n");
+  return { ...JSON.parse(text.slice(0, newline)), head, tail };
+}
 const call = (result: unknown) => ({ toolCallId: "call", toolName: "computer_exec", args: {}, result, isError: false });
 it("bounds a single huge JSONL line, preserves full output and reads Unicode pages without replay", async () => {
   const { dir, plugin } = await fixture();
   const original = { status: "succeeded", output: { exitCode: 0, stdout: ("历史记录".repeat(10000) + "\n").repeat(11), stderr: "", truncated: false } };
   const patch = await plugin.afterToolCall!(call(original), hook);
-  const result = patch!.result as { outputId: string; truncated: boolean; exitCode: number };
+  const result = previewOf(patch!.result) as { outputId: string; truncated: boolean; exitCode: number };
   expect(result.truncated).toBe(true);
   expect(result.exitCode).toBe(0);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
@@ -57,7 +70,7 @@ it("bounds a single huge JSONL line, preserves full output and reads Unicode pag
 it("starts a page at the next character when the offset falls inside one, and explains an offset past the end", async () => {
   const { dir, plugin } = await fixture();
   const original = { status: "succeeded", output: { exitCode: 0, stdout: "历史记录".repeat(20000), stderr: "", truncated: false } };
-  const result = (await plugin.afterToolCall!(call(original), hook))!.result as { outputId: string };
+  const result = previewOf((await plugin.afterToolCall!(call(original), hook))!.result) as { outputId: string };
   const saved = await readFile(join(dir, result.outputId + ".json"));
   const read = (plugin.tools as AgentToolSet)[0]!;
   // Find a byte offset inside a three-byte character.
@@ -79,16 +92,16 @@ it("does not change small outcomes or image payloads and preserves explicit fail
   expect(await plugin.afterToolCall!(call({ status: "unknown", code: "interrupted" }), hook)).toBeUndefined();
   expect(await plugin.afterToolCall!(call({ type: "image", data: "x".repeat(50000) }), hook)).toBeUndefined();
   const out = await plugin.afterToolCall!(call({ status: "succeeded", output: { exitCode: 1, stderr: "E".repeat(50000) } }), hook);
-  expect(out!.result).toMatchObject({ exitCode: 1, truncated: true });
+  expect(previewOf(out!.result)).toMatchObject({ exitCode: 1, truncated: true });
 });
 it("bounds escaped text pages and reports archive failures without throwing/repeating work", async () => {
   const { dir, plugin } = await fixture();
   const patch = await plugin.afterToolCall!(call({ output: "\0".repeat(30000) }), hook);
-  const result = patch!.result as { outputId: string };
+  const result = previewOf(patch!.result) as { outputId: string };
   const page = await (plugin.tools as AgentToolSet)[0]!.execute({ id: result.outputId, limit: 8192 }, {} as never);
   expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
   const broken = toolOutputBudget(join(dir, result.outputId + ".json", "not-directory"));
-  expect((await broken.afterToolCall!(call("x".repeat(100000)), hook))!.result).toMatchObject({ truncated: true, fullOutputSaved: false });
+  expect(previewOf((await broken.afterToolCall!(call("x".repeat(100000)), hook))!.result)).toMatchObject({ truncated: true, fullOutputSaved: false });
   expect(await readdir(dir)).toHaveLength(1);
 });
 it("preserves custom projection contracts for tools with staged media or structured formatters", async () => {
@@ -111,7 +124,7 @@ it("keeps ordinary tools on the raw-result guard without adding a projection", a
   const tools = (await plugin.extendTools!([{ name: "computer_exec", execute: async () => "done" } as AgentTool], {} as never))!;
   expect(tools[0]!.toModelOutput).toBeUndefined();
   const patch = await plugin.afterToolCall!(call({ status: "succeeded", output: { stdout: "x".repeat(50000), exitCode: 0 } }), hook);
-  expect(patch?.result).toMatchObject({ truncated: true, exitCode: 0 });
+  expect(previewOf(patch?.result)).toMatchObject({ truncated: true, exitCode: 0 });
   expect(await readdir(dir)).toHaveLength(1);
 });
 
@@ -135,7 +148,7 @@ it.each(["text", "error-text", "json", "error-json"] as const)("bounds custom %s
   });
   expect(result.type).toBe(type);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
-  const preview = JSON.parse(typeof result.value === "string" ? result.value : JSON.stringify(result.value));
+  const preview = typeof result.value === "string" ? previewOf(result.value) : (result.value as Preview);
   expect(preview).toMatchObject({
     truncated: true,
     fullOutputSaved: true,
@@ -153,8 +166,8 @@ it("previews a long text result as the text itself, quotes escaped only by the p
   const tools = (await plugin.extendTools!([{ name: "mcp", toModelOutput: () => ({ type: "text", value: text }) }] as AgentToolSet, {} as never))!;
   const result = await tools[0]!.toModelOutput!({ toolCallId: "mcp", input: {}, output: text });
   if (result.type !== "text") throw Error("text expected");
-  expect(JSON.parse(result.value).head).toMatch(/^\{"listings":"挂单/);
-  expect(result.value).not.toContain('\\\\\\"');
+  expect(previewOf(result.value).head).toMatch(/^\{"listings":"挂单/);
+  expect(result.value).not.toContain('\\"');
 });
 
 it("preserves an error projection even when its raw result has no structured error metadata", async () => {
@@ -166,7 +179,7 @@ it("preserves an error projection even when its raw result has no structured err
   const result = await tools[0]!.toModelOutput!({ toolCallId: "screen", input: {}, output: "opaque result" });
   expect(result.type).toBe("error-text");
   if (result.type !== "error-text") throw Error("error-text expected");
-  expect(JSON.parse(result.value)).toMatchObject({ isError: true, truncated: true, head: expect.stringContaining("Screen capture failed") });
+  expect(previewOf(result.value)).toMatchObject({ isError: true, truncated: true, head: expect.stringContaining("Screen capture failed") });
 });
 
 it("bounds all projected text together while preserving native media and errors outside the preview", async () => {
@@ -197,7 +210,7 @@ it("bounds all projected text together while preserving native media and errors 
   expect(result.value[1]).toBe(image);
   const compactTexts = result.value.filter((part) => part.type === "text");
   expect(Buffer.byteLength(JSON.stringify(compactTexts))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
-  const preview = JSON.parse(compactTexts[0]!.text);
+  const preview = previewOf(compactTexts[0]!.text);
   expect(preview).toMatchObject({
     status: "succeeded",
     isError: true,
@@ -228,7 +241,7 @@ it("keeps later sequence failures and bounds oversized diagnostic metadata", asy
   const result = await tools[0]!.toModelOutput!({ toolCallId: "sequence", input: {}, output: raw });
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
   if (result.type !== "content" || result.value[0]!.type !== "text") throw Error("text expected");
-  const preview = JSON.parse(result.value[0]!.text);
+  const preview = previewOf(result.value[0]!.text);
   expect(preview).toMatchObject({
     isError: true,
     metadata: {
@@ -304,7 +317,7 @@ it.each([false, true])("bounds the real Agent projection without replay or media
     if (projected.type !== "content") throw Error("native content expected");
     const texts = projected.value.filter((part) => part.type === "text");
     expect(Buffer.byteLength(JSON.stringify(texts))).toBeLessThanOrEqual(TOOL_OUTPUT_BYTES);
-    const preview = JSON.parse(texts[0]!.text);
+    const preview = previewOf(texts[0]!.text);
     expect(preview).toMatchObject({
       fullOutputSaved: !archiveUnavailable,
       metadata: { status: "succeeded", coordinates: "0..1000", width: 1920, height: 1080, isError: false },
@@ -339,7 +352,7 @@ it("finds the lines of a saved result that contain a text, numbered, from the ou
   const { plugin } = await fixture();
   const rows = Array.from({ length: 3000 }, (_, i) => `user ${1000 + i} 0.0 0.1 /usr/bin/${i % 500 === 7 ? "Sshd -D" : "worker"} --n ${i}`);
   const original = { status: "succeeded", output: { exitCode: 0, stdout: rows.join("\n"), stderr: "", truncated: false } };
-  const { outputId } = (await plugin.afterToolCall!(call(original), hook))!.result as { outputId: string };
+  const { outputId } = previewOf((await plugin.afterToolCall!(call(original), hook))!.result) as { outputId: string };
   const read = (plugin.tools as AgentToolSet)[0]!;
   const found = await read.execute({ id: outputId, find: "sshd" }, {} as never);
   expect(found).toMatchObject({ id: outputId, find: "sshd", total: 6 });

@@ -14,6 +14,7 @@ import { createWorkTools, WORK_ERRORS } from "./instance-work.js";
 import { deviceFileBytes, installMcpScript, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName } from "./mcp-scripts.js";
 import type { MemoryService } from "./memory-service.js";
 import { pluginBaseName } from "./shared/plugin-catalog.js";
+import type { PluginConfigEntry, PluginsSnapshot } from "./shared/plugin-config.js";
 import { extensionItems } from "./webui/extensions.js";
 import { sharedAppConfigured } from "./webui/google.js";
 
@@ -161,7 +162,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       false,
       { action: z.enum(["list", "read"]), path: CONFIG.path.optional() },
       async (value) => {
-        if (value.action === "list") return store.catalog.snapshot();
+        if (value.action === "list") return catalogView(await store.catalog.snapshot());
         const missing = need(value, "path");
         if (missing) return missing;
         const path = string(value.path);
@@ -343,6 +344,27 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, gr
     scope.on("dispose", dispose);
   });
   return { store };
+}
+
+/**
+ * The config catalog as the model reads it: each module by its path and state, with a label only where it says more
+ * than the path and the flags only when set. The console's page keeps the full snapshot.
+ */
+function catalogView(snapshot: PluginsSnapshot) {
+  const entry = (item: PluginConfigEntry): Record<string, unknown> => ({
+    path: item.path,
+    ...(item.label !== item.name ? { label: item.label } : {}),
+    status: item.status,
+    ...(item.needsConfig ? { needsConfig: true } : {}),
+    ...(item.locked ? { locked: true } : {}),
+    ...(item.children?.length ? { children: item.children.map(entry) } : {}),
+  });
+  return {
+    revision: snapshot.revision,
+    ...(snapshot.writable ? {} : { writable: false }),
+    tree: snapshot.tree.map(entry),
+    available: snapshot.available.map((item) => (item.label !== item.name ? `${item.name}（${item.label}）` : item.name)),
+  };
 }
 
 /** A call that omits a field its action needs is refused with what to add, not run. */

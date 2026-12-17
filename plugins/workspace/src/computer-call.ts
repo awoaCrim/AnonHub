@@ -6,6 +6,7 @@ import { z } from "zod/v4";
 
 import { BrowserPages, isPage } from "./browser-page.js";
 import type { ImageSize, Prepared } from "./coordinates.js";
+import { compactDeviceOutput } from "./model-output.js";
 
 /** A stale ref changed nothing; the page as it is now comes with the refusal. */
 const STALE_WITH_PAGE = "页面已变化，ref 失效，没有执行动作。下面的 page 是刚读取的最新页面：用它的 ref 重做这一步。";
@@ -231,7 +232,7 @@ export function directTool(
             return {
               type: "content" as const,
               value: [
-                { type: "text" as const, text: JSON.stringify(projected) },
+                { type: "text" as const, text: JSON.stringify(compactDeviceOutput(projected)) },
                 ...(native && image && image.owner === owner
                   ? [{ type: "image-data" as const, data: Buffer.from(image.bytes).toString("base64"), mediaType: image.mediaType }]
                   : []),

@@ -348,7 +348,9 @@ it("carries on unfinished work from a task result turn, closes the paused task i
       toolCallId: "c",
       messages: [resultOf(paused.id)],
     } as never)) as TaskRecord;
-    expect(next.continues).toEqual({ taskId: paused.id, depth: 1 });
+    // The model reads which task it carries on; the store keeps the chain depth.
+    expect(next.continues).toBe(paused.id);
+    expect((await manager.store.get(next.id))?.continues).toEqual({ taskId: paused.id, depth: 1 });
     expect((await manager.store.get(paused.id))?.continuedBy).toBe(next.id);
     // A user's own request starts a new chain.
     const fresh = (await create.execute({ agent: "新请求", timeLimitMinutes: 30, instruction: "新的请求" }, {
@@ -365,7 +367,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
         toolCallId: "c",
         messages: [resultOf(previous.id)],
       } as never)) as TaskRecord;
-      expect(previous.continues?.depth).toBe(depth);
+      expect((await manager.store.get(previous.id))?.continues?.depth).toBe(depth);
     }
     const refused = (await create.execute({ agent: "再续做", timeLimitMinutes: 30, instruction: "再续做" }, {
       turnId: "result-last",

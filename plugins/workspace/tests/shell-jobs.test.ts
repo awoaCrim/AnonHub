@@ -135,3 +135,47 @@ describe("computer_job", () => {
     });
   });
 });
+
+describe("terminal output shown to the model", () => {
+  it("strips colour codes and carriage-return rewrites from stdout and stderr, and drops truncated: false", async () => {
+    const { tool } = setup(["shell-jobs"], () => ({
+      status: "succeeded",
+      output: {
+        exitCode: 0,
+        stdout: "\r\r  \u001b[1m报告\u001b[0m\n10%\r50%\r100%\ndone   \n",
+        stderr: "\u001b[31mwarn\u001b[0m",
+        truncated: false,
+        cwd: "/tmp",
+      },
+    }));
+    const result = await tool("computer_exec").execute!({ command: "report" }, execution());
+    expect(result).toEqual({ status: "succeeded", output: { exitCode: 0, stdout: "  报告\n100%\ndone\n", stderr: "warn", cwd: "/tmp" } });
+  });
+
+  it("keeps truncated: true and folds long repeats", async () => {
+    const { tool } = setup(["shell-jobs"], () => ({ status: "succeeded", output: { exitCode: 1, stdout: "x\n".repeat(50), truncated: true } }));
+    const result = (await tool("computer_exec").execute!({ command: "spam" }, execution())) as { output: { stdout: string; truncated: boolean } };
+    expect(result.output.truncated).toBe(true);
+    expect(result.output.stdout).toContain("（上一行又重复了 49 次）");
+  });
+
+  it("cleans a job's output, drops its empty counters, and keeps offsets once there is output", async () => {
+    const empty = setup(["shell-jobs"], () => ({
+      status: "succeeded",
+      output: { jobId: "j", state: "running", command: "sleep 9", output: "", outputFrom: 0, outputTo: 0, totalBytes: 0, omittedBytes: 0 },
+    }));
+    const id = "a".repeat(36);
+    expect(await empty.tool("computer_job").execute!({ action: "read", jobId: id }, execution())).toEqual({
+      status: "succeeded",
+      output: { jobId: "j", state: "running", command: "sleep 9" },
+    });
+    const busy = setup(["shell-jobs"], () => ({
+      status: "succeeded",
+      output: { jobId: "j", state: "running", output: "\u001b[32mok\u001b[0m\n", outputFrom: 0, outputTo: 10, totalBytes: 10, omittedBytes: 0 },
+    }));
+    expect(await busy.tool("computer_job").execute!({ action: "read", jobId: id }, execution())).toEqual({
+      status: "succeeded",
+      output: { jobId: "j", state: "running", output: "ok\n", outputFrom: 0, outputTo: 10, totalBytes: 10 },
+    });
+  });
+});

@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { GoogleManager } from "../src/connector.js";
 import { googleError } from "../src/errors.js";
-import { mailSchema, mailView, rawMail } from "../src/mail.js";
+import { cleanMailText, mailSchema, mailView, rawMail } from "../src/mail.js";
 import { createGoogleTools } from "../src/tools.js";
 
 const accountId = randomUUID();
@@ -319,4 +319,53 @@ it("downloads a PDF from Drive and reads its text, refusing one over the size li
     ok: false,
     error: { code: "google_file_too_large" },
   });
+});
+
+it("lists mails without the fields that repeat: equal threadId, the owner's own address, the RFC message id and labels all mails share", async () => {
+  const mail = (id: string, labels: string[]) => ({
+    id,
+    threadId: id,
+    labelIds: labels,
+    snippet: "Access models. ‌͏ ‌͏ &#39;now&#39; &amp; more",
+    payload: {
+      headers: [
+        { name: "Subject", value: "Claim​ credits" },
+        { name: "From", value: "Google <noreply@google.com>" },
+        { name: "To", value: "Me <A@Example.com>" },
+        { name: "Message-ID", value: "<abc@google.com>" },
+      ],
+    },
+  });
+  const { run } = tools(([, , , path]) =>
+    path === "/messages" ? { messages: [{ id: "a" }, { id: "b" }] } : mail(path.split("/").at(-1)!, path.endsWith("/a") ? ["UNREAD", "INBOX"] : ["INBOX"]),
+  );
+  const result = await run("gmail", { accountId, action: "search", query: "in:inbox", limit: 2 });
+  expect(result.commonLabels).toEqual(["INBOX"]);
+  expect(result.messages[0]).toEqual({
+    id: "a",
+    subject: "Claim credits",
+    from: "Google <noreply@google.com>",
+    labels: ["UNREAD"],
+    snippet: "Access models. 'now' & more",
+  });
+  expect(result.messages[1].messageId).toBeUndefined();
+});
+
+it("reads a mail with its message id, a differing threadId and cleaned HTML text", async () => {
+  const html = '<style>p{color:red}</style><p>Hi&nbsp;there</p><p><a href="https://x.example/a?utm_source=n&id=1">Open</a> ​​</p><br><br><br><br>';
+  const { run } = tools(() => ({
+    id: "m1",
+    threadId: "t1",
+    payload: {
+      headers: [{ name: "Message-ID", value: "<abc@x>" }],
+      mimeType: "text/html",
+      body: { data: Buffer.from(html).toString("base64url") },
+    },
+  }));
+  const result = await run("gmail", { accountId, action: "read", messageId: "m1" });
+  expect(result).toMatchObject({ threadId: "t1", messageId: "<abc@x>", body: "Hi there\nOpen (https://x.example/a?id=1)" });
+});
+
+it("folds long quoted blocks in mail text", () => {
+  expect(cleanMailText("ok\n> a\n> b\n> c\n> d\n\n\n\nbye\n> only\n> two")).toBe("ok\n（引用 4 行已省略）\n\nbye\n> only\n> two");
 });

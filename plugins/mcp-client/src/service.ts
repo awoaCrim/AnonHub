@@ -523,7 +523,7 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
           continue;
         }
         if (block.type === "text") {
-          lines.push(block.text ?? "");
+          lines.push(compactJsonText(block.text ?? ""));
           continue;
         }
 
@@ -557,6 +557,36 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
       return { type: "text" as const, value };
     },
   };
+}
+
+/**
+ * A text block that is JSON, without its indentation and its empty fields (null, "", [] and {} values of an object):
+ * servers pretty-print and fill in every field of a schema. Array items keep their places. Any other text is kept as it is.
+ */
+function compactJsonText(text: string): string {
+  if (!/^\s*[[{]/.test(text)) return text;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  return JSON.stringify(withoutEmpty(value) ?? {});
+}
+
+function withoutEmpty(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => withoutEmpty(item) ?? null);
+  if (!value || typeof value !== "object") return value === "" ? undefined : value;
+  const kept = Object.entries(value).flatMap(([key, item]) => {
+    const compact = withoutEmpty(item);
+    return compact === undefined ||
+      compact === null ||
+      (Array.isArray(compact) && !compact.length) ||
+      (typeof compact === "object" && !Object.keys(compact).length)
+      ? []
+      : [[key, compact] as const];
+  });
+  return kept.length ? Object.fromEntries(kept) : undefined;
 }
 
 function decodeInlineImage(data: string): Uint8Array | null {

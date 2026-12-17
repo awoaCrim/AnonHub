@@ -108,13 +108,12 @@ export function createComputerSwitchTool(
       if (!input.deviceId)
         return {
           status: "succeeded",
-          current: using,
-          switchedByBot: store.current(bot)?.deviceId === using,
+          ...(store.current(bot)?.deviceId === using ? { switchedByBot: true } : {}),
           computers: computers.map((device) => ({
             ...describe(device),
-            capabilities: device.capabilities,
-            current: device.deviceId === using,
-            ownerDefault: device.deviceId === configured(),
+            abilities: device.capabilities.map((capability) => capability.replace(/^(computer|workspace)\./, "")).join(","),
+            ...(device.deviceId === using ? { current: true } : {}),
+            ...(device.deviceId === configured() ? { ownerDefault: true } : {}),
           })),
         };
       const target = computers.find((device) => device.deviceId === input.deviceId);

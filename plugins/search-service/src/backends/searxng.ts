@@ -13,6 +13,7 @@ import {
   MAX_IMAGE_CANDIDATES,
   normalizeImageCandidates,
   REQUEST_TIMEOUT_MS,
+  tidyResult,
 } from "../utils.js";
 
 /** Largest SearXNG answer read. */
@@ -140,20 +141,21 @@ class SearXNGBackend implements SearchBackend {
     try {
       const response = await this.get(params);
       const rawResults = Array.isArray(response.results) ? response.results : [];
-      const mapped = rawResults.map((result) => ({
-        title: result.title ?? "",
-        url: result.url ?? "",
-        snippet: result.content ?? "",
-        score: result.score,
-        metadata: { ...(result.engine ? { engine: result.engine } : {}), ...(result.category ? { category: result.category } : {}) },
-      }));
+      const mapped = rawResults.map((result) =>
+        tidyResult({
+          title: result.title,
+          url: result.url ?? "",
+          snippet: result.content,
+          metadata: { ...(result.engine ? { engine: result.engine } : {}), ...(result.category ? { category: result.category } : {}) },
+        }),
+      );
       const filtered = filterBlockedResults(mapped, this.blacklist);
       const deduped = dedupeByUrl(filtered).slice(0, limit);
 
-      return { provider: this.name, query: input.query, results: deduped };
+      return { provider: this.name, results: deduped };
     } catch (error) {
       log.warn("searxng.search_failed", { ...errorFields(error) });
-      return { provider: this.name, query: input.query, results: [], ...searchFailure(error) };
+      return { provider: this.name, results: [], ...searchFailure(error) };
     }
   }
 }

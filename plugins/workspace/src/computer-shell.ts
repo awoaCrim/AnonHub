@@ -1,12 +1,14 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import type { OperationResult } from "@yesimbot/contracts";
-import type { Clock } from "@yesimbot/foundation";
+import { cleanTerminalText, type Clock } from "@yesimbot/foundation";
 import { type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import { COMMAND_DESCRIPTION } from "./command-description.js";
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
 import { deviceFeature, toolOperationId } from "./computer-call.js";
+
+const TERMINAL_TEXT_FIELDS = ["stdout", "stderr", "output"] as const;
 
 const SHELL_JOBS_UNSUPPORTED = {
   status: "rejected",
@@ -159,7 +161,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
           },
           execution.abortSignal,
         );
-        return explainShellResult(result, background, jobs);
+        return explainShellResult(cleanShellResult(result), background, jobs);
       },
     },
     {
@@ -203,7 +205,7 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
             ...result,
             message: "找不到这个后台命令：jobId 可能写错了，或者已经换到另一台电脑，或者电脑客户端重启过（后台命令随之结束）。用 list 查看当前还有哪些。",
           };
-        return result;
+        return cleanShellResult(result);
       },
     },
   ];
@@ -314,4 +316,28 @@ function explainShellResult(result: OperationResult, background: boolean, jobs: 
         ? `命令到时被终止（exitCode 为空），可能已经部分执行。先检查当前状态再决定是否重跑；${jobs ? "预计较长的命令用 background: true 在后台运行。" : noJobs}`
         : undefined;
   return message ? { status: result.status, message, output } : result;
+}
+
+/**
+ * What a shell or job result shows the model: terminal text as a person would see it (no colour codes or `\r`
+ * progress rewrites, long repeats folded), and none of the fields that only say "nothing": `truncated: false`, and a
+ * job's zero byte counters when it has no output. Offsets stay whenever there is output, so paging still works.
+ */
+function cleanShellResult(result: OperationResult): OperationResult {
+  if (result.status !== "succeeded" || !result.output || typeof result.output !== "object") return result;
+  return { ...result, output: cleanShellOutput(result.output as Record<string, unknown>) } as OperationResult;
+}
+
+function cleanShellOutput(output: Record<string, unknown>): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = { ...output };
+  for (const field of TERMINAL_TEXT_FIELDS) if (typeof cleaned[field] === "string") cleaned[field] = cleanTerminalText(cleaned[field]);
+  if (cleaned.truncated === false) delete cleaned.truncated;
+  if (cleaned.omittedBytes === 0) delete cleaned.omittedBytes;
+  if (cleaned.output === "" && !cleaned.totalBytes) {
+    delete cleaned.output;
+    for (const field of ["totalBytes", "outputFrom", "outputTo"]) if (!cleaned[field]) delete cleaned[field];
+  }
+  if (Array.isArray(cleaned.jobs))
+    cleaned.jobs = cleaned.jobs.map((job) => (job && typeof job === "object" ? cleanShellOutput(job as Record<string, unknown>) : job));
+  return cleaned;
 }

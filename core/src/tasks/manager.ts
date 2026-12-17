@@ -77,6 +77,7 @@ import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type Tas
 import { mergeSteps, TranscriptSteps, type WorkStep } from "./steps.js";
 import { finishedTask, TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
 import { executionBoundary } from "./tool-execution.js";
+import { isTaskRecord, shownUpdates, taskDetail, taskReceipt } from "./view.js";
 import { transcriptActivity, WorkerActivity, workerRepeatGuard } from "./worker-guard.js";
 
 /** Finished tasks listed by task_status without an id; older ones are only counted. */
@@ -86,9 +87,8 @@ export const TASK_OVERVIEW_FINISHED = 10;
 const REPORT_RESULT_MAX = 30_000;
 
 const OVERVIEW_TEXT_POINTS = 100;
-/** Of a task's updates, how many are shown, and how much of each but the latest. */
-const UPDATES_SHOWN = 10;
-const EARLIER_UPDATE_POINTS = 200;
+/** How much of each bot's duty the overview shows: enough to choose whom to give work, not its whole persona. */
+const AGENT_DUTY_POINTS = 60;
 
 /**
  * Model steps of one segment of a worker run. Steps never end a task: a segment that used them all
@@ -1430,11 +1430,8 @@ export class Tasks {
               if (!isTaskRefusal(error)) throw error;
               return { ...toToolResult(error), executionStatus: "not_started", changed: false };
             }
-            const publicResult = (value: unknown) => {
-              if (!value || typeof value !== "object" || !Object.hasOwn(value, "source")) return value;
-              const { source: _source, ...record } = value as Record<string, unknown>;
-              return record;
-            };
+            // A task made or changed comes back as its receipt, never the stored record.
+            const publicResult = (value: unknown) => (isTaskRecord(value) ? taskReceipt(value) : value);
             return Array.isArray(result) ? result.map(publicResult) : publicResult(result);
           },
         })),
@@ -2201,7 +2198,7 @@ export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskA
             const taskId = agent.sessions[channel];
             return {
               name: agent.name,
-              duty: agent.duty,
+              duty: clipText(agent.duty, AGENT_DUTY_POINTS),
               ...(agent.character ? { type: "bot" } : { tools: agent.tools }),
               ...(agent.computer ? { computer: agent.computer } : {}),
               ...(agent.model ? { model: agent.model } : {}),
@@ -2297,10 +2294,6 @@ function agentTools(agent: TaskAgent): AgentPlugin {
  * One task for `task_status`: its state and latest result first, then the delegation and what it was told since (the
  * latest in full). A long record is shown by its start and end only; this order keeps the result in view.
  */
-function taskDetail(row: TaskRecord) {
-  const { source: _source, id, status, result, progress, handoff, instruction, updates: _updates, roundFrom: _roundFrom, followUp, ...rest } = row;
-  return { id, status, result, progress, handoff, ...rest, followUp, instruction, ...shownUpdates(row) };
-}
 
 /** The task whose result this turn received, when it did: a task created now carries on its work. */
 function receivedTaskResult(messages: readonly AgentMessage[]): string | undefined {
@@ -2327,17 +2320,6 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
     const timer = setTimeout(done, ms);
     signal.addEventListener("abort", done, { once: true });
   });
-}
-
-/** A task's updates as read back: the newest ones, the latest in full and the earlier ones clipped. */
-function shownUpdates(row: TaskRecord): { updates?: string[]; earlierUpdates?: number } {
-  const all = row.updates ?? [];
-  if (!all.length) return {};
-  const shown = all.slice(-UPDATES_SHOWN);
-  return {
-    updates: shown.map((text, index) => (index === shown.length - 1 ? text : clipText(text, EARLIER_UPDATE_POINTS))),
-    ...(all.length > shown.length ? { earlierUpdates: all.length - shown.length } : {}),
-  };
 }
 
 /** The worker's latest words for a result it never reported itself, or nothing. */

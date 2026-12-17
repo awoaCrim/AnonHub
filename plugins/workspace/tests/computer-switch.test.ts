@@ -123,14 +123,25 @@ it("lets the bot switch its computer at call time, without rebuilding the conver
   expect(tools.computer_switch).toBeDefined();
   expect(f.resolve(direct)).toBe(vm);
 
-  const listed = (await tools.computer_switch!.execute({}, execution("list"))) as { current: string; computers: Array<{ deviceId: string; current: boolean }> };
-  expect(listed.current).toBe(vm);
-  // A platform-only bridge is not a computer.
+  const listed = (await tools.computer_switch!.execute({}, execution("list"))) as {
+    computers: Array<{ deviceId: string; current?: true; ownerDefault?: true }>;
+  };
+  // A platform-only bridge is not a computer; flags appear only where true.
   expect(listed.computers.map((item) => [item.deviceId, item.current])).toEqual([
     [vm, true],
-    [laptop, false],
-    [away, false],
+    [laptop, undefined],
+    [away, undefined],
   ]);
+  expect(listed.computers[0]).toEqual({
+    deviceId: vm,
+    name: "VM",
+    platform: "linux",
+    online: true,
+    abilities: "shell,files",
+    current: true,
+    ownerDefault: true,
+  });
+  expect(listed).not.toHaveProperty("current");
 
   expect(await tools.computer_switch!.execute({ deviceId: away }, execution("offline"))).toMatchObject({ status: "rejected", code: "computer_offline" });
   expect(await tools.computer_switch!.execute({ deviceId: bridge }, execution("bridge"))).toMatchObject({ status: "rejected", code: "unknown_computer" });
