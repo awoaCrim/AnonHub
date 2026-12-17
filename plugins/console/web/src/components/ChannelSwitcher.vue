@@ -57,14 +57,25 @@ const current = computed(() => props.groups.find((group) => group.id === props.s
   border-radius: 999px;
   font-size: 13px;
   font-weight: 500;
-  transition: background-color var(--t-fast) ease;
+  /* The owner's choice (2026-12-12): faint until pointed at, focused or open, so it does not hide the messages. */
+  opacity: 0.55;
+  transition:
+    opacity var(--t-mid) ease,
+    background-color var(--t-fast) ease;
+}
+.switcher:hover,
+.switcher:focus-visible,
+.switcher[data-state="open"] {
+  opacity: 1;
 }
 .switcher:hover,
 .switcher[data-state="open"] {
+  /* Mixed with the page, not with transparency: once it shows in full, nothing under it shows through. */
   background: color-mix(in srgb, var(--text) 8%, var(--bg));
 }
 /* The phone top bar's title: the name in the bar's own type, no pill, nothing faded. */
 .switcher.bar {
+  opacity: 1;
   gap: 4px;
   height: 36px;
   padding: 0 8px;

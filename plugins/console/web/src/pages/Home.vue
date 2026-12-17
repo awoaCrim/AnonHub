@@ -1,8 +1,6 @@
 <template>
   <div class="web-home">
     <div class="chat-main">
-      <!-- No bar over the messages: the name scrolls with them; the
-           side panel's toggle floats in the corner, or sits in the phone's top bar. -->
       <!-- One bar over the messages (user's layout, 2026-12-02): what is shown, and the side panel's toggle, which sits
            in the phone's top bar instead. -->
       <header class="chat-head">
@@ -285,8 +283,10 @@ onBeforeUnmount(() => {
   /* Never scrollable itself, even by scrollIntoView (see AppShell's chat layout). */
   overflow: clip;
 }
-/* The bar is a row of its own above the messages: they scroll under nothing, so the switcher never covers a line. */
+/* The owner's choice (2026-12-04): the bar is transparent and floats over the messages, which scroll on under it
+   instead of being cut off by a band; the switcher in it stays faint until pointed at. */
 .chat-main {
+  --chat-head: 56px;
   position: relative;
   display: flex;
   flex: 1;
@@ -300,11 +300,21 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  height: 56px;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  height: var(--chat-head);
   padding: 0 28px;
+  pointer-events: none;
+}
+.chat-head > * {
+  pointer-events: auto;
 }
 /* A phone has the shell's top bar: the switcher and the toggle sit there, and the messages start at the top. */
 @media (max-width: 900px) {
+  .chat-main {
+    --chat-head: 0px;
+  }
   .chat-head {
     display: none;
   }
