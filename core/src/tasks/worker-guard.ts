@@ -1,5 +1,5 @@
+import type { Message } from "@earendil-works/pi-ai";
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
-import type { ModelMessage } from "ai";
 
 import { CALLS_HEADING, CHANGES_HEADING } from "./changes.js";
 import { rejectedTaskReportDraft } from "./failure.js";
@@ -129,54 +129,29 @@ export function transcriptActivity(transcript: string): WorkerActivity {
 }
 
 /**
- * Points out, in the request only (nothing is stored), that a background task keeps making the very same call. Steps
- * and time never stop a task, so nothing here asks it to wrap up: the main conversation hears about a task past its
- * time limit and decides.
- */
-export function workerRepeatGuard(): AgentPlugin {
-  return {
-    name: "core.task-repeat-guard",
-    prepareStep(messages) {
-      const repeated = repeatedCall(messages);
-      if (!repeated) return undefined;
-      return [
-        ...messages,
-        {
-          role: "user",
-          content: `（执行提示，不是新的要求）你已经 ${repeated.count} 次用完全相同的参数调用 ${repeated.tool}，结果都一样。同样的调用不会带来新信息：换一种做法；确实卡住了就调用 task_report，写清卡在哪里。`,
-        },
-      ];
-    },
-  };
-}
-
-/**
- * The latest tool call, when earlier calls with the same input also got the same result often enough to point out.
+ * Points out, in the request only (nothing is stored), that a background task keeps making the very same call: the
+ * note to add when the latest call had the same input and the same result often enough. Steps and time never stop a
+ * task, so nothing here asks it to wrap up: the main conversation hears about a task past its time limit and decides.
  * Polling a job or waiting gets new output or a new duration each time, so it is not a repetition; images are compared
  * by their place only, so the same screenshot of an unchanged page is.
  */
-function repeatedCall(messages: readonly ModelMessage[]): { tool: string; count: number } | undefined {
+export function repeatNote(messages: readonly Message[]): string | undefined {
   const calls: { id: string; tool: string; key: string }[] = [];
   const results = new Map<string, string>();
   for (const message of messages) {
-    if (typeof message.content === "string") continue;
     if (message.role === "assistant")
       for (const part of message.content)
-        if (part.type === "tool-call") calls.push({ id: part.toolCallId, tool: part.toolName, key: `${part.toolName}\0${stable(part.input)}` });
-    if (message.role === "tool") for (const part of message.content) if (part.type === "tool-result") results.set(part.toolCallId, resultText(part.output));
+        if (part.type === "toolCall") calls.push({ id: part.id, tool: part.name, key: `${part.name}\0${stable(part.arguments)}` });
+    if (message.role === "toolResult")
+      results.set(message.toolCallId, message.content.map((part) => (part.type === "text" ? part.text : part.type)).join("\n"));
   }
   const last = calls.at(-1);
   if (!last || last.tool === "task_report" || !results.has(last.id)) return undefined;
   const outcome = results.get(last.id);
   const count = calls.filter((call) => call.key === last.key && results.get(call.id) === outcome).length;
-  return count >= REPEATED_CALLS ? { tool: last.tool, count } : undefined;
-}
-
-function resultText(output: unknown): string {
-  if (!output || typeof output !== "object") return stable(output);
-  const { type, value } = output as { type?: unknown; value?: unknown };
-  if (type !== "content" || !Array.isArray(value)) return stable(value);
-  return value.map((part) => (part && typeof part === "object" && "text" in part ? String(part.text) : stable((part as { type?: unknown })?.type))).join("\n");
+  if (count < REPEATED_CALLS) return undefined;
+  const same = last.tool === "codemode" ? "运行完全相同的脚本" : `用完全相同的参数调用 ${last.tool}`;
+  return `（执行提示，不是新的要求）你已经 ${count} 次${same}，结果都一样。同样的调用不会带来新信息：换一种做法；确实卡住了就调用 task_report，写清卡在哪里。`;
 }
 
 function stable(value: unknown): string {

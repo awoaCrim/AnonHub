@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { MAX_AUTO_RESUMES, TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { executionAllowed, executionKind } from "../src/tasks/tool-execution.js";
+import { callableTools } from "./helpers/code-mode.js";
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -91,7 +92,7 @@ it("runs the worker independently, reports once, and keeps execution tools out o
   const seen: string[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
-      for (const tool of options.tools ?? []) seen.push(tool.name);
+      seen.push(...callableTools(options));
       return {
         stream: convertArrayToReadableStream([
           { type: "stream-start", warnings: [] },
@@ -149,7 +150,8 @@ it("recovers only never-handed-off results after restart without replaying execu
 
 it("bounds the actual worker provider continuation after a huge command result", async () => {
   const { Tasks } = await import("../src/tasks/manager.js");
-  const { MockLanguageModelV3, convertArrayToReadableStream } = await import("ai/test");
+  const { convertArrayToReadableStream } = await import("ai/test");
+  const { MockLanguageModelV3 } = await import("./helpers/code-mode.js");
   const { jsonSchema } = await import("@yesimbot/agent-runtime");
   const { path } = await fixture();
   let requests = 0;

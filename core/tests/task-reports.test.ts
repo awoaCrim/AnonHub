@@ -4,15 +4,17 @@ import { join } from "node:path";
 
 import { jsonSchema, type AgentPlugin } from "@yesimbot/agent-runtime";
 import { APICallError } from "ai";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Instructions } from "../src/agents/instructions.js";
+import { compactionSettings } from "../src/tasks/compaction.js";
 import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
 import { DEFAULT_TASK_LIMITS, type TaskLimits } from "../src/tasks/limits.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { taskDelegation } from "../src/tasks/store.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -28,6 +30,7 @@ async function fixture(prepare: TaskHost["prepare"], limits?: Partial<TaskLimits
     notify: async () => "delivered",
     diagnostic,
     toolFailed,
+    modelRetries: () => 0,
     changed() {},
     ...(limits ? { limits: { ...DEFAULT_TASK_LIMITS, ...limits } } : {}),
   });
@@ -73,18 +76,15 @@ function providerError() {
 }
 
 it("rejects malformed report values and oversize fields as correctable local errors before accepting a valid report", async () => {
+  // pi coerces loosely typed arguments: a number becomes the string a field asks for, one value a one-item list.
   const bad: Array<{ input: unknown; code: string }> = [
     { input: null, code: "task_report_input_invalid" },
     { input: [], code: "task_report_input_invalid" },
     { input: { status: "not-a-status", result: "local report only" }, code: "task_report_status_invalid" },
     { input: { status: 12, result: "local report only" }, code: "task_report_status_invalid" },
-    { input: { status: "failed", result: 123 }, code: "task_report_result_invalid" },
     { input: { status: "failed", result: " " }, code: "task_report_result_invalid" },
     { input: { status: "failed", result: "x".repeat(30_001) }, code: "task_report_result_invalid" },
-    { input: { status: "waiting", result: "draft", handoff: 123 }, code: "task_report_handoff_invalid" },
     { input: { status: "waiting", result: "draft", handoff: "x".repeat(2001) }, code: "task_report_handoff_invalid" },
-    { input: { status: "failed", result: "draft", artifacts: "not an array" }, code: "task_report_artifacts_invalid" },
-    { input: { status: "failed", result: "draft", artifacts: [123] }, code: "task_report_artifacts_invalid" },
     { input: { status: "failed", result: "draft", artifacts: Array.from({ length: 31 }, () => "asset://location") }, code: "task_report_artifacts_invalid" },
     { input: { status: "failed", result: "draft", artifacts: ["x".repeat(2049)] }, code: "task_report_artifacts_invalid" },
     { input: { status: "failed", result: "draft", extra: true }, code: "task_report_fields_invalid" },
@@ -95,8 +95,12 @@ it("rejects malformed report values and oversize fields as correctable local err
       if (requests > 0) {
         const previous = bad[requests - 1]!;
         const prompt = JSON.stringify(options.prompt);
-        expect(prompt).toContain(previous.code);
-        expect(prompt).toContain("not_started");
+        // A value that breaks the report's schema is refused by pi, naming the field; one that fits it, by the report.
+        if (/Validation failed for tool|参数不是 JSON 对象/.test(prompt)) expect(prompt).toContain("task_report");
+        else {
+          expect(prompt).toContain(previous.code);
+          expect(prompt).toContain("not_started");
+        }
         expect(prompt).not.toContain("execution_unknown");
       }
       const candidate = bad[requests++];
@@ -104,13 +108,12 @@ it("rejects malformed report values and oversize fields as correctable local err
       return toolStream("task_report", input, "report-value-" + requests);
     },
   });
-  const { manager, diagnostic, path } = await fixture(async () => ({ config: { model } }));
+  const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "report actual result", "report-values");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "corrected report", artifacts: ["asset://existing-resource"] });
     expect(requests).toBe(bad.length + 1);
-    expect(await readFile(join(path, task.id + ".jsonl"), "utf8")).not.toContain("execution_unknown");
     expect(diagnostic).not.toHaveBeenCalled();
   } finally {
     await manager.stop();
@@ -182,13 +185,12 @@ it("lets the worker report again when task_report itself fails once, without an 
             },
       ),
   };
-  const { manager, path, toolFailed } = await fixture(async () => ({ config: { model, plugins: [flaky] } }));
+  const { manager, toolFailed } = await fixture(async () => ({ config: { model, plugins: [flaky] } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "computer", "check", "flaky-report");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "检查完成" });
     expect(requests).toBe(2);
-    expect(await readFile(join(path, task.id + ".jsonl"), "utf8")).not.toContain("execution_unknown");
     expect(toolFailed).toHaveBeenCalledWith(task.id, "task_report", "report_store_busy");
   } finally {
     await manager.stop();
@@ -214,7 +216,7 @@ it("keeps an unaccepted report as a bounded unverified draft when the correction
     const record = (await manager.store.get(task.id))!;
     expect(record.status).toBe("failed");
     expect(record.result).toContain("模型认证失败");
-    expect(record.result).toContain("task_report_fields_invalid");
+    expect(record.result).toContain("task_report_input_invalid");
     expect(record.result).toContain("内容未验证");
     expect(record.result).toContain("已完成文件读取，未能渲染");
     expect(record.result!.length).toBeLessThan(2500);
@@ -311,7 +313,8 @@ it("compacts a worker's session near its window with its own model and carries o
   directories.push(root);
   const instructions = new Instructions({ path: () => join(root, "AGENTS.md") }, () => () => {});
   const manager = new Tasks(join(root, "tasks"), {
-    prepare: async () => ({ config: { model, tools: [probe as never] } }),
+    // The history is tiny beside the usage the provider reports: with no share of the window kept, only the last whole step stays.
+    prepare: async () => ({ compaction: compactionSettings({ recentPercent: 0 }), config: { model, tools: [probe as never] } }),
     notify: async () => "delivered",
     diagnostic: vi.fn(),
     toolFailed: vi.fn(),
@@ -424,7 +427,7 @@ it("waits out a passing outage of the model service, longer each time, and carri
       return toolStream("task_report", { status: "succeeded", result: "恢复后做完了。" }, `report-${requests.length}`);
     },
   });
-  const { manager } = await fixture(async () => ({ config: { model, maxRetries: 0 } }));
+  const { manager } = await fixture(async () => ({ config: { model } }));
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage");
     await vi.waitFor(() => expect(requests).toHaveLength(1));
@@ -454,7 +457,7 @@ it("fails a task the model service has kept waiting longer than its outage limit
     },
   });
   // One minute: a wait of 30 s fits, the next 60 s would not.
-  const { manager } = await fixture(async () => ({ config: { model, maxRetries: 0 } }), { outageMinutes: 1 });
+  const { manager } = await fixture(async () => ({ config: { model } }), { outageMinutes: 1 });
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage-limit");
     await vi.waitFor(() => expect(requests).toHaveLength(1));

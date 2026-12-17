@@ -1,20 +1,8 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  AgentRequestProjection,
-  createAgent,
-  createFileToolJournal,
-  createJsonlStorage,
-  createUserMessage,
-  jsonSchema,
-  type Agent,
-  type AgentMessage,
-  type AgentPlugin,
-  type AgentTool,
-  type AgentConfig,
-  type ToolJournal,
-} from "@yesimbot/agent-runtime";
+import type { Conversation, EntryId } from "@earendil-works/pi-durable";
+import { createUserMessage, jsonSchema, type AgentMessage, type AgentPlugin, type AgentTool, type AgentConfig } from "@yesimbot/agent-runtime";
 import { ROLE_CARD_PICTURE_MAX_BYTES, ROLE_CARD_PICTURE_TYPES, type RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { isComputerTool } from "@yesimbot/contracts/tools";
 import { AppError, newId, readJson, systemClock, toChatText, toToolResult, withPathLock, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
@@ -23,9 +11,12 @@ import { z } from "zod/v4";
 
 import { splitInstructions } from "../agents/instructions.js";
 import type { ChannelContext } from "../channels/index.js";
-import { operationFailed } from "../computer-activity.js";
 import { formatCompactTimestamp } from "../conversations/compact.js";
 import { createEvent, type EventRecord } from "../messages/index.js";
+import { CORE_API, CORE_PROVIDER, transcriptOf } from "../pi/models.js";
+import type { PiModules } from "../pi/runtime.js";
+import { coreTools } from "../pi/tools.js";
+import { PiWorkers } from "../pi/workers.js";
 import { declareBuiltinTools } from "../tools/capabilities.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
 import {
@@ -45,10 +36,10 @@ import {
 import { codingReport, listedSessions, scriptResult, startScript, type CodingTarget } from "./coding.js";
 import {
   compactionRequest,
-  compactionSettings,
+  DEFAULT_COMPACTION,
   idleDue,
   parseCompaction,
-  workerCompaction,
+  SUMMARY_HEADER,
   workerWindow,
   type CompactionSettings,
   type WorkerModelLimit,
@@ -62,23 +53,24 @@ import {
   previousRunContext,
   previousTaskContext,
   requestCarriers,
+  taskContextText,
   workerTaskContext,
-  workerTaskHistory,
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
+import { legacySession } from "./legacy-session.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
-import { mergeSteps, TranscriptSteps, type WorkStep } from "./steps.js";
+import { mergeSteps, StepLog, TranscriptSteps, type WorkStep } from "./steps.js";
 import { finishedTask, TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
 import { executionBoundary } from "./tool-execution.js";
 import { isTaskRecord, shownUpdates, taskDetail, taskReceipt } from "./view.js";
-import { transcriptActivity, WorkerActivity, workerRepeatGuard } from "./worker-guard.js";
+import { repeatNote, transcriptActivity, WorkerActivity } from "./worker-guard.js";
 
 /** Finished tasks listed by task_status without an id; older ones are only counted. */
 export const TASK_OVERVIEW_FINISHED = 10;
@@ -89,12 +81,6 @@ const REPORT_RESULT_MAX = 30_000;
 const OVERVIEW_TEXT_POINTS = 100;
 /** How much of each bot's duty the overview shows: enough to choose whom to give work, not its whole persona. */
 const AGENT_DUTY_POINTS = 60;
-
-/**
- * Model steps of one segment of a worker run. Steps never end a task: a segment that used them all
- * carries on in the next, with everything the worker has seen so far.
- */
-const WORKER_SEGMENT_STEPS = 50;
 
 /** Task transcripts whose parsed steps are kept for the console; the oldest is dropped past this. */
 const TRANSCRIPTS_KEPT = 20;
@@ -126,9 +112,6 @@ const LESSONS_HEADING = "你之前的任务记下的经验（照着用，和实�
 /** How often running tasks are checked against their time limit. */
 const OVERTIME_SWEEP_MS = 60 * 1000;
 
-/** The next segment's input after one used all its steps mid-work; stored in the task's history. */
-const CONTINUE_SEGMENT = "（执行提示，不是新的要求）接着上面的进展继续完成委派的工作；做完或确实卡住时调用 task_report。";
-
 /** The input after the model service dropped a turn and came back. */
 const OUTAGE_RESUMED =
   "（执行提示，不是新的要求）模型服务刚才中断了一次，现在恢复了。接着上面的进展继续，已经完成的操作不要重做；做完或确实卡住时调用 task_report。";
@@ -146,12 +129,12 @@ const INTERRUPTED_RESUMED =
   "（执行提示，不是新的要求）服务刚才重启，任务被打断了。打断时还在执行的操作没有重新执行，结果未知：先核实它的实际状态，已经生效的不重做，没生效的再做；然后接着上面的进展完成委派的工作，做完或确实卡住时调用 task_report。";
 
 /**
- * A run ends without a report only after this many segments in a row stopped early with no tool call: a worker that
- * writes its progress and stops is reminded, and one still working in between is never given up on.
+ * A task ends without a report only after this many runs in a row ended with no tool call: a worker that writes its
+ * progress and stops is reminded, and one still working in between is never given up on.
  */
 const QUIET_STOPS = 3;
 
-/** The input after a segment ended without a report and without running out of steps. */
+/** The input after a run ended without a report. */
 const REPORT_MISSING =
   "（执行提示，不是新的要求）你还没有调用 task_report，结果没有提交，主对话收不到。已经做完就现在调用 task_report 提交结果；还没做完就接着做。";
 
@@ -233,16 +216,20 @@ export interface WorkerSetup {
   modelLimit?: WorkerModelLimit;
   /** How background sessions are compacted; absent: the defaults. */
   compaction?: CompactionSettings;
-  config: Pick<AgentConfig, "model" | "plugins" | "tools" | "providerTools" | "toolBoundary" | "maxRetries">;
+  config: Pick<AgentConfig, "model" | "plugins" | "tools" | "providerTools" | "toolBoundary">;
+  /** Whether the model sees images (a tool's pictures reach it as images). */
+  images?: boolean;
   release?: () => Promise<void>;
 }
 
 export interface TaskHost {
   /** The configured bounds (`tasks` in the config); the defaults without one. */
   readonly limits?: TaskLimits;
+  /** Retries of a failed model request before a worker's run ends (Core's `modelRetries`); 2 without it. */
+  modelRetries?(): number;
   /** Core-owned ordered choices, never supplied by task tool arguments. Omit for legacy hosts. */
   modelChoices?(origin?: TaskOrigin): readonly string[];
-  /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
+    /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
   origin?(channel: string): Promise<TaskOrigin | undefined>;
   /** How often bots may wake each other in a group after one word of the account holder; `null`: as often as they like. */
   groupRelays?: number | null;
@@ -301,7 +288,10 @@ export class Tasks {
   private readonly running = new Set<Promise<void>>();
   private pumping: Promise<void> = Promise.resolve();
   private readonly controllers = new Map<string, AbortController>();
-  private readonly active = new Map<string, Agent>();
+  /** Running pi sessions, which more words of the user join. */
+  private readonly active = new Map<string, { steer(text: string): void }>();
+  /** The engine 子 bots run on, while the tasks run. */
+  private pi?: PiWorkers;
   private stopped = false;
   private sweep?: ReturnType<typeof setInterval>;
   private overtimeSweep?: ReturnType<typeof setInterval>;
@@ -350,6 +340,7 @@ export class Tasks {
   }
   async start() {
     await this.store.load();
+    this.pi = await PiWorkers.open({ directory: this.directory, maxRetries: () => this.host.modelRetries?.() ?? 2 });
     for (const id of this.store.interrupted) await this.describeInterruption(id).catch((error) => this.host.diagnostic(error));
     for (const record of await this.store.list()) if (record.notification === "pending") await this.notifyPending(record.id);
     await this.expireHandoffs();
@@ -557,7 +548,6 @@ export class Tasks {
     if (terminalTask(current.status)) return current;
     const activity = this.activities.get(id);
     this.controllers.get(id)?.abort("cancelled");
-    await this.active.get(id)?.interrupt("cancelled");
     const record = await this.store.update(id, (row) => {
       // A report it already gave stays (preview e44de8ca, 29e33d79, bc692850, 3182765c, 2026-11-20: each waiting
       // report was replaced by this line when the main conversation ended the task); a running task keeps what it did.
@@ -606,7 +596,7 @@ export class Tasks {
         if (row.followUp !== undefined || handoffPending)
           row.followUp = `${row.followUp ? `${row.followUp}\n` : ""}${voice === "group" ? said : "补充"}：${instruction}`;
       });
-      if (agent) agent.send(createUserMessage(`${voice === "group" ? said : "用户对当前任务的补充"}：${instruction}`), { ifBusy: "join" });
+      if (agent) agent.steer(`${voice === "group" ? said : "用户对当前任务的补充"}：${instruction}`);
       this.changed();
       return record;
     }
@@ -708,9 +698,9 @@ export class Tasks {
     if (this.sweep) clearInterval(this.sweep);
     if (this.overtimeSweep) clearInterval(this.overtimeSweep);
     for (const controller of this.controllers.values()) controller.abort("shutdown");
-    await Promise.all([...this.active.values()].map((agent) => agent.interrupt("shutdown")));
     await this.pumping;
     await Promise.all(this.running);
+    await this.pi?.close();
     await this.store.close();
     // Scheduled runs still waiting for their task resolve as closed.
     for (const listener of this.listeners) listener();
@@ -907,12 +897,12 @@ export class Tasks {
     setup: WorkerSetup,
     learner: { read(): Promise<string>; write(text: string, seen: string): Promise<void> },
     settings: CompactionSettings,
-    older: readonly ModelMessage[],
+    older: string,
     signal: AbortSignal,
   ): Promise<string> {
     const lessons = await learner.read();
     const request = compactionRequest(older, lessons, settings.lessonsMergeChars > 0 && lessons.length > settings.lessonsMergeChars);
-    const result = streamText({ model: setup.config.model, ...request, abortSignal: signal, maxRetries: setup.config.maxRetries ?? 2 });
+    const result = streamText({ model: setup.config.model, ...request, abortSignal: signal, maxRetries: this.host.modelRetries?.() ?? 2 });
     const parsed = parseCompaction(await result.text);
     if (parsed.lessons) await learner.write(parsed.lessons, lessons).catch((error) => this.host.diagnostic(error));
     return parsed.handoff;
@@ -1614,7 +1604,7 @@ export class Tasks {
     );
   }
   private async runWorker(initial: TaskRecord, context: readonly AgentMessage[], controller: AbortController, inherited?: readonly ModelMessage[]) {
-    let agent: Agent | undefined, setup: WorkerSetup | undefined, workerActivity: WorkerActivity | undefined;
+    let cleanup: (() => Promise<void>) | undefined, setup: WorkerSetup | undefined, workerActivity: WorkerActivity | undefined;
     let unknownEffect = false;
     let contextFill: number | undefined;
     let rejectedReport: { code: string; result: string } | undefined;
@@ -1638,7 +1628,6 @@ export class Tasks {
           row.modelRef = modelRef;
         });
       }
-      let segmentFull = false;
       let outcome: TaskOutcome | undefined;
       // A schedule task decides whether the main conversation hears of its result at all.
       const scheduled = record.kind === "schedule";
@@ -1650,6 +1639,7 @@ export class Tasks {
 
       // Whose lessons this task reads and adds to: its bot's, or the main bot's for a task of no other bot.
       const learner = this.lessonsOf(role);
+      const settings = setup.compaction ?? DEFAULT_COMPACTION;
       // What the bot did before, as far as this conversation may see it: searched with task_history, never listed in the
       // prompt (user, 2026-12-08: a group's task sees that group's work, a direct chat its own, the owner's all of it).
       const seesAll = !!(await this.host.readsAllWork?.(record));
@@ -1846,7 +1836,6 @@ export class Tasks {
           return { total: found.length, tasks: found.slice(offset, offset + HISTORY_PAGE).map(pastWorkLine) };
         },
       };
-      let requestBudgetFailure: AppError | undefined;
       let worked = false;
       const work = async (tool: string, input: unknown) => {
         // Asking the account holder to do something is work to follow too.
@@ -1880,7 +1869,19 @@ export class Tasks {
                 };
               await work(tool.name, input);
               const identified = context.messages.some((message) => message.role === "custom" && message.type === "yesimbot.message");
-              const output = await tool.execute(input, identified ? context : { ...context, messages: [...carriers, ...context.messages] });
+              let output: unknown;
+              try {
+                output = await tool.execute(input, identified ? context : { ...context, messages: [...carriers, ...context.messages] });
+              } catch (error) {
+                // A tool of the task's own, or one that only looks, failed and changed nothing; any other may have.
+                if (observation || WORKER_TOOLS.includes(tool.name)) throw error;
+                unknownEffect = true;
+                return {
+                  code: "execution_unknown",
+                  executionStatus: "unknown",
+                  message: "这次操作中途出错，结果未知：可能已经改变了外部状态，没有自动重做。先核实实际状态，再决定重做还是继续。",
+                };
+              }
               if (observation || !computerOperationUnknown(tool.name, output)) return output;
               // Only a run that ends without its report is left unknown.
               unknownEffect = true;
@@ -1899,39 +1900,27 @@ export class Tasks {
           row.prefix = prefix;
         });
       }
-      const settings = setup.compaction ?? compactionSettings(undefined);
-      const projection = new AgentRequestProjection();
-      const compaction = workerCompaction({
-        limit: setup.modelLimit,
-        settings,
-        projection,
-        ...(record.compaction ? { state: record.compaction } : {}),
-        idle: idleDue(record, settings, this.clock.now()),
-        now: () => this.clock.now(),
-        // The plan goes with the handoff, as it stands: what the worker wrote it in is summarized away.
-        summarize: async (older, signal) => {
-          const handoff = await this.summarize(setup!, learner, settings, older, signal);
-          const plan = (await this.store.get(id))?.plan;
-          return handoff.trim() && plan?.length ? `${handoff}\n\n当前计划（task_plan 最近一次写下的）：\n${planText(plan)}` : handoff;
-        },
-        compacted: async (state) => {
-          await this.store.update(id, (row) => {
-            row.compaction = state;
-            delete row.prefix;
-          });
-        },
-      });
       const activity = new WorkerActivity();
       workerActivity = activity;
+      const steps = new StepLog(join(this.directory, `${id}.jsonl`));
       this.activities.set(id, activity);
-      agent = createAgent({
-        ...setup.config,
-        id: `task-${id}`,
-        modelRequestContext: { taskId: id },
-        toolJournal: reportOutsideJournal(createFileToolJournal(join(this.directory, "tool-journals", id))),
-        storage: createJsonlStorage(join(this.directory, id + ".jsonl")),
-        systemPrompt: prefix,
-        requestProjection: projection,
+      const pi = this.pi;
+      if (!pi) throw taskError(TASK_ERRORS.task_service_stopping);
+      const { BACKGROUND_CONTEXT } = pi.pi.context;
+      const { CompactionTask, defineExtension, GenerationTask, hook } = pi.pi.durable;
+      const language = setup.config.model;
+      const prepared = setup;
+      if (typeof language !== "object" || language.specificationVersion !== "v3") throw taskError(TASK_ERRORS.task_model_unavailable);
+      const core = await coreTools(`core.task-${id}`, {
+        runtimeId: `task-${id}`,
+        plugins: [
+          ...(setup.config.plugins ?? []),
+          executionBoundary(record.kind, WORKER_TOOLS),
+          ...(role && !role.character ? [agentTools(role)] : []),
+          recoveryGuard,
+          activity.plugin,
+          toolOutputBudget(join(this.directory, "outputs", id)),
+        ],
         tools: [
           ...(setup.config.tools ?? []),
           ...declareBuiltinTools(
@@ -1939,37 +1928,120 @@ export class Tasks {
             "core",
           ),
         ],
-        plugins: [
-          compaction.plugin,
-          workerTaskHistory(),
-          ...(setup.config.plugins ?? []),
-          executionBoundary(record.kind, WORKER_TOOLS),
-          ...(role && !role.character ? [agentTools(role)] : []),
-          recoveryGuard,
-          activity.plugin,
-          workerRepeatGuard(),
-          toolOutputBudget(join(this.directory, "outputs", id)),
-        ],
-        beforeModelRequest: async (context) => {
-          try {
-            return await compaction.guard(context);
-          } catch (error) {
-            if (budgetExceeded(error)) requestBudgetFailure = error;
-            throw error;
-          }
+        ...(setup.config.toolBoundary ? { boundary: setup.config.toolBoundary } : {}),
+        // What this run was handed, as a session's messages were: the recovery guard adds the request's carriers.
+        messages: () => context,
+        signal: controller.signal,
+        // The console's steps: calls under way, then each finished one in the task's step log.
+        started: (callId, tool, input) => activity.live.started(callId, tool, input),
+        ended: async (callId, tool, input, output, failed) => {
+          const at = this.clock.now();
+          await steps
+            .append({ id: callId, tool, input, output, failed, at: activity.live.startedAt(callId) ?? at, endedAt: at })
+            .catch((error) => this.host.diagnostic(error));
+          activity.live.ended(callId, output, failed);
+          activity.live.written();
         },
-        onModelUsage: ({ inputTokens }) => {
-          compaction.observe(inputTokens);
-          contextFill = Math.round(compaction.fill * 100) / 100;
-        },
-        maxSteps: WORKER_SEGMENT_STEPS,
-        // Running out of a segment's steps is no failure and asks for no report; the loop below carries on.
-        onStepLimit: () => {
-          segmentFull = true;
+        failed: (tool, message) => this.host.toolFailed?.(id, tool, message),
+        invalid: (tool, args) => {
+          if (tool !== "task_report") return;
+          const draft = (args as { result?: unknown } | undefined)?.result;
+          rejectedReport = { code: "task_report_input_invalid", result: typeof draft === "string" ? rejectedTaskReportDraft(draft) : "" };
         },
       });
-      this.active.set(id, agent);
-      await agent.init();
+      const modelKey = `task-${id}`;
+      const releaseModel = pi.useModel(modelKey, language, {
+        contextWindow: workerWindow(setup.modelLimit),
+        ...(setup.modelLimit?.output ? { maxTokens: setup.modelLimit.output } : {}),
+        // Unknown: tool images go as they are, as they did before.
+        images: setup.images ?? true,
+      });
+      // A session near its model's window is compacted the traditional way (user, 2026-12-08): pi picks what to keep, the
+      // task's own model writes the handoff and may rewrite the bot's lessons, and the next run builds its prefix afresh.
+      const compaction = defineExtension({
+        name: `core.task-${id}.run`,
+        hooks: [
+          // What it last wrote, for a run that ends without its report.
+          hook(GenerationTask, {
+            beforeRequest: ({ messages }) => {
+              const note = repeatNote(messages);
+              return note ? { messages: [...messages, { role: "user" as const, content: note, timestamp: this.clock.now() }] } : undefined;
+            },
+            afterResponse: (message) => {
+              const words = message.content
+                .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                .join("\n")
+                .trim();
+              if (words) activity.lastWords = words;
+            },
+          }),
+          hook(CompactionTask, {
+            beforeCompact: async (older, _api, context) => {
+              const handoff = (
+                await this.summarize(prepared, learner, settings, transcriptOf(older.messages), context.abortSignal ?? controller.signal)
+              ).trim();
+              if (!handoff) return { kind: "decline" as const };
+              const { plan } = await this.store.update(id, (row) => {
+                row.compaction = { summary: handoff, keepFrom: String(older.firstKept), at: this.clock.now() };
+                delete row.prefix;
+              });
+              // Its plan goes on with the handoff.
+              const kept = plan?.length ? `${handoff}\n\n当前计划（task_plan 最近一次写下的）：\n${planText(plan)}` : handoff;
+              return { kind: "summary" as const, summary: `${SUMMARY_HEADER}\n\n${kept}` };
+            },
+          }),
+        ],
+      });
+      const uninstall = [pi.install(core.extension), pi.install(compaction)];
+      cleanup = async () => {
+        for (const remove of uninstall) remove();
+        releaseModel();
+        await core.stop();
+      };
+      // A session of the earlier engine is carried on in a new conversation that starts with it.
+      const session = await pi.conversation(
+        record.conversation,
+        record.conversation
+          ? []
+          : ((await legacySession(
+              join(this.directory, `${id}.jsonl`),
+              record.compaction,
+              { api: CORE_API, provider: CORE_PROVIDER, model: modelKey },
+              this.clock.now(),
+            )) ?? []),
+      );
+      if (record.conversation !== String(session.id))
+        record = await this.store.update(id, (row) => {
+          row.conversation = String(session.id);
+        });
+      // The model writes scripts that call the tools; it calls itself only those that end the run or show images.
+      await session.configure(
+        {
+          model: pi.modelRef(modelKey),
+          extensions: [core.extension, compaction, pi.codemode],
+          compaction: {
+            enabled: true,
+            reserveTokens: settings.reserveTokens,
+            keepRecentTokens: Math.floor((workerWindow(setup.modelLimit) * settings.recentPercent) / 100),
+            backgroundTokens: 0,
+          },
+          tools: null,
+          modelTools: [pi.codemodeTool, ...core.direct],
+          instructions: [prefix, core.prompt].filter(Boolean).join("\n\n"),
+        },
+        BACKGROUND_CONTEXT,
+      );
+      const stopRun = () => void session.abort(BACKGROUND_CONTEXT).catch((error) => this.host.diagnostic(error));
+      controller.signal.addEventListener("abort", stopRun, { once: true });
+      const close = cleanup;
+      cleanup = async () => {
+        controller.signal.removeEventListener("abort", stopRun);
+        await close();
+      };
+      this.active.set(id, {
+        steer: (text) =>
+          void session.submit({ type: "input", content: text, whenBusy: "steer" }, BACKGROUND_CONTEXT).catch((error) => this.host.diagnostic(error)),
+      });
       if (controller.signal.aborted) throw taskError(TASK_ERRORS.task_cancelled, { effect: "unknown" });
       // Read after setup so supplements submitted while waiting are included.
       record = await this.owned(id);
@@ -1977,7 +2049,7 @@ export class Tasks {
       const conversation = inherited?.length
         ? inheritedTaskContext(inherited, Math.min(INHERITED_CONTEXT_MAX_BYTES, workerWindow(setup.modelLimit)))
         : undefined;
-      // A resumed task's transcript already holds its delegation, background and work: it reads only what is new, with the
+      // A resumed task's session already holds its delegation, background and work: it reads only what is new, with the
       // main conversation as it is now when a delegation resumed it.
       const resumed = record.followUp !== undefined;
       const previous = resumed ? undefined : previousTaskContext(await this.chain(record));
@@ -1985,82 +2057,47 @@ export class Tasks {
         ? undefined
         : afterTaskContext((await Promise.all((record.after ?? []).map((other) => this.store.get(other)))).filter((task) => !!task));
       const delegation = record.followUp ?? [record.instruction, ...(record.updates ?? [])].join("\n");
-      let input = createUserMessage(delegation);
-      let contextMessages: readonly AgentMessage[] = [
-        ...(conversation ? [conversation] : []),
-        ...context,
-        ...(previous ? [previous] : []),
-        ...(before ? [before] : []),
-      ];
-      // Segments in a row that ended without a report although steps were left, the last ones without a tool call.
+      let input = [
+        ...taskContextText([...(conversation ? [conversation] : []), ...context, ...(previous ? [previous] : []), ...(before ? [before] : [])]),
+        delegation,
+      ].join("\n\n");
+      // A first request that cannot fit the window (≈4 bytes a token) is never sent.
+      const tokens = Math.ceil(Buffer.byteLength(`${prefix}${core.prompt}${input}`) / 4);
+      if (tokens > workerWindow(setup.modelLimit))
+        throw taskError(TASK_ERRORS.task_worker_budget_exceeded, { detail: `~${tokens}/${workerWindow(setup.modelLimit)} tokens` });
+      // Runs in a row that ended without a report, the last ones without a tool call.
       let quietStops = 0;
-      let usedTools = false;
-      let interrupted = Boolean(record.interruptions);
-      // How long the model service has kept the task waiting since its last step, and the next wait.
+      // How long the model service has kept the task waiting since its last answer, and the next wait.
       let outageWaited = 0;
       let outageWait = OUTAGE_FIRST_WAIT_MS;
+      if (record.interruptions) void this.store.update(id, (row) => void delete row.interruptions).catch((error) => this.host.diagnostic(error));
+      // A session idle long enough, and full enough, is compacted before it carries on.
+      if (idleDue(record, settings, this.clock.now())) await session.compact(undefined, BACKGROUND_CONTEXT);
       for (;;) {
-        segmentFull = false;
-        usedTools = false;
-        let outage = false;
-        let text = "";
-        for await (const event of agent.run(input, { contextMessages })) {
-          if (controller.signal.aborted) {
-            await agent.interrupt("cancelled");
-            break;
-          }
-          if (event.type === "turn.delta") text += event.delta;
-          if (event.type === "turn.step" && text.trim()) {
-            activity.lastWords = text.trim();
-            text = "";
-          }
-          if (event.type === "tool.blocked" && event.executionStatus === "unknown") unknownEffect = true;
-          if (event.type === "tool.failed") this.host.toolFailed?.(id, event.toolName, event.error.message);
-          // Its own bookkeeping (a plan, lessons) is no work on the task.
-          if (event.type === "tool.start" && !WORKER_OWN_TOOLS.includes(event.toolName)) usedTools = true;
-          if (event.type === "tool.start" && event.toolCallId) activity.live.started(event.toolCallId, event.toolName, event.args);
-          if (event.type === "tool.done" && event.toolCallId) activity.live.ended(event.toolCallId, event.result, operationFailed(event.result));
-          if (event.type === "tool.failed" && event.toolCallId) activity.live.ended(event.toolCallId, event.error.message, true);
-          if (event.type === "tool.blocked" && event.toolCallId) activity.live.ended(event.toolCallId, event.reason ?? "没有执行", true);
-          if (event.type === "turn.step") {
-            activity.live.written();
-            outageWaited = 0;
-            outageWait = OUTAGE_FIRST_WAIT_MS;
-            // A step after a process loss: the task gets somewhere, so earlier losses no longer count against it.
-            if (interrupted) {
-              interrupted = false;
-              void this.store.update(id, (row) => void delete row.interruptions).catch((error) => this.host.diagnostic(error));
-            }
-          }
-          if (event.type === "turn.failed") {
-            // A request that does not fit the window even after compaction ends the run. A passing outage of the model
-            // service carries on after a wait, as long as the waits since the last step stay within `outageMinutes`.
-            if (
-              !requestBudgetFailure &&
-              PASSING_MODEL_FAILURES.has(event.error.modelFailure ?? "") &&
-              outageWaited + outageWait <= this.limits.outageMinutes * 60_000
-            )
-              outage = true;
-            else throw requestBudgetFailure ?? workerTurnFailed(event.error, event.id);
-          }
-        }
-        if (text.trim()) activity.lastWords = text.trim();
+        const calls = activity.calls;
+        const settled = await (await session.submit({ type: "input", content: input }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
         if (controller.signal.aborted || outcome) break;
-        if (outage) {
-          await pause(outageWait, controller.signal);
-          outageWaited += outageWait;
-          outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
-          if (controller.signal.aborted) break;
-          input = createUserMessage(OUTAGE_RESUMED);
-          contextMessages = [];
+        if (settled.status === "done" && settled.type === "input") {
+          const answer = await answerOf(pi.pi, session, settled.answer);
+          if (answer.input) contextFill = answer.input / workerWindow(setup.modelLimit);
+          outageWaited = 0;
+          outageWait = OUTAGE_FIRST_WAIT_MS;
+          quietStops = activity.calls > calls ? 1 : quietStops + 1;
+          if (quietStops >= QUIET_STOPS) break;
+          input = REPORT_MISSING;
           continue;
         }
-        if (!segmentFull) {
-          quietStops = usedTools ? 1 : quietStops + 1;
-          if (quietStops >= QUIET_STOPS) break;
-        }
-        input = createUserMessage(segmentFull ? CONTINUE_SEGMENT : REPORT_MISSING);
-        contextMessages = [];
+        // A passing outage of the model service carries on after a wait, as long as the waits since the last answer stay
+        // within `outageMinutes`; anything else ends the run.
+        const detail = typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail ?? "");
+        const failure = settled.reason === "model_error" ? pi.failure(modelKey) : undefined;
+        if (!PASSING_MODEL_FAILURES.has(failure?.modelFailure ?? "") || outageWaited + outageWait > this.limits.outageMinutes * 60_000)
+          throw workerTurnFailed(failure ?? { name: "WorkerRunError", message: `${settled.reason} ${detail}`.trim() }, newId());
+        await pause(outageWait, controller.signal);
+        outageWaited += outageWait;
+        outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
+        if (controller.signal.aborted) break;
+        input = OUTAGE_RESUMED;
       }
       if (controller.signal.aborted) throw taskError(TASK_ERRORS.task_cancelled, { effect: "unknown" });
       if (!outcome) throw taskError(TASK_ERRORS.task_worker_report_missing, { effect: "unknown" });
@@ -2124,7 +2161,7 @@ export class Tasks {
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);
     } finally {
-      await agent?.stop().catch((error) => this.host.diagnostic(error));
+      await cleanup?.().catch((error) => this.host.diagnostic(error));
       await setup?.release?.().catch((error) => this.host.diagnostic(error));
       this.active.delete(id);
       this.controllers.delete(id);
@@ -2310,6 +2347,16 @@ function clipText(text: string, kept = OVERVIEW_TEXT_POINTS): string {
 }
 
 /** Waits, or less when the signal aborts. */
+/** What an answer of a worker said, for its last words. */
+/** The input tokens of the request that wrote a run's answer. */
+async function answerOf(pi: PiModules, session: Conversation, answer: EntryId): Promise<{ input?: number }> {
+  const entry = await session.commit((tx) => tx.entry(pi.durable.AssistantEntry, answer), pi.context.BACKGROUND_CONTEXT);
+  const message = entry?.model?.[0];
+  if (!message || message.role !== "assistant") return {};
+  const input = message.usage.input + message.usage.cacheRead + message.usage.cacheWrite;
+  return input > 0 ? { input } : {};
+}
+
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
@@ -2325,15 +2372,6 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 /** The worker's latest words for a result it never reported itself, or nothing. */
 function lastWordsNote(activity: WorkerActivity): string {
   return activity.lastWords ? `\n代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n${rejectedTaskReportDraft(activity.lastWords)}` : "";
-}
-
-/**
- * `task_report` only sets this task's outcome in memory. Journaled, one internal error in it counted as an operation
- * of unknown outcome: the task ended as unknown and its report was lost (preview task ac39c981, 2026-11-15). Outside
- * the journal the error reaches the worker, which can report again. `task_history` only reads, the same way.
- */
-function reportOutsideJournal(journal: ToolJournal): ToolJournal {
-  return { ...journal, execute: (call, execute, options) => (WORKER_TOOLS.includes(call.toolName) ? execute() : journal.execute(call, execute, options)) };
 }
 
 function budgetExceeded(error: unknown): error is AppError {

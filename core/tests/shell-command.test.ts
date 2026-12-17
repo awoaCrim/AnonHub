@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { computerObservationAllowed } from "../src/tasks/computer-observation.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { dangerousCommand, readOnlyCommand } from "../src/tasks/shell-command.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 // 雨云 komari-agent tasks, 2026-11-20: one read-only look past its deadline left a task unable to look at anything.
 describe("read-only commands", () => {

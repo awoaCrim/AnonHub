@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { jsonSchema } from "@yesimbot/agent-runtime";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { computerOperationUnknown } from "../src/tasks/computer-recovery.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const directories: string[] = [];
 afterEach(async () => {

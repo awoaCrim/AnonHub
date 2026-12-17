@@ -8,7 +8,6 @@ import type { ChannelContext } from "../src/channels/index.js";
 import { YesImBotCore } from "../src/core.js";
 import { ChannelResources } from "../src/resources/index.js";
 import type { TaskHost } from "../src/tasks/manager.js";
-import type { TaskRecord } from "../src/tasks/store.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
 
 const directories: string[] = [];
@@ -41,22 +40,9 @@ it("retries a background task's model requests like the chat does", async () => 
   internal.channels.storedContext = vi.fn(async () => scope);
   internal.channels.resolve = vi.fn(async () => ({ conversation: { currentSessionId: () => "session" }, resources: new ChannelResources(path, false) }));
   const host = (service.tasks as unknown as { host: TaskHost }).host;
-  const record: TaskRecord = {
-    id: "11111111-1111-4111-8111-111111111111",
-    channel: "channel",
-    session: "session.jsonl",
-    key: "retries",
-    kind: "task",
-    instruction: "check the server",
-    status: "queued",
-    createdAt: 0,
-    updatedAt: 0,
-  };
-  const prepared = await host.prepare(record, new AbortController().signal);
   try {
-    expect(prepared.config.maxRetries).toBe(4);
+    expect(host.modelRetries?.()).toBe(4);
   } finally {
-    await prepared.release?.();
     await service.tasks.stop();
   }
 });

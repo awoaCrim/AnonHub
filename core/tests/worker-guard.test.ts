@@ -2,66 +2,63 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { Message } from "@earendil-works/pi-ai";
 import { jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
-import type { ModelMessage } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WorkerActivity, workerRepeatGuard } from "../src/tasks/worker-guard.js";
+import { repeatNote, WorkerActivity } from "../src/tasks/worker-guard.js";
+import { callableTools } from "./helpers/code-mode.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-const call = (toolName: string, input: unknown, id: string): ModelMessage => ({
+const at = 0;
+const call = (name: string, args: Record<string, unknown>, id: string): Message => ({
   role: "assistant",
-  content: [{ type: "tool-call", toolCallId: id, toolName, input }],
+  content: [{ type: "toolCall", id, name, arguments: args as never }],
+  api: "test",
+  provider: "test",
+  model: "test",
+  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  stopReason: "toolUse",
+  timestamp: at,
 });
-const step = (stepNumber: number) => ({ stepNumber, turnId: "t", runtime: { id: "r" } }) as never;
-const note = async (messages: ModelMessage[], stepNumber: number) => {
-  const result = await workerRepeatGuard().prepareStep!(messages, step(stepNumber));
-  return result ? String((result.at(-1) as { content: string }).content) : undefined;
-};
 
 // Preview records, 2026-11-19: one task took the same screenshot 12 times.
 describe("background task repeat guard", () => {
-  it("never asks a task to wrap up because of its steps", async () => {
-    for (const stepNumber of [0, 42, 49, 50, 200]) expect(await note([], stepNumber)).toBeUndefined();
+  it("never asks a task to wrap up because of its steps", () => {
+    expect(repeatNote([])).toBeUndefined();
   });
 
-  it("points out the third identical call with the same result, whatever the order of its fields", async () => {
-    const result = (id: string, text: string): ModelMessage => ({
-      role: "tool",
+  it("points out the third identical call with the same result, whatever the order of its fields", () => {
+    const result = (id: string, text: string): Message => ({
+      role: "toolResult",
+      toolCallId: id,
+      toolName: "computer_browser",
       content: [
-        {
-          type: "tool-result",
-          toolCallId: id,
-          toolName: "computer_browser",
-          output: {
-            type: "content",
-            value: [
-              { type: "text", text },
-              { type: "image-data", data: id, mediaType: "image/png" },
-            ],
-          },
-        },
+        { type: "text", text },
+        { type: "image", data: id, mimeType: "image/png" },
       ],
+      isError: false,
+      timestamp: at,
     });
     const screenshot = (id: string, input: Record<string, unknown>, text = "login page") => [call("computer_browser", input, id), result(id, text)];
     const twice = [...screenshot("1", { action: "screenshot", targetId: "a" }), ...screenshot("2", { targetId: "a", action: "screenshot" })];
-    expect(await note(twice, 3)).toBeUndefined();
+    expect(repeatNote(twice)).toBeUndefined();
     const thrice = [...twice, ...screenshot("3", { action: "screenshot", targetId: "a" })];
-    expect(await note(thrice, 4)).toContain("3 次用完全相同的参数调用 computer_browser");
+    expect(repeatNote(thrice)).toContain("3 次用完全相同的参数调用 computer_browser");
     // A page that changes is new information each time, as is a job polled for new output.
     const changing = [
       ...screenshot("1", { action: "screenshot" }, "loading"),
       ...screenshot("2", { action: "screenshot" }, "half"),
       ...screenshot("3", { action: "screenshot" }, "done"),
     ];
-    expect(await note(changing, 4)).toBeUndefined();
+    expect(repeatNote(changing)).toBeUndefined();
     // A different call last is not a repetition, and neither is the report itself.
-    expect(await note([...thrice, ...screenshot("4", { action: "inspect", targetId: "a" })], 5)).toBeUndefined();
-    expect(await note([...thrice, call("task_report", { status: "failed", result: "x" }, "5")], 5)).toBeUndefined();
+    expect(repeatNote([...thrice, ...screenshot("4", { action: "inspect", targetId: "a" })])).toBeUndefined();
+    expect(repeatNote([...thrice, call("task_report", { status: "failed", result: "x" }, "5")])).toBeUndefined();
   });
 });
 
@@ -180,7 +177,7 @@ const words = (text: string, id: string) => [
 
 async function worker(respond: (request: number, prompt: string) => Promise<unknown>) {
   const { Tasks } = await import("../src/tasks/manager.js");
-  const { MockLanguageModelV3 } = await import("ai/test");
+  const { MockLanguageModelV3 } = await import("./helpers/code-mode.js");
   const path = await mkdtemp(join(tmpdir(), "yib-worker-guard-"));
   dirs.push(path);
   const prompts: string[] = [];
@@ -189,7 +186,7 @@ async function worker(respond: (request: number, prompt: string) => Promise<unkn
     doStream: async (options) => {
       const prompt = JSON.stringify(options.prompt);
       prompts.push(prompt);
-      offered.push((options.tools ?? []).map((tool) => tool.name));
+      offered.push(callableTools(options));
       return (await respond(prompts.length, prompt)) as never;
     },
   });
@@ -214,12 +211,12 @@ it("keeps a looping task going past its steps, with every tool, until the main c
   expect(await w.manager.store.get(w.task.id)).toMatchObject({ status: "running" });
   // No request was cut down to the report alone, and the next stretch went on with what was seen before.
   expect(w.offered.every((tools) => tools.includes("probe"))).toBe(true);
-  expect(w.prompts.some((prompt) => prompt.includes("3 次用完全相同的参数调用 probe"))).toBe(true);
+  // Its calls are scripts: the same script with the same result.
+  expect(w.prompts.some((prompt) => prompt.includes("3 次运行完全相同的脚本"))).toBe(true);
   expect(w.prompts.some((prompt) => /最后一步|还剩 \d+ 步|时限已到/.test(prompt))).toBe(false);
   expect(w.prompts.at(-1)).toContain("check the page");
-  expect(await w.transcript()).toContain("接着上面的进展继续完成委派的工作");
   // The repeat note lives in the request only; the stored history has none of it.
-  expect(await w.transcript()).not.toContain("完全相同的参数");
+  expect(await w.transcript()).not.toContain("完全相同的");
   await w.manager.cancel(w.task.id);
   expect(await w.manager.store.get(w.task.id)).toMatchObject({ status: "cancelled" });
   await w.manager.stop();

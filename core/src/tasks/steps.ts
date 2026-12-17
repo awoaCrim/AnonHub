@@ -1,6 +1,6 @@
-import { open } from "node:fs/promises";
+import { appendFile, open } from "node:fs/promises";
 
-import { systemClock, type Clock } from "@yesimbot/foundation";
+import { newId, systemClock, type Clock } from "@yesimbot/foundation";
 
 import { operationFailed } from "../computer-activity.js";
 
@@ -97,6 +97,32 @@ export class TranscriptSteps {
   }
 }
 
+/**
+ * A task's step log: each finished call with its result, in the entries of the earlier engine's transcript, so a task
+ * carried over keeps its steps and `TranscriptSteps` reads both.
+ */
+export class StepLog {
+  private tail = Promise.resolve();
+
+  constructor(private readonly path: string) {}
+
+  append(step: { id: string; tool: string; input: unknown; output: unknown; failed: boolean; at: number; endedAt: number }): Promise<void> {
+    const entry = (role: string, content: unknown[], at: number) =>
+      JSON.stringify({ type: "message", id: newId(), timestamp: at, data: { role, content, timestamp: at } });
+    const lines = [
+      entry("assistant", [{ type: "tool-call", toolCallId: step.id, toolName: step.tool, input: step.input }], step.at),
+      entry(
+        "tool",
+        [{ type: "tool-result", toolCallId: step.id, toolName: step.tool, output: { type: step.failed ? "error-json" : "json", value: step.output ?? null } }],
+        step.endedAt,
+      ),
+    ];
+    const write = this.tail.then(() => appendFile(this.path, `${lines.join("\n")}\n`));
+    this.tail = write.catch(() => undefined);
+    return write;
+  }
+}
+
 /** The calls of the step under way: the transcript gets them only when the step ends. */
 export class LiveSteps {
   private readonly calls = new Map<string, WorkStep>();
@@ -105,6 +131,11 @@ export class LiveSteps {
 
   started(id: string, tool: string, input: unknown, at = this.clock.now()) {
     this.calls.set(id, { id, tool, input: workValue(input), status: "running", at });
+  }
+
+  /** When a call under way started. */
+  startedAt(id: string): number | undefined {
+    return this.calls.get(id)?.at;
   }
 
   ended(id: string, output: unknown, failed: boolean) {

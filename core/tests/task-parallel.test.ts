@@ -2,11 +2,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { DEFAULT_TASK_LIMITS } from "../src/tasks/limits.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const MAX_RUNNING_TASKS = DEFAULT_TASK_LIMITS.maxRunning;
 

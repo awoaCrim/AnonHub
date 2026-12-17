@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Tasks } from "../src/tasks/manager.js";
 import { LiveSteps, mergeSteps, TranscriptSteps, workValue } from "../src/tasks/steps.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -140,16 +141,26 @@ it("shows a running task's finished commands and the one it is running now, then
     await vi.waitFor(async () => expect((await manager.steps(task.id)).steps).toHaveLength(2));
     const running = await manager.steps(task.id);
     expect(running.total).toBe(2);
-    expect(running.steps[0]).toMatchObject({ id: "call-1", status: "ok", input: { command: "uname -a" }, output: { output: { stdout: "ran uname -a" } } });
-    expect(running.steps[1]).toMatchObject({ id: "call-2", status: "running", input: { command: "curl -L -o /tmp/k.tgz https://example.com/k.tgz" } });
+    // A call a script made is named after the script's call.
+    expect(running.steps[0]).toMatchObject({
+      id: expect.stringMatching(/^call-1\//),
+      status: "ok",
+      input: { command: "uname -a" },
+      output: { output: { stdout: "ran uname -a" } },
+    });
+    expect(running.steps[1]).toMatchObject({
+      id: expect.stringMatching(/^call-2\//),
+      status: "running",
+      input: { command: "curl -L -o /tmp/k.tgz https://example.com/k.tgz" },
+    });
     expect(running.steps[1]).not.toHaveProperty("output");
     // A caller holding the first step asks from the one still running.
-    expect((await manager.steps(task.id, 1)).steps.map((step) => step.id)).toEqual(["call-2"]);
+    expect((await manager.steps(task.id, 1)).steps.map((step) => step.id)).toEqual([running.steps[1]!.id]);
     release();
     // The result is handed over after the task ends; stopping before that write lands leaves it writing into a removed directory.
     await vi.waitFor(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
     const done = await manager.steps(task.id);
-    expect(done.steps.map((step) => [step.id, step.tool, step.status])).toEqual([
+    expect(done.steps.map((step) => [step.id.split("/")[0], step.tool, step.status])).toEqual([
       ["call-1", "computer_exec", "ok"],
       ["call-2", "computer_exec", "ok"],
       ["call-3", "task_report", "ok"],

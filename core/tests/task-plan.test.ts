@@ -3,10 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { AgentTool } from "@yesimbot/agent-runtime";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { compactionSettings } from "../src/tasks/compaction.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -62,7 +64,8 @@ it("keeps a worker's plan with its task, past a compaction, and shows the main c
   let release!: () => void;
   const held = new Promise<void>((resolve) => (release = resolve));
   const manager = new Tasks(root, {
-    prepare: async () => ({ config: { model } }),
+    // The history is tiny beside the usage the provider reports: with no share of the window kept, only the last whole step stays.
+    prepare: async () => ({ compaction: compactionSettings({ recentPercent: 0 }), config: { model } }),
     // The result waits, so the task is seen with its plan before it is delivered.
     notify: async () => {
       await held;

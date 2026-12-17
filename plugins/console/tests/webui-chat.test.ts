@@ -16,6 +16,7 @@ import { z } from "zod/v4";
 import { Channels } from "../../../core/src/channels/index.js";
 import { createMessage } from "../../../core/src/messages/index.js";
 import { Messenger } from "../../../core/src/messengers/index.js";
+import { callableTools, viaCodeMode } from "../../../core/tests/helpers/code-mode.js";
 import type { ImagePart, Part } from "../../../packages/contracts/src/parts.js";
 import { AdminAuth } from "../src/admin-auth.js";
 import { BotGroups } from "../src/bot-groups.js";
@@ -227,51 +228,54 @@ it("updates its own configuration through a real web-origin service task, and of
     updated = false,
     readSkill = false;
   const seen: { worker: boolean; tools: string[] }[] = [];
-  const model = new MockLanguageModelV3({
-    doStream: async (request) => {
-      const tools = (request.tools ?? []).map((tool) => tool.name);
-      const worker = tools.includes("task_report");
-      seen.push({ worker, tools });
-      let name = "finish",
-        input: unknown = {};
-      if (worker && !updated) {
-        updated = true;
-        name = "instance_config_write";
-        input = {
-          action: "update",
-          path,
-          revision: store.revision(),
-          config: { title: "after", apiKey: { $secret: true, sourcePath: ["apiKey"] }, future: { retained: true } },
+  // A 子 bot calls most tools from code mode scripts: the scripted calls of those become scripts.
+  const model = viaCodeMode(
+    new MockLanguageModelV3({
+      doStream: async (request) => {
+        const tools = callableTools(request);
+        const worker = tools.includes("task_report");
+        seen.push({ worker, tools });
+        let name = "finish",
+          input: unknown = {};
+        if (worker && !updated) {
+          updated = true;
+          name = "instance_config_write";
+          input = {
+            action: "update",
+            path,
+            revision: store.revision(),
+            config: { title: "after", apiKey: { $secret: true, sourcePath: ["apiKey"] }, future: { retained: true } },
+          };
+        } else if (worker) {
+          name = "task_report";
+          input = { status: "succeeded", result: "SELF_CONFIG_UPDATED" };
+        } else if (!readSkill) {
+          readSkill = true;
+          name = "read";
+          input = { uri: "skill://instance-admin/SKILL.md" };
+        } else if (!requested) {
+          requested = true;
+          name = "task_create";
+          input = {
+            agent: "服务",
+            timeLimitMinutes: 30,
+            instruction: "将本实例定时任务插件 title 改为 after，保留原秘密和其他字段，检查实际回执。",
+          };
+        }
+        return {
+          stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
+            { type: "stream-start", warnings: [] },
+            { type: "tool-call", toolCallId: `instance-call-${seen.length}`, toolName: name, input: JSON.stringify(input) },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: "tool-calls" },
+              usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+            },
+          ]),
         };
-      } else if (worker) {
-        name = "task_report";
-        input = { status: "succeeded", result: "SELF_CONFIG_UPDATED" };
-      } else if (!readSkill) {
-        readSkill = true;
-        name = "read";
-        input = { uri: "skill://instance-admin/SKILL.md" };
-      } else if (!requested) {
-        requested = true;
-        name = "task_create";
-        input = {
-          agent: "服务",
-          timeLimitMinutes: 30,
-          instruction: "将本实例定时任务插件 title 改为 after，保留原秘密和其他字段，检查实际回执。",
-        };
-      }
-      return {
-        stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
-          { type: "stream-start", warnings: [] },
-          { type: "tool-call", toolCallId: `instance-call-${seen.length}`, toolName: name, input: JSON.stringify(input) },
-          {
-            type: "finish",
-            finishReason: { unified: "tool-calls", raw: "tool-calls" },
-            usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
-          },
-        ]),
-      };
-    },
-  });
+      },
+    }),
+  );
   await f.core.tasks.agents.save("服务", { duty: "测试", tools: ["instance_config_write"] });
   f.core.model.register({
     id: "test",
@@ -372,42 +376,45 @@ it("delegates from web chat and returns the worker result", async () => {
   let created = false;
   let calls = 0;
   const catalogs: string[][] = [];
-  const model = new MockLanguageModelV3({
-    doStream: async (request) => {
-      const finished = finishAfterSend(request);
-      if (finished) return finished;
-      const tools = (request.tools ?? []).map((tool) => tool.name);
-      catalogs.push(tools);
-      let step: { name: string; input: unknown } | undefined;
-      if (tools.includes("task_report")) {
-        step = execute.mock.calls.length
-          ? { name: "task_report", input: { status: "succeeded", result: "WEB_WORKER_PROOF" } }
-          : { name: "computer_exec", capability: { platforms: ["web"], executionKind: "computer" }, input: {} };
-      } else if (!created) {
-        created = true;
-        step = {
-          name: "task_create",
-          input: {
-            agent: "电脑",
-            timeLimitMinutes: 30,
-            instruction: "Perform the isolated test operation and verify its result.",
-          },
-        };
-      }
-      const parts: LanguageModelV3StreamPart[] = [{ type: "stream-start", warnings: [] }];
-      if (step) parts.push({ type: "tool-call", toolCallId: `web-worker-${++calls}`, toolName: step.name, input: JSON.stringify(step.input) });
-      else
-        parts.push(
-          webSend(request, `web-reply-${++calls}`, JSON.stringify(request.prompt).includes("WEB_WORKER_PROOF") ? "**WEB_WORKER_PROOF**" : "任务已受理"),
-        );
-      parts.push({
-        type: "finish",
-        finishReason: { unified: "tool-calls", raw: "tool-calls" },
-        usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
-      });
-      return { stream: convertArrayToReadableStream(parts) };
-    },
-  });
+  // A 子 bot calls most tools from code mode scripts: the scripted calls of those become scripts.
+  const model = viaCodeMode(
+    new MockLanguageModelV3({
+      doStream: async (request) => {
+        const finished = finishAfterSend(request);
+        if (finished) return finished;
+        const tools = callableTools(request);
+        catalogs.push(tools);
+        let step: { name: string; input: unknown } | undefined;
+        if (tools.includes("task_report")) {
+          step = execute.mock.calls.length
+            ? { name: "task_report", input: { status: "succeeded", result: "WEB_WORKER_PROOF" } }
+            : { name: "computer_exec", capability: { platforms: ["web"], executionKind: "computer" }, input: {} };
+        } else if (!created) {
+          created = true;
+          step = {
+            name: "task_create",
+            input: {
+              agent: "电脑",
+              timeLimitMinutes: 30,
+              instruction: "Perform the isolated test operation and verify its result.",
+            },
+          };
+        }
+        const parts: LanguageModelV3StreamPart[] = [{ type: "stream-start", warnings: [] }];
+        if (step) parts.push({ type: "tool-call", toolCallId: `web-worker-${++calls}`, toolName: step.name, input: JSON.stringify(step.input) });
+        else
+          parts.push(
+            webSend(request, `web-reply-${++calls}`, JSON.stringify(request.prompt).includes("WEB_WORKER_PROOF") ? "**WEB_WORKER_PROOF**" : "任务已受理"),
+          );
+        parts.push({
+          type: "finish",
+          finishReason: { unified: "tool-calls", raw: "tool-calls" },
+          usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+        });
+        return { stream: convertArrayToReadableStream(parts) };
+      },
+    }),
+  );
   const selectedModel: import("@ai-sdk/provider").LanguageModelV3 = model;
   await f.core.tasks.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
   f.core.model.register({

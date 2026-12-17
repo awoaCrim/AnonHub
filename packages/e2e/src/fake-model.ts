@@ -84,7 +84,7 @@ export class FakeModel {
     this.requests.push(entry);
     let step: ModelStep;
     try {
-      step = await this.script(entry);
+      step = viaCodeMode(entry, await this.script(entry));
     } catch (error) {
       response.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: String(error) } }));
       return;
@@ -126,6 +126,44 @@ export class FakeModel {
     chunk([{ index: 0, delta: {}, finish_reason: finish }], { usage });
     response.end("data: [DONE]\n\n");
   }
+}
+
+/**
+ * Every tool a request lets the model use: those it may call itself, and those its code mode scripts call (a 子 bot's
+ * system prompt lists them in its `codemode` section).
+ */
+export function callableTools(request: ModelRequest): string[] {
+  const system = request.messages.flatMap((message) => (message.role === "system" && typeof message.content === "string" ? [message.content] : [])).join("\n");
+  const scripted =
+    /Tools scripts can call: ([^\n]*)/
+      .exec(system)?.[1]
+      ?.split(",")
+      .map((name) => name.trim())
+      .filter(Boolean) ?? [];
+  return [...request.tools.map((tool) => tool.function.name).filter((name) => name !== "codemode"), ...scripted];
+}
+
+/** Whether the model called `name` in this request's history, itself or from a code mode script. */
+export function calledTool(request: ModelRequest, name: string): boolean {
+  return request.messages.some((message) =>
+    (message.tool_calls ?? []).some(
+      (call) => call.function.name === name || (call.function.name === "codemode" && call.function.arguments.includes(`tools[\\"${name}\\"]`)),
+    ),
+  );
+}
+
+/**
+ * Scripts write calls the way a model without code mode makes them: where the request offers code mode, a call of a
+ * tool it does not offer becomes a script that calls that tool and returns its value.
+ */
+function viaCodeMode(request: ModelRequest, step: ModelStep): ModelStep {
+  const offered = new Set(request.tools.map((tool) => tool.function.name));
+  if (!("toolCalls" in step) || !offered.has("codemode")) return step;
+  return {
+    toolCalls: step.toolCalls.map((call) =>
+      offered.has(call.name) ? call : { name: "codemode", input: { code: `return await tools[${JSON.stringify(call.name)}](${JSON.stringify(call.input)});` } },
+    ),
+  };
 }
 
 /** The input that started this turn, as the model saw it (the user message the request's `[CURRENT_MESSAGE id=…]` names). */

@@ -2,13 +2,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChannelContext } from "../src/channels/index.js";
 import { YesImBotCore } from "../src/core.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { MAX_AUTO_RESUMES, TaskStore, type TaskRecord } from "../src/tasks/store.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
 
 const directories: string[] = [];

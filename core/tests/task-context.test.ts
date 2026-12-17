@@ -14,7 +14,7 @@ import {
   type AgentTool,
 } from "@yesimbot/agent-runtime";
 import { partsFromElements } from "@yesimbot/contracts/parts";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createModelInputPlugin } from "../src/runtimes/model-input.js";
@@ -22,6 +22,7 @@ import { inheritedTaskContext, workerTaskContext } from "../src/tasks/context.js
 import { Tasks } from "../src/tasks/manager.js";
 import { captureTaskSource } from "../src/tasks/source.js";
 import { toolActors } from "../src/tool-policy.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -388,7 +389,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
   }
 });
 
-it("authorizes a further segment's tools by the delegating request although that turn carries no request message", async () => {
+it("authorizes a long run's later tools by the delegating request", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
   directories.push(path);
   let requests = 0;
@@ -398,9 +399,9 @@ it("authorizes a further segment's tools by the delegating request although that
     return { ok: true };
   });
   const model = new MockLanguageModelV3({
-    doStream: async (options) => {
-      const segment = JSON.stringify(options.prompt).includes("接着上面的进展继续完成委派的工作");
-      const report = segment && ++requests > 1;
+    doStream: async () => {
+      // Past what the earlier engine ran in one turn (50 steps).
+      const report = seen.length > 50 && ++requests > 0;
       return {
         stream: convertArrayToReadableStream([
           { type: "stream-start", warnings: [] },
@@ -433,9 +434,6 @@ it("authorizes a further segment's tools by the delegating request although that
       messages: [parentMessage()],
     } as never);
     await vi.waitFor(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
-    const transcript = await createJsonlStorage(join(path, created.id + ".jsonl")).read();
-    // The later segment's turn holds no request message of its own.
-    expect(transcript.filter((entry) => entry.type === "message" && entry.data.role === "custom" && entry.data.type === "yesimbot.message")).toHaveLength(1);
     expect(seen.length).toBeGreaterThan(50);
     expect(seen.every((actors) => JSON.stringify(actors) === JSON.stringify([{ platform: "onebot", userId: "owner" }]))).toBe(true);
   } finally {

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
-import { FakeModel, type ModelRequest, type ModelStep } from "../src/fake-model.js";
+import { calledTool, callableTools, FakeModel, type ModelRequest, type ModelStep } from "../src/fake-model.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 import { WebChatClient, type WebChatMessage } from "../src/web-client.js";
 
@@ -45,9 +45,8 @@ afterAll(async () => {
   await model?.close();
 });
 
-const names = (request: ModelRequest) => request.tools.map((tool) => tool.function.name);
-const called = (request: ModelRequest, name: string) =>
-  request.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function.name === name));
+const names = callableTools;
+const called = calledTool;
 const report = (result: string): ModelStep => ({ toolCalls: [{ name: "task_report", input: { status: "succeeded", result, notify: true } }] });
 const say = (text: string): ModelStep => ({ toolCalls: [{ name: "send_message", input: { messages: [text] } }] });
 const finish: ModelStep = { toolCalls: [{ name: "finish", input: {} }] };

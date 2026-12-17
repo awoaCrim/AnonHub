@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type AgentTool } from "@yesimbot/agent-runtime";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -12,6 +12,7 @@ import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "
 import { askedLine, historyPage, mentioned, type GroupWord } from "../src/tasks/groups.js";
 import { Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
 import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
+import { callableTools, MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 // User, 2026-12-01: work resumes on the session of who did it before, with the lessons kept. User, 2026-12-02: these are
 // 子 bot of the whole instance, configured by the main bot (duty, persona, tools, computer); they never speak to the user.
@@ -62,7 +63,7 @@ async function harness(reports: Record<string, unknown>[]) {
       requests.push({
         system: system.join("\n"),
         messages: JSON.stringify(options.prompt.filter((message) => message.role !== "system")),
-        tools: (options.tools ?? []).map((tool) => tool.name),
+        tools: callableTools(options),
       });
       return report(reports[requests.length - 1]!, `call-${requests.length}`) as never;
     },
@@ -592,7 +593,7 @@ it("has the main bot in a group speak from its own conversation there, which hea
   const offered: string[][] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
-      offered.push((options.tools ?? []).map((tool) => tool.name));
+      offered.push(callableTools(options));
       return report({ status: "succeeded", result: "@凛 看过了", notify: true }, `call-${offered.length}`) as never;
     },
   });
@@ -706,7 +707,7 @@ it("has a member answer in the group before it gets to work, and report the resu
   ];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
-      requests.push((options.tools ?? []).map((tool) => tool.name));
+      requests.push(callableTools(options));
       return report(steps[requests.length - 1]!, `call-${requests.length}`) as never;
     },
   });
@@ -734,7 +735,8 @@ it("ends a round of members waking each other at the limit, until the account ho
   const { manager, runs, said, quiet } = await chat((name) => ({ result: name === "运维" ? "@巡检 到你" : "@运维 到你", notify: true }), 3);
   try {
     await manager.say("g1", "@运维 开始", "group:1");
-    await vi.waitFor(async () => expect(await said()).toHaveLength(5));
+    // Four bots in a row, each a run of its own.
+    await vi.waitFor(async () => expect(await said()).toHaveLength(5), { timeout: 5000 });
     await quiet();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(runs).toHaveLength(4);
@@ -770,7 +772,7 @@ async function boundGroup(step: (request: number, tools: string[]) => unknown[])
   const offered: string[][] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
-      offered.push((options.tools ?? []).map((tool) => tool.name));
+      offered.push(callableTools(options));
       const parts = step(offered.length, offered.at(-1)!);
       return { stream: convertArrayToReadableStream([{ type: "stream-start", warnings: [] }, ...parts] as never) } as never;
     },

@@ -295,6 +295,9 @@ export class YesImBotCore implements CoreService {
       get limits() {
         return core.config.tasks;
       },
+      // A background task retries a failed model request like the chat does; without it one dropped connection ended a
+      // task after dozens of steps (preview records, 2026-11-19).
+      modelRetries: () => core.config.modelRetries ?? 2,
       changed: () => {},
       // Made after the tasks: read when a task runs.
       instructions: {
@@ -423,6 +426,7 @@ export class YesImBotCore implements CoreService {
           currentDeviceId: device,
           modelRef: chat.fullId,
           modelLimit: chat.entry.limit,
+          images: nativeImageInput.mode === "native",
           compaction: compactionSettings(this.config.session.backgroundCompaction),
           config: {
             model: chat.model,
@@ -435,9 +439,6 @@ export class YesImBotCore implements CoreService {
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
             plugins: [createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"), ...plugins, createSkillsPlugin(skills)],
-            // A background task retries a failed model request like the chat does; without it one dropped
-            // connection ended a task after dozens of steps (preview records, 2026-11-19).
-            maxRetries: this.config.modelRetries,
           },
           release: async () => {
             imageProjection.clearAll();

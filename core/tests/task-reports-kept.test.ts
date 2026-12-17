@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Tasks } from "../src/tasks/manager.js";
 import { MAX_AUTO_RESUMES, TaskStore } from "../src/tasks/store.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 // Pipeline audit of the 雨云 komari-agent tasks, 2026-11-20: reports lost on cancel, continuations starting blind,
 // and a report that left out what it changed.

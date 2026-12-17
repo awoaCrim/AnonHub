@@ -112,6 +112,8 @@ export interface TaskRecord {
   coding?: CodingTarget;
   /** The script's background job on the computer, while it runs: a task cut off by a restart follows it again. */
   codingJob?: string;
+  /** The pi conversation its worker runs in; a resumed task carries it on. */
+  conversation?: string;
 }
 
 /**

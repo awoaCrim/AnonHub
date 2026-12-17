@@ -157,6 +157,27 @@ export function inheritedTaskContext(messages: readonly ModelMessage[], maxBytes
   return createUserMessage(`${INHERITED_HEADER}${omitted}\n\n${kept.join("\n\n")}`);
 }
 
+/**
+ * The background a worker reads before its delegation, as text: user messages as they are, and the request messages as
+ * the attachments they carry (images and files by their `asset://` place, which `read` opens).
+ */
+export function taskContextText(messages: readonly AgentMessage[]): string[] {
+  return messages
+    .flatMap((message) => (isMessage(message) || isEvent(message) ? workerTaskContext([message]) : [message]))
+    .flatMap((message): string[] => {
+      if (message.role === "user")
+        return [
+          typeof message.content === "string" ? message.content : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
+        ];
+      if (isMessage(message)) {
+        const files = message.data.parts.flatMap((part) => ("asset" in part && part.asset ? [`asset://${part.asset}`] : []));
+        return files.length ? [`（委派时附带的文件，用 read 打开）${files.join("、")}`] : [];
+      }
+      return [];
+    })
+    .filter((text) => text.trim());
+}
+
 const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…（已截断）` : text);
 
 function isMessage(message: AgentMessage): message is Message {

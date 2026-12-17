@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ChannelContext, Channels } from "../../../core/src/channels/index.js";
 import { WHISPER_SENDER } from "../../../core/src/messages/index.js";
 import type { SkillfulPlugin } from "../../../core/src/skills/index.js";
+import { callableTools, viaCodeMode } from "../../../core/tests/helpers/code-mode.js";
 import { AdminAuth } from "../src/admin-auth.js";
 import { buildConversationIndex, readConversationDetail } from "../src/conversation-history.js";
 import type { PromptOverview } from "../src/shared/prompt.js";
@@ -54,24 +55,27 @@ async function fixture(
   // Each request records what the model saw and answers with the next scripted tool call.
   const requests: { prompt: string; tools: string[] }[] = [];
   const script: Step[] = [];
-  const model = new MockLanguageModelV3({
-    doStream: async (request) => {
-      requests.push({ prompt: JSON.stringify(request.prompt), tools: (request.tools ?? []).map((tool) => tool.name) });
-      if (liveModel) return liveModel.doStream(request);
-      const step = respond?.(requests.at(-1)!) ?? script.shift() ?? { tool: "finish", input: {} };
-      return {
-        stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
-          { type: "stream-start", warnings: [] },
-          { type: "tool-call", toolCallId: `call-${requests.length}`, toolName: step.tool, input: JSON.stringify(step.input) },
-          {
-            type: "finish",
-            finishReason: { unified: "tool-calls", raw: "tool-calls" },
-            usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
-          },
-        ]),
-      };
-    },
-  });
+  // A 子 bot calls most tools from code mode scripts: the scripted calls of those become scripts.
+  const model = viaCodeMode(
+    new MockLanguageModelV3({
+      doStream: async (request) => {
+        requests.push({ prompt: JSON.stringify(request.prompt), tools: callableTools(request) });
+        if (liveModel) return liveModel.doStream(request);
+        const step = respond?.(requests.at(-1)!) ?? script.shift() ?? { tool: "finish", input: {} };
+        return {
+          stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
+            { type: "stream-start", warnings: [] },
+            { type: "tool-call", toolCallId: `call-${requests.length}`, toolName: step.tool, input: JSON.stringify(step.input) },
+            {
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: "tool-calls" },
+              usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+            },
+          ]),
+        };
+      },
+    }),
+  );
   core.model.register({
     id: "test",
     capabilities: { chat: true, embedding: false },

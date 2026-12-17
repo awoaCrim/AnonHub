@@ -4,12 +4,13 @@ import { join } from "node:path";
 
 import { createUserMessage, jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
 import { builtinToolCapability } from "@yesimbot/contracts";
-import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { EventRecord } from "../src/messages/index.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { executionAllowed } from "../src/tasks/tool-execution.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -78,11 +79,14 @@ async function fixture(model: MockLanguageModelV3, host: Partial<TaskHost> = {})
 // User, 2026-12-02: a schedule can be given to a 子 bot.
 it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule task once it is gone", async () => {
   const prompts: string[] = [];
+  let learned = false;
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
       prompts.push(JSON.stringify(options.prompt));
-      if (prompts.at(-1)!.includes("你是子 bot") && !prompts.at(-1)!.includes("task_lessons"))
+      if (prompts.at(-1)!.includes("你是子 bot") && !learned) {
+        learned = true;
         return toolStream("task_lessons", { text: "先看面板。" }, `l${prompts.length}`);
+      }
       return toolStream("task_report", { status: "succeeded", result: "节点都在线。", notify: false }, `r${prompts.length}`);
     },
   });
@@ -176,7 +180,8 @@ it("keeps a silent schedule's run from the main conversation when the worker fin
     expect(prompts[0]).toContain("sched-1");
     expect(prompts[0]).toContain("对方在等演唱会开票");
     expect(prompts[0]).toContain("notify");
-    expect(prompts[1]).toContain("task_report_notify_invalid");
+    // A report without `notify` is refused, naming it.
+    expect(prompts[1]).toMatch(/Validation failed for tool \\"task_report\\":\\n  - notify/);
 
     // The main conversation's task list leaves out a run that told nobody; the next run carries on from its report.
     const status = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_status")!;

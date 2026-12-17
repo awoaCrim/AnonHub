@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { jsonSchema } from "@yesimbot/agent-runtime";
-import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
+import { convertArrayToReadableStream } from "ai/test";
 import { expect, it, vi } from "vitest";
 
 import { estimateContextValue } from "../src/runtimes/context-budget.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { callableTools, MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 it("continues a measured computer task through repeated large observations and returns its accepted report", async () => {
   const directory = await mkdtemp(join(tmpdir(), "worker-budget-run-"));
@@ -19,7 +20,7 @@ it("continues a measured computer task through repeated large observations and r
     doStream: async (options) => {
       try {
         requests++;
-        const names = options.tools?.map((tool) => tool.name);
+        const names = callableTools(options);
         expect(
           names,
           `request ${requests}, text ${estimateContextValue(options.prompt)}, budget ${JSON.stringify(options.prompt).includes("本次执行已接近内部上下文预算")}`,
