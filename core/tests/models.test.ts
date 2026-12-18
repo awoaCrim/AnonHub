@@ -450,7 +450,7 @@ describe("models.json modalities", () => {
     }
   });
 
-  describe("auxiliary streaming", () => {
+  describe("streamed one-shot requests", () => {
     const streamingModel = (parts: unknown[]) => ({
       specificationVersion: "v3",
       provider: "openai",
@@ -476,7 +476,7 @@ describe("models.json modalities", () => {
       const directory = (await createModelsPath({})).slice(0, -"/models.json".length);
       const ctx = new TestEvents();
       const service = new ModelService(
-        { baseDir: "/", emit: ctx.emit.bind(ctx), auxiliaryStream: () => stream },
+        { baseDir: "/", emit: ctx.emit.bind(ctx), streamRequests: () => stream },
         { basePath: directory, auxiliaryModel: "openai:gpt-4o" },
       );
       await service.start();
@@ -521,6 +521,22 @@ describe("models.json modalities", () => {
       );
 
       await expect(generateText({ model: service.resolveAuxiliaryModel("utility").model, prompt: "hi", maxRetries: 0 })).rejects.toBe(error);
+    });
+
+    it("streams a one-shot call of any chat model, not only the auxiliary one", async () => {
+      const model = streamingModel([
+        { type: "text-start", id: "t" },
+        { type: "text-delta", id: "t", delta: "能力正常" },
+        { type: "text-end", id: "t" },
+        finish,
+      ]);
+      const service = await serviceWith(model, true);
+
+      const result = await generateText({ model: service.resolveChatModel("openai:gpt-4o").model, prompt: "hi", maxRetries: 0 });
+
+      expect(result.text).toBe("能力正常");
+      expect(model.doStream).toHaveBeenCalledOnce();
+      expect(model.doGenerate).not.toHaveBeenCalled();
     });
 
     it("keeps one-shot requests when streaming is off", async () => {

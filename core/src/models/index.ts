@@ -89,8 +89,8 @@ export interface ModelServiceHost {
   /** Usage timestamps; the system clock when absent. */
   readonly clock?: Clock;
   emit<K extends keyof ModelEvents>(name: K, ...args: Parameters<ModelEvents[K]>): void;
-  /** Whether the auxiliary model's requests stream, read on each resolve; absent: they do not. */
-  auxiliaryStream?(): boolean;
+  /** Whether one-shot requests of every chat model go out streaming, read on each resolve; absent: they do not. */
+  streamRequests?(): boolean;
 }
 
 interface Provider {
@@ -274,7 +274,10 @@ export class ModelService {
       modelId: record.modelId,
       entry,
       inputModalitiesSource: record.inputModalitiesSource,
-      model,
+      // A one-shot call (summaries, reviews, image reading, the console's checks) goes out as a streaming request too:
+      // some gateways refuse non-streaming ones or cut long ones off.
+      model:
+        this.host.streamRequests?.() && isModelObject(model) ? wrapLanguageModel({ model: model as LanguageModelV3, middleware: generateByStream }) : model,
       capabilities,
       tools: tools && { ...tools },
     };
@@ -319,12 +322,7 @@ export class ModelService {
       provider: resolved.providerId,
       model: resolved.modelId,
     });
-    // A one-shot call goes out as a streaming request, for gateways that cut long non-streaming ones off.
-    const model =
-      this.host.auxiliaryStream?.() && isModelObject(resolved.model)
-        ? wrapLanguageModel({ model: resolved.model as LanguageModelV3, middleware: generateByStream })
-        : resolved.model;
-    return { ...resolved, model, route: "auxiliary", purpose, source };
+    return { ...resolved, route: "auxiliary", purpose, source };
   }
 
   public resolveEmbedding(fullId: string, context?: ChannelContext): EmbeddingModel {

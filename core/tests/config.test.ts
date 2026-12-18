@@ -71,9 +71,9 @@ describe("Core config", () => {
     expect(accepts({ tasks: { maxSubagents: 0 } })).toBe(false);
   });
 
-  it("streams auxiliary model requests by default", () => {
-    expect(parse({ chatModel: "test:model" }).auxiliaryStream).toBe(true);
-    expect(parse({ chatModel: "test:model", auxiliaryStream: false }).auxiliaryStream).toBe(false);
+  it("streams model requests by default", () => {
+    expect(parse({ chatModel: "test:model" }).modelStream).toBe(true);
+    expect(parse({ chatModel: "test:model", modelStream: false }).modelStream).toBe(false);
   });
 
   it("defaults custom inner thought to disabled", () => {
