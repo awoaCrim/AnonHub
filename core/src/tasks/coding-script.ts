@@ -144,11 +144,21 @@ function claudeUsage() {
   const used = text.split("\n").filter((line) => /\d+% used/.test(line));
   return used.length ? used.join("\n") : text ? clip(text, 600) : null;
 }
+// A background session asks in its job, not in its transcript: Claude Code keeps what it waits on in the job's state.
+function claudeWaiting(agent) {
+  if (!agent || agent.kind !== "background" || agent.status !== "waiting") return [];
+  let job = {};
+  try { job = JSON.parse(readFileSync(join(CLAUDE_DIR, "jobs", agent.id, "state.json"), "utf8")); } catch {}
+  const questions = job.block && Array.isArray(job.block.questions) ? job.block.questions : [];
+  return questions.length ? questions : [{ question: String(job.needs || agent.waitingFor || "它在等主人回答。"), options: [] }];
+}
 function claudeState(agent) {
   if (!agent) return "closed";
   if (agent.kind === "interactive") return agent.status === "busy" ? "running" : "terminal";
-  if (agent.state === "done") return "closed";
-  return agent.status === "busy" ? "running" : "idle";
+  if (agent.status === "waiting") return "asking";
+  if (agent.status === "busy" && agent.state !== "done") return "running";
+  // A background session whose process still lives has a status, even after its turn is done; a stopped one has none.
+  return agent.status ? "idle" : "closed";
 }
 function trust(project) {
   let all = {};
@@ -167,9 +177,11 @@ function acceptBypass() {
   atomicJson(file, { ...settings, skipDangerousModePermissionPrompt: true });
 }
 function claudeStart(a, message) {
-  const argv = ["--bg", "--permission-mode", "bypassPermissions"];
+  // A background session keeps the options it was started with; any passed again would start a copy of it instead.
+  const argv = ["--bg"];
+  if (!a.saved) argv.push("--permission-mode", "bypassPermissions");
   if (a.id) argv.push("--resume", a.id);
-  if (a.name) argv.push("-n", a.name);
+  if (a.name && !a.saved) argv.push("-n", a.name);
   argv.push(message.startsWith("-") ? " " + message : message);
   let result = run("claude", argv, { cwd: a.project });
   // A computer where Claude Code was never run this way asks once for each of these; both are answered, then it starts.
@@ -356,7 +368,7 @@ function classify(last, agent) {
   return ["stopped", agent ? "这一轮没有做完就停了。" : "会话的进程已经不在，这一轮没有做完。"];
 }
 
-async function followClaude(a, file, position, sessionId, requireGrowth, seed = []) {
+async function followClaude(a, file, position, sessionId, requireGrowth, seed = [], copied = null) {
   let pos = position, pending = "", lastGrowth = Date.now(), grew = false, cache = null;
   const started = Date.now();
   const seen = [...seed];
@@ -372,6 +384,7 @@ async function followClaude(a, file, position, sessionId, requireGrowth, seed = 
       for (const line of lines) {
         let row; try { row = JSON.parse(line); } catch { continue; }
         if (row.type !== "user" && row.type !== "assistant") continue;
+        if (copied && copied.has(row.uuid)) continue;
         forwardClaude(row);
         seen.push(row);
         last = row;
@@ -380,13 +393,14 @@ async function followClaude(a, file, position, sessionId, requireGrowth, seed = 
         if (row.type === "assistant") cache = claudeCache([row]) || cache;
       }
     }
-    const questions = openQuestions(seen);
+    if (Date.now() >= nextAgents) { agent = claudeAgents().find((row) => row.sessionId === sessionId) || null; nextAgents = Date.now() + POLL_MS; }
+    const asked = openQuestions(seen);
+    const questions = asked.length ? asked : claudeWaiting(agent);
     if (questions.length && Date.now() - lastGrowth >= ASK_SETTLE_MS) {
       out({ yesimbot: "ask", questions });
       info(cache, claudeUsage());
       return end("asking");
     }
-    if (Date.now() >= nextAgents) { agent = claudeAgents().find((row) => row.sessionId === sessionId) || null; nextAgents = Date.now() + POLL_MS; }
     const busy = agent && agent.status === "busy" && agent.state !== "done";
     const waited = Date.now() - lastGrowth;
     if (!busy && !questions.length && waited >= SETTLE_MS && (grew || !requireGrowth || Date.now() - started >= START_GRACE_MS)) {
@@ -406,6 +420,10 @@ async function runClaude(a) {
     const file = claudeFile(entry.sessionId);
     if (!file) return end("refused", "没有找到这个会话的记录。");
     project(entry.cwd || (parseLines(readRange(file, 0, HEAD_BYTES).toString("utf8")).find((row) => row.cwd) || {}).cwd);
+    if (claudeState(entry) === "asking") {
+      out({ yesimbot: "ask", questions: claudeWaiting(entry) });
+      return end("asking");
+    }
     if (claudeState(entry) !== "running") {
       const rows = sample(file);
       info(claudeCache(rows.tail.length ? rows.tail : rows.head));
@@ -419,36 +437,37 @@ async function runClaude(a) {
     const state = claudeState(entry);
     if (state === "terminal" || state === "running") return end("refused", state === "terminal" ? "这个会话开在主人的终端里，不能往里发消息；可以只监视。" : "这个会话正在运行，等这一轮结束后再发；可以只监视。");
     const file0 = claudeFile(entry.sessionId);
-    if (file0) {
-      const rows = parseLines(readFileSync(file0, "utf8"));
-      if (openQuestions(rows).length) message = "你刚才用 AskUserQuestion 提的问题被中断了，会话一直在等回答。这是主人对它的回答：\n" + a.message;
-    }
-    if (state === "idle") run("claude", ["stop", entry.id]);
+    if (state === "asking" || (file0 && openQuestions(parseLines(readFileSync(file0, "utf8"))).length))
+      message = "你刚才用 AskUserQuestion 提的问题被中断了，会话一直在等回答。这是主人对它的回答：\n" + a.message;
+    if (state === "idle" || state === "asking") run("claude", ["stop", entry.id]);
   } else if (a.id) {
     const file0 = claudeFile(a.id);
     if (!file0) return end("refused", "没有找到这个会话。");
   }
   const sessionId = a.id ? (entry ? entry.sessionId : a.id) : null;
-  let file = sessionId ? claudeFile(sessionId) : null;
-  const position = file ? statSync(file).size : 0;
-  const dir = a.project || (entry && entry.cwd) || (file && (parseLines(readRange(file, 0, HEAD_BYTES).toString("utf8")).find((row) => row.cwd) || {}).cwd);
+  const before = sessionId ? claudeFile(sessionId) : null;
+  const position = before ? statSync(before).size : 0;
+  const dir = a.project || (entry && entry.cwd) || (before && (parseLines(readRange(before, 0, HEAD_BYTES).toString("utf8")).find((row) => row.cwd) || {}).cwd);
   project(dir);
-  const result = claudeStart({ ...a, id: sessionId, project: dir }, message);
+  const result = claudeStart({ ...a, id: sessionId, project: dir, saved: !!entry && entry.kind === "background" }, message);
   const printed = String(result.stdout || "") + String(result.stderr || "");
   if (result.status !== 0) return end("failed", clip(oneLine(printed) || "claude 没有启动。", 600));
-  let id = sessionId;
-  if (!id) {
-    const short = (printed.match(/\b[0-9a-f]{8}\b/) || [])[0];
-    for (let i = 0; i < 20 && !id; i++) {
-      const row = claudeAgents().find((item) => item.id === short);
-      if (row) id = row.sessionId; else await sleep(200);
-    }
-    if (!id) return end("failed", "没有找到新会话。");
+  // Claude names the session the turn runs in: the one resumed, a new one, or a copy when it could not take the one resumed.
+  const short = (printed.match(/\bbackgrounded\b\W+([0-9a-f]{8})\b/) || [])[1];
+  let id = null;
+  for (let i = 0; i < 20 && short && !id; i++) {
+    const row = claudeAgents().find((item) => item.id === short);
+    if (row) id = row.sessionId; else await sleep(200);
   }
+  if (!id) return end("failed", clip(oneLine(printed) || "没有找到这一轮所在的会话。", 600));
+  let file = null;
   for (let i = 0; i < 40 && !file; i++) { file = claudeFile(id); if (!file) await sleep(250); }
-  if (!file) return end("failed", "没有找到新会话的记录。");
+  if (!file) return end("failed", "没有找到这一轮所在会话的记录。");
   out({ yesimbot: "session", cli: "claude", id });
-  return followClaude(a, file, sessionId ? position : 0, id, true);
+  if (id === sessionId) return followClaude(a, file, position, id, true);
+  // A copy begins with the history it copied, which is no part of this turn.
+  const copied = before ? new Set(parseLines(readFileSync(before, "utf8")).map((row) => row.uuid).filter(Boolean)) : null;
+  return followClaude(a, file, 0, id, true, [], copied);
 }
 
 async function runCodex(a) {
@@ -494,14 +513,17 @@ async function runCodex(a) {
   project(dir);
   const child = spawn("codex", argv, { cwd: dir, stdio: ["pipe", "pipe", "pipe"], shell: process.platform === "win32" });
   child.stdin.end(a.message);
+  // What the CLI logs as an error besides its events says why a turn failed (an expired login, say).
   let buffered = "", completed = false, failure = "", sessionId = a.id;
+  const errors = [];
   const take = (chunk) => {
     buffered += chunk.toString("utf8");
     const lines = buffered.split("\n");
     buffered = lines.pop() || "";
     for (const line of lines) {
       process.stdout.write(line + "\n");
-      try { const event = JSON.parse(line); if (event.type === "thread.started") sessionId = event.thread_id; if (event.type === "turn.completed") completed = true; if (event.type === "turn.failed") failure = (event.error && event.error.message) || "failed"; } catch {}
+      try { const event = JSON.parse(line); if (event.type === "thread.started") sessionId = event.thread_id; if (event.type === "turn.completed") completed = true; if (event.type === "turn.failed") failure = (event.error && event.error.message) || "failed"; }
+      catch { if (/\bERROR\b/.test(line)) { const said = line.replace(/^\S+\s+ERROR\s+/, "").trim(); if (errors.length < 8 && !errors.includes(said)) errors.push(clip(said, 300)); } }
     }
   };
   child.stdout.on("data", take);
@@ -512,8 +534,8 @@ async function runCodex(a) {
     const file = sessionId ? codexFile(sessionId) : null;
     info(null, file ? codexQuota(parseLines(readFileSync(file, "utf8"))) : null);
     if (completed && code === 0) end("completed");
-    else if (failure) end("failed", failure);
-    else end("stopped", "codex 以退出码 " + code + " 结束。");
+    else if (failure) end("failed", [failure, ...errors].join("\n"));
+    else end("stopped", ["codex 以退出码 " + code + " 结束。", ...errors].join("\n"));
   });
 }
 

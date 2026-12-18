@@ -16,6 +16,8 @@ afterEach(async () => {
 
 const SESSION = "11111111-aaaa-4bbb-8ccc-222222222222";
 const SHORT = "abcd1234";
+const COPY = "33333333-dddd-4eee-8fff-444444444444";
+const COPY_SHORT = "3333cafe";
 // The CLI starts in the project directory, so it has to exist.
 const PROJECT = realpathSync(mkdtempSync(join(tmpdir(), "yib-coding-project-")));
 afterAll(() => rm(PROJECT, { recursive: true, force: true }));
@@ -27,7 +29,9 @@ const a = process.argv.slice(2);
 const log = () => fs.appendFileSync(state + "/calls.log", JSON.stringify({ args: a, cwd: process.cwd() }) + "\\n");
 const agents = () => (fs.existsSync(state + "/agents.json") ? JSON.parse(fs.readFileSync(state + "/agents.json", "utf8")) : []);
 if (a[0] === "agents") process.stdout.write(JSON.stringify(agents()));
-else if (a[0] === "stop") fs.writeFileSync(state + "/agents.json", JSON.stringify(agents().filter((row) => row.id !== a[1])));
+// A stopped background session stays listed, done and without a status.
+else if (a[0] === "stop" && !process.env.FAKE_STOP_IGNORED)
+  fs.writeFileSync(state + "/agents.json", JSON.stringify(agents().map(({ status, ...row }) => (row.id === a[1] ? { ...row, state: "done" } : { ...row, status }))));
 else if (a[0] === "-p") process.stdout.write("You are currently using your subscription\\n\\nCurrent session: 2% used · resets 5pm\\nCurrent week (all models): 39% used\\n\\nWhat's contributing to your usage?\\n  84%  Start fresh when you switch tasks\\n");
 else if (a.includes("--bg")) {
   if (process.env.FAKE_NO_BYPASS) {
@@ -47,7 +51,14 @@ else if (a.includes("--bg")) {
     }
   }
   fs.writeFileSync(state + "/started", JSON.stringify(a));
-  process.stdout.write("${SHORT}\\n");
+  // A background session that still runs, or one resumed with options of its own, goes on in a copy.
+  const resumed = a.includes("--resume") ? agents().find((row) => row.sessionId === a[a.indexOf("--resume") + 1]) : undefined;
+  if (resumed && resumed.kind === "background" && (resumed.status || a.includes("--permission-mode") || a.includes("-n"))) {
+    const dir = process.env.HOME + "/.claude/projects/-work-app/";
+    fs.copyFileSync(dir + resumed.sessionId + ".jsonl", dir + "${COPY}.jsonl");
+    fs.writeFileSync(state + "/agents.json", JSON.stringify([...agents(), { id: "${COPY_SHORT}", cwd: process.cwd(), kind: "background", sessionId: "${COPY}", status: "idle", startedAt: 2 }]));
+    process.stdout.write("note: session " + resumed.id + " is already running in the background, so this started a copy as ${COPY_SHORT}.\\nbackgrounded · ${COPY_SHORT}\\n");
+  } else process.stdout.write("backgrounded · ${SHORT}\\n");
 }
 log();
 `;
@@ -59,6 +70,11 @@ let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   fs.writeFileSync(process.env.FAKE_STATE + "/codex-input", input);
+  if (process.env.FAKE_CODEX_LOGGED_OUT) {
+    console.error("2026-12-18T07:40:41.475418Z ERROR codex_login::auth::manager: Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again.");
+    console.log(JSON.stringify({ type: "turn.failed", error: { message: "stream disconnected before completion" } }));
+    process.exit(1);
+  }
   for (const event of [
     { type: "thread.started", thread_id: "thread-1" },
     { type: "item.completed", item: { id: "i1", type: "agent_message", text: "codex 做完了" } },
@@ -156,9 +172,10 @@ async function sandbox() {
     if (during) await during(printed);
     await closed;
     if (stderr) throw new Error(stderr);
+    // What the CLI logs besides its events is passed on as it is; ExecutorStream keeps it as the tail.
     return output
       .split("\n")
-      .filter(Boolean)
+      .filter((line) => line.startsWith("{"))
       .map((line) => JSON.parse(line) as Record<string, unknown>);
   };
   const waitFor = async (file: string) => {
@@ -252,8 +269,9 @@ it("stops an idle background worker, resumes the same session with full permissi
   });
   const calls = box.calls().map((call) => call.args);
   expect(calls.findIndex((args) => args[0] === "stop" && args[1] === SHORT)).toBeLessThan(calls.findIndex((args) => args.includes("--bg")));
+  // The session keeps the options it was started with: passing any again would start a copy of it.
   const start = calls.find((args) => args.includes("--bg"))!;
-  expect(start).toEqual(expect.arrayContaining(["--resume", SESSION, "--permission-mode", "bypassPermissions", "继续"]));
+  expect(start).toEqual(["--bg", "--resume", SESSION, "继续"]);
   expect(box.calls().find((call) => call.args.includes("--bg"))!.cwd).toBe(PROJECT);
   expect(lines.filter((line) => line.type === "assistant")).toHaveLength(1);
   expect(endOf(lines)).toEqual({ yesimbot: "end", reason: "completed" });
@@ -264,6 +282,24 @@ it("stops an idle background worker, resumes the same session with full permissi
   });
   // A background start reads the bypass acceptance from the user settings only, so none is passed with it.
   expect(start).not.toContain("--settings");
+});
+
+it("follows the copy Claude starts when the resumed session still runs, without its copied history", async () => {
+  const box = await sandbox();
+  await writeFile(box.transcript, jsonl({ ...userLine("start"), uuid: "u1" }, { ...assistantLine("first"), uuid: "a1" }));
+  await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "job", status: "idle", state: "done", startedAt: 1 }]);
+  const copy = join(box.home, ".claude", "projects", "-work-app", `${COPY}.jsonl`);
+  const lines = await box.script(
+    { cmd: "run", cli: "claude", id: SESSION, project: PROJECT, message: "继续" },
+    async (printed) => {
+      await printed(COPY);
+      appendFileSync(copy, jsonl({ ...userLine("继续"), uuid: "u2" }, { ...assistantLine("在副本里做完了"), uuid: "a2" }));
+    },
+    { FAKE_STOP_IGNORED: "1" },
+  );
+  expect(lines.find((line) => line.yesimbot === "session")).toEqual({ yesimbot: "session", cli: "claude", id: COPY });
+  expect(lines.filter((line) => line.type === "assistant").map((line) => (line as { uuid: string }).uuid)).toEqual(["a2"]);
+  expect(endOf(lines)).toEqual({ yesimbot: "end", reason: "completed" });
 });
 
 it("refuses a session open in a terminal or busy, and still lets it be watched", async () => {
@@ -356,6 +392,48 @@ it("reports a question the session waits on, and answers it by stopping the work
   expect(endOf(answered)).toMatchObject({ reason: "completed" });
 });
 
+it("reports a background session's question kept in its job, and answers it by stopping and resuming", async () => {
+  const box = await sandbox();
+  await writeFile(box.transcript, jsonl(userLine("pick a db")));
+  const waiting = {
+    id: SHORT,
+    cwd: PROJECT,
+    kind: "background",
+    sessionId: SESSION,
+    status: "waiting",
+    waitingFor: "input needed",
+    state: "blocked",
+    startedAt: 1,
+  };
+  await box.setAgents([waiting]);
+  await mkdir(join(box.home, ".claude", "jobs", SHORT), { recursive: true });
+  await writeFile(
+    join(box.home, ".claude", "jobs", SHORT, "state.json"),
+    JSON.stringify({
+      tempo: "blocked",
+      needs: "answer: 用哪个数据库？",
+      block: { questions: [{ question: "用哪个数据库？", options: [{ label: "SQLite" }, { label: "Postgres" }] }] },
+    }),
+  );
+  const watched = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT });
+  expect(watched.find((line) => line.yesimbot === "ask")).toMatchObject({
+    questions: [{ question: "用哪个数据库？", options: [{ label: "SQLite" }, { label: "Postgres" }] }],
+  });
+  expect(endOf(watched)).toMatchObject({ reason: "asking" });
+  const [listed] = await box.script({ cmd: "list", cli: "claude" });
+  expect((listed as { sessions: Record<string, unknown>[] }).sessions[0]).toMatchObject({ state: "asking" });
+
+  const answered = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT, message: "SQLite" }, async () => {
+    await box.waitFor(join(box.state, "started"));
+    appendFileSync(box.transcript, jsonl(userLine("answer"), assistantLine("用 SQLite 做完了")));
+  });
+  const calls = box.calls().map((call) => call.args);
+  expect(calls.findIndex((args) => args[0] === "stop")).toBeLessThan(calls.findIndex((args) => args.includes("--bg")));
+  const start = JSON.parse(await readFile(join(box.state, "started"), "utf8")) as string[];
+  expect(start).toEqual(["--bg", "--resume", SESSION, expect.stringContaining("AskUserQuestion")]);
+  expect(endOf(answered)).toMatchObject({ reason: "completed" });
+});
+
 it("starts a new session in an untrusted directory after marking it trusted", async () => {
   const box = await sandbox();
   await box.setAgents([]);
@@ -408,6 +486,17 @@ it("accepts the bypass-mode disclaimer in the user settings and trusts the direc
   expect(starts).toHaveLength(3);
   expect(starts.every((call) => !call.args.includes("--settings"))).toBe(true);
   expect(endOf(lines)).toMatchObject({ reason: "completed" });
+});
+
+it("reports why a Codex turn failed with what the CLI logged as an error", async () => {
+  const box = await sandbox();
+  const lines = await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "改一下" }, undefined, { FAKE_CODEX_LOGGED_OUT: "1" });
+  expect(endOf(lines)).toEqual({
+    yesimbot: "end",
+    reason: "failed",
+    detail:
+      "stream disconnected before completion\ncodex_login::auth::manager: Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again.",
+  });
 });
 
 it("sends to Codex with no sandbox, forwards its events and ends when the turn completes", async () => {

@@ -228,8 +228,9 @@ it("opens a running task on its newest call, lists every call as a tab in order,
     expect((await c.render()).dialog).toContain("已执行 3 步");
     expect(c.state.tab.value).toBe("b");
     expect(await pane()).toContain("saved");
-    // The delegation and the report are read where they were said (the chat, a group), not here.
-    expect((await c.render()).dialog).not.toMatch(/下载好了|任务内容/);
+    // The report is a tab of its own after the calls; the open tab is not taken away from the reader.
+    expect((await c.render()).dialog).toMatch(/tar xzf k.tgz[\s\S]*结果[\s\S]*下载好了/);
+    expect(await pane()).not.toMatch(/下载好了|任务内容/);
   } finally {
     c.dispose();
   }
@@ -392,9 +393,11 @@ it("shows task content, handoff, and results only in its detail dialog and prese
     c.state.openTask(task);
     const opened = await c.render();
     expect(opened.list).not.toContain("完整任务正文");
-    // With no step yet the window opens on what it was asked to do, in full; the result stays out of it.
+    // With no step yet the window opens on what it was asked to do, in full; the result has its own tab.
     expect(opened.dialog).toContain("完整任务正文");
-    expect(opened.dialog).not.toContain("完整执行结果");
+    const pane = opened.dialog.slice(opened.dialog.indexOf('id="task-pane"'));
+    expect(pane).not.toContain("完整执行结果");
+    expect(opened.dialog).toMatch(/结果[\s\S]*完整执行结果/);
     expect(opened.dialog).toContain("验证码");
     expect(opened.dialog).toContain("已处理，继续任务");
     expect(opened.dialog).toContain("取消任务");

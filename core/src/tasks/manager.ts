@@ -1380,7 +1380,7 @@ export class Tasks {
         name: "coding_sessions",
         executionKind: "communication",
         description:
-          "列出这台电脑上最近的 Claude Code 和 Codex 会话，新的在前：编号、名称、项目目录、状态（运行中、开在主人的终端里、后台空闲、已关闭）、最后活动，Claude 会话还有提示缓存的失效时间；另附两家当前的额度。要发消息、监视或读内容之前先看这个。" +
+          "列出这台电脑上最近的 Claude Code 和 Codex 会话，新的在前：编号、名称、项目目录、状态（运行中、在等主人回答、开在主人的终端里、后台空闲、已关闭）、最后活动，Claude 会话还有提示缓存的失效时间；另附两家当前的额度。要发消息、监视或读内容之前先看这个。" +
           "cli 只看一家，project 只看某个目录。",
         inputSchema: z.strictObject({
           cli: z.enum(CODING_CLIS).optional(),

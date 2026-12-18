@@ -133,6 +133,22 @@
               <p v-if="stepsError" class="tab-note text-destructive" role="alert">{{ stepsError }}</p>
               <LoadingRows v-else-if="stepsLoading && !steps.length" label="正在读取执行记录" :count="2" />
               <p v-else-if="!steps.length" class="tab-note">暂无执行记录</p>
+              <button
+                v-if="selected.result"
+                type="button"
+                role="tab"
+                class="task-tab"
+                :class="{ failed: selected.status === 'failed' }"
+                :aria-selected="resultShown"
+                :tabindex="resultShown ? 0 : -1"
+                aria-controls="task-pane"
+                @click="pick(RESULT)"
+              >
+                <span class="tab-icon" aria-hidden="true"><ClipboardCheck class="size-4" /></span>
+                <span class="tab-text"
+                  ><strong>结果</strong><span class="tab-line">{{ documentPreview(selected.result) }}</span></span
+                >
+              </button>
             </div>
           </aside>
           <section id="task-pane" ref="pane" class="task-pane" role="tabpanel" aria-live="polite">
@@ -140,6 +156,7 @@
             <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
             <WorkStepView v-if="shownStep" :step="shownStep.step" :index="shownStep.index" />
             <ChatMarkdown v-else-if="delegationShown" class="delegation" :text="selected.delegation" />
+            <ChatMarkdown v-else-if="resultShown" class="delegation" :text="selected.result!" />
           </section>
           <!-- What a task waits for stays at the window's bottom edge. -->
           <div v-if="pendingHandoff(selected)" class="task-bar">
@@ -156,6 +173,7 @@ import {
   Archive,
   ArrowLeft,
   Check,
+  ClipboardCheck,
   HelpCircle as CircleHelp,
   Clock as Clock3,
   DocumentText as FileText,
@@ -298,9 +316,9 @@ function openTask(task: Task, event?: MouseEvent) {
   error.value = "";
   listOpen.value = "";
   selectedId.value = task.id;
-  // It opens on its newest step: what a running task is doing now, what one that ended did last.
-  tab.value = "";
-  follow.value = true;
+  // A running task opens on its newest step; one that ended, on what it reported.
+  tab.value = !active(task) && task.result ? RESULT : "";
+  follow.value = !tab.value;
   tabOpen.value = false;
 }
 
@@ -310,6 +328,9 @@ const shownStep = computed(() => (tab.value ? tabs.value.find((item) => item.ste
 /** The first tab: what this run was asked to do. A task with no step yet opens on it. */
 const DELEGATION = "delegation";
 const delegationShown = computed(() => tab.value === DELEGATION || (!tab.value && !steps.value.length));
+/** The last tab, once there is one: what the task reported. */
+const RESULT = "result";
+const resultShown = computed(() => tab.value === RESULT && !!selected.value?.result);
 function pick(id: string) {
   tab.value = id;
   follow.value = id === steps.value.at(-1)?.id && !!selected.value && live(selected.value.status);
@@ -339,7 +360,7 @@ watch(
 watch(
   () => selected.value?.status,
   (status, before) => {
-    // A task that ends while open stays on the step being read; one opened after it ended still goes to its last step.
+    // A task that ends while open stays on the step being read; one opened after it ended opens on what it reported.
     if (status && before && !live(status)) follow.value = false;
   },
 );

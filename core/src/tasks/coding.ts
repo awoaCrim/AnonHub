@@ -8,7 +8,7 @@ import type { TaskStatus } from "./store.js";
 /** The file of the script in the computer's workspace; every run writes it again, so a newer Core is never held back by an older copy. */
 const SCRIPT_FILE = "yesimbot-coding.mjs";
 
-const STATES: Record<string, string> = { running: "运行中", terminal: "开在主人的终端里", idle: "后台空闲", closed: "已关闭" };
+const STATES: Record<string, string> = { running: "运行中", terminal: "开在主人的终端里", idle: "后台空闲", asking: "在等主人回答", closed: "已关闭" };
 
 type Json = Record<string, unknown>;
 
@@ -89,7 +89,7 @@ export function codingReport(
     reason: "failed" as const,
     detail: `电脑上的脚本没有报告结果就结束了（退出码 ${String(view.exitCode)}）。${stream.tail ? `\n${stream.tail}` : ""}`,
   };
-  const said = stream.final ? `\n最后的回复：${stream.final}` : "";
+  const said = stream.final ? `\n最后的回复：\n${stream.final}` : "";
   const asked = stream.final && /[?？]\s*$/.test(stream.final);
   let status: TaskStatus = "succeeded";
   let text: string;

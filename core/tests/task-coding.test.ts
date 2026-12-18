@@ -227,7 +227,7 @@ it("sends a message into a session as a task whose steps and report come from th
     expect(record.coding).toMatchObject({ cli: "claude", project: "/work/app", session: SESSION, deviceId: COMPUTER });
     expect(record.codingJob).toBeUndefined();
     expect(record.result).toContain("Claude Code 会话「新会话」（/work/app）这一轮完成了");
-    expect(record.result).toContain("最后的回复：改好了 a.ts。");
+    expect(record.result).toContain("最后的回复：\n改好了 a.ts。");
     expect(record.result).toContain("还有 45 分钟");
     expect(record.result).toContain("额度：Current session: 4% used");
     await waitForTask(() => expect(h.notify).toHaveBeenCalledTimes(1));
@@ -243,7 +243,7 @@ it("sends a message into a session as a task whose steps and report come from th
 
 // Each way a turn can end is reported, with the session and the last words.
 it.each([
-  ["stopped", end("stopped", "会话的这一轮被打断了。"), "cancelled", ["被中止了", "被打断了", "最后的回复：做到一半"]],
+  ["stopped", end("stopped", "会话的这一轮被打断了。"), "cancelled", ["被中止了", "被打断了", "最后的回复：\n做到一半"]],
   ["failed", end("failed", "You've hit your limit · resets 3pm"), "failed", ["额度用完了", "resets 3pm"]],
   ["failed otherwise", end("failed", "claude 没有启动。"), "failed", ["出错了", "claude 没有启动"]],
   ["idle", end("idle", "会话现在没有在运行。"), "succeeded", ["现在没有在运行"]],
