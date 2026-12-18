@@ -247,6 +247,7 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
     "tasks.scheduleMinutes",
     "tasks.maxContinuations",
     "tasks.maxRunning",
+    "tasks.maxSubagents",
     "tasks.handoffHours",
   ]);
   // Two sections in one card both render.

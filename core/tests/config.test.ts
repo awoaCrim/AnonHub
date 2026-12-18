@@ -66,6 +66,11 @@ describe("Core config", () => {
     expect(parse({ chatModel: "test:model" })).not.toHaveProperty("preventSelfStyleImitation");
   });
 
+  it("runs at most three subagents of a task at once by default", () => {
+    expect(parse({ chatModel: "test:model" }).tasks.maxSubagents).toBe(3);
+    expect(accepts({ tasks: { maxSubagents: 0 } })).toBe(false);
+  });
+
   it("streams auxiliary model requests by default", () => {
     expect(parse({ chatModel: "test:model" }).auxiliaryStream).toBe(true);
     expect(parse({ chatModel: "test:model", auxiliaryStream: false }).auxiliaryStream).toBe(false);

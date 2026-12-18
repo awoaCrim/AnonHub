@@ -147,6 +147,7 @@ const sections: Section[] = [
       { path: ["tasks", "scheduleMinutes"], label: "定时任务时限", unit: "分钟", min: 1 },
       { path: ["tasks", "maxContinuations"], label: "自动接续次数", unit: "次", min: 1 },
       { path: ["tasks", "maxRunning"], label: "同时运行任务", unit: "个", min: 1 },
+      { path: ["tasks", "maxSubagents"], label: "每个任务同时运行子代理", unit: "个", min: 1 },
       { path: ["tasks", "handoffHours"], label: "人工交接有效期", unit: "小时", min: 1 },
     ],
   },

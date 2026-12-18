@@ -129,6 +129,7 @@ const moduleConfig = defineModuleConfig(
         scheduleMinutes: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.scheduleMinutes).meta({ title: "静默定时任务时限", unit: "分钟" }),
         maxContinuations: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxContinuations).meta({ title: "自动接续次数上限" }),
         maxRunning: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxRunning).meta({ title: "同时运行任务上限" }),
+        maxSubagents: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxSubagents).meta({ title: "每个任务同时运行子代理上限" }),
         handoffHours: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.handoffHours).meta({ title: "人工交接有效期", unit: "小时" }),
         outageMinutes: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.outageMinutes).meta({ title: "模型故障时最长等待", unit: "分钟" }),
         routeCooldownSeconds: z.number().int().min(0).default(DEFAULT_TASK_LIMITS.routeCooldownSeconds).meta({ title: "路由中出错的模型暂停使用", unit: "秒" }),

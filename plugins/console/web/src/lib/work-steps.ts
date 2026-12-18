@@ -21,6 +21,7 @@ const LABELS: Record<string, string> = {
   annotate_image: "标注图片",
   task_report: "提交结果",
   task_plan: "更新计划",
+  subagent: "派子代理",
   git: "Git",
   bash: "终端",
   search_web: "网页搜索",

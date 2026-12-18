@@ -12,6 +12,8 @@ export interface TaskLimits {
   readonly maxContinuations: number;
   /** Background tasks run side by side, at most this many at once; more wait for a free slot. */
   readonly maxRunning: number;
+  /** Subagents one task runs side by side, at most this many at once; more wait for a free slot. */
+  readonly maxSubagents: number;
   /**
    * A handoff nobody handled for this long ends its task (SakuraFrp check-ins waited 2.5–4.6 days while the daily
    * schedule kept creating new tasks).
@@ -32,10 +34,14 @@ export const DEFAULT_TASK_LIMITS: TaskLimits = {
   scheduleMinutes: 60,
   maxContinuations: 5,
   maxRunning: 4,
+  maxSubagents: 3,
   handoffHours: 24,
   outageMinutes: 30,
   routeCooldownSeconds: 60,
 };
+
+/** The longest work a bot is handed in one go: a delegation to a 子 bot, or a subagent's instruction. */
+export const MAX_TASK_INSTRUCTION = 16000;
 
 /** The shortest time limit a task can have (minutes). */
 export const MIN_TASK_MINUTES = 5;

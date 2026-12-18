@@ -61,13 +61,14 @@ import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell }
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { legacySession } from "./legacy-session.js";
-import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
+import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
 import { mergeSteps, StepLog, TranscriptSteps, type WorkStep } from "./steps.js";
 import { finishedTask, TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
+import { runSubagent, SUBAGENT_TOOL, SubagentSlots } from "./subagent.js";
 import { executionBoundary } from "./tool-execution.js";
 import { isTaskRecord, shownUpdates, taskDetail, taskReceipt } from "./view.js";
 import { repeatNote, transcriptActivity, WorkerActivity } from "./worker-guard.js";
@@ -96,7 +97,7 @@ const WORKER_HISTORY_TOOL = "task_history";
  * Every tool the task runtime gives a worker itself, whatever its work: a host's tool boundary lets them all
  * through. Let through only task_report (preview, 2026-12-07), a computer task lost the rest.
  */
-export const WORKER_TOOLS: readonly string[] = [...WORKER_OWN_TOOLS, WORKER_HISTORY_TOOL];
+export const WORKER_TOOLS: readonly string[] = [...WORKER_OWN_TOOLS, WORKER_HISTORY_TOOL, SUBAGENT_TOOL];
 
 /** A whole number of minutes from 1 up, raised to the shortest reminder; anything else is left for the bounds check to refuse. */
 function atLeast(minutes: number, min: number): number {
@@ -1232,7 +1233,7 @@ export class Tasks {
         inputSchema: z.strictObject({
           agent: z.string().min(1).max(40).describe("交给哪个 bot：写它的名字"),
           title: z.string().trim().min(1).max(40).describe("活动列表里的标题：一句短语概括这件事，不照抄 instruction 开头"),
-          instruction: z.string().min(1).max(16000),
+          instruction: z.string().min(1).max(MAX_TASK_INSTRUCTION),
           // Below the shortest reminder counts as the shortest: models estimating 3 minutes were refused (production, 2026-12).
           timeLimitMinutes: z
             .int()
@@ -1995,6 +1996,32 @@ export class Tasks {
       const language = setup.config.model;
       const prepared = setup;
       if (typeof language !== "object" || language.specificationVersion !== "v3") throw taskError(TASK_ERRORS.task_model_unavailable);
+      const modelKey = `task-${id}`;
+      const compactionTokens = {
+        reserveTokens: settings.reserveTokens,
+        keepRecentTokens: Math.floor((workerWindow(setup.modelLimit) * settings.recentPercent) / 100),
+      };
+      // A one-off subagent (user, 2026-12-18): the worker's model (thinking level included, and the route's current one)
+      // and tools from a blank context; it cannot send out another.
+      const subagentSlots = new SubagentSlots(() => this.limits.maxSubagents);
+      const subagent: AgentTool<{ instruction: string }> = {
+        name: SUBAGENT_TOOL,
+        description:
+          "派一个一次性子代理去做一件独立的事，做完返回它的回答，你接着做。它用你的模型和工具，从空白上下文开始，只看到 instruction，不保留会话，也不能再派子代理。适合互不依赖、可以同时做的几件事（在一个脚本里同时派几个），或会用掉你大量上下文的查找和排查。" +
+          `同时最多运行 ${this.limits.maxSubagents} 个，多的排队。instruction 写清要做什么、已知线索、约束和要它返回什么；它的回答核实后再用。`,
+        inputSchema: jsonSchema({
+          type: "object",
+          properties: { instruction: { type: "string", minLength: 1, maxLength: MAX_TASK_INSTRUCTION } },
+          required: ["instruction"],
+          additionalProperties: false,
+        }),
+        execute: (input, execution) => {
+          const signal = execution.abortSignal ? AbortSignal.any([execution.abortSignal, controller.signal]) : controller.signal;
+          return subagentSlots.run(signal, () =>
+            runSubagent({ pi, modelKey, tools: core, hidden: WORKER_TOOLS, compaction: compactionTokens, signal }, input.instruction),
+          );
+        },
+      };
       const core = await coreTools(`core.task-${id}`, {
         runtimeId: `task-${id}`,
         plugins: [
@@ -2008,7 +2035,7 @@ export class Tasks {
         tools: [
           ...(setup.config.tools ?? []),
           ...declareBuiltinTools(
-            [report, planTool, lessonsTool, ...(role ? [history] : []), ...(group && !scheduled ? [say] : []), ...(group ? [groupHistory] : [])],
+            [report, planTool, lessonsTool, subagent, ...(role ? [history] : []), ...(group && !scheduled ? [say] : []), ...(group ? [groupHistory] : [])],
             "core",
           ),
         ],
@@ -2033,7 +2060,6 @@ export class Tasks {
           rejectedReport = { code: "task_report_input_invalid", result: typeof draft === "string" ? rejectedTaskReportDraft(draft) : "" };
         },
       });
-      const modelKey = `task-${id}`;
       const releaseModel = pi.useModel(modelKey, language, {
         contextWindow: workerWindow(setup.modelLimit),
         ...(setup.modelLimit?.output ? { maxTokens: setup.modelLimit.output } : {}),
@@ -2105,8 +2131,7 @@ export class Tasks {
           extensions: [core.extension, compaction, pi.codemode],
           compaction: {
             enabled: true,
-            reserveTokens: settings.reserveTokens,
-            keepRecentTokens: Math.floor((workerWindow(setup.modelLimit) * settings.recentPercent) / 100),
+            ...compactionTokens,
             backgroundTokens: 0,
           },
           tools: null,
