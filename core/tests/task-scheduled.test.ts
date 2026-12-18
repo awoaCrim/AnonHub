@@ -94,12 +94,12 @@ it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule 
   const { manager } = await fixture(model);
   try {
     await manager.agents.save("运维", { duty: "照看节点", persona: "只报结论。", tools: ["computer_exec"] });
-    const result = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-9:a", agent: "运维" });
-    expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", agent: "运维", status: "succeeded", notification: "skipped" } });
+    const result = await manager.runScheduled(due, { title: "巡检", instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-9:a", agent: "运维" });
+    expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", agent: "运维", title: "巡检", status: "succeeded", notification: "skipped" } });
     expect(prompts[0]).toContain("你是子 bot「运维」，负责：照看节点");
     expect(await manager.memory.read("运维")).toBe("先看面板。");
     await manager.removeAgent("运维");
-    const plain = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-9:b", agent: "运维" });
+    const plain = await manager.runScheduled(due, { title: "巡检", instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-9:b", agent: "运维" });
     expect(plain.kind === "run" && plain.task.agent).toBeUndefined();
     expect(prompts.at(-1)).not.toContain("你是子 bot");
   } finally {
@@ -128,7 +128,7 @@ it("tells a group the result of its schedule when there is something to tell, an
       tell,
       leave: async () => {},
     });
-    const request = (key: string) => ({ instruction: "定时任务「巡检」\n看节点", key, agent: "运维", group: "g1" });
+    const request = (key: string) => ({ title: "巡检", instruction: "定时任务「巡检」\n看节点", key, agent: "运维", group: "g1" });
     expect(await manager.runScheduled(due, request("a"))).toMatchObject({
       // It works in the group's own conversation, whose directory the members share.
       task: { group: "g1", agent: "运维", notification: "delivered", channel: "group-channel" },
@@ -172,7 +172,7 @@ it("keeps a silent schedule's run from the main conversation when the worker fin
   const { manager, notify, scheduled } = await fixture(model);
   const onStart = vi.fn();
   try {
-    const result = await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a", history: true, onStart });
+    const result = await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a", history: true, onStart });
     expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", status: "succeeded", notification: "skipped", timeLimitMinutes: 60 } });
     expect(notify).not.toHaveBeenCalled();
     expect(scheduled).toHaveBeenCalledWith(due, true);
@@ -188,7 +188,7 @@ it("keeps a silent schedule's run from the main conversation when the worker fin
     const status = (manager.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_status")!;
     expect(await status.execute({}, {} as never)).toMatchObject({ tasks: [] });
     const first = result.kind === "run" ? result.task.id : "";
-    await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:b", previous: first });
+    await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:b", previous: first });
     expect(prompts.at(-1)).toContain("这个计划上一次执行");
     expect(prompts.at(-1)).toContain("查了开票，还没开。");
     expect(prompts.at(-1)).toContain("没有通知对方");
@@ -203,13 +203,18 @@ it("runs a schedule for whoever set it up, so it may do what they may", async ()
   const scope = { type: "guild" as const, platform: "onebot", channelId: "g1", guildId: "g1", selfId: "bot" };
   const { manager } = await fixture(model, { scheduled: async () => ({ origin: { channel: "guild-onebot-g1-bot", session: "s.jsonl", scope } }) });
   try {
-    const result = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-7:a", requesters: ["admin-1"] });
+    const result = await manager.runScheduled(due, {
+      title: "巡检",
+      instruction: "定时任务「巡检」\n看节点",
+      key: "schedule:sched-7:a",
+      requesters: ["admin-1"],
+    });
     expect(result).toMatchObject({
       kind: "run",
       task: { source: { platform: "onebot", selfId: "bot", channelId: "g1", kind: "group", actorIds: ["admin-1"], messageIds: ["schedule:sched-7:a"] } },
     });
     // One nobody set up acts for nobody.
-    const unowned = await manager.runScheduled(due, { instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-8:a" });
+    const unowned = await manager.runScheduled(due, { title: "巡检", instruction: "定时任务「巡检」\n看节点", key: "schedule:sched-8:a" });
     expect(unowned.kind === "run" && unowned.task.source).toBeFalsy();
   } finally {
     await manager.stop();
@@ -234,7 +239,7 @@ it("lets a schedule task's tools see its due event first", async () => {
   });
   const { manager } = await fixture(model, { prepare: async () => ({ config: { model, tools: [probe] } }) });
   try {
-    await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:probe", history: true });
+    await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:probe", history: true });
     expect(seen).toMatchObject({
       role: "custom",
       type: "yesimbot.event",
@@ -251,7 +256,7 @@ it("hands a silent schedule's finding to the main conversation and settles once 
   });
   const { manager, notify } = await fixture(model);
   try {
-    const result = await manager.runScheduled(due, { instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a" });
+    const result = await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a" });
     expect(notify).toHaveBeenCalledOnce();
     expect(notify.mock.calls[0]![0]).toMatchObject({ kind: "schedule", result: expect.stringContaining("演唱会今天开票了。") });
     expect(notify.mock.calls[0]![0]).not.toHaveProperty("notify");
@@ -264,7 +269,7 @@ it("hands a silent schedule's finding to the main conversation and settles once 
 it("stops a silent schedule's run past its time limit instead of asking the main conversation", async () => {
   const { manager, notify, overtime } = await fixture(hanging());
   try {
-    const settled = manager.runScheduled(due, { instruction: "定时任务「签到」\n签到", key: "schedule:sched-2:a" });
+    const settled = manager.runScheduled(due, { title: "签到", instruction: "定时任务「签到」\n签到", key: "schedule:sched-2:a" });
     let running: Awaited<ReturnType<typeof manager.store.list>>[number] | undefined;
     await waitForTask(async () => {
       running = (await manager.store.list()).find((task) => task.status === "running");
@@ -282,7 +287,7 @@ it("stops a silent schedule's run past its time limit instead of asking the main
 
 it("resolves a scheduled run still going when Core stops", async () => {
   const { manager } = await fixture(hanging());
-  const settled = manager.runScheduled(due, { instruction: "定时任务「签到」\n签到", key: "schedule:sched-3:a" });
+  const settled = manager.runScheduled(due, { title: "签到", instruction: "定时任务「签到」\n签到", key: "schedule:sched-3:a" });
   await waitForTask(async () => expect((await manager.store.list())[0]?.status).toBe("running"));
   await manager.stop();
   await expect(settled).resolves.toEqual({ kind: "closed" });

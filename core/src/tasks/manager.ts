@@ -181,8 +181,10 @@ export type ScheduledRunResult = { readonly kind: "closed" } | { readonly kind: 
 
 /** A silent schedule's due occurrence, run as a `schedule` task (see `Tasks.runScheduled`). */
 export interface ScheduledRun {
-  /** What the worker does; its first line names the schedule, as the console's title. */
+  /** What the worker does. */
   readonly instruction: string;
+  /** The schedule's title, as the task's. */
+  readonly title: string;
   /** The 子 bot the schedule was given to; one that is gone leaves the run to a plain schedule task. */
   readonly agent?: string;
   /** The console's group the schedule belongs to, which hears of the result; only while its bot is there. */
@@ -777,7 +779,13 @@ export class Tasks {
         ...(target.history ? [target.history] : []),
         ...(previous?.kind === "schedule" && previous.channel === origin.channel ? [previousRunContext(previous)] : []),
       ],
-      { timeLimitMinutes: this.limits.scheduleMinutes, agent, group, ...(request.requesters?.length ? { source: scheduleSource(origin, request) } : {}) },
+      {
+        timeLimitMinutes: this.limits.scheduleMinutes,
+        agent,
+        group,
+        title: request.title,
+        ...(request.requesters?.length ? { source: scheduleSource(origin, request) } : {}),
+      },
     );
     return this.settled(record.id, request.onStart);
   }
@@ -1223,6 +1231,7 @@ export class Tasks {
           `最多同时运行 ${limits.maxRunning} 个，多的排队；互不依赖的事分成几个任务一起委派。`,
         inputSchema: z.strictObject({
           agent: z.string().min(1).max(40).describe("交给哪个 bot：写它的名字"),
+          title: z.string().trim().min(1).max(40).describe("活动列表里的标题：一句短语概括这件事，不照抄 instruction 开头"),
           instruction: z.string().min(1).max(16000),
           // Below the shortest reminder counts as the shortest: models estimating 3 minutes were refused (production, 2026-12).
           timeLimitMinutes: z
@@ -1274,11 +1283,12 @@ export class Tasks {
               inherited,
               timeLimitMinutes: input.timeLimitMinutes,
               modelRef,
-              title: askedLine(input.instruction, name),
+              title: input.title,
             });
           }
           const created = await this.create(origin, "task", input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
             agent: name,
+            title: input.title,
             model: input.model,
             inherited,
             continues: receivedTaskResult(execution.messages),

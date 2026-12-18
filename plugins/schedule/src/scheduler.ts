@@ -248,6 +248,7 @@ export class ScheduleScheduler {
     try {
       const result = await this.deps.tasks.runScheduled(event, {
         instruction: backgroundInstruction(row),
+        title: row.title,
         ...(row.agent ? { agent: row.agent } : {}),
         ...(row.groupId ? { group: row.groupId } : {}),
         key: `schedule:${row.id}:${occurrenceAt}`,

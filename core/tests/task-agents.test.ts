@@ -311,6 +311,32 @@ it("opens another session for a 子 bot that is busy", async () => {
   }
 });
 
+it("titles delegated work with the main bot's own title, also when the bot carries on in its session", async () => {
+  const { manager, create, configure, settled } = await harness([
+    { status: "succeeded", result: "第一次" },
+    { status: "succeeded", result: "第二次" },
+  ]);
+  try {
+    const schema = create.inputSchema as { safeParse(value: unknown): { success: boolean } };
+    expect(schema.safeParse({ agent: "资料", instruction: "整理", timeLimitMinutes: 10 }).success).toBe(false);
+    expect(schema.safeParse({ agent: "资料", title: "x".repeat(41), instruction: "整理", timeLimitMinutes: 10 }).success).toBe(false);
+    await configure.execute({ name: "资料", duty: "整理资料", tools: ["bash"] }, execution("0"));
+    const first = (await create.execute(
+      { agent: "资料", title: "整理周报", instruction: "请在共享盘里把本周的周报整理好", timeLimitMinutes: 10 },
+      execution("a"),
+    )) as {
+      id: string;
+    };
+    expect(await manager.store.get(first.id)).toMatchObject({ title: "整理周报" });
+    await settled(first.id);
+    await create.execute({ agent: "资料", title: "补充月报", instruction: "接着把月报也整理了", timeLimitMinutes: 10 }, execution("b"));
+    expect(await manager.store.get(first.id)).toMatchObject({ title: "补充月报" });
+    await settled(first.id);
+  } finally {
+    await manager.stop();
+  }
+});
+
 it("opens a new session for a bot whose session belongs to an archived conversation", async () => {
   const { manager, create, configure, settled } = await harness([
     { status: "succeeded", result: "第一次" },

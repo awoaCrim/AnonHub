@@ -258,6 +258,7 @@ it("updates its own configuration through a real web-origin service task, and of
           name = "task_create";
           input = {
             agent: "服务",
+            title: "修改定时任务插件",
             timeLimitMinutes: 30,
             instruction: "将本实例定时任务插件 title 改为 after，保留原秘密和其他字段，检查实际回执。",
           };
@@ -395,6 +396,7 @@ it("delegates from web chat and returns the worker result", async () => {
             name: "task_create",
             input: {
               agent: "电脑",
+              title: "隔离测试",
               timeLimitMinutes: 30,
               instruction: "Perform the isolated test operation and verify its result.",
             },

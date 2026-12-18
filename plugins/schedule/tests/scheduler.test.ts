@@ -136,7 +136,13 @@ describe("ScheduleScheduler", () => {
     const [event, request] = runScheduled.mock.calls[0]!;
     expect(event).toMatchObject({ eventType: "schedule.due", schedule: { id: created.id, scheduledFor: T0 } });
     // It runs for whoever set it up.
-    expect(request).toMatchObject({ key: `schedule:${created.id}:${T0}`, history: false, previous: undefined, requesters: ["admin-1"] });
+    expect(request).toMatchObject({
+      key: `schedule:${created.id}:${T0}`,
+      title: "memory maintenance",
+      history: false,
+      previous: undefined,
+      requesters: ["admin-1"],
+    });
     expect(request.instruction.split("\n")[0]).toBe("定时任务「memory maintenance」");
     expect(request.instruction).toContain("Update memory without replying.");
     expect(request.instruction).toContain(`schedule_update（id: ${created.id}）`);
