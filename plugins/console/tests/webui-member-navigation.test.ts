@@ -20,7 +20,7 @@ it("keeps member links, direct routes, detail pages and subscriptions consistent
   const router = createAppRouter(current, createMemoryHistory(), routes());
   // Use apart from configuration: the sidebar holds what is used day to day, 设置 holds the rest.
   expect(visibleGroups(features, "member").map((group) => [group.label, group.items.map((item) => `${item.path} ${item.label}`)])).toEqual([
-    ["", ["/ 对话", "/conversations 会话管理", "/settings 设置"]],
+    ["", ["/ 对话", "/conversations 会话管理", "/bots Bot 与计划", "/settings 设置"]],
   ]);
   expect(visibleSettings(features, "member").map((item) => `${item.path} ${item.label}`)).toEqual([
     "/settings/platforms 平台",
@@ -39,6 +39,9 @@ it("keeps member links, direct routes, detail pages and subscriptions consistent
   // Chat history is part of 对话 now: old history links open the chat there.
   await router.push("/history/123/history.jsonl");
   expect(router.currentRoute.value.fullPath).toBe("/conversations?c=123");
+  // A member's own runtime has its own sub bots and plans.
+  await router.push("/bots");
+  expect(router.currentRoute.value.path).toBe("/bots");
   for (const path of ["/settings/system", "/settings/platforms", "/settings/reply", "/settings/extensions", "/settings/models"]) {
     await router.push(path);
     expect(router.currentRoute.value.path).toBe(path);

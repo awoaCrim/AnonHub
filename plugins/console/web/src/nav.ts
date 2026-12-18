@@ -45,7 +45,7 @@ export interface NavGroup {
 export const pages = {
   home: { name: "home", path: "/", label: "对话", icon: "chat" },
   conversations: { name: "conversations", path: "/conversations", label: "会话管理", icon: "history" },
-  bots: { name: "bots", path: "/bots", label: "Bot 与计划", icon: "bot", ownerOnly: true },
+  bots: { name: "bots", path: "/bots", label: "Bot 与计划", icon: "bot" },
   friends: {
     name: "friends",
     path: "/instances",
