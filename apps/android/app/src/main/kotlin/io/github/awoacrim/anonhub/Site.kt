@@ -88,6 +88,10 @@ class Site private constructor(context: Context) {
   suspend fun post(origin: String, path: String, body: JSONObject): String =
     call(Request.Builder().url(origin + path).post(body.toString().toRequestBody(JSON)).build())
 
+  /** A file's bytes as the request body, as the web chat uploads one. */
+  suspend fun postBytes(origin: String, path: String, bytes: ByteArray): String =
+    call(Request.Builder().url(origin + path).post(bytes.toRequestBody(BYTES)).build())
+
   private suspend fun call(request: Request): String =
     withContext(Dispatchers.IO) {
       http.newCall(request).execute().use { response ->
@@ -124,6 +128,7 @@ class Site private constructor(context: Context) {
     private const val ORIGIN = "origin"
     private const val CONNECTED = "connected"
     private val JSON = "application/json".toMediaType()
+    private val BYTES = "application/octet-stream".toMediaType()
 
     @Volatile private var instance: Site? = null
 

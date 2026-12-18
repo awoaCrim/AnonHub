@@ -63,6 +63,8 @@ export interface ChatModelChoice {
 }
 
 export interface ChatSnapshot {
+  /** What the bot is called: the active role card's name, else 我的 bot. Absent in a group, where several bots answer. */
+  botName?: string;
   /** Computer resolved by the same workspace binding used by the bot. */
   computerDeviceId?: string;
   /** The open conversation (`id`) and where its history is. */

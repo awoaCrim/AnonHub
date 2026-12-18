@@ -5,6 +5,7 @@ import { DESKTOP_DEVICE_HEADER, WEB_CHAT, WEB_CONVERSATION_ID, webChatClient, we
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
+import { botName } from "../characters/bot-name.js";
 import { listChannelSessions, readConversationDetail, type ChannelManifest, type ConversationAssetView } from "../conversation-history.js";
 import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
@@ -231,6 +232,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       ...(typingIn(entry.id) ? { typing: true } : {}),
     }));
     return {
+      botName: await botName(ctx),
       conversation: { platform: "web", ...location, id },
       computerDeviceId: current.core.devices.workspaceDevice(context),
       messages: [...ordered.values()].sort((a, b) => a.at - b.at).slice(-50),

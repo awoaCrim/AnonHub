@@ -8,6 +8,9 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.launch
 
 /**
@@ -23,6 +26,8 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     window.isNavigationBarContrastEnforced = false
     val site = Site.get(this)
+    // The chat's pictures are the owner's only: they load with the site's session, as the app's own requests do.
+    SingletonImageLoader.setSafe { context -> ImageLoader.Builder(context).components { add(OkHttpNetworkFetcherFactory(callFactory = { site.http })) }.build() }
     setContent {
       AnonHubTheme {
         val origin by site.connected.collectAsStateWithLifecycle()

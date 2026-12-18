@@ -153,6 +153,8 @@ class WebActivity : ComponentActivity() {
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
           back.isEnabled = view.canGoBack()
           if (signingIn) lifecycleScope.launch { checkSignedIn() }
+          // The site's own chat is its home page: the app's chat is the native one, so it goes back there instead.
+          else if (url.toUri().path.isNullOrEmpty() || url.toUri().path == "/") finish()
         }
 
         override fun onPageFinished(view: WebView, url: String) {
