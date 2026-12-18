@@ -51,7 +51,9 @@ const props = withDefaults(
 const emit = defineEmits<{ "update:modelValue": [value: T] }>();
 const index = computed(() => props.options.findIndex((option) => Object.is(option.value, props.modelValue)));
 const current = computed(() => props.options[index.value]);
-const selected = computed(() => (index.value < 0 ? undefined : `option-${index.value}`));
+// Never undefined: reka's Select would then keep its own value, and a later option at that index (a list that changed
+// after a choice) would read as already chosen and never fire.
+const selected = computed(() => (index.value < 0 ? "" : `option-${index.value}`));
 const empty = computed(() => props.modelValue === undefined || props.modelValue === null || props.modelValue === "");
 function choose(value: unknown) {
   const option = props.options[Number(String(value).replace("option-", ""))];
