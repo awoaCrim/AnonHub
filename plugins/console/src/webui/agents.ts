@@ -6,17 +6,17 @@ import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import { AGENT_PERSONA_MAX, type CharacterBot, type GroupMessage, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
+import { AGENT_PERSONA_MAX, THREAD_TITLE_MAX, type CharacterBot, type GroupMessage, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
 import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
-import { type BotGroup, type BotGroupsActivity, type BotsSnapshot, type BotView } from "../shared/agents.js";
+import { type BotGroup, type BotGroupsActivity, type BotSession, type BotsSnapshot, type BotView } from "../shared/agents.js";
 import type { ChatMessage, ChatSendResponse, ChatSnapshot } from "../shared/chat.js";
 import { readRaw } from "./chat-uploads.js";
 import type { installChat } from "./chat.js";
-import { groupChannel, installGroupChat } from "./group-chat.js";
+import { groupChannel, groupStorage, installGroupChat } from "./group-chat.js";
 import { authorizeOwner } from "./plugins.js";
 import type { ScheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
@@ -124,6 +124,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       current.instructions.subscribe(() => signal.emit()),
       current.tasks.useGroups({
         get: async (id) => (await groups.list()).find((group) => group.id === id),
+        of: async (channel) => (await groups.list()).find((group) => groupStorage(group.id) === channel)?.id,
         origin: main.origin,
         tell: main.tell,
         leave: (name) => groups.leave(name),
@@ -166,7 +167,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
   const view = async (name: string): Promise<BotView | undefined> => {
     const agent = await tasks().agents.get(name);
     if (!agent) return undefined;
-    const { sessions: _sessions, createdAt: _createdAt, tools, ...shown } = agent;
+    const { createdAt: _createdAt, tools, ...shown } = agent;
     const picture = await readFile(avatarPath(name)).catch(() => undefined);
     return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(agent.name) };
   };
@@ -184,20 +185,50 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     },
     () => tasks().mainName(),
   );
-  const snapshot = async (): Promise<BotsSnapshot> => ({
-    items: (
-      await Promise.all([
+  /** Every bot's sessions, by bot name. */
+  const sessions = async (): Promise<Map<string, BotSession[]>> => {
+    const [threads, rows] = await Promise.all([tasks().threads.list(), tasks().store.list()]);
+    const byBot = new Map<string, BotSession[]>();
+    for (const thread of threads.sort((a, b) => b.updatedAt - a.updatedAt)) {
+      const rounds = rows.filter((row) => row.thread === thread.id).sort((a, b) => a.createdAt - b.createdAt);
+      byBot.set(thread.agent, [
+        ...(byBot.get(thread.agent) ?? []),
+        {
+          id: thread.id,
+          title: thread.title,
+          ...(thread.group ? { group: thread.group } : {}),
+          busy: rounds.some((row) => row.status === "running" || row.status === "queued"),
+          ...(thread.archivedAt ? { archived: true as const } : {}),
+          rounds: rounds.map((row) => ({
+            id: row.id,
+            title: row.title ?? row.instruction.split("\n")[0]!.slice(0, 100),
+            status: row.status,
+            updatedAt: row.updatedAt,
+          })),
+          updatedAt: thread.updatedAt,
+        },
+      ]);
+    }
+    return byBot;
+  };
+  const snapshot = async (): Promise<BotsSnapshot> => {
+    const [items, kept] = await Promise.all([
+      Promise.all([
         // One character that cannot be read right now never hides the others.
         ...((await tasks().characters?.list()) ?? []).map((bot) => characterView(bot).catch(() => undefined)),
         ...(await tasks().agents.list()).map((agent) => view(agent.name)),
-      ])
-    ).filter((item) => !!item),
-    tools: toolChoices(),
-    models: [...tasks().models()],
-    main: await tasks().mainName(),
-    groups: (await groups.list()).map((group) => ({ ...group, channel: groupChannel(group.id) })),
-    instructions: tasks().characters?.main ? "" : await runtime().instructions.read(),
-  });
+      ]),
+      sessions(),
+    ]);
+    return {
+      items: items.filter((item) => !!item).map((item) => (kept.has(item.name) ? { ...item, sessions: kept.get(item.name) } : item)),
+      tools: toolChoices(),
+      models: [...tasks().models()],
+      main: await tasks().mainName(),
+      groups: (await groups.list()).map((group) => ({ ...group, channel: groupChannel(group.id) })),
+      instructions: tasks().characters?.main ? "" : await runtime().instructions.read(),
+    };
+  };
   const unregister = topics.register({
     name: "agents",
     authorize: (session) => session.role === "owner",
@@ -230,6 +261,37 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       if (input.lessons !== undefined) await tasks().memory.write(input.name, input.lessons);
       signal.emit();
       http.body = await view(input.name);
+    } catch (error) {
+      const answer = toHttp(error);
+      http.status = answer.status === 500 ? 503 : answer.status;
+      http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
+    }
+  });
+  /** `BotSessionRequest`: renames a bot's session, or archives it or brings it back; nothing is deleted. */
+  ctx.server.post("/yesimbot/api/v1/agents/sessions", async (http) => {
+    if (!authorizeOwner(http, auth, true)) return;
+    let body: Record<string, unknown>;
+    try {
+      body = (await readAdminLoginBody(http, 4096)) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    if (!authorizeOwner(http, auth, true)) return;
+    const { id, title, archived, ...rest } = body ?? {};
+    const named = typeof title === "string" && !!title.trim() && [...title.trim()].length <= THREAD_TITLE_MAX;
+    if (
+      Object.keys(rest).length ||
+      typeof id !== "string" ||
+      !/^[a-f0-9-]{36}$/.test(id) ||
+      (archived !== undefined) === named ||
+      (archived !== undefined && typeof archived !== "boolean")
+    ) {
+      http.status = 400;
+      http.body = { message: "invalid_session_request" };
+      return;
+    }
+    try {
+      http.body = typeof archived === "boolean" ? await tasks().archiveThread(id, archived) : await tasks().renameThread(id, (title as string).trim());
     } catch (error) {
       const answer = toHttp(error);
       http.status = answer.status === 500 ? 503 : answer.status;

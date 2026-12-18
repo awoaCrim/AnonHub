@@ -51,18 +51,20 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
       return { ...task, delegation: taskDelegation(task), ...(group ? { group } : {}), ...(scope ? { scope } : {}) };
     });
   };
+  /** Every bot's sessions, as the tasks name them. */
+  const sessions = async () => (await tasks().threads.list()).map(({ id, agent, title, group }) => ({ id, agent, title, ...(group ? { group } : {}) }));
   const unregister = topics.register({
     name: "tasks",
     authorize: (session) => session.role === "owner",
-    get: async () => ({ items: await listed() }),
+    get: async () => ({ items: await listed(), sessions: await sessions() }),
     subscribe: (listener) => signal.subscribe(listener),
   });
   ctx.on("dispose", unregister);
   ctx.server.get("/yesimbot/api/v1/tasks", async (http) => {
     if (!authorizeOwner(http, auth)) return;
     try {
-      const items = await listed();
-      if (authorizeOwner(http, auth)) http.body = { items };
+      const [items, kept] = await Promise.all([listed(), sessions()]);
+      if (authorizeOwner(http, auth)) http.body = { items, sessions: kept };
     } catch {
       http.status = 503;
       http.body = { message: "tasks_unavailable" };

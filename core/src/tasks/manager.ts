@@ -60,7 +60,6 @@ import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
-import { legacySession } from "./legacy-session.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js";
@@ -69,10 +68,13 @@ import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type Tas
 import { mergeSteps, StepLog, TranscriptSteps, type WorkStep } from "./steps.js";
 import { finishedTask, TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
 import { runSubagent, SUBAGENT_TOOL, SubagentSlots } from "./subagent.js";
+import { THREAD_TITLE_MAX, ThreadStore, type TaskThread } from "./threads.js";
 import { executionBoundary } from "./tool-execution.js";
-import { isTaskRecord, shownUpdates, taskDetail, taskReceipt } from "./view.js";
+import { isTaskRecord, shownUpdates, taskDetail, taskReceipt, threadLine, type ThreadLine } from "./view.js";
 import { repeatNote, transcriptActivity, WorkerActivity } from "./worker-guard.js";
 
+/** Each bot's sessions listed by task_status without an id, newest first; older ones are only counted. */
+const SESSIONS_LISTED = 10;
 /** Finished tasks listed by task_status without an id; older ones are only counted. */
 export const TASK_OVERVIEW_FINISHED = 10;
 
@@ -296,6 +298,8 @@ export class Tasks {
   readonly memory: AgentMemory;
   /** What was said in each group of the console. */
   readonly groupLog: GroupLog;
+  /** The bots' sessions, each a piece of work handed over round after round. */
+  readonly threads: ThreadStore;
   /** Runs not started yet, oldest first: each starts when a slot is free and the tasks it waits for stopped running. */
   private readonly pending: { id: string; start: () => Promise<void> }[] = [];
   private readonly running = new Set<Promise<void>>();
@@ -350,6 +354,7 @@ export class Tasks {
     this.agents = new AgentRegistry(join(directory, "agents.json"), clock);
     this.memory = new AgentMemory(join(directory, "agents"));
     this.groupLog = new GroupLog(join(directory, "groups"), clock, () => this.changed());
+    this.threads = new ThreadStore(join(directory, "threads.json"), clock);
   }
   async start() {
     await this.store.load();
@@ -465,8 +470,8 @@ export class Tasks {
       background?: AgentMessage;
       /** Who it acts for when `context` holds no request of its own (a schedule's run acts for whoever set it up). */
       source?: TaskSource;
-      /** A Claude Code / Codex bot starts a new session of its CLI instead of carrying on its last one. */
-      fresh?: boolean;
+      /** The bot's session this round belongs to. */
+      thread?: string;
     } = {},
   ) {
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
@@ -477,6 +482,7 @@ export class Tasks {
     // A Claude Code / Codex bot's work is its CLI on its computer, not Core's worker: nothing of the main bot changes.
     const agent = options.agent ? await this.agents.get(options.agent) : undefined;
     const cli = agent?.engine ? await this.cliWork(origin, agent, instruction, options) : undefined;
+    const thread = options.thread;
     const after = [...new Set([...(options.after ?? []), ...(cli?.after ? [cli.after] : [])])];
     if (after.length > MAX_TASK_AFTER) throw taskError(TASK_ERRORS.task_after_invalid);
     for (const other of after) if ((await this.store.get(other))?.channel !== origin.channel) throw taskError(TASK_ERRORS.task_after_invalid);
@@ -509,6 +515,7 @@ export class Tasks {
       ...(timeLimitMinutes !== undefined ? { timeLimitMinutes } : {}),
       ...(after.length ? { after } : {}),
       ...(cli ? { coding: cli.target } : {}),
+      ...(thread ? { thread } : {}),
     });
     // A budget-paused task waits for nothing once another task carries on its work.
     if (result.created && parent?.status === "waiting" && parent.pauseReason === "context_budget" && parent.handoff?.state !== "pending")
@@ -526,23 +533,27 @@ export class Tasks {
     return result.record;
   }
   /**
-   * A Claude Code / Codex bot's piece of work: one turn of its CLI in its workspace on its computer, carrying on its
-   * latest session of this conversation unless asked afresh, and after its turn still under way there. A new session
-   * first reads who the bot is.
+   * A Claude Code / Codex bot's round: one turn of its CLI in its workspace on its computer. A round of a session runs in
+   * the CLI session that one's rounds run in (taken when it starts); in a group, its word carries on its latest turn
+   * there, after its turn still under way. The first round of a CLI session first reads who the bot is.
    */
   private async cliWork(
     origin: TaskOrigin,
     agent: TaskAgent,
     instruction: string,
-    options: { background?: AgentMessage; fresh?: boolean },
+    options: { background?: AgentMessage; thread?: string; group?: string },
   ): Promise<{ target: CodingTarget; after?: string }> {
-    const rows = (await this.store.list(origin.channel)).filter(
-      (row) => row.agent === agent.name && row.session === origin.session && row.coding?.cli === agent.engine && row.createdAt >= agent.createdAt,
-    );
+    const rows = options.group
+      ? (await this.store.list(origin.channel)).filter(
+          (row) => row.agent === agent.name && row.group === options.group && row.coding?.cli === agent.engine && row.createdAt >= agent.createdAt,
+        )
+      : [];
     const busy = rows.find((row) => row.status === "queued" || row.status === "running");
-    const session = options.fresh ? undefined : rows.find((row) => row.coding?.session)?.coding?.session;
+    const session = rows.find((row) => row.coding?.session)?.coding?.session;
+    const thread = options.thread ? await this.threads.get(options.thread) : undefined;
+    const fresh = options.thread ? !thread?.cliSession && !(await this.store.list()).some((row) => row.thread === options.thread) : !session && !busy;
     const persona = agent.persona.trim() ? `\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n${agent.persona.trim()}` : "";
-    const brief = session || busy ? "" : `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}`;
+    const brief = fresh ? `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}` : "";
     const background = options.background ? taskContextText([options.background]).join("\n\n") : "";
     return {
       target: {
@@ -553,7 +564,7 @@ export class Tasks {
         ...(session ? { session } : {}),
         message: [brief, background, instruction].filter(Boolean).join("\n\n"),
       },
-      ...(busy && !options.fresh ? { after: busy.id } : {}),
+      ...(busy ? { after: busy.id } : {}),
     };
   }
   /** The computer the conversation's bot uses now, ready for the coding script, and who the call acts for. */
@@ -626,11 +637,15 @@ export class Tasks {
    * task took over do not resume. `shown`: what the task's record keeps instead of `instruction` (a group's word without
    * the earlier messages read with it, user 2026-12-08); the model still reads `instruction`.
    */
-  async update(id: string, instruction: string, channel?: string, voice: Voice = "main", asked?: string, shown?: string) {
+  /** `from`: the conversation asking (its channel alone will do), which a session's next round is made in. */
+  async update(id: string, instruction: string, from?: string | TaskOrigin, voice: Voice = "main", asked?: string, shown?: string) {
+    const channel = typeof from === "string" ? from : from?.channel;
     const current = await this.owned(id, channel);
-    if (current.coding) throw taskError(TASK_ERRORS.task_coding_update);
     const stopped = current.status !== "queued" && current.status !== "running";
     const handoffPending = current.status === "waiting" && current.handoff?.state === "pending";
+    // A round of a session that ended is done; more of its work is the session's next round.
+    if (stopped && !handoffPending && current.thread) return this.nextRound(current, instruction, typeof from === "object" ? from : undefined);
+    if (current.coding) throw taskError(TASK_ERRORS.task_coding_update);
     if (stopped && !handoffPending && !resumable(current)) throw taskError(TASK_ERRORS.task_already_finished);
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
     const modelRef = stopped && !handoffPending ? await this.resumeModel(current) : current.modelRef;
@@ -651,6 +666,19 @@ export class Tasks {
       return record;
     }
     return this.resume(current, instruction, { voice, modelRef, asked, shown });
+  }
+  /** The next round of a finished round's session, for the same bot and the same people. */
+  private async nextRound(task: TaskRecord, instruction: string, from?: TaskOrigin) {
+    const origin = from ?? (this.host.origin ? await this.host.origin(task.channel) : { channel: task.channel, session: task.session });
+    if (!origin) throw taskError(TASK_ERRORS.task_conversation_missing);
+    if (!task.thread || !(await this.threads.get(task.thread))) throw taskError(TASK_ERRORS.task_session_unknown);
+    return this.create(origin, "task", instruction, `round:${task.id}:${newId()}`, [], {
+      ...(task.agent ? { agent: task.agent } : {}),
+      thread: task.thread,
+      ...(task.title ? { title: task.title } : {}),
+      ...(task.timeLimitMinutes ? { timeLimitMinutes: task.timeLimitMinutes } : {}),
+      ...(task.source ? { source: task.source } : {}),
+    });
   }
   /**
    * A turn opened by events about background tasks alone (an overtime notice, a result) has no chat message; work it
@@ -849,9 +877,18 @@ export class Tasks {
       this.running.add(run);
     }
   }
-  /** Whether every task it waits for stopped running (ended, or waiting for the user). */
+  /**
+   * Whether every task it waits for stopped running (ended, or waiting for the user), and no other round of its session
+   * runs or was handed over before it: a session does one round at a time, in order.
+   */
   private async ready(id: string) {
     const record = await this.store.get(id);
+    if (record?.status === "queued" && record.thread) {
+      const rounds = (await this.store.list()).filter((row) => row.thread === record.thread && row.id !== id);
+      // A round still closing (its run not done writing the session back) counts as under way.
+      const busy = (row: TaskRecord) => row.status === "running" || (row.status === "queued" ? row.createdAt < record.createdAt : this.controllers.has(row.id));
+      if (rounds.some(busy)) return false;
+    }
     for (const other of record?.status === "queued" ? (record.after ?? []) : []) {
       const task = await this.store.get(other);
       if (task && (task.status === "queued" || task.status === "running")) return false;
@@ -916,6 +953,7 @@ export class Tasks {
       await writeJsonAtomic(this.characterModels, rest);
     });
     await this.groups?.leave(name);
+    await this.threads.removeAgent(name);
     await this.characters?.saved(id);
     this.changed();
   }
@@ -980,20 +1018,19 @@ export class Tasks {
     const character = (await this.characters?.list())?.find((item) => item.name === name);
     return character ? characterAgent(character, (await this.readCharacterModels())[character.id]) : this.agents.get(name);
   }
-  /** Whom the main bot can hand work to in a conversation: every bot but itself. */
-  async bots(channel: string): Promise<TaskAgent[]> {
-    return (await this.everyBot(channel)).filter((bot) => !bot.character || bot.character !== this.characters?.main);
+  /** Whom the main bot can hand work to: every bot but itself. */
+  async bots(): Promise<TaskAgent[]> {
+    return (await this.everyBot()).filter((bot) => !bot.character || bot.character !== this.characters?.main);
   }
   /**
    * Who can be in a group: the main bot too, as the character it is. It speaks there from a session of its own, like
    * any member, and not from the conversation the account holder has with it.
    */
-  private async everyBot(channel: string): Promise<TaskAgent[]> {
+  private async everyBot(): Promise<TaskAgent[]> {
     const characters = (await this.characters?.list()) ?? [];
     if (!characters.length) return this.agents.list();
-    const rows = await this.store.list(channel);
     const models = await this.readCharacterModels();
-    return [...characters.map((item) => characterAgent(item, models[item.id], channel, rows)), ...(await this.agents.list())];
+    return [...characters.map((item) => characterAgent(item, models[item.id])), ...(await this.agents.list())];
   }
   /** Makes a 普通 bot or changes it for the main bot's `task_agent`: `persona` is its SOUL.md, `duty` its AGENTS.md. */
   private async saveCharacter(name: string, change: TaskAgentChange, picture?: BotPicture) {
@@ -1126,7 +1163,7 @@ export class Tasks {
   /** A group's members that still are bots. */
   private async members(group: string): Promise<string[]> {
     const members = (await this.groups?.get(group))?.members ?? [];
-    const bots = new Set([await this.mainName(), ...(await this.everyBot("")).map((bot) => bot.name)]);
+    const bots = new Set([await this.mainName(), ...(await this.everyBot()).map((bot) => bot.name)]);
     return members.filter((name) => bots.has(name));
   }
   /**
@@ -1137,7 +1174,7 @@ export class Tasks {
    */
   private async wake(name: string, word: GroupMessage, origin: TaskOrigin, key: string, group: string, { asked = false, note = "" } = {}): Promise<void> {
     try {
-      const agent = (await this.everyBot(origin.channel)).find((item) => item.name === name);
+      const agent = (await this.everyBot()).find((item) => item.name === name);
       if (!agent) throw taskError(TASK_ERRORS.task_agent_unknown);
       // Newest first. A bot made anew under a removed one's name does not carry on its work, and a task of an archived
       // conversation cannot run again. A schedule's run is no session, but one that waits for the account holder is
@@ -1210,7 +1247,7 @@ export class Tasks {
   }
   async removeAgent(name: string): Promise<boolean> {
     const removed = await this.agents.remove(name);
-    if (removed) await Promise.all([this.memory.remove(name), this.groups?.leave(name)]);
+    if (removed) await Promise.all([this.memory.remove(name), this.groups?.leave(name), this.threads.removeAgent(name)]);
     this.changed();
     return removed;
   }
@@ -1227,7 +1264,7 @@ export class Tasks {
         name: "task_create",
         executionKind: "communication",
         description:
-          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置、所有会话共用，拿不准有哪些时先看 task_status；交给负责这项工作的 bot，它会接着本会话里之前的经过做。它们不直接对用户说话，结果回到你这里，核实后再转述；对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号。" +
+          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置、所有会话共用，拿不准有哪些时先看 task_status；交给负责这项工作的 bot。每个 bot 可以有多个会话，各自带着之前的经过，所有对话共用：同一件事的后续写 session 接着那个会话，换了一件事写 sessionTitle 新开一个（标题说清这件事）；bot 有哪些会话见 task_status。同一个会话一次只做一轮，正在做时新的一轮排在后面，要同时做就新开会话。它们不直接对用户说话，结果回到你这里，核实后再转述；对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号。" +
           "它能看到委派时的对话，instruction 写清要做什么、期望的结果和不明显的约束；长材料先写进工作目录，只给路径。后台不按只读拦工具：只该查看、或有不能碰的东西时写明。不重复创建正在运行的同一任务。" +
           `最多同时运行 ${limits.maxRunning} 个，多的排队；互不依赖的事分成几个任务一起委派。`,
         inputSchema: z.strictObject({
@@ -1241,7 +1278,8 @@ export class Tasks {
             .max(minutes.max)
             .describe(`预计分钟数，少于 ${minutes.min} 按 ${minutes.min} 计。超过时任务不会被停下，只提醒你看进展`),
           after: z.array(idSchema).min(1).max(MAX_TASK_AFTER).optional().describe("要用到结果的任务编号：等它们结束再开始，并收到它们的报告"),
-          fresh: z.boolean().optional().describe("true 不接着这个 bot 之前的经过，换了不相关的事时用"),
+          session: idSchema.optional().describe("接着这个 bot 的哪个会话做：写会话编号（task_status 里有）"),
+          sessionTitle: z.string().trim().min(1).max(THREAD_TITLE_MAX).optional().describe("新开会话时写它的标题：一句短语说清这件事"),
           ...(models?.length
             ? {
                 model: z
@@ -1256,48 +1294,39 @@ export class Tasks {
           input = { ...input, timeLimitMinutes: atLeast(input.timeLimitMinutes, minutes.min) };
           if (typeof input.instruction === "string" && HTML_DOCUMENT.test(input.instruction)) throw taskError(TASK_ERRORS.task_instruction_html);
           const name = input.agent.trim();
-          const agent = (await this.bots(origin.channel)).find((item) => item.name === name);
+          const agent = (await this.bots()).find((item) => item.name === name);
           if (!agent) throw taskError((await this.bot(name)) ? TASK_ERRORS.task_character_main : TASK_ERRORS.task_agent_unknown);
           const context = await this.requestContext(
             origin,
             execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event")),
           );
           const inherited = latest?.turnId === execution.turnId ? latest.messages : undefined;
-          // An idle 子 bot carries on in its session of this conversation, however long it is (compaction keeps it within
-          // the model's window); a busy one, other work now, a conversation archived since, or a fresh start asked for opens another.
-          const taskId = agent.sessions[origin.channel];
-          const session = taskId && !input.fresh ? await this.store.get(taskId) : undefined;
-          if (
-            !agent.engine &&
-            session &&
-            session.channel === origin.channel &&
-            session.session === origin.session &&
-            resumable(session) &&
-            session.handoff?.state !== "pending" &&
-            session.pauseReason !== "context_budget"
-          ) {
-            if (!withinBudget(input.timeLimitMinutes, minutes)) throw taskError(TASK_ERRORS.task_time_limit_invalid);
-            const modelRef = input.model ?? (await this.resumeModel(session));
-            await this.host.validateModel?.({ channel: session.channel, modelRef }, origin);
-            return this.resume(session, input.instruction, {
-              context: workerTaskContext(context),
-              inherited,
-              timeLimitMinutes: input.timeLimitMinutes,
-              modelRef,
+          // The main bot says which of the bot's sessions the work goes into, or opens one with a title of its own.
+          if (!input.session === !input.sessionTitle) throw taskError(TASK_ERRORS.task_session_choice);
+          const thread = input.session ? await this.threads.get(input.session) : undefined;
+          if (input.session && thread?.agent !== name) throw taskError(TASK_ERRORS.task_session_unknown);
+          // Carrying on an archived session brings it back.
+          if (thread?.archivedAt) await this.archiveThread(thread.id, false);
+          // One opened in a group's conversation is marked with that group.
+          const opened = thread ? undefined : await this.threads.create(name, input.sessionTitle!, await this.groups?.of(origin.channel));
+          let created: TaskRecord;
+          try {
+            created = await this.create(origin, "task", input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
+              agent: name,
               title: input.title,
+              model: input.model,
+              inherited,
+              continues: receivedTaskResult(execution.messages),
+              timeLimitMinutes: input.timeLimitMinutes,
+              after: input.after,
+              thread: (thread ?? opened)!.id,
             });
+          } catch (error) {
+            if (opened) await this.threads.remove(opened.id);
+            throw error;
           }
-          const created = await this.create(origin, "task", input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
-            agent: name,
-            title: input.title,
-            model: input.model,
-            inherited,
-            continues: receivedTaskResult(execution.messages),
-            timeLimitMinutes: input.timeLimitMinutes,
-            after: input.after,
-            fresh: input.fresh,
-          });
-          await this.agents.session(name, origin.channel, created.id);
+          // A call made again finds the task it made before, in the session it opened then.
+          if (opened && created.thread !== opened.id) await this.threads.remove(opened.id);
           return created;
         },
       },
@@ -1364,17 +1393,35 @@ export class Tasks {
       {
         name: "task_status",
         executionKind: "communication",
-        description: "查看可以派活的 bot 和本会话后台任务的状态；不用轮询，完成后会收到结果。不带 id 返回简表，带 id 返回该任务的完整说明、进度和结果。",
+        description:
+          "查看可以派活的 bot、它们最近的会话和本会话后台任务的状态；不用轮询，完成后会收到结果。不带 id 返回简表，带任务编号返回该任务的完整说明、进度和结果，带会话编号返回这个会话做过的各轮任务。",
         inputSchema: z.strictObject({ id: idSchema.optional() }),
-        // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
-        execute: async ({ id }) =>
-          id
-            ? taskDetail(await own(id))
-            : taskOverview(
-                (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
-                await this.bots(origin.channel),
-                origin.channel,
-              ),
+        execute: async ({ id }) => {
+          if (id) {
+            const thread = await this.threads.get(id);
+            return thread ? this.threadDetail(thread) : taskDetail(await own(id));
+          }
+          // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
+          return taskOverview(
+            (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
+            await this.bots(),
+            await this.threadLines(),
+          );
+        },
+      },
+      {
+        name: "task_session",
+        executionKind: "communication",
+        description: "给 bot 的会话改标题，或归档：归档的会话不再列出，经过和做过的任务都留着，再用它接着做时自动取消归档。",
+        inputSchema: z.strictObject({
+          id: idSchema.describe("会话编号"),
+          title: z.string().trim().min(1).max(THREAD_TITLE_MAX).optional().describe("新标题"),
+          archived: z.boolean().optional().describe("true 归档，false 取消归档"),
+        }),
+        execute: async ({ id, title, archived }) => {
+          if ((title === undefined) === (archived === undefined)) throw taskError(TASK_ERRORS.task_session_change);
+          return archived === undefined ? this.renameThread(id, title!) : this.archiveThread(id, archived);
+        },
       },
       {
         name: "coding_sessions",
@@ -1458,7 +1505,7 @@ export class Tasks {
           "操作本会话已有的后台任务：" +
           "cancel 取消，已发生的外部操作不会撤销（编程会话的任务：停下发出去的那一轮，会话本身保留）；" +
           "extend 超时提醒后它还在有效推进时再给 minutes 分钟；" +
-          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的带着之前的经过接着做，同一件事的后续用它，不另建任务；" +
+          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的在它的会话里接着做一轮，同一件事的后续用它，不另建任务；" +
           "resolve_handoff 只在用户明确说人工处理已完成时用，继续那个任务。",
         inputSchema: z.strictObject({
           id: idSchema,
@@ -1477,7 +1524,7 @@ export class Tasks {
             changed: false,
           });
           if (action === "extend") return minutes === undefined ? missing("minutes") : this.extend(id, atLeast(minutes, this.minutes.min), origin.channel);
-          if (action === "update") return instruction === undefined ? missing("instruction") : this.update(id, instruction, origin.channel);
+          if (action === "update") return instruction === undefined ? missing("instruction") : this.update(id, instruction, origin);
           if (action === "resolve_handoff") return handoffId === undefined ? missing("handoffId") : this.resolveHandoff(id, handoffId, note, origin.channel);
           return this.cancel(id, origin.channel);
         },
@@ -1602,6 +1649,11 @@ export class Tasks {
       if (!this.host.shell) throw taskError(TASK_ERRORS.task_coding_unavailable);
       shell = await this.host.shell(record, target.deviceId, controller.signal);
       this.executions.set(id, stream);
+      // A round of a session carries on the CLI session its earlier rounds ran in.
+      if (!target.session && record.thread) {
+        const cliSession = (await this.threads.get(record.thread))?.cliSession;
+        if (cliSession) target.session = cliSession;
+      }
       // A bot's turn queued behind its other turn carries on the session that one started.
       if (!target.session && record.agent && record.after?.length) {
         const before = (await Promise.all(record.after.map((other) => this.store.get(other)))).find(
@@ -1660,6 +1712,14 @@ export class Tasks {
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);
     } finally {
+      if (initial.thread && stream.session) {
+        const cliSession = stream.session;
+        await this.threads
+          .update(initial.thread, (thread) => {
+            thread.cliSession = cliSession;
+          })
+          .catch((error) => this.host.diagnostic(error));
+      }
       this.controllers.delete(id);
       this.executions.delete(id);
       await this.announce(id);
@@ -1698,11 +1758,19 @@ export class Tasks {
       if (controller.signal.aborted || this.stopped) return;
       let record = await this.owned(id);
       if (record.status !== "queued") return;
+      const thread = record.thread ? await this.threads.get(record.thread) : undefined;
       record = await this.store.update(id, (row) => {
         row.status = "running";
         row.startedAt = this.clock.now();
         // Each run gets its whole time limit; time spent queued or waiting for the user does not count.
         row.deadlineAt = row.timeLimitMinutes ? this.clock.now() + row.timeLimitMinutes * 60_000 : undefined;
+        // A round of a session runs in the session's conversation, with the prompt its rounds share.
+        if (thread && row.conversation === undefined) {
+          if (thread.conversation) row.conversation = thread.conversation;
+          if (thread.prefix) row.prefix = thread.prefix;
+          if (thread.contextFill !== undefined) row.contextFill = thread.contextFill;
+          if (thread.ranAt !== undefined) row.ranAt = thread.ranAt;
+        }
       });
       this.changed();
       setup = await this.host.prepare(record, controller.signal);
@@ -2092,7 +2160,6 @@ export class Tasks {
               ).trim();
               if (!handoff) return { kind: "decline" as const };
               const { plan } = await this.store.update(id, (row) => {
-                row.compaction = { summary: handoff, keepFrom: String(older.firstKept), at: this.clock.now() };
                 delete row.prefix;
               });
               // Its plan goes on with the handoff.
@@ -2108,18 +2175,7 @@ export class Tasks {
         releaseModel();
         await core.stop();
       };
-      // A session of the earlier engine is carried on in a new conversation that starts with it.
-      const session = await pi.conversation(
-        record.conversation,
-        record.conversation
-          ? []
-          : ((await legacySession(
-              join(this.directory, `${id}.jsonl`),
-              record.compaction,
-              { api: CORE_API, provider: CORE_PROVIDER, model: modelKey },
-              this.clock.now(),
-            )) ?? []),
-      );
+      const session = await pi.conversation(record.conversation, []);
       if (record.conversation !== String(session.id))
         record = await this.store.update(id, (row) => {
           row.conversation = String(session.id);
@@ -2161,11 +2217,14 @@ export class Tasks {
       // A resumed task's session already holds its delegation, background and work: it reads only what is new, with the
       // main conversation as it is now when a delegation resumed it.
       const resumed = record.followUp !== undefined;
+      // A new round of a session that ran before: its conversation holds the earlier rounds, and this one is new work there.
+      const carried = !resumed && !!record.thread && !!record.conversation;
       const previous = resumed ? undefined : previousTaskContext(await this.chain(record));
       const before = resumed
         ? undefined
         : afterTaskContext((await Promise.all((record.after ?? []).map((other) => this.store.get(other)))).filter((task) => !!task));
-      const delegation = record.followUp ?? [record.instruction, ...(record.updates ?? [])].join("\n");
+      const asked = [record.instruction, ...(record.updates ?? [])].join("\n");
+      const delegation = record.followUp ?? (carried ? `主对话的新要求：${asked}` : asked);
       let input = [
         ...taskContextText([...(conversation ? [conversation] : []), ...context, ...(previous ? [previous] : []), ...(before ? [before] : [])]),
         delegation,
@@ -2287,12 +2346,84 @@ export class Tasks {
     } finally {
       await cleanup?.().catch((error) => this.host.diagnostic(error));
       await setup?.release?.().catch((error) => this.host.diagnostic(error));
+      if (initial.thread) await this.keepThread(id).catch((error) => this.host.diagnostic(error));
       this.active.delete(id);
       this.controllers.delete(id);
       this.activities.delete(id);
       await this.announce(id);
     }
     await this.notifyPending(id);
+  }
+  /** Every bot's sessions as task_status lists them, newest first. */
+  async threadLines(): Promise<ThreadLine[]> {
+    const [threads, rows] = await Promise.all([this.threads.list(), this.store.list()]);
+    const titles = new Map<string, string | undefined>();
+    for (const thread of threads) if (thread.group && !titles.has(thread.group)) titles.set(thread.group, (await this.groups?.get(thread.group))?.title);
+    return threads
+      .filter((thread) => !thread.archivedAt)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((thread) =>
+        threadLine(
+          thread,
+          rows.filter((row) => row.thread === thread.id),
+          thread.group ? titles.get(thread.group) : undefined,
+        ),
+      );
+  }
+  /** A session with each of its rounds, newest first. */
+  private async threadDetail(thread: TaskThread) {
+    const rounds = (await this.store.list()).filter((row) => row.thread === thread.id);
+    const group = thread.group ? (await this.groups?.get(thread.group))?.title : undefined;
+    return {
+      ...threadLine(thread, rounds, group),
+      ...(thread.archivedAt ? { archived: true } : {}),
+      rounds: rounds.map((row) => ({
+        id: row.id,
+        status: row.status,
+        instruction: clipText(row.title ?? row.instruction),
+        ...(row.result ? { result: clipText(row.result) } : {}),
+        updatedAt: row.updatedAt,
+      })),
+    };
+  }
+  /** Gives a session a new title. */
+  async renameThread(id: string, title: string) {
+    const thread = await this.threads.update(
+      id,
+      (row) => {
+        row.title = title;
+      },
+      false,
+    );
+    if (!thread) throw taskError(TASK_ERRORS.task_session_unknown);
+    this.changed();
+    return { id, title: thread.title };
+  }
+  /** Puts a session away, or brings it back; nothing of it is deleted. */
+  async archiveThread(id: string, archived: boolean) {
+    const thread = await this.threads.update(
+      id,
+      (row) => {
+        if (archived) row.archivedAt = this.clock.now();
+        else delete row.archivedAt;
+      },
+      false,
+    );
+    if (!thread) throw taskError(TASK_ERRORS.task_session_unknown);
+    this.changed();
+    return { id, archived };
+  }
+  /** What a round leaves its session: the conversation, the prompt its rounds share, how full it is and when it ran. */
+  private async keepThread(id: string) {
+    const row = await this.store.get(id);
+    if (!row?.thread) return;
+    await this.threads.update(row.thread, (thread) => {
+      if (row.conversation) thread.conversation = row.conversation;
+      if (row.prefix) thread.prefix = row.prefix;
+      else delete thread.prefix;
+      if (row.contextFill !== undefined) thread.contextFill = row.contextFill;
+      if (row.ranAt !== undefined) thread.ranAt = row.ranAt;
+    });
   }
   /** What a run came to, for whoever follows the 子 bot's work; a run cut off by shutdown has nothing to say yet. */
   private async announce(id: string) {
@@ -2307,10 +2438,9 @@ export class Tasks {
   private async groupBrief(task: TaskRecord, id: string): Promise<string> {
     const group = await this.groups?.get(id);
     const main = await this.mainName();
-    const others = [
-      { name: main, duty: "主 bot" },
-      ...(await this.everyBot(task.channel)).filter((bot) => bot.name !== main && group?.members.includes(bot.name)),
-    ].filter((bot) => bot.name !== task.agent);
+    const others = [{ name: main, duty: "主 bot" }, ...(await this.everyBot()).filter((bot) => bot.name !== main && group?.members.includes(bot.name))].filter(
+      (bot) => bot.name !== task.agent,
+    );
     return groupBrief(group, others, task.kind === "schedule");
   }
   private async notifyPending(id: string) {
@@ -2348,22 +2478,22 @@ export class Tasks {
  * task_status without an id: one short row per task, so checking on tasks never floods the context.
  * Open tasks are all listed; the full record is read by id.
  */
-export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskAgent[] = [], channel = "") {
+export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskAgent[] = [], sessions: readonly ThreadLine[] = []) {
   const open = rows.filter((row) => !finishedTask(row));
   const closed = rows.filter(finishedTask);
-  const busy = (taskId?: string) => open.some((row) => row.id === taskId && (row.status === "queued" || row.status === "running"));
   return {
     ...(agents.length
       ? {
           agents: agents.map((agent) => {
-            const taskId = agent.sessions[channel];
+            const own = sessions.filter((line) => line.agent === agent.name).map(({ agent: _agent, ...line }) => line);
             return {
               name: agent.name,
               duty: clipText(agent.duty, AGENT_DUTY_POINTS),
               ...(agent.character ? { type: "bot" } : { tools: agent.tools }),
               ...(agent.computer ? { computer: agent.computer } : {}),
               ...(agent.model ? { model: agent.model } : {}),
-              ...(taskId ? { taskId, busy: busy(taskId) } : {}),
+              ...(own.length ? { sessions: own.slice(0, SESSIONS_LISTED) } : {}),
+              ...(own.length > SESSIONS_LISTED ? { olderSessions: own.length - SESSIONS_LISTED } : {}),
             };
           }),
         }
@@ -2371,6 +2501,7 @@ export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskA
     tasks: [...open, ...closed.slice(0, TASK_OVERVIEW_FINISHED)].map((row) => ({
       id: row.id,
       ...(row.agent ? { agent: row.agent } : { kind: row.kind }),
+      ...(row.thread ? { session: row.thread } : {}),
       ...(row.coding ? { coding: `${CLI_NAMES[row.coding.cli]} ${row.coding.project}`.trim() } : {}),
       status: row.status,
       instruction: clipText(row.instruction),
@@ -2395,16 +2526,13 @@ function resumable(task: TaskRecord) {
   return task.status !== "queued" && task.status !== "running" && task.kind !== "schedule" && !task.continuedBy;
 }
 
-/** A 普通 bot as tasks take any bot. With a conversation's tasks, its latest one there is its session, as a 子 bot's is. */
-function characterAgent(bot: CharacterBot, model?: string, channel = "", tasks: readonly TaskRecord[] = []): TaskAgent {
-  // Newest first.
-  const latest = tasks.find((row) => row.agent === bot.name && row.kind !== "schedule" && !row.group);
+/** A 普通 bot as tasks take any bot. */
+function characterAgent(bot: CharacterBot, model?: string): TaskAgent {
   return {
     name: bot.name,
     duty: bot.about,
     persona: bot.soul,
     tools: [],
-    sessions: latest ? { [channel]: latest.id } : {},
     createdAt: 0,
     updatedAt: 0,
     character: bot.id,

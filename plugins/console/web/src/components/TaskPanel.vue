@@ -28,7 +28,18 @@
           @update:open="(value: boolean) => (listOpen = value ? group.label : '')"
         >
           <template #row="{ item: task }">
-            <button type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
+            <button v-if="group.working && task.agent" type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
+              <span class="plain-icon"><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 20px" /></span>
+              <span class="min-w-0 flex-1">
+                <strong class="plain-title">{{ task.agent }}</strong>
+                <span class="side-row-meta"
+                  ><span class="truncate">{{ sessionOf(task) ?? title(task) }}</span
+                  ><span aria-hidden="true">·</span
+                  ><span class="shrink-0" :class="{ 'text-primary': task.status === 'running' }">{{ statusLabel(task) }}</span></span
+                >
+              </span>
+            </button>
+            <button v-else type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
               <span
                 class="plain-icon"
                 :class="{
@@ -41,10 +52,12 @@
                 <strong class="plain-title">{{ title(task) }}</strong>
                 <span class="side-row-meta"
                   ><template v-if="task.agent"
-                    ><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{
-                      task.agent
-                    }}</span
-                    ><span aria-hidden="true">·</span></template
+                    ><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{ task.agent }}</span
+                    ><span aria-hidden="true">·</span
+                    ><template v-if="sessionOf(task)"
+                      ><span class="truncate">{{ sessionOf(task) }}</span
+                      ><span aria-hidden="true">·</span></template
+                    ></template
                   ><template v-else-if="task.coding"
                     ><span class="truncate">{{ CODING_NAMES[task.coding.cli] }}</span
                     ><span aria-hidden="true">·</span></template
@@ -89,7 +102,8 @@
           <header class="task-head">
             <DialogTitle class="task-title">{{ title(selected) }}</DialogTitle>
             <p class="task-meta">
-              {{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
+              <template v-if="selected.agent">{{ selected.agent }} · </template><template v-if="sessionOf(selected)">{{ sessionOf(selected) }} · </template
+              >{{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
             </p>
           </header>
           <aside class="task-side">
@@ -220,6 +234,8 @@ interface Task {
   session: string;
   /** The 子 bot it was given to. */
   agent?: string;
+  /** The session of that bot it is a round of. */
+  thread?: string;
   /** The Claude Code / Codex session it sends into or watches. */
   coding?: { cli: "claude" | "codex" };
   /** The group it was handed over in. */
@@ -235,6 +251,11 @@ interface Task {
   pauseReason?: "context_budget";
   /** A later task carries on this paused task's work; it waits for nothing. */
   continuedBy?: string;
+}
+/** The `tasks` topic: the tasks, and the bots' sessions they are rounds of. */
+interface Snapshot {
+  items: Task[];
+  sessions?: { id: string; agent: string; title: string; group?: string }[];
 }
 /**
  * `group` shows the work handed over in that group instead of one conversation's (a group's sidebar); beside a
@@ -269,6 +290,8 @@ const taskList = ref<HTMLElement>(),
   tabOpen = ref(false),
   listOpen = ref(""),
   items = ref<Task[]>([]),
+  // Session titles by ID.
+  sessions = ref<Record<string, string>>({}),
   loading = ref(true),
   error = ref(""),
   busy = ref(""),
@@ -380,9 +403,10 @@ const newestFirst = (list: Task[]) => [...list].sort((a, b) => b.updatedAt - a.u
  * and checks what happened itself.
  */
 const ended = computed(() => newestFirst(scoped.value.filter((t) => !active(t))));
+/** Who is at work now comes first, each with the session it works in (user, 2026-12-18). */
 const groups = computed(() => [
+  { label: "正在工作", working: true, items: newestFirst(scoped.value.filter((t) => t.status === "queued" || t.status === "running")) },
   { label: "需要你处理", items: newestFirst(scoped.value.filter((t) => t.status === "waiting" && !t.continuedBy)) },
-  { label: "正在进行", items: newestFirst(scoped.value.filter((t) => t.status === "queued" || t.status === "running")) },
   { label: "已结束", items: ended.value },
 ]);
 const shownGroups = computed(() => groups.value.filter((group) => group.items.length));
@@ -411,19 +435,22 @@ async function archive(list: Task[], archived = true) {
     busy.value = "";
   }
 }
-function applySnapshot(next: Task[]) {
-  items.value = next;
+function applySnapshot(next: Snapshot) {
+  items.value = next.items;
+  sessions.value = Object.fromEntries((next.sessions ?? []).map((session) => [session.id, session.title]));
 }
+/** The title of the session a task is a round of. */
+const sessionOf = (task: Task) => (task.thread ? sessions.value[task.thread] : undefined);
 let disposed = false,
   stepsOf = "",
   stepsTimer: ReturnType<typeof setTimeout> | undefined,
   stepsController: AbortController | undefined;
-const topic = useTopic<{ items: Task[] }>("tasks");
+const topic = useTopic<Snapshot>("tasks");
 watch(
   () => topic.data,
   (data) => {
     if (data) {
-      applySnapshot(data.items);
+      applySnapshot(data);
       loading.value = false;
       error.value = "";
     }
@@ -444,9 +471,9 @@ const controller = new AbortController();
 async function refresh() {
   loading.value = true;
   try {
-    const data = await api<{ items: Task[] }>("/yesimbot/api/v1/tasks", undefined, { fresh: true, signal: controller.signal });
+    const data = await api<Snapshot>("/yesimbot/api/v1/tasks", undefined, { fresh: true, signal: controller.signal });
     if (!disposed) {
-      applySnapshot(data.items);
+      applySnapshot(data);
       error.value = "";
     }
     return true;

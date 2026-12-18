@@ -37,8 +37,6 @@ export interface TaskAgent {
   readonly engine?: CodingCli;
   /** The directory it works in on its computer; a Claude Code / Codex bot's project. */
   readonly workspace?: string;
-  /** Per conversation (`TaskRecord.channel`), its latest task there: the session the next piece of work resumes. */
-  readonly sessions: Readonly<Record<string, string>>;
   readonly createdAt: number;
   readonly updatedAt: number;
   /** A 普通 bot's character ID (`CharacterBots`); absent on a 子 bot. */
@@ -130,13 +128,8 @@ export class AgentRegistry {
         ...(workspace ? { workspace } : {}),
         ...(engine ? { engine } : {}),
         ...(model ? { model } : {}),
-        sessions: current?.sessions ?? {},
       };
     }) as Promise<TaskAgent>;
-  }
-  /** Records `taskId` as its session in a conversation; nothing when it is gone meanwhile. */
-  session(name: string, channel: string, taskId: string): Promise<TaskAgent | undefined> {
-    return this.change(name, (current) => current && { ...current, sessions: { ...current.sessions, [channel]: taskId } });
   }
   async remove(name: string): Promise<boolean> {
     return withPathLock(`${this.path}#agents`, async () => {
@@ -165,7 +158,7 @@ export class AgentRegistry {
   }
   private async load(): Promise<TaskAgent[]> {
     this.rows ??= ((await readJson(this.path, { parse: (value) => value as TaskAgent[] })) ?? []).filter(
-      (row) => !!row && typeof row.name === "string" && typeof row.duty === "string" && Array.isArray(row.tools) && !!row.sessions,
+      (row) => !!row && typeof row.name === "string" && typeof row.duty === "string" && Array.isArray(row.tools),
     );
     return this.rows;
   }

@@ -244,8 +244,8 @@ it("lists an interrupted task with the finished ones and leaves checking it to t
   const c = taskPanel([task, waiting, closedEarlier, succeeded, backgroundTask({ id: "other-session", session: "yesterday" })]);
   try {
     expect(c.state.groups.value.map(({ label, items }) => [label, items.map(({ id }) => id)])).toEqual([
+      ["正在工作", []],
       ["需要你处理", [waiting.id]],
-      ["正在进行", []],
       // An earlier session's task shows too: the panel lists every conversation's work.
       ["已结束", [task.id, "other-session", closedEarlier.id, succeeded.id]],
     ]);

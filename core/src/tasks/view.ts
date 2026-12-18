@@ -1,4 +1,5 @@
 import type { TaskRecord } from "./store.js";
+import type { TaskThread } from "./threads.js";
 
 /** Of a task's updates, how many are shown, and how much of each but the latest. */
 const UPDATES_SHOWN = 10;
@@ -13,6 +14,7 @@ export function taskReceipt(row: TaskRecord) {
   return {
     id: row.id,
     ...(row.agent ? { agent: row.agent } : { kind: row.kind }),
+    ...(row.thread ? { session: row.thread } : {}),
     status: row.status,
     ...(row.modelRef ? { model: row.modelRef } : {}),
     ...(row.timeLimitMinutes ? { timeLimitMinutes: row.timeLimitMinutes } : {}),
@@ -44,6 +46,23 @@ export function taskDetail(row: TaskRecord) {
     updatedAt: row.updatedAt,
     ...shownUpdates(row),
   };
+}
+
+/** A bot's session as task_status lists it: what it is about, where it was opened, whether a round is under way. */
+export interface ThreadLine {
+  agent: string;
+  id: string;
+  title: string;
+  /** The group it was opened in, by title. */
+  group?: string;
+  state: "正在做" | "排队中" | "空闲";
+  rounds: number;
+  updatedAt: number;
+}
+
+export function threadLine(thread: TaskThread, rounds: readonly TaskRecord[], group?: string): ThreadLine {
+  const state = rounds.some((row) => row.status === "running") ? "正在做" : rounds.some((row) => row.status === "queued") ? "排队中" : "空闲";
+  return { agent: thread.agent, id: thread.id, title: thread.title, ...(group ? { group } : {}), state, rounds: rounds.length, updatedAt: thread.updatedAt };
 }
 
 /** A whole task record, told apart from the other objects the task tools return (refusals, lists, counts). */

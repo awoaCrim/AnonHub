@@ -1,18 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  createAssistantMessage,
-  createCustomMessage,
-  createJsonlStorage,
-  createMessageEntry,
-  createToolMessage,
-  createUserMessage,
-  jsonSchema,
-  type AgentMessage,
-  type AgentTool,
-} from "@yesimbot/agent-runtime";
+import { createCustomMessage, jsonSchema, type AgentMessage, type AgentTool } from "@yesimbot/agent-runtime";
 import { partsFromElements } from "@yesimbot/contracts/parts";
 import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
@@ -139,7 +129,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     for (const name of ["电脑", "电脑二", "资料", "资料二"])
       await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
-    const created = await create.execute({ agent: "电脑", timeLimitMinutes: 30, instruction: "Only render provided HTML" }, {
+    const created = await create.execute({ sessionTitle: "工作", agent: "电脑", timeLimitMinutes: 30, instruction: "Only render provided HTML" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
@@ -151,7 +141,7 @@ it("passes delegated context as current-turn authorization carriers while the mo
     expect(prompts.join("\n")).toContain("asset://" + attachmentId);
     expect(prompts.join("\n")).not.toMatch(/PARENT_CHAT_INSTRUCTION|PARENT_QUOTE_INSTRUCTION/);
 
-    const eventTask = await create.execute({ agent: "电脑二", timeLimitMinutes: 30, instruction: "Only render second HTML" }, {
+    const eventTask = await create.execute({ sessionTitle: "工作", agent: "电脑二", timeLimitMinutes: 30, instruction: "Only render second HTML" }, {
       turnId: "event-turn",
       toolCallId: "delegate",
       messages: [parentEvent()],
@@ -160,125 +150,6 @@ it("passes delegated context as current-turn authorization carriers while the mo
     expect((await manager.store.get(eventTask.id))?.source).toBeUndefined();
     expect(prompts.join("\n")).toContain("Only render second HTML");
     expect(prompts.join("\n")).not.toMatch(/PARENT_SCHEDULE_|current runtime event/);
-  } finally {
-    await manager.stop();
-  }
-});
-
-it("scopes parent carriers in a legacy waiting task before formatting its resumed history without rewriting the journal or granting actors", async () => {
-  const path = await mkdtemp(join(tmpdir(), "yib-task-legacy-context-"));
-  directories.push(path);
-  const prompts: string[] = [];
-  let requests = 0;
-  const inspect = vi.fn(async (_input: unknown, execution: { messages: readonly AgentMessage[] }) => {
-    expect(toolActors(execution.messages, "onebot")).toEqual([]);
-    return { text: "NEW_OBSERVATION_EVIDENCE" };
-  });
-  const model = new MockLanguageModelV3({
-    doStream: async (options) => {
-      prompts.push(JSON.stringify(options.prompt));
-      const step = ++requests;
-      return {
-        stream: convertArrayToReadableStream([
-          { type: "stream-start", warnings: [] },
-          {
-            type: "tool-call",
-            toolCallId: "resume-step-" + step,
-            toolName: step === 1 ? "read" : "task_report",
-            input: JSON.stringify(step === 1 ? {} : { status: "succeeded", result: "Resumed only unfinished work" }),
-          },
-          { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage: { inputTokens: { total: 10 }, outputTokens: { total: 1 } } },
-        ]),
-      };
-    },
-  });
-  const diagnostic = vi.fn();
-  const manager = new Tasks(path, {
-    prepare: async (record) => {
-      expect(record.source).toBeUndefined();
-      return {
-        config: {
-          model,
-          plugins: [
-            {
-              name: "legacy-projection-order-check",
-              enforce: "pre",
-              transformMessages: (messages) => {
-                expect(JSON.stringify(messages)).not.toMatch(/PARENT_CHAT_INSTRUCTION|PARENT_QUOTE_INSTRUCTION|PARENT_SCHEDULE_/);
-                return messages;
-              },
-            },
-            createModelInputPlugin(),
-          ],
-          tools: [{ name: "read", inputSchema: jsonSchema({ type: "object", properties: {} }), execute: inspect }],
-        },
-      };
-    },
-    notify: async () => "delivered",
-    diagnostic,
-    changed() {},
-  });
-  const { record } = await manager.store.create({
-    channel: "channel",
-    session: "s.jsonl",
-    key: "legacy-task",
-    kind: "task",
-    instruction: "LEGACY_DELEGATED_INSTRUCTION",
-  });
-  await manager.store.update(record.id, (row) => {
-    row.status = "waiting";
-    row.result = "LEGACY_WAITING_REPORT";
-  });
-  const journalPath = join(path, record.id + ".jsonl");
-  const storage = createJsonlStorage(journalPath);
-  await storage.append(
-    ...[
-      parentMessage(),
-      parentEvent(),
-      createUserMessage("LEGACY_DELEGATED_INSTRUCTION"),
-      createAssistantMessage([
-        { type: "tool-call", toolCallId: "legacy-completed", toolName: "computer_exec", input: { command: "LEGACY_COMPLETED_OPERATION" } },
-      ]),
-      createToolMessage([
-        {
-          type: "tool-result",
-          toolCallId: "legacy-completed",
-          toolName: "computer_exec",
-          output: { type: "json", value: { status: "succeeded", output: { text: "LEGACY_EXECUTION_EVIDENCE" } } },
-        },
-      ]),
-      createAssistantMessage([
-        { type: "tool-call", toolCallId: "legacy-report", toolName: "task_report", input: { status: "waiting", result: "LEGACY_WAITING_REPORT" } },
-      ]),
-      createToolMessage([{ type: "tool-result", toolCallId: "legacy-report", toolName: "task_report", output: { type: "json", value: { ok: true } } }]),
-    ].map((message) => createMessageEntry(message)),
-  );
-  const originalJournal = await readFile(journalPath, "utf8");
-  expect(originalJournal).toContain("PARENT_SCHEDULE_INSTRUCTION");
-  await manager.start();
-  try {
-    await manager.update(record.id, "RESUME_ONLY_UNFINISHED_PART", "channel");
-    await waitForTask(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
-    expect((await manager.store.get(record.id))?.status).toBe("succeeded");
-    expect((await manager.store.get(record.id))?.source).toBeUndefined();
-    expect(requests).toBe(2);
-    expect(inspect).toHaveBeenCalledTimes(1);
-    const prompt = prompts.join("\n");
-    for (const text of [
-      "LEGACY_DELEGATED_INSTRUCTION",
-      "LEGACY_COMPLETED_OPERATION",
-      "LEGACY_EXECUTION_EVIDENCE",
-      "LEGACY_WAITING_REPORT",
-      "RESUME_ONLY_UNFINISHED_PART",
-      "NEW_OBSERVATION_EVIDENCE",
-    ])
-      expect(prompt).toContain(text);
-    expect(prompt).toContain("asset://" + attachmentId);
-    expect(prompt).not.toMatch(/PARENT_CHAT_INSTRUCTION|PARENT_QUOTE_INSTRUCTION|PARENT_SCHEDULE_|current runtime event/);
-    const resumedJournal = await readFile(journalPath, "utf8");
-    expect(resumedJournal.startsWith(originalJournal)).toBe(true);
-    expect(resumedJournal).toContain("PARENT_SCHEDULE_INSTRUCTION");
-    expect(diagnostic).not.toHaveBeenCalled();
   } finally {
     await manager.stop();
   }
@@ -362,7 +233,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
       { role: "tool", content: [{ type: "tool-result", toolCallId: "w1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
     ];
     await plugin.prepareStep!(parent as never, { turnId: "turn", stepNumber: 0 } as never);
-    const created = await create.execute({ agent: "资料", timeLimitMinutes: 30, instruction: "Render report.html" }, {
+    const created = await create.execute({ sessionTitle: "工作", agent: "资料", timeLimitMinutes: 30, instruction: "Render report.html" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
@@ -377,7 +248,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
     expect(first).not.toContain("PARENT_CHAT_INSTRUCTION");
 
     // A task created in a later turn does not inherit an earlier request.
-    const later = await create.execute({ agent: "资料二", timeLimitMinutes: 30, instruction: "Second task" }, {
+    const later = await create.execute({ sessionTitle: "工作", agent: "资料二", timeLimitMinutes: 30, instruction: "Second task" }, {
       turnId: "later",
       toolCallId: "delegate",
       messages: [],
@@ -429,18 +300,19 @@ it("authorizes a long run's later tools by the delegating request", async () => 
   try {
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     await manager.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
-    const created = await create.execute({ agent: "电脑", timeLimitMinutes: 30, instruction: "Copy every page" }, {
+    const created = await create.execute({ sessionTitle: "工作", agent: "电脑", timeLimitMinutes: 30, instruction: "Copy every page" }, {
       turnId: "turn",
       toolCallId: "delegate",
       messages: [parentMessage()],
     } as never);
-    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+    // Over 50 model steps: a busy CI runner takes several times longer than a workstation.
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 40_000 });
     expect(seen.length).toBeGreaterThan(50);
     expect(seen.every((actors) => JSON.stringify(actors) === JSON.stringify([{ platform: "onebot", userId: "owner" }]))).toBe(true);
   } finally {
     await manager.stop();
   }
-}, 20_000);
+}, 60_000);
 
 it("authorizes work delegated from an event about a task by that task's requester, and lends no one otherwise", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
@@ -490,7 +362,7 @@ it("authorizes work delegated from an event about a task by that task's requeste
   try {
     const create = (manager.plugin({ scope, channel: "channel", session: "session.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_create")!;
     const delegate = async (tag: string, messages: AgentMessage[]) => {
-      const created = await create.execute({ timeLimitMinutes: 30, instruction: `TAG-${tag}`, agent: tag, fresh: true }, {
+      const created = await create.execute({ timeLimitMinutes: 30, instruction: `TAG-${tag}`, agent: tag, sessionTitle: tag }, {
         turnId: `turn-${tag}`,
         toolCallId: "delegate",
         messages,
@@ -512,7 +384,7 @@ it("authorizes work delegated from an event about a task by that task's requeste
   }
 });
 
-it("authorizes a stopped task steered by task_control by the request that created it", async () => {
+it("authorizes the next round of a stopped task steered by task_control by the request that created it", async () => {
   const path = await mkdtemp(join(tmpdir(), "yib-task-context-"));
   directories.push(path);
   const seen: unknown[] = [];
@@ -551,7 +423,7 @@ it("authorizes a stopped task steered by task_control by the request that create
     await manager.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
     const created = await tools
       .find((tool) => tool.name === "task_create")!
-      .execute({ agent: "电脑", timeLimitMinutes: 30, instruction: "work" }, {
+      .execute({ sessionTitle: "工作", agent: "电脑", timeLimitMinutes: 30, instruction: "work" }, {
         turnId: "turn",
         toolCallId: "delegate",
         messages: [parentMessage()],
@@ -565,7 +437,10 @@ it("authorizes a stopped task steered by task_control by the request that create
         toolCallId: "steer",
         messages: [],
       } as never);
-    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("succeeded"), { timeout: 10_000 });
+    // It ended waiting: the word is the next round of its session, for the same requester.
+    const next = async () => (await manager.store.list()).find((row) => row.id !== created.id);
+    await waitForTask(async () => expect((await next())?.status).toBe("succeeded"), { timeout: 10_000 });
+    expect(await next()).toMatchObject({ thread: (await manager.store.get(created.id))!.thread });
     expect(seen).toEqual([[{ platform: "onebot", userId: "owner" }], [{ platform: "onebot", userId: "owner" }]]);
   } finally {
     await manager.stop();

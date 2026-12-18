@@ -187,9 +187,15 @@ describe("background-task model policy", () => {
     try {
       for (const name of ["资料"]) await manager.agents.save(name, { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
       choices = ["p:first"];
-      const rejected = await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid");
+      const rejected = await invoke(
+        "task_create",
+        { sessionTitle: "工作", agent: "资料", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" },
+        "invalid",
+      );
       expect(rejected).toMatchObject({ ok: false, executionStatus: "not_started", changed: false, error: { code: "task_model_not_allowed" } });
-      expect(await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid")).toEqual(rejected);
+      expect(
+        await invoke("task_create", { sessionTitle: "工作", agent: "资料", timeLimitMinutes: 30, instruction: "invalid", model: "p:second" }, "invalid"),
+      ).toEqual(rejected);
       expect(await manager.store.list()).toHaveLength(0);
 
       const { record } = await manager.store.create({ ...origin, kind: "task", key: "waiting", instruction: "keep", modelRef: "p:second" });
@@ -210,10 +216,16 @@ describe("background-task model policy", () => {
         await create(input);
         throw new Error("failure after write");
       });
-      const unknown = await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written");
+      const unknown = await invoke(
+        "task_create",
+        { sessionTitle: "工作", agent: "资料", timeLimitMinutes: 30, instruction: "written", model: "p:first" },
+        "written",
+      );
       expect(unknown).toMatchObject({ code: "execution_unknown", executionStatus: "unknown" });
       expect((await manager.store.list()).find((item) => item.key === "turn:written")?.modelRef).toBe("p:first");
-      expect(await invoke("task_create", { agent: "资料", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written")).toMatchObject({
+      expect(
+        await invoke("task_create", { sessionTitle: "工作", agent: "资料", timeLimitMinutes: 30, instruction: "written", model: "p:first" }, "written"),
+      ).toMatchObject({
         code: "execution_unknown",
       });
     } finally {

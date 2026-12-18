@@ -28,8 +28,28 @@ export interface BotView {
   avatar?: string;
   /** What a 子 bot's tasks learned, which it rewrites itself. A 普通 bot keeps it in its AGENTS.md. */
   lessons?: string;
+  /** Its sessions, newest first. */
+  sessions?: BotSession[];
   updatedAt: number;
 }
+
+/** One of a bot's sessions: a piece of work the main bot hands it round after round. */
+export interface BotSession {
+  id: string;
+  title: string;
+  /** The group it was opened in, by ID. */
+  group?: string;
+  /** Whether a round runs or waits to run now. */
+  busy: boolean;
+  /** Put away: listed apart, kept whole. */
+  archived?: true;
+  /** Its rounds, in the order they were handed over. */
+  rounds: { id: string; title: string; status: string; updatedAt: number }[];
+  updatedAt: number;
+}
+
+/** `POST /yesimbot/api/v1/agents/sessions`: renames a session, or archives it or brings it back. */
+export type BotSessionRequest = { id: string; title: string } | { id: string; archived: boolean };
 
 /** The `agents` topic. */
 export interface BotsSnapshot {

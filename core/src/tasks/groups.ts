@@ -32,6 +32,8 @@ export interface GroupWord {
  */
 export interface TaskGroups {
   get(id: string): Promise<TaskGroup | undefined>;
+  /** The group whose conversation this is (`TaskRecord.channel`), if it is one. */
+  of(channel: string): Promise<string | undefined>;
   origin(id: string): Promise<TaskOrigin>;
   tell(group: string, word: GroupWord): Promise<void>;
   /** Takes a removed bot out of every group it is in. */

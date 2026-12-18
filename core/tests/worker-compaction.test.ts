@@ -13,11 +13,11 @@ describe("a background bot's compaction", () => {
 
   it("compacts an idle session before it carries on once it is full enough", () => {
     const settings = DEFAULT_COMPACTION;
-    expect(idleDue({ followUp: "接着", ranAt: 0, contextFill: 0.6 }, settings, 3_600_000)).toBe(true);
-    expect(idleDue({ followUp: "接着", ranAt: 0, contextFill: 0.4 }, settings, 3_600_000)).toBe(false);
-    expect(idleDue({ followUp: "接着", ranAt: 0, contextFill: 0.6 }, settings, 3_599_999)).toBe(false);
+    expect(idleDue({ conversation: "c", ranAt: 0, contextFill: 0.6 }, settings, 3_600_000)).toBe(true);
+    expect(idleDue({ conversation: "c", ranAt: 0, contextFill: 0.4 }, settings, 3_600_000)).toBe(false);
+    expect(idleDue({ conversation: "c", ranAt: 0, contextFill: 0.6 }, settings, 3_599_999)).toBe(false);
     expect(idleDue({ ranAt: 0, contextFill: 0.6 }, settings, 3_600_000)).toBe(false);
-    expect(idleDue({ followUp: "接着", ranAt: 0, contextFill: 0.6 }, { ...settings, idleMinutes: 0 }, 3_600_000)).toBe(false);
+    expect(idleDue({ conversation: "c", ranAt: 0, contextFill: 0.6 }, { ...settings, idleMinutes: 0 }, 3_600_000)).toBe(false);
   });
 
   it("asks for a handoff and the lessons rewritten, and reads both back", () => {

@@ -334,7 +334,6 @@ it("compacts a worker's session near its window with its own model and carries o
     expect(requests[2]).toContain("已经探过一次，还差核对。");
     expect(requests[2]).toContain("探到的结果");
     const record = (await manager.store.get(task.id))!;
-    expect(record.compaction).toMatchObject({ summary: "已经探过一次，还差核对。" });
     // The next run builds its prompt afresh, with the lessons the summary rewrote.
     expect(record.prefix).toBeUndefined();
     expect(await readFile(join(root, "AGENTS.md"), "utf8")).toContain("探针要先登录才能用。");

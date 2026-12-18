@@ -60,8 +60,6 @@ export interface TaskRecord {
   ranAt?: number;
   /** The session's system prompt, the same from run to run until its next compaction. */
   prefix?: string;
-  /** The session's latest compaction: requests show its summary, then the session from `keepFrom` on. */
-  compaction?: { summary: string; keepFrom: string; at: number };
   /**
    * The next run's input when the task resumes on its own transcript, which already holds the delegation and everything
    * done since; cleared once that run ends.
@@ -114,6 +112,8 @@ export interface TaskRecord {
   codingJob?: string;
   /** The pi conversation its worker runs in; a resumed task carries it on. */
   conversation?: string;
+  /** The bot's session this round belongs to (`ThreadStore`). */
+  thread?: string;
 }
 
 /**
@@ -182,9 +182,7 @@ export class TaskStore {
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "interruptions" });
         if (row.prefix !== undefined && typeof row.prefix !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "prefix" });
         if (row.plan !== undefined && !taskPlanSchema.safeParse(row.plan).success) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "plan" });
-        const c = row.compaction;
-        if (c !== undefined && (typeof c.summary !== "string" || typeof c.keepFrom !== "string" || !Number.isSafeInteger(c.at)))
-          throw taskError(TASK_ERRORS.task_store_invalid, { detail: "compaction" });
+        if (row.thread !== undefined && typeof row.thread !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "thread" });
         // No upper bound: a stored limit stays valid when the setting is lowered later.
         if (
           !withinBudget(row.timeLimitMinutes, { min: MIN_TASK_MINUTES, max: Number.MAX_SAFE_INTEGER }) ||

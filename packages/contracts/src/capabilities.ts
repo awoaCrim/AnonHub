@@ -95,7 +95,7 @@ register("core", ["send_message", "finish", "reply_owner", "task_create", "task_
 register("core", ["task_report", "task_plan", "task_lessons", "group_say"], "communication");
 register("core", ["task_history", "group_history"], "read");
 // Configuring 子 bots, driving coding sessions and rewriting AGENTS.md change things: writes, kept to the main conversation.
-register("core", ["task_agent", "coding_session_send", "update_instructions"], "service");
+register("core", ["task_agent", "task_session", "coding_session_send", "update_instructions"], "service");
 register("core", ["coding_sessions", "coding_session_read"], "read");
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
 register("core", ["list_conversations", "read_conversation"], "read");
@@ -135,7 +135,7 @@ register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service");
 
 // Background tasks get every tool but these: configuring bots and chat itself (stickers, long-term memory, the
 // bot's card) stay with the main conversation, and a schedule run speaks only through it.
-onlyFor("core", ["task_agent", "coding_session_send", "update_instructions", "coding_sessions", "coding_session_read"], []);
+onlyFor("core", ["task_agent", "task_session", "coding_session_send", "update_instructions", "coding_sessions", "coding_session_read"], []);
 onlyFor("yesimbot-console", ["relay_to_conversation"], ["task"]);
 onlyFor("yesimbot-sticker-manager", ["sticker_preview", "sticker_search", "sticker_steal", "sticker_manage"], []);
 // A silent schedule (a heartbeat above all) looks for what the person cares about in memory; writing it stays with the chat.

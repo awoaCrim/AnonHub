@@ -5,7 +5,7 @@
     :open="open"
     :title="bot ? bot.name : '新建子 Bot'"
     :tabs="tabs"
-    :text="tab === 'config' ? undefined : draft[tab]"
+    :text="tab === 'config' || tab === 'sessions' ? undefined : draft[tab]"
     :busy="busy"
     :valid="valid"
     :creating="!bot"
@@ -66,6 +66,7 @@
     <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="16000" spellcheck="false" aria-label="SOUL.md"></textarea>
     <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
     <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" spellcheck="false" aria-label="MEMORY.md"></textarea>
+    <BotSessions v-if="bot" v-show="tab === 'sessions'" :sessions="bot.sessions ?? []" />
   </BotFileWindow>
 </template>
 <script setup lang="ts">
@@ -81,6 +82,7 @@ import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { toast, toastErrors } from "../lib/toast";
 import BotFileWindow from "./BotFileWindow.vue";
+import BotSessions from "./BotSessions.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
@@ -94,7 +96,7 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
  */
 const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: DeviceView[]; file?: Tab }>();
 const emit = defineEmits<{ close: [] }>();
-type Tab = "config" | "persona" | "duty" | "lessons";
+type Tab = "config" | "persona" | "duty" | "lessons" | "sessions";
 const ERRORS: Record<string, string> = {
   task_agent_config_required: "要写明 AGENTS.md。",
   task_agent_model_required: "要选择默认模型。",
@@ -131,6 +133,7 @@ const tabs = computed((): { id: Tab; label: string; note?: string; dirty: boolea
     ...(props.bot ? [{ id: "lessons" as const, label: "MEMORY.md", note: "经验" }] : []),
     { id: "duty" as const, label: "AGENTS.md", note: "职责" },
     { id: "config" as const, label: "配置" },
+    ...(props.bot ? [{ id: "sessions" as const, label: "会话" }] : []),
   ].map((item) => ({ ...item, dirty: dirty(item.id) })),
 );
 const blank = (): SubBot => ({ name: "", duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 });
@@ -138,8 +141,9 @@ function reset() {
   draft.value = props.bot ? { ...props.bot, tools: [...props.bot.tools] } : blank();
   error.value = "";
 }
+// Two sources, compared one by one: a new snapshot of the same bot (its sessions, its own lessons) changes neither.
 watch(
-  () => [props.open, props.bot?.name] as const,
+  [() => props.open, () => props.bot?.name],
   ([open]) => {
     if (!open) return;
     reset();
@@ -151,7 +155,7 @@ watch(
 const saved = computed(() => props.bot ?? blank());
 function dirty(id: Tab): boolean {
   const now = draft.value;
-  if (!now) return false;
+  if (!now || id === "sessions") return false;
   if (id === "config")
     return (
       now.name !== saved.value.name ||

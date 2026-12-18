@@ -40,7 +40,7 @@ function reportStream(id: string) {
   };
 }
 
-it("carries a task cut off by a process loss on by itself once the host is ready, checking its last call first", async () => {
+it("carries a task cut off by a process loss on by itself once the host is ready", async () => {
   const path = await directory();
   const store = new TaskStore(path);
   const running = (await store.create(input)).record;
@@ -49,15 +49,6 @@ it("carries a task cut off by a process loss on by itself once the host is ready
     row.status = "running";
     row.interruptions = 1;
   });
-  // The process stopped while `curl` ran: the transcript has the call and no result.
-  const message = (role: string, content: unknown[]) => JSON.stringify({ type: "message", id: `${role}-${content.length}`, data: { role, content } });
-  await writeFile(
-    join(path, running.id + ".jsonl"),
-    [
-      message("user", [{ type: "text", text: "检查服务器上报" }]),
-      message("assistant", [{ type: "tool-call", toolCallId: "curl", toolName: "computer_exec", input: { command: "curl -I https://example.com" } }]),
-    ].join("\n") + "\n",
-  );
   const requests: string[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
@@ -78,9 +69,6 @@ it("carries a task cut off by a process loss on by itself once the host is ready
   });
   const resumed = requests.filter((request) => request.includes("服务刚才重启"));
   expect(resumed).toHaveLength(1);
-  // The call cut off is answered as unknown, not run again, so the model checks it first.
-  expect(resumed[0]).toContain('"toolCallId":"curl"');
-  expect(resumed[0]).toContain("execution_unknown");
   // It got a step further: earlier losses no longer count against it.
   expect((await manager.store.get(running.id))?.interruptions).toBeUndefined();
   expect(notify.mock.calls.every(([record]) => record.status === "succeeded")).toBe(true);

@@ -123,10 +123,22 @@ export const TASK_ERRORS = defineErrors({
   },
   task_coding_update: {
     model:
-      "这个任务是电脑上的 Claude Code / Codex 在做，不能用 update 补充：交给 bot 的，用 task_create 再交给它，会接着它的会话做（还在做的话排在这一轮之后）；直接给会话发消息用 coding_session_send。",
+      "这个任务是电脑上的 Claude Code / Codex 在做，运行中不能用 update 补充：交给 bot 的，等这一轮结束再 update，或用 task_create 带上它的会话编号（session），会排在这一轮之后接着做；直接给会话发消息用 coding_session_send。",
     user: "这个任务是电脑上的编程会话，不能补充说明。",
     status: 409,
   },
+  task_session_choice: {
+    model:
+      "要写在哪个会话里做：接着这个 bot 已有的会话写 session（会话编号，见 task_status），新开一个写 sessionTitle（这件事的标题），两者只写一个。没有创建任务。",
+    user: "要选一个会话，或者新建一个。",
+    status: 400,
+  },
+  task_session_unknown: {
+    model: "没有这个会话，或者它不是这个 bot 的。先用 task_status 看这个 bot 的会话编号；没有合适的就用 sessionTitle 新开一个。",
+    user: "没有这个会话。",
+    status: 404,
+  },
+  task_session_change: { model: "改标题写 title，归档写 archived，两者只写一个。", user: "要改标题或归档。", status: 400 },
   task_after_invalid: {
     model: `after 只能填本会话已有任务的编号，最多 ${MAX_TASK_AFTER} 个，没有创建任务。先用 task_status 查编号再试。`,
     user: "要等待的任务不存在。",
@@ -164,6 +176,9 @@ const REFUSALS: ReadonlySet<string> = new Set<string>([
   TASK_ERRORS.task_instruction_html,
   TASK_ERRORS.task_continuation_limit,
   TASK_ERRORS.task_after_invalid,
+  TASK_ERRORS.task_session_choice,
+  TASK_ERRORS.task_session_unknown,
+  TASK_ERRORS.task_session_change,
   TASK_ERRORS.task_agent_unknown,
   TASK_ERRORS.task_agent_config_required,
   TASK_ERRORS.task_agent_model_required,

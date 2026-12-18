@@ -298,6 +298,7 @@ it("offers the cross-chat skill to the real web main and service worker across t
         tool: "task_create",
         input: {
           agent: "服务",
+          sessionTitle: "核对",
           title: "核对转交说明",
           timeLimitMinutes: 30,
           instruction: "Only verify the available relay guidance; do not relay or create a plan.",
@@ -467,7 +468,10 @@ it("delegates from a real channel runtime, executes once, and reports back throu
       }
       if (!created) {
         created = true;
-        return { tool: "task_create", input: { agent: "电脑", title: "隔离测试", timeLimitMinutes: 30, instruction: "执行隔离测试操作" } };
+        return {
+          tool: "task_create",
+          input: { agent: "电脑", sessionTitle: "隔离测试", title: "隔离测试", timeLimitMinutes: 30, instruction: "执行隔离测试操作" },
+        };
       }
       return { tool: "finish", input: {} };
     },

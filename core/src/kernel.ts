@@ -163,6 +163,7 @@ export { taskDelegation, type TaskRecord, type TaskKind, type TaskStatus } from 
 export type { CharacterBot, CharacterBots, GroupMessage } from "./tasks/agents.js";
 
 export { AGENT_PERSONA_MAX } from "./tasks/agents.js";
+export { THREAD_TITLE_MAX, type TaskThread } from "./tasks/threads.js";
 
 export { groupChatBrief, groupLine, MAIN_BOT_NAME, pagedLines, type GroupWord } from "./tasks/groups.js";
 

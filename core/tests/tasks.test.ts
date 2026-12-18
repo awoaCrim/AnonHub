@@ -345,7 +345,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
       row.pauseReason = "context_budget";
     });
     // In the turn that received its result, a new task carries on its work.
-    const next = (await create.execute({ agent: "接续", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
+    const next = (await create.execute({ sessionTitle: "工作", agent: "接续", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
       turnId: "result-1",
       toolCallId: "c",
       messages: [resultOf(paused.id)],
@@ -355,7 +355,7 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     expect((await manager.store.get(next.id))?.continues).toEqual({ taskId: paused.id, depth: 1 });
     expect((await manager.store.get(paused.id))?.continuedBy).toBe(next.id);
     // A user's own request starts a new chain.
-    const fresh = (await create.execute({ agent: "新请求", timeLimitMinutes: 30, instruction: "新的请求" }, {
+    const fresh = (await create.execute({ sessionTitle: "工作", agent: "新请求", timeLimitMinutes: 30, instruction: "新的请求" }, {
       turnId: "user",
       toolCallId: "c",
       messages: [],
@@ -364,14 +364,14 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     // A chain longer than the limit stops and reports instead of looping.
     let previous = next;
     for (let depth = 2; depth <= MAX_TASK_CONTINUATIONS; depth++) {
-      previous = (await create.execute({ agent: "续做", timeLimitMinutes: 30, instruction: `续做 ${depth}` }, {
+      previous = (await create.execute({ sessionTitle: "工作", agent: "续做", timeLimitMinutes: 30, instruction: `续做 ${depth}` }, {
         turnId: `result-${depth}`,
         toolCallId: "c",
         messages: [resultOf(previous.id)],
       } as never)) as TaskRecord;
       expect((await manager.store.get(previous.id))?.continues?.depth).toBe(depth);
     }
-    const refused = (await create.execute({ agent: "再续做", timeLimitMinutes: 30, instruction: "再续做" }, {
+    const refused = (await create.execute({ sessionTitle: "工作", agent: "再续做", timeLimitMinutes: 30, instruction: "再续做" }, {
       turnId: "result-last",
       toolCallId: "c",
       messages: [resultOf(previous.id)],

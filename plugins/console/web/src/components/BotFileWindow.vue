@@ -36,7 +36,7 @@
           :aria-selected="tab === item.id"
           @click="tab = item.id"
         >
-          <component :is="item.note ? FileText : Settings" class="size-3.5 shrink-0" />
+          <component :is="item.id === 'sessions' ? Messages : item.note ? FileText : Settings" class="size-3.5 shrink-0" />
           <span :class="{ 'font-mono': item.note }">{{ item.label }}</span>
           <span v-if="item.note" class="font-sans text-[11px] text-muted-foreground">{{ item.note }}</span>
           <span v-if="item.dirty" class="size-1 rounded-full bg-primary" role="img" aria-label="未保存"></span>
@@ -52,7 +52,7 @@
   </Dialog>
 </template>
 <script setup lang="ts" generic="T extends string">
-import { DocumentText as FileText, GalleryEdit, Setting2 as Settings } from "reicon-vue";
+import { DocumentText as FileText, GalleryEdit, Messages, Setting2 as Settings } from "reicon-vue";
 import { computed, ref } from "vue";
 
 import { Button } from "./ui/button";
@@ -60,7 +60,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 
 /**
  * A bot's editor window (user's layout, 2026-12-02): a bar, its files as tabs on a grey strip, the open one, a status
- * bar. The main bot and the others are edited in the same window. A tab without `note` is no file but settings.
+ * bar. The main bot and the others are edited in the same window. A tab without `note` is no file but settings, or its sessions.
  */
 const props = defineProps<{
   open: boolean;

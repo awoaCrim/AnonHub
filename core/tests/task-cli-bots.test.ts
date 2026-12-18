@@ -126,7 +126,9 @@ it("hands work to a Claude Code bot as a turn of its CLI in its workspace, carry
   h.shell.respond = () => ({ output: lines({ yesimbot: "session", cli: "claude", id: SESSION }, text("首页改好了。"), end("completed")), exitCode: 0 });
   try {
     await h.agent.execute({ name: "码农", duty: "维护站点", persona: "话少。", engine: "claude", computer: COMPUTER, workspace: "/work/site" }, execution("a"));
-    const first = (await h.create.execute({ agent: "码农", instruction: "改首页标题", timeLimitMinutes: 10 }, execution("c1"))) as { id: string };
+    const first = (await h.create.execute({ sessionTitle: "工作", agent: "码农", instruction: "改首页标题", timeLimitMinutes: 10 }, execution("c1"))) as {
+      id: string;
+    };
     await waitForTask(async () => expect((await h.manager.store.get(first.id))?.status).toBe("succeeded"));
     expect(h.shell.runs[0]).toMatchObject({ cmd: "run", cli: "claude", project: "/work/site", name: "码农" });
     // A new session first reads who the bot is.
@@ -141,17 +143,26 @@ it("hands work to a Claude Code bot as a turn of its CLI in its workspace, carry
     await waitForTask(() => expect(h.notify).toHaveBeenCalledTimes(1));
     expect(h.prepare).not.toHaveBeenCalled();
 
-    const second = (await h.create.execute({ agent: "码农", instruction: "再改页脚", timeLimitMinutes: 10 }, execution("c2"))) as { id: string };
+    // Its session keeps the CLI session its rounds run in.
+    const session = record.thread!;
+    await waitForTask(async () => expect(await h.manager.threads.get(session)).toMatchObject({ cliSession: SESSION }));
+    const second = (await h.create.execute({ session, agent: "码农", instruction: "再改页脚", timeLimitMinutes: 10 }, execution("c2"))) as { id: string };
     expect(second.id).not.toBe(first.id);
     await waitForTask(async () => expect((await h.manager.store.get(second.id))?.status).toBe("succeeded"));
     expect(h.shell.runs[1]).toMatchObject({ cmd: "run", cli: "claude", id: SESSION, message: "再改页脚" });
 
-    // Asked afresh, it starts a new session.
-    const third = (await h.create.execute({ agent: "码农", instruction: "换个思路", timeLimitMinutes: 10, fresh: true }, execution("c3"))) as { id: string };
+    // Another session starts a CLI session of its own.
+    const third = (await h.create.execute({ sessionTitle: "换个思路", agent: "码农", instruction: "换个思路", timeLimitMinutes: 10 }, execution("c3"))) as {
+      id: string;
+    };
     await waitForTask(async () => expect((await h.manager.store.get(third.id))?.status).toBe("succeeded"));
     expect(h.shell.runs[2]).not.toHaveProperty("id");
-    // Supplements go through a new delegation, which carries on its session.
-    await expect(h.manager.update(third.id, "补一句", origin.channel)).rejects.toMatchObject({ code: "task_coding_update" });
+    expect(h.shell.runs[2]!.message).toContain("你是子 bot「码农」");
+    // More words for a round that ended are the next round of its session.
+    const fourth = await h.manager.update(third.id, "补一句", origin.channel);
+    expect(fourth).toMatchObject({ thread: (await h.manager.store.get(third.id))!.thread });
+    await waitForTask(async () => expect((await h.manager.store.get(fourth.id))?.status).toBe("succeeded"));
+    expect(h.shell.runs[3]).toMatchObject({ id: SESSION, message: "补一句" });
   } finally {
     await h.manager.stop();
   }

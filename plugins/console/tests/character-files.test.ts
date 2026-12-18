@@ -204,12 +204,41 @@ it("makes the first card from SOUL.md when the bot has none, and takes its AGENT
   h.dispose();
 });
 
+// A new snapshot of the same bot (its sessions, the lessons it rewrote) once reset the window to its first page and
+// threw away what was being edited (2026-12-18, found archiving a session).
+it("keeps a 子 bot's window on its page, and its edits, when a new snapshot of the same bot arrives", async () => {
+  const bot = { name: "运维", duty: "服务器", persona: "", tools: [], lessons: "", updatedAt: 0 };
+  const props = vue.reactive({ open: true, bot, names: [], tools: [], models: [], computers: [] });
+  const h = setup<{ tab: vue.Ref<string>; draft: vue.Ref<{ persona: string }> }>(
+    "SubBotEditor.vue",
+    {
+      vue: { ...vue, onBeforeUnmount() {} },
+      "@yesimbot/contracts/role-cards": roleCards,
+      "../lib/api": { api: vi.fn(), ApiError },
+      "../lib/dialog": { confirmDialog: vi.fn() },
+      "../lib/devices": { isComputerDevice: () => true },
+      "../lib/toast": { toast() {}, toastErrors() {} },
+    },
+    props,
+  );
+  h.state.tab.value = "sessions";
+  h.state.draft.value.persona = "谨慎";
+  props.bot = { ...bot, sessions: [] } as typeof bot;
+  await vue.nextTick();
+  expect(h.state.tab.value).toBe("sessions");
+  expect(h.state.draft.value.persona).toBe("谨慎");
+  props.bot = { ...bot, name: "资料" };
+  await vue.nextTick();
+  expect(h.state.tab.value).toBe("persona");
+  h.dispose();
+});
+
 // User, 2026-12-02: a 普通 bot has the main bot's fields and can be made the main bot.
 it("edits another 普通 bot's files, makes it the main bot and removes it", async () => {
   const h = editor({ bot: AOI });
   await vi.waitFor(() => expect(h.state.soul.value).toContain("吉他手"));
-  // No MEMORY.md of its own: what its tasks learned is the 经验 section of its AGENTS.md.
-  expect(h.state.tabs.value.map((item) => item.id)).toEqual(["persona", "agents", "config"]);
+  // No MEMORY.md of its own: what its tasks learned is the 经验 section of its AGENTS.md. Its sessions are a page of their own.
+  expect(h.state.tabs.value.map((item) => item.id)).toEqual(["persona", "agents", "config", "sessions"]);
   expect(h.state.agents.value).toBe("话少\n\n## 经验\n\n面板在 8080。");
   h.state.agents.value = "话少\n\n## 经验\n\n面板在 9090。";
   expect(dirty(h)).toEqual(["agents"]);

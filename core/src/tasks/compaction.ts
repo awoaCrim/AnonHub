@@ -53,13 +53,13 @@ export function workerWindow(limit?: WorkerModelLimit): number {
   return positiveInteger(limit?.context) ? limit.context : DEFAULT_CONTEXT_WINDOW;
 }
 
-/** Whether a resumed session has idled long enough, and is full enough, to be compacted before it carries on. */
+/** Whether a session carried on has idled long enough, and is full enough, to be compacted before it carries on. */
 export function idleDue(
-  record: { readonly followUp?: string; readonly ranAt?: number; readonly contextFill?: number },
+  record: { readonly conversation?: string; readonly ranAt?: number; readonly contextFill?: number },
   settings: CompactionSettings,
   now: number,
 ): boolean {
-  if (record.followUp === undefined || settings.idleMinutes <= 0 || record.ranAt === undefined) return false;
+  if (record.conversation === undefined || settings.idleMinutes <= 0 || record.ranAt === undefined) return false;
   return now - record.ranAt >= settings.idleMinutes * 60_000 && (record.contextFill ?? 0) * 100 >= settings.idlePercent;
 }
 

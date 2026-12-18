@@ -308,6 +308,66 @@ it("shows the 普通 bots before the 子 bots and writes their files", async () 
   expect(saved).toHaveBeenCalledWith("rin");
 });
 
+// User, 2026-12-18: a bot's sessions show in its window, where the account holder renames or archives them (never deletes).
+it("shows each bot's sessions with their rounds, renames them, and archives them without deleting anything", async () => {
+  const f = await fixture();
+  const route = "/yesimbot/api/v1/agents/sessions";
+  await f.post({ name: "运维", duty: "服务器上的运维", tools: ["computer_exec"] });
+  const done = await f.tasks.threads.create("运维", "服务器巡检");
+  const busy = await f.tasks.threads.create("运维", "部署监控", "g1");
+  const round = (key: string, thread: string, status: "succeeded" | "running") =>
+    f.tasks.store
+      .create({ channel: "web", session: "s.jsonl", kind: "task", key, agent: "运维", instruction: `${key}\n细节`, thread })
+      .then(({ record }) => f.tasks.store.update(record.id, (row) => void (row.status = status)));
+  await round("看磁盘", done.id, "succeeded");
+  await round("清日志", done.id, "succeeded");
+  await round("装 komari", busy.id, "running");
+  const shown = async () =>
+    ((await f.topics.get("agents")!.get({ role: "owner" } as never)) as { items: { name: string; sessions?: unknown[] }[] }).items.find(
+      (item) => item.name === "运维",
+    )!.sessions;
+  expect(await shown()).toEqual([
+    expect.objectContaining({
+      id: busy.id,
+      title: "部署监控",
+      group: "g1",
+      busy: true,
+      rounds: [expect.objectContaining({ title: "装 komari", status: "running" })],
+    }),
+    expect.objectContaining({
+      id: done.id,
+      title: "服务器巡检",
+      busy: false,
+      rounds: [expect.objectContaining({ title: "看磁盘" }), expect.objectContaining({ title: "清日志" })],
+    }),
+  ]);
+  expect((await f.post({ id: done.id, title: "日常巡检" }, route)).body).toEqual({ id: done.id, title: "日常巡检" });
+  // Archiving deletes nothing: the session stays, marked, with its rounds.
+  expect((await f.post({ id: done.id, archived: true }, route)).body).toEqual({ id: done.id, archived: true });
+  // Renaming and archiving are no work in it: it keeps its place.
+  expect(await shown()).toEqual([
+    expect.objectContaining({ title: "部署监控" }),
+    expect.objectContaining({ title: "日常巡检", archived: true, rounds: [expect.anything(), expect.anything()] }),
+  ]);
+  expect((await f.post({ id: done.id, archived: false }, route)).body).toEqual({ id: done.id, archived: false });
+  expect((await shown())![1]).not.toHaveProperty("archived");
+  expect(await f.post({ id: "33333333-3333-4333-8333-333333333333", title: "x" }, route)).toMatchObject({
+    status: 404,
+    body: { message: "task_session_unknown" },
+  });
+  for (const bad of [
+    { id: busy.id },
+    { id: busy.id, title: "x", archived: true },
+    { id: busy.id, archived: "yes" },
+    { id: busy.id, remove: true },
+    { id: "nope", title: "x" },
+    { id: busy.id, title: "x".repeat(41) },
+  ])
+    expect((await f.post(bad, route)).status).toBe(400);
+  f.current.session = { role: "member" };
+  expect((await f.post({ id: busy.id, title: "member" }, route)).status).not.toBe(200);
+});
+
 it("counts a member as answering from when it is woken until it speaks or gets to work in this run", () => {
   expect(answering({ status: "queued", startedAt: 100, workedAt: 200 })).toBe(true);
   expect(answering({ status: "running", startedAt: 100 })).toBe(true);

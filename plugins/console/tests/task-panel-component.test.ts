@@ -46,7 +46,7 @@ it("sorts background tasks newest first inside each group", () => {
   )!;
   const groups = state.groups!.value as Array<{ label: string; items: Array<{ id: string }> }>;
   expect(groups.find((group) => group.label === "已结束")!.items.map((item) => item.id)).toEqual(["new", "mid", "old"]);
-  expect(groups.find((group) => group.label === "正在进行")!.items.map((item) => item.id)).toEqual(["run-b", "run-a"]);
+  expect(groups.find((group) => group.label === "正在工作")!.items.map((item) => item.id)).toEqual(["run-b", "run-a"]);
   scope.stop();
 });
 

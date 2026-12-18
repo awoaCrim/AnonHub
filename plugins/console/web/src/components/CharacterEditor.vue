@@ -4,7 +4,7 @@
     :open="open"
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
-    :text="{ persona: soul, memory: memory.text, agents, config: undefined }[tab]"
+    :text="{ persona: soul, memory: memory.text, agents, config: undefined, sessions: undefined }[tab]"
     :busy="busy || state.busy || state.loading"
     :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
@@ -33,6 +33,7 @@
     <textarea v-show="tab === 'persona'" v-model="soul" class="bot-file-text" spellcheck="false" aria-label="SOUL.md" :disabled="locked"></textarea>
     <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" @state="memory = $event" />
     <textarea v-show="tab === 'agents'" v-model="agents" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
+    <BotSessions v-if="bot && !main" v-show="tab === 'sessions'" :sessions="bot.sessions ?? []" />
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <div v-if="create && state.snapshot?.presets.length" class="field">
         <span class="field-name">模板</span>
@@ -88,13 +89,14 @@ import { injectBotIdentity } from "../shell/bot-identity";
 import BotAvatar from "../shell/BotAvatar.vue";
 import { cardPictureUrl, createRoleEditor } from "../state/role-editor";
 import BotFileWindow from "./BotFileWindow.vue";
+import BotSessions from "./BotSessions.vue";
 import MemoryFile from "./MemoryFile.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-export type CharacterFile = "persona" | "memory" | "agents" | "config";
+export type CharacterFile = "persona" | "memory" | "agents" | "config" | "sessions";
 
 /**
  * A 普通 bot as its files, the main one and the others alike (user, 2026-12-02; the roles follow Muse): SOUL.md is its
@@ -152,6 +154,7 @@ const tabs = computed(() => {
     ...(main.value ? [{ id: "memory" as const, label: "MEMORY.md", note: "记忆", dirty: memory.value.dirty }] : []),
     { id: "agents" as const, label: "AGENTS.md", note: "约定和经验", dirty: agents.value !== savedAgents.value },
     config,
+    ...(props.bot && !main.value ? [{ id: "sessions" as const, label: "会话", dirty: false }] : []),
   ];
 });
 const changed = computed(() => tabs.value.some((item) => item.dirty));
