@@ -60,7 +60,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
     name: "group_assign",
     capability,
     description:
-      "把一件要几个 bot 来回配合、互相看得到过程的事交给一个群聊：以你的身份发到群里，由群里的你带着成员做，做完结果会回到这里。一个 bot 能独立做完的事用 task_create，不用群。group 写群的名称或编号，没有合适的群先用 instance_group_write 建（在 instance-admin 技能里）。text 写清要做什么、期望的结果和约束，群里看不到这里的对话；知道第一步归谁就 @ 它，不写 @ 就由群里的你来分派。",
+      "把一件要几个 bot 来回配合、互相看得到过程的事交给一个群聊：以你的身份发到群里，由群里的你带着成员做，做完结果会回到这里。一个 bot 能独立做完的事用 task_create，不用群。group 写群的名称或编号，没有合适的群先用 instance_group_write 建（在 instance-admin 技能里）。text 写清要做什么、期望的结果和约束，群里看不到这里的对话；知道第一步归谁就 @ 它，不写 @ 就由群里的你来分派（这是你交进去的事）。",
     inputSchema: z.strictObject({ group: z.string().min(1).max(40), text: z.string().min(1).max(16000) }),
     execute: async ({ group: wanted, text }) => {
       const rows = await groups().list();

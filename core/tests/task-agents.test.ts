@@ -503,7 +503,7 @@ it("wakes those a word names, and lets one with nothing to say keep silent", asy
     await waitForTask(async () => expect([...(await said())].sort()).toEqual(["主人：@运维 @巡检 @写作 都在吗", "巡检：巡检在", "运维：运维在"].sort()));
     expect(runs.map((run) => run.name).sort()).toEqual(["巡检", "写作", "运维"].sort());
     expect(runs.find((run) => run.name === "运维")!.system).toContain(
-      "你在群聊「群 g1」里，群里有主人，还有这些 bot：主 Bot（主 bot，带着大家做事）、巡检（巡检的事）、写作（写作的事）",
+      "你在群聊「群 g1」里，群里有主人，还有这些 bot：主 Bot（主 bot）、巡检（巡检的事）、写作（写作的事）",
     );
     // Named, only that one is woken.
     await manager.say("g1", "@写作 写个总结", "group:2");
@@ -520,7 +520,8 @@ it("wakes those a word names, and lets one with nothing to say keep silent", asy
 it("gives a woken member the newest 20 it has not heard, and the rest a page at a time when it asks", async () => {
   const { manager, runs, quiet } = await chat((name) => ({ result: `${name}在`, notify: false }));
   try {
-    for (let index = 0; index < 25; index++) await manager.say("g1", `第 ${index} 条`, `group:${index}`);
+    // Said before, without waking anyone.
+    for (let index = 0; index < 25; index++) await manager.groupLog.append("g1", { id: `group:${index}`, agent: "", from: "owner", text: `第 ${index} 条` });
     await manager.say("g1", "@运维 看看上面", "group:last");
     await waitForTask(() => expect(runs).toHaveLength(1));
     for (let index = 5; index < 25; index++) expect(runs[0]!.messages).toContain(`主人：第 ${index} 条`);
@@ -532,6 +533,22 @@ it("gives a woken member the newest 20 it has not heard, and the rest a page at 
     const first = (await manager.groupLog.read("g1"))[0]!;
     expect(await manager.groupHistory("g1", "运维", first.id)).toEqual({ messages: ["（没有更早的消息了）"] });
     expect(await manager.groupHistory("g1", "运维", "nope")).toMatchObject({ status: "rejected", code: "unknown_message" });
+  } finally {
+    await manager.stop();
+  }
+});
+
+// User, 2026-12-18: as in Grok Bot's groups, no one leads; a word naming nobody reaches every member, each deciding to speak.
+it("wakes every member with a word that names nobody, and only those with something to say speak", async () => {
+  const { manager, runs, said, quiet, groups } = await chat((name) => ({ result: `${name}：磁盘归我看`, notify: name === "运维" }));
+  try {
+    await manager.say("g1", "磁盘快满了", "group:1");
+    await waitForTask(() => expect(runs).toHaveLength(3));
+    expect(runs.map((run) => run.name).sort()).toEqual(["巡检", "写作", "运维"].sort());
+    // The main bot hears it too, and is woken to decide as well.
+    expect(groups.tell.mock.calls.map(([, word]) => [word.message.text, word.wake])[0]).toEqual(["磁盘快满了", true]);
+    await quiet();
+    await waitForTask(async () => expect(await said()).toEqual(["主人：磁盘快满了", "运维：运维：磁盘归我看"]));
   } finally {
     await manager.stop();
   }
@@ -602,7 +619,7 @@ it("keeps only the waking word in a resumed member's record, while it still read
     await manager.say("g1", "@运维 看看服务器", "group:1");
     await waitForTask(() => expect(runs).toHaveLength(1));
     await quiet();
-    await manager.say("g1", "大家晚上好", "group:2");
+    await manager.groupLog.append("g1", { id: "group:2", agent: "", from: "owner", text: "大家晚上好" });
     await manager.say("g1", "@运维 再看一次磁盘", "group:3");
     await waitForTask(() => expect(runs).toHaveLength(2));
     await quiet();

@@ -1050,8 +1050,8 @@ export class Tasks {
     return saved;
   }
   /**
-   * The account holder speaks in a group of the console: the members named with `@` are woken with it, or the main bot
-   * when none is, which answers or hands it on.
+   * The account holder speaks in a group of the console: the members named with `@` are woken with it, or every member
+   * when none is, each deciding whether it has something to say (user, 2026-12-18: as Grok Bot's groups, no one leads).
    */
   async say(group: string, text: string, id: string): Promise<void> {
     if ((await this.groupLog.read(group, GROUP_READ_MESSAGES)).some((message) => message.id === id)) return;
@@ -1060,7 +1060,7 @@ export class Tasks {
     const named = mentioned(text, members);
     this.relays.delete(group);
     const word = await this.groupLog.append(group, { id, agent: "", from: "owner", text });
-    await this.spread(group, word, named.length ? named : [await this.mainName()], { asked: named.length > 0 });
+    await this.spread(group, word, named.length ? named : members, { asked: named.length > 0 });
     this.changed();
   }
   /**
@@ -2308,7 +2308,7 @@ export class Tasks {
     const group = await this.groups?.get(id);
     const main = await this.mainName();
     const others = [
-      { name: main, duty: "主 bot，带着大家做事" },
+      { name: main, duty: "主 bot" },
       ...(await this.everyBot(task.channel)).filter((bot) => bot.name !== main && group?.members.includes(bot.name)),
     ].filter((bot) => bot.name !== task.agent);
     return groupBrief(group, others, task.kind === "schedule");

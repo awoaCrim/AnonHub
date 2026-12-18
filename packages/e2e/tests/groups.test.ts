@@ -137,12 +137,18 @@ it("has the main bot in a group as it is in the private chat, live, handing work
     const { items } = await owner.call<{ items: { group?: string; instruction: string }[] }>("tasks");
     expect(items.find((task) => task.instruction === "核对备份")).toMatchObject({ group: id });
 
-    // A word that names nobody is the main bot's alone.
+    // A word that names nobody reaches every member (user, 2026-12-18: as Grok's groups); one with nothing to add keeps silent.
     model.requests.length = 0;
-    model.script = (next) => once(next, "都在呢");
+    model.script = (next) =>
+      main(next) ? once(next, "都在呢") : { toolCalls: [{ name: "task_report", input: { status: "succeeded", result: "没有要补充的", notify: false } }] };
     await speak("都在吗");
-    await waitUntil(async () => (await messages()).at(-1)?.[1] === "都在呢", 20_000, debug);
-    expect(model.requests.every(main)).toBe(true);
+    await waitUntil(async () => model.requests.some((next) => !main(next)) && (await messages()).some(([, text]) => text === "都在呢"), 20_000, debug);
+    await waitUntil(
+      async () => (await owner.call<{ items: { status: string }[] }>("tasks")).items.every((task) => task.status !== "running" && task.status !== "queued"),
+      20_000,
+      debug,
+    );
+    expect((await messages()).filter(([, text]) => text === "没有要补充的")).toEqual([]);
 
     // It says something to one member privately; the answer comes back to it alone, and the page shows both as private.
     const whispers = async () =>

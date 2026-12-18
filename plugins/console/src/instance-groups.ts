@@ -19,7 +19,7 @@ export function createGroupTools(ctx: Host, tool: InstanceToolFactory, groups: B
   return [
     tool(
       "instance_groups",
-      "查看网页对话里由 bot 组成的群聊（不是 QQ、微信的群）：编号、名称和成员。主人和成员在群里直接说话，用 @ 点名。你在每个群里，用群里的另一个会话带着成员做事，这里看不到群里的内容，群里也看不到这里的；要把事交给群用 group_assign。你用 task_create 派的活只在你和那个 bot 之间，不会出现在群里。",
+      "查看网页对话里由 bot 组成的群聊（不是 QQ、微信的群）：编号、名称和成员。主人和成员在群里直接说话，用 @ 点名。你在每个群里也是成员，用群里的另一个会话和大家一起做事，这里看不到群里的内容，群里也看不到这里的；要把事交给群用 group_assign。你用 task_create 派的活只在你和那个 bot 之间，不会出现在群里。",
       false,
       {},
       async () => ({ groups: (await groups.list()).map(shown) }),
