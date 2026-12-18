@@ -8,6 +8,7 @@ import * as vue from "vue";
 
 import { ApiError } from "../web/src/lib/api";
 import * as extensionsLib from "../web/src/lib/extensions";
+import * as nav from "../web/src/nav";
 import { ui } from "./fixtures/ui";
 
 const cleanups: Array<() => void> = [];
@@ -312,4 +313,30 @@ it("closes the prompt overview when its settings link selects another section on
   route.query.section = "yesimbot-sticker-manager";
   await vue.nextTick();
   expect(h.bindings.promptOpen.value).toBe(false);
+});
+
+it("lists 隐私 only where its extension is there or may be added", async () => {
+  const labels = (available: string[], tree: object[] = []) => {
+    const plugins = vue.reactive({ data: { revision: "r", writable: true, tree, available: available.map((name) => ({ name, label: name })) } });
+    const h = state(
+      "pages/Settings.vue",
+      {},
+      {
+        "vue-router": { useRoute: () => ({ name: "settings-reply", path: "/settings/reply", meta: {} }), useRouter: () => ({ push: vi.fn() }) },
+        "../context": { useSession: () => ({ state: { features: { accounts: false, usage: false, local: false }, role: "member" } }) },
+        "../lib/use-topic": { useTopic: (name: string) => (name === "plugins" ? plugins : { data: null }) },
+        "../lib/cache": { prefetch: vi.fn() },
+        "../lib/plugin-config": { flattenPlugins: (tree: object[]) => tree },
+        "../nav": nav,
+        "../shell/settings-subpages": { createSubpageHost: () => ({ stack: [] }), subpageHostKey: Symbol("host") },
+        "../shell/settings-window": { settingsBackground: vue.ref("/") },
+        "../state/ability-issues": { useAbilityIssues: () => vue.ref([]) },
+        "./platforms-model": { platformSummary: () => undefined, presentPlatforms: () => [] },
+      },
+    );
+    return (h.bindings.items.value as { label: string }[]).map((item) => item.label);
+  };
+  expect(labels([])).not.toContain("隐私");
+  expect(labels(["yesimbot-privacy"])).toContain("隐私");
+  expect(labels([], [{ name: "yesimbot-privacy", group: false }])).toContain("隐私");
 });

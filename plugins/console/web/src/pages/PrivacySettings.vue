@@ -19,12 +19,12 @@
         </div>
       </SettingsGroup>
     </template>
-    <SettingsGroup v-else-if="plugins.data" label="隐私保护">
+    <SettingsGroup v-else-if="plugins.data?.available.some((item) => item.name === PLUGIN)" label="隐私保护">
       <GroupRow title="隐私保护">
         <Button variant="outline" size="sm" class="rounded-full" :disabled="busy || !plugins.data.writable" @click="add">添加</Button>
       </GroupRow>
     </SettingsGroup>
-    <SettingsGroup v-else label="隐私保护" aria-busy="true">
+    <SettingsGroup v-else-if="!plugins.data" label="隐私保护" aria-busy="true">
       <div class="grid gap-2 p-2"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
     </SettingsGroup>
   </div>
