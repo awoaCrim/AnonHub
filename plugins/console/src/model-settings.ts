@@ -8,11 +8,10 @@ import { pluginConfigSource } from "./config/form.js";
 import { settleReload } from "./config/settle.js";
 import { ConfigStore, ConfigError } from "./config/store.js";
 import type { Host } from "./host.js";
-import { capabilityProbeRequest, probeModelCapabilities, probeModels, probeRequest } from "./model-probe.js";
+import { probeModels, probeRequest } from "./model-probe.js";
 import type {
   ModelProbeRequest,
   ModelProbeResult,
-  ModelCapabilityProbeResult,
   ModelSettingsConnection,
   ModelSettingsImageModel,
   ModelSettingsModel,
@@ -81,21 +80,7 @@ export class ModelSettingsStore {
     if (!original || (text(original.type) || "openai") !== type || safeURL(original.baseURL) !== safeURL(baseURL)) return undefined;
     return text(original.apiKey) || undefined;
   }
-  /** Capability checks use saved, active model configuration and the actual registered route. */
-  capabilityModel(key: string, model: string): string | undefined {
-    const index = /^connection:(\d+)$/.exec(key)?.[1];
-    if (index === undefined) return;
-    const original = sourceConnections(this.state().provider)[Number(index)];
-    if (
-      !original ||
-      original.enabled === false ||
-      !text(original.id) ||
-      !Array.isArray(original.chatModels) ||
-      !original.chatModels.some((entry) => object(entry) && entry.id === model)
-    )
-      return;
-    return `${text(original.id)}:${model}`;
-  }
+
   read(): ModelSettingsSnapshot {
     const state = this.state();
     const core = state.core?.value ?? {};
@@ -477,51 +462,6 @@ export function installModelSettings(ctx: Host, auth: AdminAuth, options: { fetc
     http.body = apiKey
       ? await probeModels({ type: request.type, baseURL: request.baseURL, apiKey }, options.fetcher)
       : ({ ok: false, models: [], error: "missing_key" } satisfies ModelProbeResult);
-  });
-  const activeCapabilityProbes = new Set<string>();
-  ctx.server.post("/yesimbot/model-settings/capability-probe", async (http) => {
-    if (!auth.requireOwner(http)) return;
-    if (!auth.sameOrigin(http)) {
-      http.status = 403;
-      http.body = { ok: false, checks: [], error: "forbidden" } satisfies ModelCapabilityProbeResult;
-      return;
-    }
-    http.set("Cache-Control", "no-store");
-    const session = auth.sessionFromCookie(http.get("cookie"))?.username ?? "";
-    const now = ctx.clock.now(),
-      recent = (probes.get(session) ?? []).filter((at) => now - at < 60_000);
-    if (recent.length >= PROBES_PER_MINUTE || activeCapabilityProbes.has(session)) {
-      http.body = { ok: false, checks: [], error: "rate_limited" } satisfies ModelCapabilityProbeResult;
-      return;
-    }
-    let request;
-    try {
-      request = capabilityProbeRequest(await readModelSettingsBody(http));
-    } catch {
-      /* invalid body */
-    }
-    if (!request) {
-      http.body = { ok: false, checks: [], error: "invalid_request" } satisfies ModelCapabilityProbeResult;
-      return;
-    }
-    const fullId = store.capabilityModel(request.key, request.model);
-    let ref;
-    try {
-      ref = fullId ? ctx.yesimbot.model.resolveChatModel(fullId) : undefined;
-    } catch {
-      /* fixed public error below */
-    }
-    if (!ref) {
-      http.body = { ok: false, checks: [], error: "not_registered" } satisfies ModelCapabilityProbeResult;
-      return;
-    }
-    probes.set(session, [...recent, now]);
-    activeCapabilityProbes.add(session);
-    try {
-      http.body = await probeModelCapabilities(ref.model, request.capabilities, `model-capability-probe:${session}`, ctx.clock);
-    } finally {
-      activeCapabilityProbes.delete(session);
-    }
   });
 }
 

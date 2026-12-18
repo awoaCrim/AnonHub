@@ -2,9 +2,6 @@ import { computed, reactive } from "vue";
 
 import type {
   ModelProbeResult,
-  ModelCapabilityProbeRequest,
-  ModelCapabilityProbeResult,
-  ModelCapabilityFailure,
   ModelSettingsConnection,
   ModelSettingsOptions,
   ModelSettingsRoles,
@@ -37,22 +34,6 @@ export const probeMessages: Record<NonNullable<ModelProbeResult["error"]>, strin
   bad_response: "服务返回的内容无法识别。仍可手动填写模型 ID。",
   rate_limited: "检测过于频繁，请稍后再试。",
   forbidden: "登录已失效或没有权限，请重新登录后重试。",
-};
-
-export const capabilityFailureMessages: Record<ModelCapabilityFailure, string> = {
-  authentication: "认证失败",
-  permission: "没有权限",
-  quota: "服务额度不足",
-  context_limit: "上下文超限",
-  rate_limit: "服务限流",
-  unavailable: "服务暂不可用",
-  invalid_request: "请求参数被拒绝",
-  invalid_response: "响应格式无效",
-  network: "连接失败",
-  timeout: "请求超时",
-  refused: "发出前被本地拦下",
-  cancelled: "已取消",
-  invalid_result: "未得到预期结果",
 };
 
 /** Which options each endpoint reads; switching endpoints drops the rest. */
@@ -115,24 +96,6 @@ export function setConnectionEndpoint(connection: Pick<ModelSettingsConnection, 
   const kept = ENDPOINT_OPTIONS[endpoint];
   for (const key of Object.keys(connection.options) as (keyof ModelSettingsOptions)[]) if (!kept.includes(key)) delete connection.options[key];
   if (connection.type === "openai") connection.options.format = endpoint === "openai-responses" ? "responses" : "chat";
-}
-
-export async function requestModelCapabilityProbe(request: ModelCapabilityProbeRequest, fetcher: typeof fetch = fetch): Promise<ModelCapabilityProbeResult> {
-  try {
-    const response = await fetcher("/yesimbot/model-settings/capability-probe", {
-      method: "POST",
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-    });
-    if (response.status === 401) notifyUnauthorized("/yesimbot/model-settings/capability-probe");
-    if (!response.ok) return { ok: false, checks: [], error: response.status === 401 || response.status === 403 ? "forbidden" : "network" };
-    const result = await response.json();
-    return result && Array.isArray(result.checks) ? result : { ok: false, checks: [], error: "network" };
-  } catch {
-    return { ok: false, checks: [], error: "network" };
-  }
 }
 
 /**

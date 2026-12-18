@@ -72,7 +72,6 @@
               @update:model-value="changeModel(activeModel, '推理', (model) => (model.reasoning = $event))"
             />
           </GroupRow>
-          <ModelCapabilityProbe :connection-key="connection.key" :model="activeModel.id" :enabled="!state.saving && connection.enabled && !!activeModel.id" />
         </template>
       </SettingsGroup>
       <template v-if="chat(activeModel)">
@@ -145,7 +144,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
-import ModelCapabilityProbe from "./ModelCapabilityProbe.vue";
 
 /** The models of one kind of a service: a searchable list with an add row; each model opens as its own level. */
 const props = defineProps<{ connection: ModelSettingsConnection; probedModels: string[] }>();

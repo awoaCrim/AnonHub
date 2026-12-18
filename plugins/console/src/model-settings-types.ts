@@ -1,20 +1,3 @@
-export type ModelCapability = "text" | "tool" | "image";
-
-export type ModelCapabilityFailure =
-  | "authentication"
-  | "permission"
-  | "quota"
-  | "context_limit"
-  | "rate_limit"
-  | "unavailable"
-  | "invalid_request"
-  | "invalid_response"
-  | "network"
-  | "timeout"
-  | "refused"
-  | "cancelled"
-  | "invalid_result";
-
 /** The managed editor's public contract. Stored credentials and opaque SDK options never leave the server. */
 export interface ModelSettingsModel {
   /** Revision-bound identity for preserving native options when renaming. Omit for new models. */
@@ -150,27 +133,4 @@ export interface ModelProbeResult {
   models: string[];
   /** `forbidden` is set by the browser client when the console itself refused the request (session or origin). */
   error?: "invalid_request" | "missing_key" | "unauthorized" | "not_found" | "timeout" | "network" | "bad_response" | "rate_limited" | "forbidden";
-}
-
-export interface ModelCapabilityProbeRequest {
-  /** Saved connection only: capability checks run through the registered ModelService route. */
-  key: string;
-  model: string;
-  capabilities: ModelCapability[];
-}
-
-export interface ModelCapabilityCheck {
-  capability: ModelCapability;
-  ok: boolean;
-  error?: ModelCapabilityFailure;
-  elapsedMs: number;
-  requestIds: string[];
-  /** An observed reasoning part is evidence; its absence does not prove lack of reasoning support. */
-  reasoningObserved?: boolean;
-}
-
-export interface ModelCapabilityProbeResult {
-  ok: boolean;
-  checks: ModelCapabilityCheck[];
-  error?: "invalid_request" | "not_registered" | "rate_limited" | "forbidden" | "network";
 }
