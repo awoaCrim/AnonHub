@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { hostname } from "node:os";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 
 import { DESKTOP_DEVICE_HEADER, type DesktopClientState } from "@yesimbot/contracts/platforms";
@@ -68,6 +68,7 @@ import {
   writeDeviceConfig,
   writeRemote,
 } from "./remote.js";
+import { loginShellPath, mergePath } from "./shell-path.js";
 import { RELEASES, Updates } from "./updates.js";
 import { rememberWindow, savedWindow } from "./window-state.js";
 
@@ -175,6 +176,8 @@ else {
 
 async function start(): Promise<void> {
   if (process.platform !== "darwin") Menu.setApplicationMenu(null);
+  // Before the bot and the device start: they and every command they run take this PATH.
+  if (process.platform !== "win32") process.env.PATH = mergePath(await loginShellPath(process.env.SHELL || userInfo().shell || "/bin/sh"), process.env.PATH);
   const paths = localPaths(root);
   tools = { agentDesktop: existsSync(agentDesktop) ? agentDesktop : undefined };
   instance = await prepareLocal(paths, tools);
