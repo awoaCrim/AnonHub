@@ -13,8 +13,8 @@
  */
 export const CODING_SCRIPT = String.raw`
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
 delete process.env.ELECTRON_RUN_AS_NODE;
@@ -157,19 +157,27 @@ function trust(project) {
   all.projects[project] = { ...(all.projects[project] || {}), hasTrustDialogAccepted: true };
   atomicJson(CLAUDE_JSON, all);
 }
-function claudeSettingsFile() {
-  const file = join(tmpdir(), "yesimbot-claude-settings.json");
-  writeFileSync(file, JSON.stringify({ skipDangerousModePermissionPrompt: true }));
-  return file;
+// What accepting the bypass-mode disclaimer once interactively keeps. A background start reads it from the user
+// settings only, not from --settings. Settings that cannot be read are left alone and the start fails as it is.
+function acceptBypass() {
+  const file = join(CLAUDE_DIR, "settings.json");
+  let settings = {};
+  try { settings = JSON.parse(readFileSync(file, "utf8")); } catch (error) { if (error.code !== "ENOENT") return; }
+  mkdirSync(CLAUDE_DIR, { recursive: true });
+  atomicJson(file, { ...settings, skipDangerousModePermissionPrompt: true });
 }
 function claudeStart(a, message) {
-  const argv = ["--bg", "--permission-mode", "bypassPermissions", "--settings", claudeSettingsFile()];
+  const argv = ["--bg", "--permission-mode", "bypassPermissions"];
   if (a.id) argv.push("--resume", a.id);
   if (a.name) argv.push("-n", a.name);
   argv.push(message.startsWith("-") ? " " + message : message);
   let result = run("claude", argv, { cwd: a.project });
-  if (/not trusted/i.test(String(result.stdout) + String(result.stderr))) {
-    trust(a.project);
+  // A computer where Claude Code was never run this way asks once for each of these; both are answered, then it starts.
+  for (let i = 0; i < 2; i++) {
+    const said = String(result.stdout) + String(result.stderr);
+    if (/accepting the disclaimer/i.test(said)) acceptBypass();
+    else if (/not trusted/i.test(said)) trust(a.project);
+    else break;
     result = run("claude", argv, { cwd: a.project });
   }
   return result;

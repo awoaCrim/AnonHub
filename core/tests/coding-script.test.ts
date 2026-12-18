@@ -30,6 +30,14 @@ if (a[0] === "agents") process.stdout.write(JSON.stringify(agents()));
 else if (a[0] === "stop") fs.writeFileSync(state + "/agents.json", JSON.stringify(agents().filter((row) => row.id !== a[1])));
 else if (a[0] === "-p") process.stdout.write("You are currently using your subscription\\n\\nCurrent session: 2% used · resets 5pm\\nCurrent week (all models): 39% used\\n\\nWhat's contributing to your usage?\\n  84%  Start fresh when you switch tasks\\n");
 else if (a.includes("--bg")) {
+  if (process.env.FAKE_NO_BYPASS) {
+    const file = process.env.HOME + "/.claude/settings.json";
+    if (!fs.existsSync(file) || !JSON.parse(fs.readFileSync(file, "utf8")).skipDangerousModePermissionPrompt) {
+      process.stdout.write("--bg with bypassPermissions requires accepting the disclaimer first. Run claude --dangerously-skip-permissions once interactively.\\n");
+      log();
+      process.exit(1);
+    }
+  }
   if (process.env.FAKE_UNTRUSTED) {
     const all = JSON.parse(fs.readFileSync(process.env.HOME + "/.claude.json", "utf8"));
     if (!all.projects || !all.projects[process.cwd()] || !all.projects[process.cwd()].hasTrustDialogAccepted) {
@@ -254,9 +262,8 @@ it("stops an idle background worker, resumes the same session with full permissi
     quota: expect.stringContaining("39% used"),
     cacheExpiresAt: expect.any(Number),
   });
-  // The settings file passed to --bg skips the one-time bypass confirmation.
-  const settings = start[start.indexOf("--settings") + 1]!;
-  expect(JSON.parse(await readFile(settings, "utf8"))).toEqual({ skipDangerousModePermissionPrompt: true });
+  // A background start reads the bypass acceptance from the user settings only, so none is passed with it.
+  expect(start).not.toContain("--settings");
 });
 
 it("refuses a session open in a terminal or busy, and still lets it be watched", async () => {
@@ -371,6 +378,35 @@ it("starts a new session in an untrusted directory after marking it trusted", as
   expect(settings.projects["/work/other"]).toEqual({ allowedTools: [] });
   expect(box.calls().filter((call) => call.args.includes("--bg"))).toHaveLength(2);
   expect(lines.find((line) => line.yesimbot === "session")).toMatchObject({ cli: "claude", id: SESSION });
+  expect(endOf(lines)).toMatchObject({ reason: "completed" });
+});
+
+it("accepts the bypass-mode disclaimer in the user settings and trusts the directory before a first start", async () => {
+  const box = await sandbox();
+  await box.setAgents([]);
+  await writeFile(join(box.home, ".claude.json"), JSON.stringify({ projects: {} }));
+  await writeFile(join(box.home, ".claude", "settings.json"), JSON.stringify({ model: "opus", permissions: { allow: ["Bash(ls)"] } }));
+  const lines = await box.script(
+    { cmd: "run", cli: "claude", project: PROJECT, name: "新会话", message: "做点事" },
+    async () => {
+      await box.waitFor(join(box.state, "started"));
+      await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", status: "busy", startedAt: 1 }]);
+      await writeFile(box.transcript, jsonl(userLine("做点事")));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      appendFileSync(box.transcript, jsonl(assistantLine("好了")));
+      await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", status: "idle", startedAt: 1 }]);
+    },
+    { FAKE_NO_BYPASS: "1", FAKE_UNTRUSTED: "1" },
+  );
+  expect(JSON.parse(await readFile(join(box.home, ".claude", "settings.json"), "utf8"))).toEqual({
+    model: "opus",
+    permissions: { allow: ["Bash(ls)"] },
+    skipDangerousModePermissionPrompt: true,
+  });
+  expect(JSON.parse(await readFile(join(box.home, ".claude.json"), "utf8")).projects[PROJECT].hasTrustDialogAccepted).toBe(true);
+  const starts = box.calls().filter((call) => call.args.includes("--bg"));
+  expect(starts).toHaveLength(3);
+  expect(starts.every((call) => !call.args.includes("--settings"))).toBe(true);
   expect(endOf(lines)).toMatchObject({ reason: "completed" });
 });
 
