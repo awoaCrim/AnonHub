@@ -2,7 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ToolSet } from "ai";
+import { APICallError } from "@ai-sdk/provider";
+import { generateText, type ToolSet } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_CONTEXT_WINDOW } from "../src/models/config.js";
@@ -447,6 +448,90 @@ describe("models.json modalities", () => {
     } catch (error) {
       expect(error).toMatchObject({ name: "AppError", code: "model_auxiliary_missing", detail: "utility" });
     }
+  });
+
+  describe("auxiliary streaming", () => {
+    const streamingModel = (parts: unknown[]) => ({
+      specificationVersion: "v3",
+      provider: "openai",
+      modelId: "gpt-4o",
+      supportedUrls: {},
+      doGenerate: vi.fn(async () => ({
+        content: [{ type: "text", text: "一次性" }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+        warnings: [],
+      })),
+      doStream: vi.fn(async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            for (const part of parts) controller.enqueue(part);
+            controller.close();
+          },
+        }),
+      })),
+    });
+    const finish = { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: { inputTokens: { total: 3 }, outputTokens: { total: 2 } } };
+    async function serviceWith(model: ReturnType<typeof streamingModel>, stream: boolean) {
+      const directory = (await createModelsPath({})).slice(0, -"/models.json".length);
+      const ctx = new TestEvents();
+      const service = new ModelService(
+        { baseDir: "/", emit: ctx.emit.bind(ctx), auxiliaryStream: () => stream },
+        { basePath: directory, auxiliaryModel: "openai:gpt-4o" },
+      );
+      await service.start();
+      service.register({ ...createProvider(), chat: () => model as never });
+      return service;
+    }
+
+    it("sends a one-shot auxiliary call as a streaming request and reads it back whole", async () => {
+      const model = streamingModel([
+        { type: "stream-start", warnings: [] },
+        { type: "response-metadata", id: "resp-1", modelId: "gpt-4o" },
+        { type: "reasoning-start", id: "r" },
+        { type: "reasoning-delta", id: "r", delta: "想" },
+        { type: "reasoning-end", id: "r" },
+        { type: "text-start", id: "t" },
+        { type: "text-delta", id: "t", delta: "你" },
+        { type: "text-delta", id: "t", delta: "好" },
+        { type: "text-end", id: "t" },
+        finish,
+      ]);
+      const service = await serviceWith(model, true);
+
+      const result = await generateText({ model: service.resolveAuxiliaryModel("utility").model, prompt: "hi", maxRetries: 0 });
+
+      expect(model.doStream).toHaveBeenCalledOnce();
+      expect(model.doGenerate).not.toHaveBeenCalled();
+      expect(result.text).toBe("你好");
+      expect(result.reasoningText).toBe("想");
+      expect(result.finishReason).toBe("stop");
+      expect(result.usage.inputTokens).toBe(3);
+      expect(result.response.id).toBe("resp-1");
+    });
+
+    it("fails with the provider's own error when the stream reports one", async () => {
+      const error = new APICallError({ message: "overloaded", url: "https://example.test", requestBodyValues: {}, statusCode: 529, isRetryable: true });
+      const service = await serviceWith(
+        streamingModel([
+          { type: "text-start", id: "t" },
+          { type: "error", error },
+        ]),
+        true,
+      );
+
+      await expect(generateText({ model: service.resolveAuxiliaryModel("utility").model, prompt: "hi", maxRetries: 0 })).rejects.toBe(error);
+    });
+
+    it("keeps one-shot requests when streaming is off", async () => {
+      const model = streamingModel([finish]);
+      const service = await serviceWith(model, false);
+
+      const result = await generateText({ model: service.resolveAuxiliaryModel("utility").model, prompt: "hi", maxRetries: 0 });
+
+      expect(result.text).toBe("一次性");
+      expect(model.doStream).not.toHaveBeenCalled();
+    });
   });
 
   it("does not fall back to the registered chat model when the auxiliary model cannot resolve", async () => {

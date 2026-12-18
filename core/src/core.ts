@@ -178,7 +178,7 @@ export class YesImBotCore implements CoreService {
     this.identity = new RuntimeIdentity(dataRoot, host.tenantId);
     this.devices = new Devices(this.identity, systemClock());
     this.model = new ModelService(
-      { baseDir: host.baseDir, emit: host.events.emit.bind(host.events) },
+      { baseDir: host.baseDir, emit: host.events.emit.bind(host.events), auxiliaryStream: () => core.config.auxiliaryStream },
       {
         basePath: config.basePath,
         auxiliaryModel: config.auxiliaryModel,

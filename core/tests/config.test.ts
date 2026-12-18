@@ -66,6 +66,11 @@ describe("Core config", () => {
     expect(parse({ chatModel: "test:model" })).not.toHaveProperty("preventSelfStyleImitation");
   });
 
+  it("streams auxiliary model requests by default", () => {
+    expect(parse({ chatModel: "test:model" }).auxiliaryStream).toBe(true);
+    expect(parse({ chatModel: "test:model", auxiliaryStream: false }).auxiliaryStream).toBe(false);
+  });
+
   it("defaults custom inner thought to disabled", () => {
     expect(parse({ chatModel: "test:model" }).customInnerThought).toBe(false);
   });

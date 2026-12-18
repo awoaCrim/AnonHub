@@ -71,7 +71,18 @@ const CARDS: Record<Part, readonly string[]> = { speaking: ["发送节奏"], run
 /** Core fields each part owns; everything else in the core config is left exactly as read. */
 const PART_FIELDS: Record<Part, readonly string[]> = {
   speaking: ["pacing", "customInnerThought"],
-  runtime: ["session", "tasks", "imageInput", "videoInput", "inboundImages", "inboundMediaMiB", "modelRetries", "resourceReadTimeout", "groupRelays"],
+  runtime: [
+    "session",
+    "tasks",
+    "imageInput",
+    "videoInput",
+    "inboundImages",
+    "inboundMediaMiB",
+    "modelRetries",
+    "auxiliaryStream",
+    "resourceReadTimeout",
+    "groupRelays",
+  ],
 };
 const FIELDS = PART_FIELDS[props.part];
 
@@ -148,6 +159,7 @@ const sections: Section[] = [
       { path: ["inboundImages"], label: "单条消息图片上限", unit: "张", min: 1, max: 100 },
       { path: ["inboundMediaMiB"], label: "单条消息附件总量", unit: "MiB", min: 1, max: 500 },
       { path: ["modelRetries"], label: "模型请求重试", unit: "次", min: 0, max: 5 },
+      { path: ["auxiliaryStream"], label: "辅助模型流式请求" },
       { path: ["resourceReadTimeout"], label: "资源下载超时", unit: "秒", min: 1 },
     ],
   },
