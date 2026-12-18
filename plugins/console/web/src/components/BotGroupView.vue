@@ -28,7 +28,9 @@
         <ul v-if="choices.length" class="mentions" role="listbox" aria-label="群成员">
           <li v-for="(name, index) in choices" :key="name" role="option" :aria-selected="index === picked">
             <button type="button" class="mention" :class="{ picked: index === picked }" @mousedown.prevent @click.stop="mention(name)">
-              <SubBotAvatar :name="name" :avatar="bots[name]?.avatar" style="--avatar-size: 24px" /><span class="truncate">{{ name }}</span>
+              <SubBotAvatar :name="name" :avatar="bots[name]?.avatar" :engine="bots[name]?.engine" style="--avatar-size: 24px" /><span class="truncate">{{
+                name
+              }}</span>
             </button>
           </li>
         </ul>

@@ -14,7 +14,7 @@
     @reset="reset"
     @avatar="setAvatar"
   >
-    <template v-if="bot" #avatar><SubBotAvatar :name="draft.name" :avatar="avatar" style="--avatar-size: 28px" /></template>
+    <template v-if="bot" #avatar><SubBotAvatar :name="draft.name" :avatar="avatar" :engine="draft.engine" style="--avatar-size: 28px" /></template>
     <template v-if="bot" #actions>
       <Button v-if="avatar" variant="ghost" size="icon-sm" class="rounded-full" aria-label="移除头像" title="移除头像" :disabled="busy" @click="setAvatar(null)"
         ><GalleryRemove

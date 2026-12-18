@@ -3,8 +3,16 @@
     <DialogContent class="flex h-[min(520px,88dvh)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" :aria-describedby="undefined">
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
       <DialogHeader class="editor-bar flex-row items-center gap-3 border-b text-left" :class="$slots.actions ? 'pr-44' : 'pr-14'">
-        <button v-if="$slots.avatar" type="button" class="flex shrink-0 rounded-full" aria-label="更换头像" :disabled="busy" @click="pictureInput?.click()">
-          <slot name="avatar" />
+        <button
+          v-if="$slots.avatar"
+          type="button"
+          class="avatar-pick relative flex shrink-0 rounded-full"
+          aria-label="更换头像"
+          title="更换头像"
+          :disabled="busy"
+          @click="pictureInput?.click()"
+        >
+          <slot name="avatar" /><span class="avatar-pick-mark" aria-hidden="true"><GalleryEdit class="size-[18px]" /></span>
         </button>
         <DialogTitle class="min-w-0 truncate text-sm font-semibold leading-normal">{{ title }}</DialogTitle>
         <input
@@ -44,7 +52,7 @@
   </Dialog>
 </template>
 <script setup lang="ts" generic="T extends string">
-import { DocumentText as FileText, Setting2 as Settings } from "reicon-vue";
+import { DocumentText as FileText, GalleryEdit, Setting2 as Settings } from "reicon-vue";
 import { computed, ref } from "vue";
 
 import { Button } from "./ui/button";
@@ -89,6 +97,22 @@ function pickAvatar(event: Event) {
   padding: 10px 20px;
   border-color: var(--line);
   background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
+}
+/* The avatar is a button: pointed at or focused, it says so. */
+.avatar-pick-mark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 45%);
+  color: #fff;
+  opacity: 0;
+  transition: opacity var(--t-fast) ease;
+}
+.avatar-pick:hover .avatar-pick-mark,
+.avatar-pick:focus-visible .avatar-pick-mark {
+  opacity: 1;
 }
 .file-tabs {
   @apply bg-muted;

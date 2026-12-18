@@ -136,7 +136,7 @@ const sidebarGroup = computed(
   () =>
     group.value && {
       title: group.value.title,
-      members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar })),
+      members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar, engine: bots.value[name]?.engine })),
     },
 );
 /** Which bot's files are open: the main one's from the sidebar's avatar or a link (`?document=role|memory`), any from a group's message. */

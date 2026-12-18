@@ -35,7 +35,7 @@
             <strong class="plain-title">{{ task.title }}</strong
             ><span class="side-row-meta"
               ><template v-if="task.agent"
-                ><SubBotAvatar :name="task.agent" :avatar="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{ task.agent }}</span
+                ><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{ task.agent }}</span
                 ><span aria-hidden="true">·</span></template
               ><span class="truncate">{{ switchable(task) ? when(task) : (states[task.state] ?? task.state) }}</span></span
             >
@@ -149,7 +149,7 @@ import { displayChannelId } from "@yesimbot/contracts/platforms";
 import { History, Pen as Pencil, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-import type { BotsSnapshot } from "../../../src/shared/agents";
+import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
 import type { ScheduledTask, SchedulesSnapshot } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
@@ -174,7 +174,7 @@ const props = withDefaults(
     scope: { platform: string; selfId?: string; channelId: string; type: string };
     group?: string;
     /** 子 bot pictures by name, for the rows. */
-    avatars?: Record<string, string | undefined>;
+    avatars?: Record<string, Pick<BotView, "avatar" | "engine"> | undefined>;
     /** `list` is the page's own layout: rows parted by hairlines, the state at the right. */
     layout?: "list";
   }>(),

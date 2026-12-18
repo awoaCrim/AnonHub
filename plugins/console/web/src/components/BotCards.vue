@@ -9,7 +9,7 @@
           <article v-for="bot in group.bots" :key="keyOf(bot)" class="bot-card">
             <div class="flex items-center gap-3">
               <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 40px" />
-              <SubBotAvatar v-else :name="bot.name" :avatar="bot.avatar" style="--avatar-size: 40px" />
+              <SubBotAvatar v-else :name="bot.name" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 40px" />
               <div class="grid min-w-0 flex-1">
                 <span class="flex min-w-0 items-center gap-2"
                   ><strong class="truncate text-sm font-semibold">{{ bot.name }}</strong

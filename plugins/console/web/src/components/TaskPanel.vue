@@ -41,7 +41,7 @@
                 <strong class="plain-title">{{ title(task) }}</strong>
                 <span class="side-row-meta"
                   ><template v-if="task.agent"
-                    ><SubBotAvatar :name="task.agent" :avatar="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{
+                    ><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{
                       task.agent
                     }}</span
                     ><span aria-hidden="true">·</span></template
@@ -167,6 +167,7 @@ import {
 } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
+import type { BotView } from "../../../src/shared/agents";
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
 import { api, ApiError } from "../lib/api";
 import type { conversationName } from "../lib/conversation-names";
@@ -225,7 +226,7 @@ const props = defineProps<{
   conversation?: { channel: string; session?: string };
   group?: string;
   groupTitles?: Record<string, string>;
-  avatars?: Record<string, string | undefined>;
+  avatars?: Record<string, Pick<BotView, "avatar" | "engine"> | undefined>;
 }>();
 const labels: Record<Status, string> = {
   queued: "等待执行",

@@ -28,7 +28,12 @@
               :disabled="!bots?.[row.message.sender]"
               @click="emit('edit-bot', row.message.sender)"
             >
-              <SubBotAvatar :name="row.message.sender" :avatar="bots?.[row.message.sender]?.avatar" style="--avatar-size: 32px" />
+              <SubBotAvatar
+                :name="row.message.sender"
+                :avatar="bots?.[row.message.sender]?.avatar"
+                :engine="bots?.[row.message.sender]?.engine"
+                style="--avatar-size: 32px"
+              />
             </button>
             <strong class="sender"
               >{{ row.message.sender }}<template v-if="row.message.to"> 私聊 {{ row.message.to }}</template></strong
@@ -89,6 +94,7 @@
             :key="name"
             :name="name"
             :avatar="bots?.[name]?.avatar"
+            :engine="bots?.[name]?.engine"
             style="--avatar-size: 32px"
         /></span>
         <div class="bubble">

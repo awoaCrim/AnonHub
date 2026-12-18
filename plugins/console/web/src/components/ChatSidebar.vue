@@ -37,6 +37,7 @@
               :key="member.name"
               :name="member.name"
               :avatar="member.avatar"
+              :engine="member.engine"
               style="--avatar-size: 44px"
             />
           </div>
@@ -103,6 +104,7 @@ import { ArrowRightUp as ArrowUpRight, Clock, Checklist as ListTodo, Monitor, Pe
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type ComponentPublicInstance } from "vue";
 
+import type { BotView } from "../../../src/shared/agents";
 import { provideDialogLayers } from "../lib/dialog-layers";
 import { useWindowFrame } from "../lib/window-frame";
 import BotAvatar from "../shell/BotAvatar.vue";
@@ -121,7 +123,7 @@ const props = defineProps<{
   startingSession: boolean;
   botName: string;
   status?: string;
-  group?: { title: string; members: { name: string; avatar?: string }[] };
+  group?: { title: string; members: Pick<BotView, "name" | "avatar" | "engine">[] };
 }>();
 const inline = computed(() => props.desktop && props.panel !== "computer");
 const layers = provideDialogLayers();
