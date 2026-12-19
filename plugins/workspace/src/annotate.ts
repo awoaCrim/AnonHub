@@ -91,6 +91,7 @@ export function createAnnotateTool(url: string, resources: AnnotateResources): A
     name: "annotate_image",
     description:
       "在已有的图片上标注：at 圈出位置，path 画路线（终点带箭头），box 框住区域，都可带 label。" +
+      "别人问图上的东西在哪、怎么走、怎么点时，直接画在图上回答，比文字描述清楚；自己直接做，不要委派后台任务。" +
       "位置拿不准时先只带 grid 调用一次，从网格图上读出坐标再画；画完看一眼结果，偏了就改坐标重画。" +
       "要发出图片，把返回的 sendMessageMarkup 原文作为 send_message 的一个 text 单元发送。",
     inputSchema: INPUT_SCHEMA,
