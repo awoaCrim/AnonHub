@@ -123,7 +123,8 @@ const sections: Section[] = [
     card: "上下文",
     requires: "session",
     rows: [
-      { path: ["session", "magicContext", "triggerTokens"], label: "主 bot 压缩阈值", unit: "Token", min: 8000, empty: "默认 100000" },
+      { path: ["session", "magicContext", "idleTriggerTokens"], label: "闲时整理阈值", unit: "Token", min: 8000, empty: "默认 100000" },
+      { path: ["session", "magicContext", "triggerTokens"], label: "运行时整理阈值", unit: "Token", min: 8000, empty: "默认 250000" },
       { path: ["auxiliaryModel"], kind: "follow", label: "压缩模型" },
     ],
   },

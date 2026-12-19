@@ -152,6 +152,8 @@ function context(
     rebuildMessages: async () => [],
   };
 }
+/** The running trigger at the idle default, for tests whose summaries start and commit mid-turn. */
+const RUNNING_AT_100K = { triggerTokens: 100_000 };
 const many = () => Array.from({ length: 90 }, (_, index) => `历史${index}:` + "x".repeat(4000));
 async function settled(f: Awaited<ReturnType<typeof fixture>>) {
   await vi.waitFor(() => expect(f.workspace.status().backgroundActive).toBe(false), { timeout: 5000 });
@@ -167,10 +169,58 @@ describe("asynchronous Magic workspace", () => {
     expect(aux.generate).not.toHaveBeenCalled();
     expect(await f.conversation.contextRegions()).toHaveLength(0);
   });
-  it("99999 does not trigger; 100000 starts outside the foreground and storage FIFO; next request adopts ready", async () => {
+  it("summarizes at the idle trigger only once the turn ends, and never commits while a turn runs", async () => {
     const block = latch();
     const aux = historian(block);
     const f = await fixture(many(), { historianModel: aux.model });
+    await f.workspace.guard(context(f));
+    f.workspace.observeUsage("turn", 0, 100000);
+    // Below the running trigger (250000) nothing starts while the turn runs.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(aux.generate).not.toHaveBeenCalled();
+    f.workspace.finish({ turnId: "turn" } as never);
+    await aux.entered.promise;
+    // The next turn starts before the summary is ready: it keeps the context it began with.
+    await f.workspace.guard(context(f, "next"));
+    block.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await f.conversation.contextRegions()).toHaveLength(0);
+    expect(f.workspace.status()).toMatchObject({ backgroundActive: true, historianProgress: { mode: "idle" } });
+    expect(JSON.stringify(await f.workspace.guard(context(f, "next", 1)))).toContain("历史0:");
+    f.workspace.finish({ turnId: "next" } as never);
+    await settled(f);
+    expect((await f.conversation.contextRegions()).length).toBeGreaterThan(0);
+    expect(JSON.stringify(await f.workspace.guard(context(f, "later")))).not.toContain("历史0:");
+  });
+  it("lets idle work commit mid-turn once the running trigger is reached", async () => {
+    const block = latch();
+    const aux = historian(block);
+    const f = await fixture(many(), { historianModel: aux.model });
+    await f.workspace.guard(context(f));
+    f.workspace.observeUsage("turn", 0, 100000);
+    f.workspace.finish({ turnId: "turn" } as never);
+    await aux.entered.promise;
+    await f.workspace.guard(context(f, "next"));
+    f.workspace.observeUsage("next", 0, 250000);
+    block.release();
+    await settled(f);
+    expect((await f.conversation.contextRegions()).length).toBeGreaterThan(0);
+    expect(f.workspace.status().historianProgress).toMatchObject({ mode: "ordinary" });
+  });
+  it("does not start idle work after an event turn", async () => {
+    const aux = historian();
+    const f = await fixture(many(), { historianModel: aux.model });
+    await f.workspace.guard(context(f));
+    f.workspace.observeUsage("turn", 0, 100000);
+    await f.workspace.guard(context(f, "event", 0, [], "event"));
+    f.workspace.finish({ turnId: "event" } as never);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(aux.generate).not.toHaveBeenCalled();
+  });
+  it("99999 does not trigger; 100000 starts outside the foreground and storage FIFO; next request adopts ready", async () => {
+    const block = latch();
+    const aux = historian(block);
+    const f = await fixture(many(), { historianModel: aux.model, config: RUNNING_AT_100K });
     const original = await f.workspace.guard(context(f));
     f.workspace.observeUsage("turn", 0, 99999);
     expect(aux.generate).not.toHaveBeenCalled();
@@ -229,7 +279,8 @@ describe("asynchronous Magic workspace", () => {
     const regions = await f.conversation.contextRegions();
     expect(regions.length).toBeGreaterThan(0);
     expect(regions.flatMap((region) => region.data.sourceEntryIds).every((id) => reviews[0]!.sourceEntryIds.includes(id))).toBe(true);
-    expect(f.workspace.status().historyBudget).toBeCloseTo(88000 * 0.2);
+    // Both layers work toward 80% of the idle trigger (default 100000).
+    expect(f.workspace.status().historyBudget).toBeCloseTo(80000 * 0.2);
   });
   it("commits even when the review fails and never reviews the same sources twice", async () => {
     const aux = historian();
@@ -260,7 +311,7 @@ describe("asynchronous Magic workspace", () => {
   });
   it("does not move raw coverage after invalid historian output and does not retry every step", async () => {
     const aux = historian(undefined, "not-json");
-    const f = await fixture(many(), { historianModel: aux.model });
+    const f = await fixture(many(), { historianModel: aux.model, config: RUNNING_AT_100K });
     await f.workspace.guard(context(f));
     f.workspace.observeUsage("turn", 0, 100000);
     await aux.entered.promise;
@@ -272,7 +323,7 @@ describe("asynchronous Magic workspace", () => {
   });
   it("summarizes a smaller part when a batch's stored source renders larger than planned", async () => {
     const aux = historian();
-    const f = await fixture(many(), { historianModel: aux.model });
+    const f = await fixture(many(), { historianModel: aux.model, config: RUNNING_AT_100K });
     const freeze = f.conversation.freezeContextRegion.bind(f.conversation);
     const tooLarge = () => Promise.reject(conversationError(CONVERSATION_ERRORS.context_region_source_too_large));
     const spy = vi.spyOn(f.conversation, "freezeContextRegion").mockImplementation((ids) => (ids.length > 4 ? tooLarge() : freeze(ids)));
@@ -300,6 +351,7 @@ describe("asynchronous Magic workspace", () => {
     const chat = historian();
     const events: string[] = [];
     const f = await fixture(many(), {
+      config: RUNNING_AT_100K,
       historianModel: gone.model,
       historianFallbackModel: chat.model,
       onDiagnostic: (event) => void events.push(String(event.event)),
@@ -368,7 +420,7 @@ describe("asynchronous Magic workspace", () => {
   it("does not reuse a later sample from the old view after ready coverage is adopted", async () => {
     const block = latch();
     const aux = historian(block);
-    const f = await fixture(many(), { historianModel: aux.model });
+    const f = await fixture(many(), { historianModel: aux.model, config: RUNNING_AT_100K });
     await f.workspace.guard(context(f));
     f.workspace.observeUsage("turn", 0, 100000);
     await aux.entered.promise;
@@ -440,7 +492,7 @@ describe("asynchronous Magic workspace", () => {
   it("stop invalidates an in-flight historian before it can commit", async () => {
     const block = latch();
     const aux = historian(block);
-    const f = await fixture(many(), { historianModel: aux.model });
+    const f = await fixture(many(), { historianModel: aux.model, config: RUNNING_AT_100K });
     await f.workspace.guard(context(f));
     f.workspace.observeUsage("turn", 0, 100000);
     await aux.entered.promise;
@@ -503,14 +555,14 @@ describe("asynchronous Magic workspace", () => {
     await expect(pending).rejects.toThrow("context_read_stale");
   });
   it.each([
-    [undefined, 125_000],
+    [undefined, 312_500],
     [8000, 10_000],
     [14_000, 17_500],
   ])("derives capacity from the trigger (%s) when the model has no known limit", async (trigger, inputBudget) => {
     const f = await fixture([], { modelLimit: undefined, config: trigger === undefined ? {} : { triggerTokens: trigger } });
     await f.workspace.guard(context(f));
     expect(f.workspace.status()).toMatchObject({ inputBudget, outputReserveTokens: 32768 });
-    expect(f.workspace.status().inputBudget).toBeGreaterThan(trigger ?? 100_000);
+    expect(f.workspace.status().inputBudget).toBeGreaterThan(trigger ?? 250_000);
   });
   it("takes a configured trigger as the only length, whatever the model's window", async () => {
     const f = await fixture([], { modelLimit: { context: 1_000_000, output: 8192 }, config: { triggerTokens: 14_000 } });
@@ -520,7 +572,7 @@ describe("asynchronous Magic workspace", () => {
   it("ignores a retired contextWindow left in an old config", async () => {
     const f = await fixture([], { modelLimit: undefined, config: { contextWindow: 20000 } as never });
     await f.workspace.guard(context(f));
-    expect(f.workspace.status()).toMatchObject({ inputBudget: 125_000 });
+    expect(f.workspace.status()).toMatchObject({ inputBudget: 312_500 });
   });
   it("calibrates only a matching main request and updates output caps when the model limit changes", async () => {
     let limit = { context: 50000, output: 1000 };
@@ -610,6 +662,7 @@ describe("provisional tool-result safety", () => {
     for (const output of [321, -1]) {
       const aux = historian();
       const f = await fixture(many(), {
+        config: RUNNING_AT_100K,
         historianModel: aux.model,
         resolveModelLimit: (model) => (typeof model !== "string" && model.provider === "historian" ? { context: 100000, output } : undefined),
       });
@@ -632,6 +685,7 @@ describe("provisional tool-result safety", () => {
     const aux = historian(blocked);
     const diagnostics: Record<string, number | string>[] = [];
     const f = await fixture(many(), {
+      config: RUNNING_AT_100K,
       historianModel: aux.model,
       modelLimit: undefined,
       onDiagnostic: (value) => diagnostics.push(value),
@@ -954,7 +1008,7 @@ describe("real Agent provider boundary", () => {
   it("keeps default-provider delivered transcripts independently eligible and commits complete canonical tool units", async () => {
     const blocked = latch();
     const aux = historian(blocked);
-    const f = await fixture([], { historianModel: aux.model });
+    const f = await fixture([], { historianModel: aux.model, config: RUNNING_AT_100K });
     for (let i = 0; i < 60; i++) {
       await f.conversation.storage.append(
         createEntry(

@@ -3,6 +3,7 @@
     "maxKB": ["number", 5120, 0]
   },
   "magicContext": {
+    "idleTriggerTokens": ["integer", null, 8000],
     "triggerTokens": ["integer", null, 8000]
   },
   "backgroundCompaction": {

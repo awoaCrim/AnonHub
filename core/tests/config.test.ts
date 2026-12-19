@@ -30,6 +30,9 @@ describe("Core config", () => {
     expect(accepts(magic({ triggerTokens: MIN_CONTEXT_TRIGGER_TOKENS - 1 }))).toBe(false);
     expect(accepts(magic({ triggerTokens: 14000.5 }))).toBe(false);
     expect(field("session", "magicContext", "triggerTokens")?.minimum).toBe(MIN_CONTEXT_TRIGGER_TOKENS);
+    expect(parse(magic({})).session.magicContext.idleTriggerTokens).toBeUndefined();
+    expect(accepts(magic({ idleTriggerTokens: MIN_CONTEXT_TRIGGER_TOKENS - 1 }))).toBe(false);
+    expect(field("session", "magicContext", "idleTriggerTokens")?.minimum).toBe(MIN_CONTEXT_TRIGGER_TOKENS);
   });
 
   it("keeps video input opt-in and preserves independent image configuration", () => {
@@ -92,10 +95,10 @@ describe("Core config", () => {
     expect(resolved.session.magicContext).toEqual({});
   });
 
-  it("exposes only the trigger under Magic Context", () => {
+  it("exposes only the two triggers under Magic Context", () => {
     const magic = field("session", "magicContext");
     // History summaries follow the auxiliary model; no section selects one (user, 2026-11-21).
-    expect(Object.keys(magic?.properties ?? {})).toEqual(["triggerTokens"]);
+    expect(Object.keys(magic?.properties ?? {})).toEqual(["idleTriggerTokens", "triggerTokens"]);
     expect(magic?.properties?.triggerTokens?.hidden).not.toBe(true);
   });
 

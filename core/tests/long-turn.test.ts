@@ -160,7 +160,7 @@ describe("long turn in a channel runtime", () => {
       will: { decide: () => "trigger" },
       model,
       readImagePolicy: { mode: "native" },
-      config: defaultConfig({ basePath: root, modelRetries: 0, session: { magicContext: {}, archive: { maxKB: 0 } } }),
+      config: defaultConfig({ basePath: root, modelRetries: 0, session: { magicContext: { triggerTokens: 100_000 }, archive: { maxKB: 0 } } }),
       plugins: [
         {
           name: "big-read-fixture",

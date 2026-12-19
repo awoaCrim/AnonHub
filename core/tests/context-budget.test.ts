@@ -22,20 +22,18 @@ describe("request budget", () => {
     expect(resolveContextBudget({ triggerTokens: 200_000 }, { context: 1_000_000, output: 8192 }).inputTokens).toBe(250_000);
   });
   it("derives capacity from the trigger when no model limit is known", () => {
-    // Default trigger 100000: input capacity is ceil(1.25 * trigger), with room for a thinking model's answer on top.
+    // Default running trigger 250000: input capacity is ceil(1.25 * trigger), with room for a thinking model's answer on top.
     const standard = resolveContextBudget({});
-    expect(standard).toMatchObject({ outputTokens: 32768, inputTokens: 125_000 });
-    expect(standard.contextWindow).toBe(derivedContextWindow(100_000));
-    expect(standard.contextWindow).toBeGreaterThan(175_000);
-    expect(standard.contextWindow).toBeLessThan(176_000);
+    expect(standard).toMatchObject({ outputTokens: 32768, inputTokens: 312_500 });
+    expect(standard.contextWindow).toBe(derivedContextWindow(250_000));
     expect(standard.contextWindow - standard.outputTokens - standard.marginTokens).toBe(standard.inputTokens);
-    expect(resolveContextBudget({ triggerTokens: 100_000 })).toEqual(standard);
+    expect(resolveContextBudget({ triggerTokens: 250_000 })).toEqual(standard);
     // Minimum trigger 8000: capacity (10000) still clears the trigger, so ordinary summaries fire before emergency.
     const minimum = resolveContextBudget({ triggerTokens: 8000 });
     expect(minimum).toMatchObject({ outputTokens: 32768, inputTokens: 10_000 });
     expect(minimum.contextWindow - minimum.outputTokens - minimum.marginTokens).toBe(10_000);
     // The model entry's own output comes before the default and before the model's known limit.
-    expect(resolveContextBudget({}, undefined, 16_000)).toMatchObject({ outputTokens: 16_000, inputTokens: 125_000 });
+    expect(resolveContextBudget({}, undefined, 16_000)).toMatchObject({ outputTokens: 16_000, inputTokens: 312_500 });
     expect(resolveContextBudget({}, { context: 200_000, output: 4000 }, 64_000)).toMatchObject({ outputTokens: 64_000, contextWindow: 200_000 });
     for (const trigger of [8000, 8001, 14_000, 50_000, 100_000, 500_000, 1_000_000]) {
       const derived = resolveContextBudget({ triggerTokens: trigger });

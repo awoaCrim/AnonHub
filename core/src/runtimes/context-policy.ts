@@ -1,8 +1,12 @@
 import type { AgentModelRequestContext } from "@yesimbot/agent-runtime";
 import { AppError } from "@yesimbot/foundation";
 
+import type { MagicContextConfig } from "../config.js";
 import { CONTEXT_TRIGGER_TOKENS, estimateContextMessage, requestUnits } from "./context-budget.js";
 import { RUNTIME_ERRORS } from "./errors.js";
+
+/** Default `session.magicContext.idleTriggerTokens`: actual main-model input that starts summaries once the main bot is idle. */
+export const CONTEXT_IDLE_TRIGGER_TOKENS = 100_000;
 
 export const CONTEXT_TARGET_TOKENS = 80_000;
 
@@ -16,7 +20,11 @@ export const CONTEXT_REGION_SOURCE_BYTES = 48_000;
 /** How far the summaries last sent may run over their allowance before they are chosen again (`contextTiersToSend`). */
 export const CONTEXT_SUMMARY_SLACK = 1.25;
 
-export const DEFAULT_CONTEXT_THRESHOLDS: ContextThresholds = { trigger: CONTEXT_TRIGGER_TOKENS, target: CONTEXT_TARGET_TOKENS };
+export const DEFAULT_CONTEXT_THRESHOLDS: ContextThresholds = {
+  idle: CONTEXT_IDLE_TRIGGER_TOKENS,
+  trigger: CONTEXT_TRIGGER_TOKENS,
+  target: CONTEXT_TARGET_TOKENS,
+};
 
 const tiers: readonly ContextTier[] = ["P1", "P2", "P3", "P4"];
 
@@ -27,23 +35,30 @@ export interface TierRegion {
   readonly data: { readonly importance: number; readonly tiers: Readonly<Record<ContextTier, string>> };
 }
 
-/** When summaries start (`trigger`) and the soft size they work toward (`target`, 80% of the trigger). */
+/**
+ * Two layers. `idle`: summaries start once the main bot's turn has ended, and never change its context while it runs.
+ * `trigger` (larger): summaries start and commit while it runs, so a conversation that never goes idle stays bounded.
+ * Both work toward `target`, 80% of the idle trigger.
+ */
 export interface ContextThresholds {
+  readonly idle: number;
   readonly trigger: number;
   readonly target: number;
 }
 
-/** The configured trigger, or the default 100k; an unusable value never silently becomes a tiny trigger. */
-export function contextThresholds(triggerTokens: number | undefined): ContextThresholds {
-  if (triggerTokens === undefined) return DEFAULT_CONTEXT_THRESHOLDS;
-  if (!Number.isSafeInteger(triggerTokens) || triggerTokens < MIN_CONTEXT_TRIGGER_TOKENS)
-    throw new AppError(RUNTIME_ERRORS.context_trigger_invalid, { effect: "none" });
-  return { trigger: triggerTokens, target: Math.floor(triggerTokens * 0.8) };
+/** The configured triggers, or the defaults (100k idle, 250k running); an unusable value never silently becomes a tiny trigger. */
+export function contextThresholds(config: Partial<Pick<MagicContextConfig, "idleTriggerTokens" | "triggerTokens">> = {}): ContextThresholds {
+  if (config.idleTriggerTokens === undefined && config.triggerTokens === undefined) return DEFAULT_CONTEXT_THRESHOLDS;
+  const trigger = validTrigger(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS);
+  // An idle trigger above the running one would never come first.
+  const idle = Math.min(validTrigger(config.idleTriggerTokens ?? CONTEXT_IDLE_TRIGGER_TOKENS), trigger);
+  return { idle, trigger, target: Math.floor(idle * 0.8) };
 }
 
 export function contextPressure(actual: number | undefined, estimate: number, capacity: number, thresholds: ContextThresholds = DEFAULT_CONTEXT_THRESHOLDS) {
   const valid = typeof actual === "number" && Number.isFinite(actual) && actual > 0;
   return {
+    idle: valid && actual >= thresholds.idle,
     ordinary: valid && actual >= thresholds.trigger,
     emergency: (valid && actual >= capacity * 0.95) || estimate > capacity,
     unsafe: estimate > capacity,
@@ -165,6 +180,11 @@ export function selectContextTiers(regions: readonly TierRegion[], budget: numbe
     }
   }
   return selected;
+}
+
+function validTrigger(tokens: number): number {
+  if (!Number.isSafeInteger(tokens) || tokens < MIN_CONTEXT_TRIGGER_TOKENS) throw new AppError(RUNTIME_ERRORS.context_trigger_invalid, { effect: "none" });
+  return tokens;
 }
 
 function tierCost(region: TierRegion, tier: ContextTier, multiplier: number): number {

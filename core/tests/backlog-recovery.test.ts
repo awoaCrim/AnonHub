@@ -77,7 +77,8 @@ async function fixture(count = 530, bytes = 4000, extra: Partial<ConstructorPara
   const model: LanguageModelV3 = { specificationVersion: "v3", provider: "main", modelId: "main", supportedUrls: {}, doStream: stream, doGenerate: stream };
   const diagnostic = vi.fn();
   const workspace = new ContextWorkspace(conversation, projection, {
-    config: {},
+    // The capacity these production-scale backlogs were measured against (a 100000 trigger: 125000 input).
+    config: { triggerTokens: 100_000 },
     model,
     onDiagnostic: diagnostic,
     ...extra,
@@ -159,7 +160,7 @@ describe("frozen emergency backlog recovery", () => {
       undefined,
       JSON.stringify({ tiers: { P1: "A".repeat(16000), P2: "B".repeat(8000), P3: "C".repeat(4000), P4: "D".repeat(2000) }, importance: 1 }),
     );
-    const f = await fixture(530, 4000, { historianModel: aux.model, modelLimit: { context: 1000000, output: 8192 } });
+    const f = await fixture(530, 4000, { historianModel: aux.model, config: {}, modelLimit: { context: 1000000, output: 8192 } });
     await f.workspace.guard(context(f));
     f.workspace.observeUsage("first", 0, 800000);
     await aux.entered.promise;
@@ -332,6 +333,7 @@ describe("frozen emergency backlog recovery", () => {
     const aux = historian();
     const f = await fixture(undefined, undefined, {
       historianModel: aux.model,
+      config: {},
       resolveModelLimit: () => limit,
     });
     await f.workspace.guard(context(f));

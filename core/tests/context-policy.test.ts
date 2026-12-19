@@ -13,21 +13,30 @@ import {
 } from "../src/runtimes/context-policy.js";
 
 describe("Magic context policy", () => {
-  it("triggers ordinary work only at 100000 measured main input tokens", () => {
-    expect(contextPressure(undefined, 110000, 200000).ordinary).toBe(false);
-    expect(contextPressure(NaN, 110000, 200000).ordinary).toBe(false);
-    expect(contextPressure(99999, 110000, 200000).ordinary).toBe(false);
-    expect(contextPressure(100000, 110000, 200000)).toMatchObject({ ordinary: true, emergency: false, target: 80000 });
+  it("starts idle work at 100000 and running work at 250000 measured main input tokens", () => {
+    expect(contextPressure(undefined, 110000, 400000)).toMatchObject({ idle: false, ordinary: false });
+    expect(contextPressure(NaN, 110000, 400000)).toMatchObject({ idle: false, ordinary: false });
+    expect(contextPressure(99999, 110000, 400000)).toMatchObject({ idle: false, ordinary: false });
+    expect(contextPressure(100000, 110000, 400000)).toMatchObject({ idle: true, ordinary: false, emergency: false, target: 80000 });
+    expect(contextPressure(249999, 260000, 400000)).toMatchObject({ idle: true, ordinary: false });
+    expect(contextPressure(250000, 260000, 400000)).toMatchObject({ idle: true, ordinary: true, emergency: false, target: 80000 });
   });
-  it("uses a configured trigger and works toward 80% of it, leaving the default unchanged when unset", () => {
-    expect(contextThresholds(undefined)).toBe(DEFAULT_CONTEXT_THRESHOLDS);
-    const configured = contextThresholds(14000);
-    expect(configured).toEqual({ trigger: 14000, target: 11200 });
+  it("uses the configured triggers and works toward 80% of the idle one, leaving the defaults unchanged when unset", () => {
+    expect(contextThresholds()).toBe(DEFAULT_CONTEXT_THRESHOLDS);
+    expect(contextThresholds({})).toBe(DEFAULT_CONTEXT_THRESHOLDS);
+    expect(contextThresholds({ idleTriggerTokens: 50000 })).toEqual({ idle: 50000, trigger: 250000, target: 40000 });
+    expect(contextThresholds({ idleTriggerTokens: 50000, triggerTokens: 120000 })).toEqual({ idle: 50000, trigger: 120000, target: 40000 });
+    // An idle trigger at or above the running one adds nothing: the running one is both.
+    const configured = contextThresholds({ triggerTokens: 14000 });
+    expect(configured).toEqual({ idle: 14000, trigger: 14000, target: 11200 });
     expect(contextPressure(13999, 14500, 147200, configured).ordinary).toBe(false);
-    expect(contextPressure(14000, 14500, 147200, configured)).toMatchObject({ ordinary: true, emergency: false, target: 11200 });
+    expect(contextPressure(14000, 14500, 147200, configured)).toMatchObject({ idle: true, ordinary: true, emergency: false, target: 11200 });
     // A trigger above the window still yields a target the window can hold.
-    expect(contextPressure(undefined, 0, 100000, contextThresholds(140000)).target).toBe(80000);
-    for (const invalid of [MIN_CONTEXT_TRIGGER_TOKENS - 1, 0, -1, 14000.5, NaN]) expect(() => contextThresholds(invalid)).toThrow("context_trigger_invalid");
+    expect(contextPressure(undefined, 0, 100000, contextThresholds({ idleTriggerTokens: 140000, triggerTokens: 140000 })).target).toBe(80000);
+    for (const invalid of [MIN_CONTEXT_TRIGGER_TOKENS - 1, 0, -1, 14000.5, NaN]) {
+      expect(() => contextThresholds({ triggerTokens: invalid })).toThrow("context_trigger_invalid");
+      expect(() => contextThresholds({ idleTriggerTokens: invalid })).toThrow("context_trigger_invalid");
+    }
   });
   it("protects a recent tail sized from the configured target", () => {
     const projection = new AgentRequestProjection();
@@ -36,7 +45,7 @@ describe("Magic context policy", () => {
     const candidates = (thresholds = DEFAULT_CONTEXT_THRESHOLDS) =>
       contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 200000, 1, 0, undefined, undefined, thresholds).flat().length;
     // A smaller target protects a smaller recent tail, so more older history becomes eligible.
-    expect(candidates(contextThresholds(14000))).toBeGreaterThan(candidates());
+    expect(candidates(contextThresholds({ idleTriggerTokens: 14000 }))).toBeGreaterThan(candidates());
   });
   it("uses safe capacity for 95% and predicted overflow, including smaller windows", () => {
     expect(contextPressure(37999, 39000, 40000).emergency).toBe(false);

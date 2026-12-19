@@ -82,12 +82,12 @@ it("rejects an invalid policy file", () => {
   expect(() => readContextPolicy(h.file)).toThrow();
 });
 
-it("shares only the main bot's Magic Context threshold, and only when set", () => {
+it("shares only the main bot's two Magic Context thresholds, and only when set", () => {
   const unset = contextPolicy({});
   expect(unset.session.magicContext).toEqual({});
   const definition = JSON.parse(readFileSync(join(__dirname, "../src/shared/context-policy.json"), "utf8"));
   expect(Object.keys(definition)).toEqual(["archive", "magicContext", "backgroundCompaction"]);
-  expect(Object.keys(definition.magicContext)).toEqual(["triggerTokens"]);
+  expect(Object.keys(definition.magicContext)).toEqual(["idleTriggerTokens", "triggerTokens"]);
   // Background bots compact by their model's window, by one set of settings for all of them (user, 2026-12-08).
   expect(Object.keys(definition.backgroundCompaction)).toEqual(["reserveTokens", "recentPercent", "idleMinutes", "idlePercent", "lessonsMergeChars"]);
   expect(contextPolicy({ backgroundCompaction: { reserveTokens: 20000 } }).session.backgroundCompaction).toEqual({ reserveTokens: 20000 });

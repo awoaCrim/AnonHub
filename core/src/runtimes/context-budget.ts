@@ -6,8 +6,8 @@ import type { MagicContextConfig } from "../config.js";
 import { DEFAULT_OUTPUT_TOKENS } from "../models/config.js";
 import { RUNTIME_ERRORS } from "./errors.js";
 
-/** Default `session.magicContext.triggerTokens`: actual main-model input that starts background summaries. */
-export const CONTEXT_TRIGGER_TOKENS = 100_000;
+/** Default `session.magicContext.triggerTokens`: actual main-model input that starts summaries while the main bot runs. */
+export const CONTEXT_TRIGGER_TOKENS = 250_000;
 
 /** Input capacity as a multiple of the trigger when no model limit is known: ordinary summaries fire before emergency. */
 export const DERIVED_INPUT_CAPACITY_FACTOR = 1.25;

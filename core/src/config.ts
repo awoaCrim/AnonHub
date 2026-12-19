@@ -150,10 +150,13 @@ const moduleConfig = defineModuleConfig(
           .meta({ title: "自动归档" }),
         magicContext: z
           .looseObject({
-            // The minimum equals MIN_CONTEXT_TRIGGER_TOKENS (runtimes/context-policy.ts); a test keeps them equal.
+            // The minimums equal MIN_CONTEXT_TRIGGER_TOKENS (runtimes/context-policy.ts); a test keeps them equal.
+            idleTriggerTokens: z.number().int().min(8000).optional().meta({
+              title: "闲时整理的长度（Token）；主 bot 实际输入达到它时，等它这一轮结束再整理，运行中不改动上下文，整理目标为它的 80%；留空为 100000",
+            }),
             triggerTokens: z.number().int().min(8000).optional().meta({
               title:
-                "开始整理的长度（Token）；主 bot 实际输入达到它时后台整理，整理目标为它的 80%。设了就只按它，不看模型的上下文窗口；留空为 100000，并受模型窗口限制",
+                "运行时整理的长度（Token）；主 bot 实际输入达到它时运行中也整理，整理目标同上。设了就只按它，不看模型的上下文窗口；留空为 250000，并受模型窗口限制",
             }),
           })
           .prefault({})
@@ -184,7 +187,7 @@ export type PacingConfig = Config["pacing"];
 
 export type TasksConfig = Config["tasks"];
 
-/** `triggerTokens`: actual main-model input that starts background summaries; unset means 100000. */
+/** Actual main-model input that starts summaries: `idleTriggerTokens` once a turn ends (unset 100000), `triggerTokens` while it runs (unset 250000). */
 export type MagicContextConfig = Config["session"]["magicContext"];
 
 function chatModel(title: string) {

@@ -47,6 +47,7 @@ export const contextLoadInput = z.strictObject({
 });
 
 const HISTORIAN_MAX_GENERATION_ATTEMPTS = 2;
+const HISTORIAN_MODES = ["idle", "ordinary", "emergency"] as const;
 const HISTORIAN_RETRY_DELAY_MS = 1000;
 /** Source entries remembered as already reviewed, so a range is reviewed once per session. */
 const MAX_REVIEWED_SOURCES = 8192;
@@ -82,8 +83,12 @@ export interface ContextWorkspaceOptions {
   }) => Promise<void>;
 }
 
+/**
+ * `idle`: started when a turn ends; its summaries commit only while no turn runs. `ordinary`: the running trigger, commits
+ * at once. `emergency`: over safe capacity; every candidate batch, and a guard may wait for it.
+ */
 interface HistorianPlan {
-  readonly mode: "ordinary" | "emergency";
+  readonly mode: "idle" | "ordinary" | "emergency";
   readonly batches: readonly (readonly string[])[];
   readonly units: readonly (ContextCost & { readonly ids: readonly string[]; readonly removable: boolean })[];
   readonly protectedIds: ReadonlySet<string>;
@@ -182,6 +187,8 @@ export class ContextWorkspace {
   private readonly expanded = new Map<string, string>();
   private readonly rendered = new Map<string, ModelMessage>();
   private readonly thresholds: ContextThresholds;
+  /** Idle summaries waiting for the running turn to end. */
+  private readonly idleWaiters = new Set<() => void>();
 
   public constructor(
     private readonly conversation: Conversation,
@@ -189,7 +196,7 @@ export class ContextWorkspace {
     private readonly options: ContextWorkspaceOptions,
   ) {
     this.clock = options.clock ?? systemClock();
-    this.thresholds = contextThresholds(options.config.triggerTokens);
+    this.thresholds = contextThresholds(options.config);
     this.sessionId = conversation.currentSessionId();
     this.storageGeneration = conversation.storageGeneration;
     this.budget = this.resolveBudget(options.model);
@@ -313,7 +320,7 @@ export class ContextWorkspace {
           this.thresholds,
         );
         this.recordAttempt(context, attemptedEstimate, pressure.unsafe ? "unsafe" : "safe");
-        if (pressure.ordinary || pressure.emergency) this.scheduleHistorian(pressure.unsafe, attemptedEstimate);
+        if (pressure.ordinary || pressure.emergency) this.scheduleHistorian(pressure.unsafe ? "emergency" : "ordinary", attemptedEstimate);
         if (!pressure.unsafe) return this.recordRequest(context, messages, base);
         // Join only for safety, never for the 80k soft target. One deadline for all batches.
         if (!this.job || this.clock.now() >= deadline) {
@@ -404,7 +411,7 @@ export class ContextWorkspace {
     return { summaries, tiers, estimate: Math.ceil(tokens), sent: { regions: key, tiers } };
   }
 
-  private historianPlan(unsafe: boolean, estimate: number): HistorianPlan | undefined {
+  private historianPlan(mode: HistorianPlan["mode"], estimate: number): HistorianPlan | undefined {
     if (!this.candidateContext) return undefined;
     const seen = new Set<string>();
     const batches = this.candidates
@@ -415,13 +422,13 @@ export class ContextWorkspace {
         const attempted = this.attempted.get(JSON.stringify(ids));
         return attempted === undefined || this.clock.now() - attempted >= 30_000;
       });
-    const selected = unsafe ? batches : batches.slice(0, 8);
+    const selected = mode === "emergency" ? batches : batches.slice(0, 8);
     if (!selected.length) return undefined;
     const protectedIds = new Set(this.protectedIds);
     const context = this.candidateContext;
     const measured = measureContextMessages(context.messages, this.measuredToolResults);
     return {
-      mode: unsafe ? "emergency" : "ordinary",
+      mode,
       batches: Object.freeze(selected.map((ids) => Object.freeze(ids))),
       units: requestUnits(context.messages, this.projection.describe(context.messages)).map((unit) => ({
         ids: Object.freeze([...unit.sourceEntryIds]),
@@ -451,25 +458,24 @@ export class ContextWorkspace {
     return this.summaryView(regions, plan.protectedIds, cost, plan.inputBudget, plan.multiplier).estimate;
   }
 
-  private scheduleHistorian(unsafe = false, estimate = this.lastEstimate): void {
+  private scheduleHistorian(mode: HistorianPlan["mode"] = "ordinary", estimate = this.lastEstimate): void {
     if (this.stopped || this.eventOnly || !this.options.historianModel || this.clock.now() < this.historianRetryAfter) return;
     if (this.job) {
-      // An unsafe guard can admit one finite recovery while ordinary work is in flight.
+      // Work in flight is promoted once per layer (idle → ordinary → emergency); a promoted job commits while a turn runs.
       // Subsequent guards/appends cannot extend an already-admitted emergency cohort.
-      if (unsafe && this.job.plan.mode === "ordinary") {
-        const plan = this.historianPlan(true, estimate);
-        if (plan) {
-          this.job.plan = plan;
-          this.job.metadata.mode = plan.mode;
-          this.job.metadata.plannedBatches = plan.batches.length;
-          this.job.metadata.plannedSources = plan.batches.reduce((sum, ids) => sum + ids.length, 0);
-          this.job.metadata.initialEstimatedInputTokens = this.historianEstimate(plan, this.regions);
-        }
+      if (HISTORIAN_MODES.indexOf(mode) > HISTORIAN_MODES.indexOf(this.job.plan.mode)) {
+        const plan = this.historianPlan(mode, estimate) ?? { ...this.job.plan, mode };
+        this.job.plan = plan;
+        this.job.metadata.mode = plan.mode;
+        this.job.metadata.plannedBatches = plan.batches.length;
+        this.job.metadata.plannedSources = plan.batches.reduce((sum, ids) => sum + ids.length, 0);
+        this.job.metadata.initialEstimatedInputTokens = this.historianEstimate(plan, this.regions);
+        this.releaseIdleWaiters();
       }
       return;
     }
-    if (!unsafe && (!this.usageSample || this.consumedSample === this.usageSample || this.usageViewVersion !== this.viewVersion)) return;
-    const plan = this.historianPlan(unsafe, estimate);
+    if (mode !== "emergency" && (!this.usageSample || this.consumedSample === this.usageSample || this.usageViewVersion !== this.viewVersion)) return;
+    const plan = this.historianPlan(mode, estimate);
     if (!plan) return;
     this.consumedSample = this.usageSample;
     const initialEstimate = this.historianEstimate(plan, this.regions);
@@ -538,7 +544,7 @@ export class ContextWorkspace {
           metadata.reason = "safe";
           break;
         }
-        if (current.mode === "ordinary" && metadata.initialEstimatedInputTokens - previous >= current.desiredSavings) {
+        if (current.mode !== "emergency" && metadata.initialEstimatedInputTokens - previous >= current.desiredSavings) {
           metadata.reason = "target";
           break;
         }
@@ -546,7 +552,7 @@ export class ContextWorkspace {
         // ones. Exclude attempted sources, not the entire overlapping batch.
         const next = current.batches.map((batch) => batch.filter((id) => !job.attemptedSources.has(id))).find((batch) => batch.length > 0);
         if (!next) {
-          metadata.reason = current.mode === "ordinary" && current.batches.length === 8 ? "batch-limit" : "exhausted";
+          metadata.reason = current.mode !== "emergency" && current.batches.length === 8 ? "batch-limit" : "exhausted";
           break;
         }
         let ids: string[] = next;
@@ -644,6 +650,11 @@ export class ContextWorkspace {
         // The main model sees these originals for the last time; its review is bounded and never rejects.
         await job.review;
         this.checkGeneration(job.generation);
+        // Idle work never changes the context of a running turn: its summary waits for the turn to end.
+        while (job.plan.mode === "idle" && this.turnId !== undefined) {
+          await this.untilIdle(job.controller.signal);
+          this.checkGeneration(job.generation);
+        }
         job.controller.signal.throwIfAborted();
         phase = "commit";
         const entry = await this.conversation.commitContextRegion(frozen, draft, job.controller.signal);
@@ -699,11 +710,11 @@ export class ContextWorkspace {
       });
   }
 
-  /** Ordinary jobs only: an emergency request is already over budget and could not be resent as a review. */
+  /** Not for emergency jobs: an emergency request is already over budget and could not be resent as a review. */
   private startReview(job: HistorianJob): Promise<void> {
     const review = this.options.reviewBeforeRegion;
     const returned = this.returnedRequest;
-    if (!review || job.plan.mode !== "ordinary" || !returned || returned.generation !== job.generation) return Promise.resolve();
+    if (!review || job.plan.mode === "emergency" || !returned || returned.generation !== job.generation) return Promise.resolve();
     const sourceEntryIds = [...new Set(job.plan.batches.flat())].filter((id) => !this.reviewed.has(id));
     if (!sourceEntryIds.length) return Promise.resolve();
     for (const id of sourceEntryIds) this.reviewed.add(id);
@@ -847,7 +858,7 @@ export class ContextWorkspace {
         this.thresholds,
       );
     const pressure = contextPressure(inputTokens, this.lastEstimate, this.budget.inputTokens, this.thresholds);
-    if (pressure.ordinary || pressure.emergency) this.scheduleHistorian();
+    if (pressure.ordinary || pressure.emergency) this.scheduleHistorian(pressure.unsafe ? "emergency" : "ordinary");
   }
 
   public async blocks(input: ContextBlocksInput) {
@@ -902,6 +913,43 @@ export class ContextWorkspace {
     this.protectedIds.clear();
     this.pendingEstimate = undefined;
     // A safety timeout must not abort useful background work or send a late reply.
+    this.releaseIdleWaiters();
+    // The idle layer: the turn's own messages are history now, and the provider's cache of this request is the review's.
+    if (this.eventOnly || !this.candidateContext || this.usageViewVersion !== this.viewVersion) return;
+    if (!contextPressure(this.providerInputTokens, this.lastEstimate, this.budget.inputTokens, this.thresholds).idle) return;
+    this.candidates = contextCandidates(
+      { ...this.candidateContext, currentMessageIds: [] },
+      new Set(this.regions.flatMap((entry) => entry.data.sourceEntryIds)),
+      this.budget.inputTokens,
+      this.multiplier,
+      this.candidateBaseTokens,
+      this.sourceCosts,
+      this.messageTokenCosts(this.candidateContext.messages),
+      this.thresholds,
+    );
+    this.scheduleHistorian("idle");
+  }
+
+  private untilIdle(signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const abort = () => {
+        this.idleWaiters.delete(done);
+        reject(conversationError(CONVERSATION_ERRORS.context_stopped));
+      };
+      const done = () => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      };
+      if (signal.aborted) return abort();
+      this.idleWaiters.add(done);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+  }
+
+  private releaseIdleWaiters(): void {
+    const waiters = [...this.idleWaiters];
+    this.idleWaiters.clear();
+    for (const release of waiters) release();
   }
   public stop(): void {
     this.stopped = true;
