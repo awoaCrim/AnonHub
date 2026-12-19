@@ -1,9 +1,9 @@
 import type { AgentTool, AgentToolSet } from "@yesimbot/agent-runtime";
 import type { Tool } from "ai";
 import type { CommandResult, Sandbox } from "bash-tool";
+import { COMMAND_DESCRIPTION } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
-import { COMMAND_DESCRIPTION } from "./command-description.js";
 import { createEditTool } from "./edit-tool";
 
 type AbortSignalScope = { getSignal(): AbortSignal | undefined; run<T>(signal: AbortSignal | undefined, operation: () => T): T };

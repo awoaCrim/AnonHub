@@ -127,6 +127,8 @@ export { isAssetId, partElement, partsFromElements, partsMarkup, partsPlainText,
 export { PLATFORMS, type PlatformDefinition } from "@yesimbot/contracts/platforms";
 export { writesAllowedByRule, writeToolsOffered } from "./tools/writes.js";
 
+export { COMMAND_DESCRIPTION } from "./tools/command-description.js";
+
 export type {
   ChoicesPart,
   FilePart,

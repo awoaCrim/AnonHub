@@ -18,6 +18,7 @@ import {
 import type { JSONSchema7 } from "ai";
 import { z } from "zod/v4";
 
+import { COMMAND_DESCRIPTION } from "../tools/command-description.js";
 import { loadPi } from "./runtime.js";
 
 /** What Core's tools run with on pi: whose runtime they act in, and the messages they authorize by. */
@@ -241,6 +242,17 @@ function jsonValue(value: unknown): JsonValue {
  */
 async function parametersOf(schema: AgentTool["inputSchema"]): Promise<JSONSchema7> {
   if (typeof schema === "object" && schema !== null && "_zod" in schema)
-    return z.toJSONSchema(schema as z.ZodType, { target: "draft-7", io: "input", reused: "inline" }) as JSONSchema7;
+    return withCommandDescription(schema, z.toJSONSchema(schema as z.ZodType, { target: "draft-7", io: "input", reused: "inline" }) as JSONSchema7);
   return (await asSchema(schema).jsonSchema) as JSONSchema7;
+}
+
+/**
+ * A command's description, optional for a direct call, is required of a script's: a model writing code leaves out every
+ * field the declaration marks optional, and the console lists a task's commands by it. A call without one is refused
+ * before it runs, with what is missing.
+ */
+function withCommandDescription(schema: object, json: JSONSchema7): JSONSchema7 {
+  const shape = (schema as { shape?: Record<string, unknown> }).shape ?? {};
+  const keys = Object.keys(shape).filter((key) => shape[key] === COMMAND_DESCRIPTION);
+  return keys.length ? { ...json, required: [...new Set([...(json.required ?? []), ...keys])] } : json;
 }

@@ -2,7 +2,8 @@ import { z } from "zod/v4";
 
 /**
  * What a command is for, in the user's words: the console lists a task's commands by it, as Claude Code's Bash tool
- * asks for its `description`. Optional like there: a call that leaves it out still runs and is listed by its command.
+ * asks for its `description`. Optional for a direct call, where a call that left it out lost its step; a 子 bot's
+ * scripts must pass it (`core/src/pi/tools.ts`), since a model writing code leaves out every optional field.
  */
 export const COMMAND_DESCRIPTION = z
   .string()

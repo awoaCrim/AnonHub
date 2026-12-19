@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { z } from "zod/v4";
 
 import { coreTools } from "../src/pi/tools.js";
+import { COMMAND_DESCRIPTION } from "../src/tools/command-description.js";
 
 // AI SDK closes every object it converts from zod, records too; pi checks a 子 bot's calls against the schema it is
 // given, so a tool taking a record (instance_config_write's `config`) was refused every field of it.
@@ -20,6 +21,35 @@ it("lets a 子 bot pass any field of a record its tool takes, and still refuses 
     const call = (args: object) => validateToolArguments(registration as never, { type: "toolCall", id: "c", name: "write_config", arguments: args } as never);
     expect(call({ path: "a", config: { title: "after", future: { kept: true } } })).toEqual({ path: "a", config: { title: "after", future: { kept: true } } });
     expect(() => call({ path: "a", config: {}, extra: 1 })).toThrow(/extra: unknown field/);
+  } finally {
+    await core.stop();
+  }
+});
+
+// In a script a model left out every optional field: a 子 bot's commands went without a description, and the console
+// listed them by their command lines. Another tool's own optional `description` stays optional.
+it("requires a command's description of a 子 bot's call, and only of a command", async () => {
+  const exec: AgentTool = {
+    name: "exec",
+    description: "",
+    inputSchema: z.strictObject({ description: COMMAND_DESCRIPTION, command: z.string() }),
+    execute: async (input) => input,
+  };
+  const event: AgentTool = {
+    name: "event",
+    description: "",
+    inputSchema: z.strictObject({ title: z.string(), description: z.string().optional() }),
+    execute: async (input) => input,
+  };
+  const core = await coreTools("test", { runtimeId: "test", plugins: [], tools: [exec, event], messages: () => [] });
+  try {
+    const call = (name: string, args: object) => {
+      const registration = (core.extension.tools ?? []).find((item) => item.name === name)!;
+      return validateToolArguments(registration as never, { type: "toolCall", id: "c", name, arguments: args } as never);
+    };
+    expect(() => call("exec", { command: "ls" })).toThrow(/description/);
+    expect(call("exec", { description: "列出文件", command: "ls" })).toEqual({ description: "列出文件", command: "ls" });
+    expect(call("event", { title: "会议" })).toEqual({ title: "会议" });
   } finally {
     await core.stop();
   }

@@ -1,10 +1,9 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import type { OperationResult } from "@yesimbot/contracts";
 import { cleanTerminalText, type Clock } from "@yesimbot/foundation";
-import { type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
+import { COMMAND_DESCRIPTION, type ChannelContext, type Devices } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
-import { COMMAND_DESCRIPTION } from "./command-description.js";
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
 import { deviceFeature, toolOperationId } from "./computer-call.js";
 

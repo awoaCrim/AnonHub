@@ -37,7 +37,7 @@ const schemas: Record<string, z.ZodTypeAny> = {
   // A command that only reads (`ls`, `cat`, `stat`, `systemctl status`…), in the foreground.
   computer_exec: z
     .object({
-      // Every call names what it does (workspace `COMMAND_DESCRIPTION`); the words change nothing.
+      // Every call names what it does (`COMMAND_DESCRIPTION`); the words change nothing.
       description: z.string().optional(),
       command: z.string().min(1).max(65536).refine(readOnlyCommand),
       cwd: z.string().optional(),
