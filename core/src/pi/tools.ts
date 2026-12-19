@@ -15,7 +15,7 @@ import {
   type AgentToolExecuteContext,
   type ToolHookContext,
 } from "@yesimbot/agent-runtime";
-import type { JSONSchema7 } from "ai";
+import type { JSONSchema7, LanguageModel } from "ai";
 import { z } from "zod/v4";
 
 import { COMMAND_DESCRIPTION } from "../tools/command-description.js";
@@ -25,6 +25,8 @@ import { loadPi } from "./runtime.js";
 export interface CoreToolsOptions {
   /** Keys a tool's operations (a desktop's holder, idempotency keys): `task-<id>` for a task. */
   readonly runtimeId: string;
+  /** The task's model: plugins read it (the computer tools: how screen coordinates are given); none may switch it. */
+  readonly model: LanguageModel;
   readonly plugins: readonly AgentPlugin[];
   readonly tools: readonly AgentTool[];
   /** Core's boundary, after every plugin's filter and before every plugin's `beforeToolCall`. */
@@ -67,7 +69,7 @@ export async function coreTools(name: string, options: CoreToolsOptions): Promis
   const storage = createMemoryStorage();
   const channel = createAgentChannel();
   const state = createStateManager({ storage });
-  const runtime = { id: options.runtimeId, channel, state, storage, getModel: () => unavailable(), setModel: () => unavailable() };
+  const runtime = { id: options.runtimeId, channel, state, storage, getModel: () => options.model, setModel: () => unavailable() };
   const host = createPluginHost({ plugins: options.plugins, runtime });
   await host.init({ baseTools: [...options.tools] });
   const base = { runtime: { id: options.runtimeId }, channel, state };
@@ -191,7 +193,7 @@ function ends(tool: AgentTool, input: unknown, output: unknown): boolean {
 }
 
 function unavailable(): never {
-  throw new Error("A task's plugins choose no model on pi.");
+  throw new Error("A task's plugins cannot switch its model on pi.");
 }
 
 function failure(message: string): ToolExecutionResult {

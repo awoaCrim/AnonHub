@@ -2092,6 +2092,7 @@ export class Tasks {
       };
       const core = await coreTools(`core.task-${id}`, {
         runtimeId: `task-${id}`,
+        model: language,
         plugins: [
           ...(setup.config.plugins ?? []),
           executionBoundary(record.kind, WORKER_TOOLS),

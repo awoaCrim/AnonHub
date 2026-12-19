@@ -15,7 +15,7 @@ it("lets a 子 bot pass any field of a record its tool takes, and still refuses 
     inputSchema: z.strictObject({ path: z.string(), config: z.record(z.string(), z.unknown()) }),
     execute: async (input) => input,
   };
-  const core = await coreTools("test", { runtimeId: "test", plugins: [], tools: [tool], messages: () => [] });
+  const core = await coreTools("test", { runtimeId: "test", model: "test:model", plugins: [], tools: [tool], messages: () => [] });
   try {
     const registration = (core.extension.tools ?? []).find((item) => item.name === "write_config")!;
     const call = (args: object) => validateToolArguments(registration as never, { type: "toolCall", id: "c", name: "write_config", arguments: args } as never);
@@ -41,7 +41,7 @@ it("requires a command's description of a 子 bot's call, and only of a command"
     inputSchema: z.strictObject({ title: z.string(), description: z.string().optional() }),
     execute: async (input) => input,
   };
-  const core = await coreTools("test", { runtimeId: "test", plugins: [], tools: [exec, event], messages: () => [] });
+  const core = await coreTools("test", { runtimeId: "test", model: "test:model", plugins: [], tools: [exec, event], messages: () => [] });
   try {
     const call = (name: string, args: object) => {
       const registration = (core.extension.tools ?? []).find((item) => item.name === name)!;

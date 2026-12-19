@@ -124,13 +124,17 @@ describe("子 bot on pi-durable", () => {
       inputSchema: z.object({ a: z.number(), b: z.number().default(1) }),
       execute: async ({ a, b }: { a: number; b: number }, context) => (runtimes.push(context.runtime.id), { sum: a + b }),
     };
+    const seenModels: unknown[] = [];
     const guard: AgentPlugin = {
       name: "guard",
+      // A task's plugins read its model (the computer tools need it for screen coordinates).
+      init: (runtime) => void seenModels.push(runtime.getModel()),
       appendSystemPrompt: () => "Be careful.",
       beforeToolCall: (call) => ((call.args as { a: number }).a === 13 ? { type: "block", reason: "unlucky" } : undefined),
     };
-    const core = await coreTools("core", { runtimeId: "task-t1", plugins: [guard], tools: [add], messages: () => [] });
+    const core = await coreTools("core", { runtimeId: "task-t1", model: language, plugins: [guard], tools: [add], messages: () => [] });
     expect(core.prompt).toBe("Be careful.");
+    expect(seenModels).toEqual([language]);
     const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
     const codemode = createCodemodeExtension({ sandbox, models: false });
     const registry = createRegistry();
