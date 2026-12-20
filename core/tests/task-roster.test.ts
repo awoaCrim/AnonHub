@@ -2,9 +2,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import type { AgentTool } from "@yesimbot/agent-runtime";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { staleTools } from "../src/tasks/agents.js";
 import { Tasks } from "../src/tasks/manager.js";
 
 const dirs: string[] = [];
@@ -111,6 +113,46 @@ it("tells a 子 bot which of its tools this run does not have", async () => {
     // A group counts as there when any of its tools is.
     expect(requests[0]!.input).toContain("这次运行没有你配置的这些工具：telegram-send_message、poe2brain-*（");
     expect(requests[0]!.input).not.toContain("task_history（");
+  } finally {
+    await manager.stop();
+  }
+});
+
+// User, 2026-12-20: an MCP server renamed its tools and a bot kept the old names, unnoticed.
+it("finds the tool choices that name no tool there is, but not those of a server that is offline", () => {
+  const catalog = {
+    names: ["web_search", "gmail_send"],
+    groups: [
+      { name: "fxtwitter", tools: ["fxtwitter-read_x"] },
+      { name: "telegram", tools: [], offline: true as const },
+    ],
+  };
+  expect(staleTools(["web_search", "gmail_*", "fxtwitter-*", "fxtwitter-get_tweet", "telegram-send_message", "opencli-*"], catalog)).toEqual([
+    "fxtwitter-get_tweet",
+    "opencli-*",
+  ]);
+});
+
+it("tells the main bot which of a 子 bot's tools are gone, when it saves the bot and in task_status", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "yib-roster-"));
+  dirs.push(dir);
+  const manager = new Tasks(dir, {
+    prepare: vi.fn(),
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    toolCatalog: () => ({ names: ["web_search"], groups: [{ name: "fxtwitter", tools: ["fxtwitter-read_x"] }] }),
+    changed() {},
+  });
+  await manager.start();
+  try {
+    const tools = manager.plugin({ channel: "channel", session: "s.jsonl" }).tools as AgentTool[];
+    const call = (name: string, input: unknown) => tools.find((tool) => tool.name === name)!.execute(input as never, {} as never);
+    expect(await call("task_agent", { name: "外联", duty: "外联", tools: ["web_search", "fxtwitter-get_tweet"] })).toMatchObject({
+      unknownTools: ["fxtwitter-get_tweet"],
+    });
+    const overview = (await call("task_status", {})) as { agents: { name: string; unknownTools?: string[] }[] };
+    expect(overview.agents.find((agent) => agent.name === "外联")?.unknownTools).toEqual(["fxtwitter-get_tweet"]);
+    expect(await call("task_agent", { name: "外联", tools: ["web_search", "fxtwitter-*"] })).not.toHaveProperty("unknownTools");
   } finally {
     await manager.stop();
   }

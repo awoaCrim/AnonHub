@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
-import { channelStorageDirectory } from "@yesimbot/contracts";
+import { builtinToolDeclarations, channelStorageDirectory } from "@yesimbot/contracts";
 import { isRetiredPlatform } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, systemClock } from "@yesimbot/foundation";
@@ -369,6 +369,7 @@ export class YesImBotCore implements CoreService {
       handoffInProgress: (record) => !!record.handoff?.deviceId && this.devices.isUserControlled(record.handoff.deviceId),
       diagnostic: (error) => log.warn("task.failed", { ...errorFields(error) }),
       rules: () => this.rules.read(),
+      toolCatalog: () => ({ names: builtinToolDeclarations().map((item) => item.name), groups: this.agent.toolGroups() }),
       readsAllWork: async (record) => {
         const scope = await this.channels.storedContext(record.channel);
         return scope?.type === "direct";

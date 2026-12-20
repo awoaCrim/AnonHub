@@ -112,6 +112,23 @@ export function toolSelected(selection: readonly string[], name: string): boolea
   return !selection.length || selection.some((item) => item === name || (item.endsWith("*") && name.startsWith(item.slice(0, -1))));
 }
 
+/** The tools there are: every declared one, and the tool groups (MCP servers) with theirs. */
+export interface ToolCatalog {
+  readonly names: readonly string[];
+  readonly groups: readonly { readonly name: string; readonly tools: readonly string[]; readonly offline?: true }[];
+}
+
+/**
+ * The items of a bot's tool selection that name no tool there is (user, 2026-12-20: a renamed MCP tool left a bot
+ * without it unnoticed). An item under a group that is offline now is not counted: its tools are unknown, not gone.
+ */
+export function staleTools(selection: readonly string[], catalog: ToolCatalog): string[] {
+  const names = [...catalog.names, ...catalog.groups.flatMap((group) => group.tools)];
+  return selection.filter(
+    (item) => !names.some((name) => toolSelected([item], name)) && !catalog.groups.some((group) => group.offline && item.startsWith(`${group.name}-`)),
+  );
+}
+
 /** The instance's 子 bot, in `tasks/agents.json`; small, so it is read once and rewritten whole. */
 export class AgentRegistry {
   private rows?: TaskAgent[];

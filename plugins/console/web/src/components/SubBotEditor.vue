@@ -59,9 +59,15 @@
         <span class="field-name">工具</span>
         <ToggleGroup v-model="toolSelection" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
           <ToggleGroupItem :value="ALL_TOOLS" class="px-3 text-xs">全部</ToggleGroupItem>
-          <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{
-            tool.endsWith("-*") ? tool.slice(0, -2) : tool
-          }}</ToggleGroupItem>
+          <ToggleGroupItem
+            v-for="tool in toolChoices"
+            :key="tool"
+            :value="tool"
+            class="px-3 font-mono text-xs"
+            :class="{ 'text-muted-foreground line-through': unknown.has(tool) }"
+            :title="unknown.has(tool) ? '已不存在' : undefined"
+            >{{ tool.endsWith("-*") ? tool.slice(0, -2) : tool }}</ToggleGroupItem
+          >
         </ToggleGroup>
       </div>
     </div>
@@ -186,6 +192,8 @@ const valid = computed(
 );
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */
 const toolChoices = computed(() => [...new Set([...props.tools, ...(draft.value?.tools ?? [])])]);
+/** Tools it was given that are gone: shown struck through, so they can be taken away. */
+const unknown = computed(() => new Set(props.bot?.unknownTools ?? []));
 /** No tool picked is every tool: 全部 is on then, and picking it clears the others. */
 const ALL_TOOLS = "*";
 const toolSelection = computed({

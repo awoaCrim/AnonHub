@@ -166,11 +166,15 @@ export class McpService {
     return !!agent && this.registeredTools.some((entry) => entry.serverName === server && toolSelected(agent.tools, entry.tool.name));
   }
 
-  /** Each server's tools, which a bot is given whole as `<server>-*`. */
+  /** Each enabled server's tools, which a bot is given whole as `<server>-*`; one not connected now is offline. */
   public toolGroups(): ToolGroup[] {
-    const groups = new Map<string, string[]>();
-    for (const entry of this.registeredTools) groups.set(entry.serverName, [...(groups.get(entry.serverName) ?? []), entry.tool.name]);
-    return [...groups].map(([name, tools]) => ({ name, tools }));
+    return Object.entries(this.config.mcpServers)
+      .filter(([, server]) => server.enable !== false)
+      .map(([name]) => ({
+        name,
+        tools: this.registeredTools.filter((entry) => entry.serverName === name).map((entry) => entry.tool.name),
+        ...(this.clients.has(name) ? {} : { offline: true as const }),
+      }));
   }
 
   /** One skill per server with a tool this conversation may use: its tools, and what the server says about itself. */

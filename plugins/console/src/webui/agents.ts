@@ -173,7 +173,14 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!agent) return undefined;
     const { createdAt: _createdAt, tools, ...shown } = agent;
     const picture = await readFile(avatarPath(name)).catch(() => undefined);
-    return { ...shown, tools: [...tools], ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}), lessons: await tasks().memory.read(agent.name) };
+    const unknownTools = tasks().unknownTools(agent);
+    return {
+      ...shown,
+      tools: [...tools],
+      ...(unknownTools.length ? { unknownTools } : {}),
+      ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}),
+      lessons: await tasks().memory.read(agent.name),
+    };
   };
   const groups = new BotGroups(
     resolve(ctx.baseDir, "data/console-admin/bot-groups.json"),

@@ -45,7 +45,9 @@ import {
   AgentMemory,
   AgentRegistry,
   MAX_AGENTS,
+  staleTools,
   toolSelected,
+  type ToolCatalog,
   type GroupMessage,
   type AgentAvatars,
   type BotPicture,
@@ -288,6 +290,8 @@ export interface TaskHost {
   readsAllWork?(record: TaskRecord): Promise<boolean> | boolean;
   /** The instance's rules (RULES.md), first in every bot's prompt. */
   rules?(): Promise<string> | string;
+  /** The tools there are, which a 子 bot's tool selection is checked against. */
+  toolCatalog?(): ToolCatalog;
   /** A worker tool threw, logged like the chat's `runtime.tool.failed`; without it a task's tool errors left no trace. */
   toolFailed?(taskId: string, toolName: string, error: string): void;
   /** Tells the main conversation that a task is still running past its time limit; `progress` is what it did so far. */
@@ -1054,6 +1058,12 @@ export class Tasks {
     const computers = new Map(((await this.host.computers?.().catch(() => undefined)) ?? []).map((item) => [item.id, item.name]));
     return rosterText(others, computers, self.character ? undefined : self.tools);
   }
+  /** A 子 bot's tool choices that name no tool there is now; none while what there is cannot be told. */
+  unknownTools(agent: TaskAgent): string[] {
+    const catalog = this.host.toolCatalog?.();
+    if (!catalog || agent.character || !agent.tools.length) return [];
+    return staleTools(agent.tools, { ...catalog, names: [...catalog.names, ...AGENT_BASE_TOOLS] });
+  }
   private async everyBot(): Promise<TaskAgent[]> {
     const characters = (await this.characters?.list()) ?? [];
     if (!characters.length) return this.agents.list();
@@ -1364,7 +1374,7 @@ export class Tasks {
         name: "task_agent",
         executionKind: "communication",
         description:
-          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create），MCP 服务器写「服务器名-*」整个给它，给了的在任何会话里都能用；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
+          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create），MCP 服务器写「服务器名-*」整个给它，给了的在任何会话里都能用；返回或 task_status 里有 unknownTools 的，是它工具里已经不存在的名字，改成现有的；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
           type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
@@ -1412,7 +1422,8 @@ export class Tasks {
               await this.avatars!.write(saved.name, picture);
               this.changed();
             }
-            return picture ? { ...saved, avatar: true } : saved;
+            const unknown = this.unknownTools(saved);
+            return { ...saved, ...(picture ? { avatar: true } : {}), ...(unknown.length ? { unknownTools: unknown } : {}) };
           } catch (error) {
             if (!(error instanceof AppError) || error.code !== TASK_ERRORS.task_agent_computer_unknown) throw error;
             // The refusal names the computers there are, so the next call can pick one.
@@ -1437,6 +1448,7 @@ export class Tasks {
               (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
               await this.bots(),
               await this.threadLines(),
+              (agent) => this.unknownTools(agent),
             ),
             ...(models && models.length > 1 ? { models: modelStates(await this.store.list(), models, this.clock) } : {}),
           };
@@ -2553,7 +2565,12 @@ export function modelStates(rows: readonly TaskRecord[], models: readonly string
   });
 }
 
-export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskAgent[] = [], sessions: readonly ThreadLine[] = []) {
+export function taskOverview(
+  rows: readonly TaskRecord[],
+  agents: readonly TaskAgent[] = [],
+  sessions: readonly ThreadLine[] = [],
+  unknownTools: (agent: TaskAgent) => readonly string[] = () => [],
+) {
   const open = rows.filter((row) => !finishedTask(row));
   const closed = rows.filter(finishedTask);
   return {
@@ -2561,10 +2578,12 @@ export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskA
       ? {
           agents: agents.map((agent) => {
             const own = sessions.filter((line) => line.agent === agent.name).map(({ agent: _agent, ...line }) => line);
+            const unknown = unknownTools(agent);
             return {
               name: agent.name,
               duty: clipText(agent.duty, AGENT_DUTY_POINTS),
               ...(agent.character ? { type: "bot" } : { tools: agent.tools }),
+              ...(unknown.length ? { unknownTools: unknown } : {}),
               ...(agent.computer ? { computer: agent.computer } : {}),
               ...(agent.model ? { model: agent.model } : {}),
               ...(own.length ? { sessions: own.slice(0, SESSIONS_LISTED) } : {}),

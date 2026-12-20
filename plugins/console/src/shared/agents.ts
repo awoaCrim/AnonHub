@@ -16,6 +16,8 @@ export interface BotView {
   persona: string;
   /** Names of the tools a 子 bot may use. */
   tools: string[];
+  /** Those of them that name no tool there is now. */
+  unknownTools?: string[];
   /** The device it works on; absent: no computer. */
   computer?: string;
   /** The directory it works in on its computer. */

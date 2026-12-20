@@ -77,6 +77,8 @@ export interface ReplyDeliverySetupContext {
 export interface ToolGroup {
   readonly name: string;
   readonly tools: readonly string[];
+  /** Configured but not connected now: its tools are unknown, not gone. */
+  readonly offline?: true;
 }
 
 export interface ChannelPlugin {
