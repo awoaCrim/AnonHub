@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { createUserMessage, jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
 import { builtinToolCapability } from "@yesimbot/contracts";
+import { APICallError } from "ai";
 import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -76,6 +77,33 @@ async function fixture(model: MockLanguageModelV3, host: Partial<TaskHost> = {})
   await manager.start();
   return { manager, notify, overtime, scheduled };
 }
+
+// Preview, 2026-12-20: the heartbeat failed for hours on a used-up model and nobody heard.
+it("tells the conversation a schedule's run that failed, with what the model service said", async () => {
+  const model = new MockLanguageModelV3({
+    doStream: async () => {
+      throw new APICallError({
+        message: "x",
+        url: "https://model.invalid/v1",
+        statusCode: 403,
+        requestBodyValues: {},
+        isRetryable: false,
+        data: { error: { message: "今天的总量已经用完了，零点后恢复" } },
+      });
+    },
+  });
+  const { manager, notify } = await fixture(model);
+  try {
+    const result = await manager.runScheduled(due, { title: "心跳", instruction: "定时任务「心跳」\n看一眼", key: "schedule:sched-1:failed" });
+    expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", status: "failed" } });
+    await waitForTask(() => expect(notify).toHaveBeenCalledTimes(1));
+    const told = notify.mock.calls[0]![0];
+    expect(told).toMatchObject({ kind: "schedule", status: "failed" });
+    expect(told.result).toContain("模型服务的说明：今天的总量已经用完了，零点后恢复");
+  } finally {
+    await manager.stop();
+  }
+});
 
 // User, 2026-12-02: a schedule can be given to a 子 bot.
 it("runs a schedule given to a 子 bot as that 子 bot, and as a plain schedule task once it is gone", async () => {

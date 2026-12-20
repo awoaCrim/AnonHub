@@ -494,7 +494,11 @@ export class YesImBotCore implements CoreService {
         if (!scope) return "obsolete";
         // A silent schedule's finding: the conversation's bot tells it in its own words, its process unseen.
         if (record.kind === "schedule") {
-          const posted = await this.messenger.postAndReport(scheduledNotice(scope, record, this.config.tasks.handoffHours), {
+          const notice =
+            record.status === "failed" || record.status === "unknown"
+              ? scheduledFailure(scope, record)
+              : scheduledNotice(scope, record, this.config.tasks.handoffHours);
+          const posted = await this.messenger.postAndReport(notice, {
             trigger: true,
             ifBusy: "defer",
             historyMode: "conversation",
@@ -616,6 +620,21 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours
       "以你的身份，接着当前对话自然地告诉对方：先说结论，通常一条短消息，更多细节等对方追问；不提后台任务和检查过程，不写成检查报告。区分已核实的事实和不确定的信息。" +
       `对话里已经告诉过对方的就不再重复，直接用 finish 结束。${HANDOFF_CHECK}`,
     historyNote: `${title}在后台执行后交给你转告的结果：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
+  };
+}
+
+/** A schedule's run that did not get done: the conversation's bot judges whether anything needs doing about it. */
+function scheduledFailure(scope: ChannelContext, record: TaskRecord) {
+  const title = record.instruction.split("\n")[0]?.trim() || "定时任务";
+  const result = record.result?.trim() ?? "";
+  return {
+    ...taskEventBase(scope),
+    eventType: "task.result" as const,
+    task: { id: record.id, status: record.status },
+    text:
+      `${title}这次按计划在后台执行时没有完成（这不是新的用户请求）：${JSON.stringify({ status: record.status, result })}。` +
+      "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决，需要对方处理的就告诉对方。对话里已经说过的同一个问题不再重复。",
+    historyNote: `${title}在后台执行时没有完成：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
   };
 }
 

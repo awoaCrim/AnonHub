@@ -17,11 +17,33 @@ describe("safe model failure categories", () => {
     [503, {}, "unavailable"],
     [408, {}, "timeout"],
     [400, {}, "invalid_request"],
-  ])("classifies %s privately as %s", (statusCode, data, expected) => {
-    const error = new APICallError({ message: "secret request", url: "https://secret.invalid", requestBodyValues: {}, statusCode: statusCode as number, data });
+  ])("classifies %s as %s, with what the service said and no request data", (statusCode, data, expected) => {
+    const error = new APICallError({
+      message: "service message",
+      url: "https://secret.invalid",
+      requestBodyValues: { prompt: "secret request" },
+      statusCode: statusCode as number,
+      data,
+    });
     expect(classifyModelError(error).kind).toBe(expected);
     expect(formatErrorCause(error)).toContain(`[${expected}:`);
-    expect(formatErrorCause(error)).not.toContain("secret");
+    const said = (data as { error?: { message?: string } }).error?.message ?? "service message";
+    expect(formatErrorCause(error)).toContain(`模型服务的说明：${said}`);
+    expect(formatErrorCause(error)).not.toMatch(/secret request|secret\.invalid/);
+  });
+  it("keeps what the service said without the credentials in it", () => {
+    const error = new APICallError({
+      message: "x",
+      url: "https://model.invalid",
+      requestBodyValues: {},
+      statusCode: 400,
+      data: { error: { message: "今天暂时不能发图片哦 Bearer abcdefgh123 see https://u:p@host.invalid/a?key=1" } },
+    });
+    expect(classifyModelError(error)).toEqual({
+      kind: "invalid_request",
+      status: 400,
+      said: "今天暂时不能发图片哦 Bearer [redacted] see https://host.invalid/a",
+    });
   });
   it("follows the final SDK retry cause and preserves ordinary tool errors", () => {
     const original = Object.assign(new Error("secret socket details"), { code: "ETIMEDOUT" });

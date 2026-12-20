@@ -18,8 +18,8 @@ export function workerTurnFailed(diagnostic: AgentDiagnostic, diagnosticId: stri
 }
 
 /**
- * Fixed classifications only; never expose provider prose, request bodies or stack/cause text. `activity` replaces the
- * closing advice with what the worker did (`WorkerActivity.summary`).
+ * The classification, with what the model service said about it (redacted); never request bodies or stack/cause text.
+ * `activity` replaces the closing advice with what the worker did (`WorkerActivity.summary`).
  */
 export function taskFailureReason(error: unknown, activity?: string): string {
   if (error instanceof AppError && (error.code === TASK_ERRORS.task_model_not_allowed || error.code === TASK_ERRORS.task_model_unavailable))
@@ -30,6 +30,7 @@ export function taskFailureReason(error: unknown, activity?: string): string {
     ? {
         kind: diagnostic.modelFailure,
         ...(Number.isInteger(diagnostic.status) && diagnostic.status! >= 100 && diagnostic.status! <= 599 ? { status: diagnostic.status } : {}),
+        ...(diagnostic.said ? { said: diagnostic.said } : {}),
       }
     : modelFailureInfo(error);
   const reason = failure

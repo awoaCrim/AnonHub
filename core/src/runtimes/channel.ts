@@ -727,7 +727,7 @@ function renderAssistantText(content: AssistantContent): string | undefined {
   return text.trim() ? text : undefined;
 }
 
-/** A model failure keeps its public sentence without the diagnostic tag; anything else stays internal. */
+/** A model failure keeps its public sentence, without the diagnostic tag and what the service said after it; anything else stays internal. */
 function turnFailureText(error: AgentDiagnostic): string {
-  return error.modelFailure ? error.message.replace(/\s*\[[^\]]*\]$/, "") : "处理这条消息时出错了。";
+  return error.modelFailure ? error.message.replace(/\s*\[[^\]]*\][\s\S]*$/, "") : "处理这条消息时出错了。";
 }

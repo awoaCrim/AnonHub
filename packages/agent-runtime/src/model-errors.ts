@@ -1,7 +1,9 @@
-import { AppError } from "@yesimbot/foundation";
+import { AppError, redact } from "@yesimbot/foundation";
 import { APICallError } from "ai";
 
 const tagged = new WeakMap<object, ModelFailureInfo>();
+/** How much of a model service's own error message is kept. */
+const SAID_CHARS = 300;
 
 export type ModelFailure =
   | "authentication"
@@ -23,9 +25,14 @@ export interface ModelFailureInfo {
   readonly requestId?: string;
   /** For an unclassified failure: the error chain's names and system codes, never provider prose or request data. */
   readonly cause?: string;
+  /**
+   * What the model service said about it (its error message), redacted and clipped: often the only lead on what to do,
+   * like 「今天暂时不能发图片」 or a daily quota used up (preview, 2026-12-20: without it the main bot retried the same
+   * rejected screenshots thirteen times).
+   */
+  readonly said?: string;
 }
-
-/** Classify privately; no provider prose, request data or credentials enter the public result. */
+/** Classify by status, code and message; no request data or credentials enter the result. */
 export function classifyModelFailure(status?: number, code = "", message = ""): ModelFailure {
   if (
     /context_length_exceeded|input_token_limit_exceeded|prompt_too_long|context_window_exceeded/.test(code) ||
@@ -68,7 +75,8 @@ export function classifyModelError(error: unknown): ModelFailureInfo {
       const detail = object(data) && object(data.error) ? data.error : data;
       const code = object(detail) ? [detail.code, detail.type, detail.status].filter((value) => typeof value === "string").join(" ") : "";
       const message = object(detail) && typeof detail.message === "string" ? detail.message : error.message;
-      if (status !== undefined) return { kind: classifyModelFailure(status, code, message), status };
+      const said = redact(message.replace(/\s+/g, " ").trim()).slice(0, SAID_CHARS);
+      if (status !== undefined) return { kind: classifyModelFailure(status, code, message), status, ...(said ? { said } : {}) };
     }
     // Held back before it was sent (privacy guard): retrying the same request is refused the same way.
     if (error instanceof AppError && !error.retryable) return { kind: "refused", cause: error.code };
@@ -131,7 +139,7 @@ export function modelFailureMessage(info: ModelFailureInfo): string {
     refused: "请求在发出前被本地拦下。",
     cancelled: "模型请求已取消。",
   };
-  return `${messages[info.kind]} [${info.kind}${info.status === undefined ? "" : `:${info.status}`}]`;
+  return `${messages[info.kind]} [${info.kind}${info.status === undefined ? "" : `:${info.status}`}]${info.said ? ` 模型服务的说明：${info.said}` : ""}`;
 }
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object";

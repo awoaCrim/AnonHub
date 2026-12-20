@@ -2365,8 +2365,9 @@ export class Tasks {
           else if (workerActivity && !controller.signal.aborted) row.result += lastWordsNote(workerActivity);
         }
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
-        // A schedule task that failed before choosing tells nobody; its schedule records the failure.
-        row.notification = row.kind === "schedule" ? "skipped" : row.group ? "delivered" : "pending";
+        // A schedule's failed run reaches its conversation like any task's (preview, 2026-12-20: the heartbeat failed for
+        // hours on a used-up model and nobody heard); only a cancelled one tells nobody.
+        row.notification = row.kind === "schedule" && controller.signal.aborted ? "skipped" : row.group ? "delivered" : "pending";
         delete row.followUp;
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);

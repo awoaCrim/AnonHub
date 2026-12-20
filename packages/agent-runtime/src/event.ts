@@ -47,6 +47,8 @@ export interface AgentDiagnostic {
   modelFailure?: ModelFailure;
   status?: number;
   requestId?: string;
+  /** What the model service said about the failure (`ModelFailureInfo.said`). */
+  said?: string;
 }
 
 export interface AgentInitEvent {
@@ -168,6 +170,7 @@ export function createDiagnostic(error: unknown): AgentDiagnostic {
       ...(failure.status === undefined ? {} : { status: failure.status }),
       ...(failure.requestId ? { requestId: failure.requestId } : {}),
       ...(failure.cause ? { cause: failure.cause } : {}),
+      ...(failure.said ? { said: failure.said } : {}),
     };
   if (error instanceof Error) {
     return { name: error.name, message: error.message, cause: formatDiagnosticCause(error.cause) };

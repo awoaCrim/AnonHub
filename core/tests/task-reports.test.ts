@@ -221,7 +221,8 @@ it("keeps an unaccepted report as a bounded unverified draft when the correction
     expect(record.result).toContain("内容未验证");
     expect(record.result).toContain("已完成文件读取，未能渲染");
     expect(record.result!.length).toBeLessThan(2500);
-    expect(record.result).not.toMatch(/PRIVATE_TOKEN|SECRET_PROVIDER_BODY|PRIVATE_REQUEST/);
+    expect(record.result).toContain("模型服务的说明：SECRET_PROVIDER_BODY");
+    expect(record.result).not.toMatch(/PRIVATE_TOKEN|PRIVATE_REQUEST/);
     expect(record.handoff).toBeUndefined();
     expect(requests).toBe(2);
   } finally {
@@ -250,7 +251,8 @@ it("keeps unknown external effects unknown when a subsequent model request fails
     expect(record.status).toBe("unknown");
     expect(record.result).toContain("结果未确认");
     expect(record.result).toContain("模型认证失败");
-    expect(record.result).not.toMatch(/PRIVATE_OPERATION_ERROR|SECRET_PROVIDER_BODY|PRIVATE_REQUEST/);
+    expect(record.result).toContain("模型服务的说明：SECRET_PROVIDER_BODY");
+    expect(record.result).not.toMatch(/PRIVATE_OPERATION_ERROR|PRIVATE_REQUEST/);
     expect(record.handoff).toBeUndefined();
     expect(execute).toHaveBeenCalledTimes(1);
     expect(requests).toBe(2);

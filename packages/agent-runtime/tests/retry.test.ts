@@ -98,11 +98,11 @@ afterEach(() => {
 });
 
 describe("main model retries", () => {
-  it("does not retry an HTTP 429 quota failure or expose provider request data", async () => {
+  it("does not retry an HTTP 429 quota failure, and says what the service said without request data", async () => {
     const failure = new APICallError({
-      message: "secret-provider-body",
+      message: "daily quota used up",
       url: "https://fixture.invalid",
-      requestBodyValues: { secret: true },
+      requestBodyValues: { secret: "request-secret" },
       statusCode: 429,
       isRetryable: true,
       data: { error: { code: "insufficient_quota" } },
@@ -117,8 +117,9 @@ describe("main model retries", () => {
     const events = await Array.fromAsync(agent.run(createUserMessage("hello")));
     expect(source.attempts()).toBe(1);
     expect(JSON.stringify(events)).toContain("quota");
-    expect(JSON.stringify(events)).not.toContain("secret-provider-body");
-    expect(JSON.stringify(streamErrors)).not.toContain("secret-provider-body");
+    expect(JSON.stringify(events)).toContain("daily quota used up");
+    expect(JSON.stringify(events)).not.toContain("request-secret");
+    expect(JSON.stringify(streamErrors)).not.toContain("request-secret");
     expect(log).not.toHaveBeenCalled();
     const last = events.at(-1);
     expect(last?.type === "turn.failed" && last.error.requestId).toMatch(/^[a-f0-9-]{36}$/);
