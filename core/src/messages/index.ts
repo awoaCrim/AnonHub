@@ -92,6 +92,8 @@ export interface EventMap {
     channel: RecordChannel;
     delivery: { turnId: string; messageId: string; segmentIndex: number; segmentTotal: number; error: { name: string; message: string; code?: string } };
   };
+  /** A turn of this conversation whose model request failed: the next turn hears why, with what the service said. */
+  "turn.failed": { turn: { id: string } };
   /** Someone nudged someone (QQ 「戳一戳」, WeChat 「拍一拍」); a nudge at the bot addresses it. */
   "notice.poke": { actorId?: string; targetId: string; action: string };
 }

@@ -16,7 +16,7 @@ import {
 } from "@yesimbot/agent-runtime";
 import { builtinToolCapability, channelStorageDirectory } from "@yesimbot/contracts";
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
-import { AppError, newId, serialize, type Logger, systemClock, type Clock } from "@yesimbot/foundation";
+import { AppError, errorFields, newId, serialize, type Logger, systemClock, type Clock } from "@yesimbot/foundation";
 import type { AssistantContent } from "ai";
 
 import { isWebChatAccount, type ChatAccount } from "../accounts.js";
@@ -468,6 +468,25 @@ export class ChannelRuntime {
     });
   }
 
+  /**
+   * Keeps a failed model request in the conversation without starting a turn, so the next one knows why nothing was
+   * said (preview, 2026-12-20: refused screenshots were sent again and again, the bot never hearing why).
+   */
+  private recordModelFailure(turnId: string, message: string): void {
+    const text = `你上一轮的模型请求失败了，没有回复出去：${message}`;
+    const record = {
+      eventType: "turn.failed",
+      platform: this.context.platform,
+      selfId: this.selfId,
+      channel: { id: this.context.channelId, type: this.channelType() },
+      timestamp: this.clock.now(),
+      text,
+      historyNote: text,
+      turn: { id: turnId },
+    } satisfies EventRecord<"turn.failed">;
+    this.post(record, { trigger: false }).catch((error: unknown) => this.logger.warn("runtime.failure_note_failed", { turnId, ...errorFields(error) }));
+  }
+
   /** Surfaces send failures to operators; the model already received them as the tool result. */
   private announceSendFailed(notice: SendFailedNotice): void {
     this.events.emit(
@@ -633,6 +652,7 @@ export class ChannelRuntime {
           terminal = "failed";
           tracker.active = false;
           failure = { turnId: event.turnId, text: turnFailureText(event.error) };
+          if (event.error.modelFailure) this.recordModelFailure(event.turnId, event.error.message);
           this.logger.warn("runtime.turn.failed", {
             turnId: event.turnId,
             error: event.error.message,

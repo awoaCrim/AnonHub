@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { LanguageModelV3StreamPart, LanguageModelV3CallOptions } from "@ai-sdk/provider";
 import { jsonSchema } from "@yesimbot/agent-runtime";
 import { textPart, type FilePart, type ImagePart, type Part } from "@yesimbot/contracts/parts";
+import { APICallError } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -17,7 +18,7 @@ const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const dispose of cleanup.splice(0)) await dispose();
 });
-type Step = { text?: string; tool?: string; input?: unknown; fail?: boolean };
+type Step = { text?: string; tool?: string; input?: unknown; fail?: boolean; refused?: string };
 const say = (...messages: string[]): Step => ({ tool: "send_message", input: { messages } });
 const finish: Step = { tool: "finish" };
 
@@ -34,6 +35,14 @@ async function fixture(steps: Step[], options: { platform?: string; reject?: boo
       requests.push(request);
       const step = steps[index++];
       if (!step || step.fail) throw Error("model failed");
+      if (step.refused)
+        throw new APICallError({
+          message: "x",
+          url: "https://model.invalid",
+          requestBodyValues: {},
+          statusCode: 400,
+          data: { error: { message: step.refused } },
+        });
       const chunks: LanguageModelV3StreamPart[] = [{ type: "stream-start", warnings: [] }];
       if (step.text) chunks.push({ type: "text-start", id: "text" }, { type: "text-delta", id: "text", delta: step.text }, { type: "text-end", id: "text" });
       if (step.tool) chunks.push({ type: "tool-call", toolCallId: `call-${index}`, toolName: step.tool, input: JSON.stringify(step.input ?? {}) });
@@ -259,6 +268,15 @@ it("clears activity after model failure without claiming a message was delivered
   expect(await f.run()).toMatchObject({ status: "failed", delivered: false });
   expect(f.createMessage).not.toHaveBeenCalled();
   expect(f.activity.mock.calls.at(-1)?.[0]).toMatchObject({ active: false });
+});
+// Preview, 2026-12-20: refused screenshots were sent again and again, the bot never hearing why.
+it("tells the next turn that the model request failed, with what the service said", async () => {
+  const f = await fixture([{ refused: "今日暂不支持发送图片，请用文字描述后重试。" }, say("好的，我用文字说。"), finish]);
+  expect(await f.run()).toMatchObject({ status: "failed", delivered: false });
+  await f.run();
+  const next = JSON.stringify(f.requests[1]!.prompt);
+  expect(next).toContain("turn.failed");
+  expect(next).toContain("今日暂不支持发送图片，请用文字描述后重试。");
 });
 it("provides a transient fallback when a tool step omits its summary", async () => {
   const f = await fixture([{ tool: "lookup" }, say("完成"), finish]);
