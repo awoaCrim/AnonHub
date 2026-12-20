@@ -308,6 +308,9 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
   const own = channelStorageDirectory(source);
   const others = async () => (await conversations.list()).filter(({ summary }) => summary.key !== own);
   const find = async (key: string) => (await others()).find(({ summary }) => summary.key === key)?.summary;
+  // Its own conversation too (production, 2026-12-20: a background task delegated from the owner's chat could not read
+  // that chat, and was told it did not exist).
+  const anyConversation = async (key: string) => (await conversations.list()).find(({ summary }) => summary.key === key)?.summary;
   const list: AgentTool<z.infer<typeof LIST_CONVERSATIONS_SCHEMA>> = {
     name: "list_conversations",
     description:
@@ -325,10 +328,10 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
   };
   const read: AgentTool<z.infer<typeof READ_CONVERSATION_SCHEMA>> = {
     name: "read_conversation",
-    description: "读某个会话最近的聊天记录（群成员的话、你在那里发的消息、主人的私话和你的私下回复）。",
+    description: "读某个会话最近的聊天记录（群成员的话、你在那里发的消息、主人的私话和你的私下回复）；当前会话也能读。",
     inputSchema: READ_CONVERSATION_SCHEMA,
     execute: async ({ conversation, limit }) => {
-      const summary = await find(conversation);
+      const summary = await anyConversation(conversation);
       if (!summary) return { ok: false, error: "conversation_not_found" };
       const lines = await conversations.read(summary, Math.min(Math.max(limit ?? READ_DEFAULT, 1), READ_MAX));
       return { ok: true, messages: lines.map((line) => ({ at: new Date(line.at).toISOString(), from: line.who, text: line.text })) };
@@ -340,6 +343,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
       "替主人向指定会话里的你完整转达私话，会立即唤醒目标会话；私话留在目标上下文里，聊天成员看不到。要交给目标的图片和文件放进 files。正文须保留事项、限制、执行时机和回复方式，不能只摘出问题。在目标会话创建或管理计划时，转达完整执行要求，由目标会话自己执行；当前会话的 schedule_* 不能指定其他会话。等目标本轮结束后返回其私下回复和实际发出的聊天消息。status=done 只表示目标本轮结束；若目标只返回后台子任务 queued/accepted，操作尚未核实完成。",
     inputSchema: RELAY_SCHEMA,
     execute: async ({ conversation, text, files: uris }, options) => {
+      if (conversation === own) return { ok: false, error: "conversation_is_current", message: "这就是当前会话，不用转达，直接在这里处理。" };
       const summary = await find(conversation);
       if (!summary) return { ok: false, error: "conversation_not_found" };
       const files: ResourceOpenResult[] = [];

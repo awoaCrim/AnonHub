@@ -1,9 +1,15 @@
 import { createHmac } from "node:crypto";
 
+import { systemClock, type Clock } from "@yesimbot/foundation";
+
 import type { Span } from "./rules.js";
 
 /** `{{EMAIL_k3v9x2mq}}`: the kind, then 8 (or, after a clash, 16) base32 characters of a keyed hash of the value. */
 export const PLACEHOLDER = /\{\{[A-Z][A-Z_]*_[a-z2-7]{8}(?:[a-z2-7]{8})?\}\}/g;
+
+/** How long a value is kept after it was last masked, whatever the limit: longer than any model call takes. */
+export const KEEP_MS = 60 * 60 * 1000;
+
 /** The start of a placeholder a stream may finish in its next piece. */
 const PARTIAL = /\{(?:\{[A-Z_]*[a-z2-7]*\}?)?$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -22,13 +28,22 @@ export class Masker {
   private readonly limit: number;
   /** value → placeholder, oldest first (a value used again moves to the end). */
   private readonly placeholders = new Map<string, string>();
+  /** When each value was last masked. */
+  private readonly usedAt = new Map<string, number>();
+  private readonly clock: Clock;
   private readonly values = new Map<string, string>();
   /** Known values by their first two characters, longest first; rebuilt when values change. */
   private index?: Map<string, string[]>;
 
-  constructor(key: Uint8Array, limit = 20_000) {
+  /**
+   * `limit` is how many values are kept once they have gone unused for {@link KEEP_MS}; one used since is always kept,
+   * as a request under way may still answer with its placeholder (production, 2026-12-20: a busy host forgot the values
+   * of answers still streaming, and their placeholders reached the tools as they were).
+   */
+  constructor(key: Uint8Array, limit = 20_000, clock: Clock = systemClock()) {
     this.key = key;
     this.limit = limit;
+    this.clock = clock;
   }
 
   get size(): number {
@@ -42,6 +57,7 @@ export class Masker {
     if (known) {
       this.placeholders.delete(value);
       this.placeholders.set(value, known);
+      this.usedAt.set(value, this.clock.now());
       return known;
     }
     const digest = createHmac("sha256", this.key).update(value).digest();
@@ -50,10 +66,14 @@ export class Masker {
     if (!keep) return placeholder;
     this.placeholders.set(value, placeholder);
     this.values.set(placeholder, value);
+    this.usedAt.set(value, this.clock.now());
     this.index = undefined;
+    const stale = this.clock.now() - KEEP_MS;
     while (this.placeholders.size > this.limit) {
       const [oldest, gone] = this.placeholders.entries().next().value!;
+      if (this.usedAt.get(oldest)! > stale) break;
       this.placeholders.delete(oldest);
+      this.usedAt.delete(oldest);
       this.values.delete(gone);
     }
     return placeholder;

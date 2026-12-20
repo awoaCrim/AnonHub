@@ -408,6 +408,12 @@ it("lets the main agent see and manage background tasks across every conversatio
   expect(full).toMatchObject({ id: id(10), conversation: "direct-web-bot-owner", result: "ok" });
   expect(JSON.stringify(full)).not.toMatch(/secret|"key"|notification/);
   expect(await f.call("instance_tasks", { id: id(99) }, "main")).toEqual({ error: "task_not_found" });
+  // A schedule's id stands for its runs (production, 2026-12-20: bots kept asking for a schedule by its id here).
+  Object.assign(rows.at(-1)!, { kind: "schedule", key: `schedule:${id(80)}:2026-12-20T01:00:00.000Z` });
+  expect(await f.call("instance_tasks", { id: id(80) }, "main")).toEqual({
+    schedule: id(80),
+    tasks: [expect.objectContaining({ id: id(31), kind: "schedule", schedule: id(80), status: "succeeded" })],
+  });
 
   expect(await f.call("instance_task_control", { id: id(1), action: "cancel" }, "main")).toEqual({ id: id(1), status: "cancelled" });
   expect(tasks.cancel).toHaveBeenCalledWith(id(1));

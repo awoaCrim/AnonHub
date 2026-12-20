@@ -280,3 +280,15 @@ describe.skipIf(!guardDir || !existsSync(`${guardDir}/astrlink-guard-7216b6a3b89
       expect(await guard.find(odd)).toBeInstanceOf(Array);
   }, 60_000);
 });
+
+// Production, 2026-12-20: a busy host forgot the values of answers still streaming, and their placeholders reached the tools.
+it("keeps every value masked within the last hour, past its limit", () => {
+  let now = 0;
+  const small = new Masker(new Uint8Array(32).fill(7), 2, { now: () => now });
+  const placeholders = ["a@x.io", "b@x.io", "c@x.io"].map((value) => small.placeholder("EMAIL", value));
+  expect(placeholders.map((placeholder) => small.unmask(placeholder))).toEqual(["a@x.io", "b@x.io", "c@x.io"]);
+  now = 2 * 60 * 60 * 1000;
+  small.placeholder("EMAIL", "d@x.io");
+  expect(small.unmask(placeholders[0]!)).toBe(placeholders[0]);
+  expect(small.size).toBe(2);
+});

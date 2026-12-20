@@ -64,6 +64,12 @@ describe("search backend tool names", () => {
 
     await tool.execute({ query: "news", searchDepth: "advanced", topic: "news", timeRange: "week" }, {} as never);
     expect(sent()).toMatchObject({ search_depth: "advanced", topic: "news", time_range: "week", max_results: 5 });
+
+    // Tavily takes false, never "none" (production, 2026-12-20: it refused every such search with HTTP 400).
+    await tool.execute({ query: "news", includeRawContent: "none" }, {} as never);
+    expect(sent().include_raw_content).toBe(false);
+    await tool.execute({ query: "news", includeRawContent: "markdown" }, {} as never);
+    expect(sent().include_raw_content).toBe("markdown");
   });
 
   it("sends Tavily extraction to the fixed extract endpoint", async () => {

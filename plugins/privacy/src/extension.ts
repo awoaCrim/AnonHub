@@ -16,7 +16,7 @@ export const extension = defineExtension({
   async start(ctx) {
     const root = resolve(ctx.baseDir, "data/yesimbot/privacy");
     await mkdir(root, { recursive: true, mode: 0o700 });
-    const masker = new Masker(await placeholderKey(resolve(root, "key")));
+    const masker = new Masker(await placeholderKey(resolve(root, "key")), undefined, ctx.clock);
     // 设置 › 隐私 reads the snapshot again at most once a second, and right away when the model's state changes.
     const listeners = new Set<() => void>();
     let pending: (() => void) | undefined;

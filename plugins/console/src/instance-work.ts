@@ -36,33 +36,25 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
   const reads = [
     tool(
       "instance_tasks",
-      "查看本实例所有会话的后台任务（任务页上的全部任务），不只是当前会话。不带 id 返回简表：未结束的全部，已结束的最近 20 个，说明、进度和结果只取开头，conversation 是任务所属会话；带 id 返回该任务的完整说明、进度、结果和待处理的人工交接。",
+      "查看本实例所有会话的后台任务（任务页上的全部任务），不只是当前会话。不带 id 返回简表：未结束的全部，已结束的最近 20 个，说明、进度和结果只取开头，conversation 是任务所属会话，schedule 是定时任务执行时它的计划 id；带 id 返回该任务的完整说明、进度、结果和待处理的人工交接，id 是计划 id 时返回它最近各次执行的简表。",
       false,
       { id: z.string().max(36).optional() },
       async (value) => {
         const rows = [...(await tasks().store.list())].sort((a, b) => b.updatedAt - a.updatedAt);
         if (value.id !== undefined) {
-          const row = rows.find((item) => item.id === taskId(value.id));
-          if (!row) throw Error("task_not_found");
-          return fullTask(row);
+          const id = taskId(value.id);
+          const row = rows.find((item) => item.id === id);
+          if (row) return fullTask(row);
+          // A schedule's id stands for its runs (production, 2026-12-20: bots kept asking for a schedule by its id here).
+          const runs = rows.filter((item) => scheduleOf(item) === id);
+          if (!runs.length) throw Error("task_not_found");
+          return { schedule: id, tasks: runs.slice(0, FINISHED_SHOWN).map(briefTask) };
         }
         const finished = (row: TaskRecord) => TERMINAL.has(row.status) || row.continuedBy !== undefined;
         const open = rows.filter((row) => !finished(row)),
           closed = rows.filter(finished);
         return {
-          tasks: [...open, ...closed.slice(0, FINISHED_SHOWN)].map((row) => ({
-            id: row.id,
-            conversation: row.channel,
-            kind: row.kind,
-            status: row.status,
-            instruction: clip(row.instruction),
-            ...(row.progress ? { progress: clip(row.progress) } : {}),
-            ...(row.result ? { result: clip(row.result) } : {}),
-            ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
-            ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
-            createdAt: row.createdAt,
-            updatedAt: row.updatedAt,
-          })),
+          tasks: [...open, ...closed.slice(0, FINISHED_SHOWN)].map(briefTask),
           ...(closed.length > FINISHED_SHOWN ? { olderFinished: closed.length - FINISHED_SHOWN } : {}),
         };
       },
@@ -109,6 +101,30 @@ const clip = (text: string | undefined, points = 100) => {
   const chars = Array.from(text);
   return chars.length > points ? `${chars.slice(0, points).join("")}…` : text;
 };
+
+/** The schedule whose run a task is (its key is `schedule:<schedule id>:<occurrence>`). */
+function scheduleOf(row: TaskRecord): string | undefined {
+  return row.kind === "schedule" ? /^schedule:([^:]+):/.exec(row.key)?.[1] : undefined;
+}
+
+/** One task in the overview: its texts clipped. */
+function briefTask(row: TaskRecord) {
+  const schedule = scheduleOf(row);
+  return {
+    id: row.id,
+    conversation: row.channel,
+    kind: row.kind,
+    ...(schedule ? { schedule } : {}),
+    status: row.status,
+    instruction: clip(row.instruction),
+    ...(row.progress ? { progress: clip(row.progress) } : {}),
+    ...(row.result ? { result: clip(row.result) } : {}),
+    ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
+    ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
 
 /** One task in full, without its internal key, captured source or notification bookkeeping. */
 function fullTask(row: TaskRecord) {

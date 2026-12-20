@@ -116,8 +116,9 @@ export function createDeviceFileTools(
     inputSchema: READ_FILE_SCHEMA,
     execute: async (input, execution) => {
       const deviceId = device();
-      const refused = await refusePath(state, deviceId, input.path);
-      if (refused) return refused;
+      const path = await toolPath(state, deviceId, input.path);
+      if (typeof path !== "string") return path;
+      input = { ...input, path };
       const result = await call(execution, deviceId, "read", { path: input.path });
       if (result.status !== "succeeded") return explain(result, state, deviceId);
       const bytes = decodeFile(result.output);
@@ -151,8 +152,9 @@ export function createDeviceFileTools(
         return { status: "rejected", code: "invalid_file_input", message: "content 和 source 填其中一个。" };
       if (input.source !== undefined && !resources) return { status: "rejected", code: "invalid_file_input", message: "这里不能复制资源，只能写 content。" };
       const deviceId = device();
-      const refused = await refusePath(state, deviceId, input.path);
-      if (refused) return refused;
+      const path = await toolPath(state, deviceId, input.path);
+      if (typeof path !== "string") return path;
+      input = { ...input, path };
       let bytes: Buffer;
       if (input.source === undefined) bytes = Buffer.from(input.content!, "utf8");
       else {
@@ -202,9 +204,8 @@ export function createDeviceFileTools(
     inputSchema: LIST_PATH,
     execute: async (input, execution) => {
       const deviceId = device();
-      const path = input.path ?? "";
-      const refused = await refusePath(state, deviceId, path);
-      if (refused) return refused;
+      const path = await toolPath(state, deviceId, input.path ?? "");
+      if (typeof path !== "string") return path;
       const result = await call(execution, deviceId, "list", { path });
       return result.status === "succeeded" ? result : explain(result, state, deviceId);
     },
@@ -238,8 +239,9 @@ export function createDeviceEditTool(
           message: deviceRefusalMessage(input.oldString ? "no_change" : "empty_old_string"),
         };
       const deviceId = device();
-      const refused = await refusePath(state, deviceId, input.path);
-      if (refused) return refused;
+      const path = await toolPath(state, deviceId, input.path);
+      if (typeof path !== "string") return path;
+      input = { ...input, path };
       const call = (method: "read" | "write", body: Record<string, unknown>) =>
         devices.invoke(
           deviceId,
@@ -356,10 +358,29 @@ export function isAbsolutePath(path: string): boolean {
   return path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\");
 }
 
-/** An absolute path is refused before reaching a client that cannot take one, or a computer with no project directory. */
-async function refusePath(state: DeviceFileState, deviceId: string, path: string): Promise<(OperationResult & { message: string }) | undefined> {
-  if (typeof path !== "string" || !isAbsolutePath(path)) return undefined;
+/** `path` relative to the workspace `root` when it lies inside it; Windows paths compare without case, either separator. */
+export function workspaceRelative(path: string, root: string): string | undefined {
+  const windows = /^[A-Za-z]:[\\/]/.test(root) || root.startsWith("\\\\");
+  const slashes = (value: string) => (windows ? value.replace(/\\/g, "/") : value).replace(/\/+$/, "");
+  const [whole, base] = [slashes(path), slashes(root)];
+  const same = (a: string, b: string) => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
+  if (same(whole, base)) return "";
+  if (!same(whole.slice(0, base.length + 1), `${base}/`)) return undefined;
+  const rest = whole.slice(base.length + 1);
+  return rest.split("/").some((part) => part === "..") ? undefined : rest;
+}
+
+/**
+ * The path as the computer's file tools take it, or why it is refused. One inside the computer's workspace is made
+ * relative to it, however written (production, 2026-12-20: a bot wrote the workspace's own absolute path on Windows and
+ * was told the computer opened no project directory). Any other absolute path is refused before reaching a client that
+ * cannot take one, or a computer with no project directory.
+ */
+async function toolPath(state: DeviceFileState, deviceId: string, path: string): Promise<string | (OperationResult & { message: string })> {
+  if (typeof path !== "string" || !isAbsolutePath(path)) return path;
   const view = await state.view(deviceId);
+  const inside = view?.workspaceRoot ? workspaceRelative(path, view.workspaceRoot) : undefined;
+  if (inside !== undefined) return inside;
   if (!view?.features?.includes("project-files"))
     return {
       status: "rejected",
@@ -372,7 +393,7 @@ async function refusePath(state: DeviceFileState, deviceId: string, path: string
       code: "path_outside_roots",
       message: "这台电脑没有开放项目目录，文件工具只能用工作目录里的相对路径。项目目录由电脑主人在客户端设置里添加，bot 不能自己添加。",
     };
-  return undefined;
+  return path;
 }
 
 /** Says what a refused or failed file call means; the client's own code stays. */

@@ -239,7 +239,10 @@ it("lists the account holder's other web conversations by title, never the one i
   const own = (await buildConversationIndex(f.ctx, chatHistory, false)).channels.find(
     (channel) => channel.platform === "web" && channel.channelId === "owner",
   )!.key;
-  expect(await execute("read_conversation", { conversation: own })).toEqual({ ok: false, error: "conversation_not_found" });
+  // It may read the conversation it is in (production, 2026-12-20: a task delegated from the owner's chat could not), but
+  // never relay to it: that would wait on its own turn.
+  expect(await execute("read_conversation", { conversation: own })).toMatchObject({ ok: true });
+  expect(await execute("relay_to_conversation", { conversation: own, text: "x" })).toMatchObject({ ok: false, error: "conversation_is_current" });
 });
 
 it.each(["web-first", "chat-first"])("isolates web guidance across real platform runtimes (%s)", async (order) => {

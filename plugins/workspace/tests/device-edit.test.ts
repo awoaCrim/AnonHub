@@ -16,7 +16,7 @@ const DEVICE = "d1";
 type Invocation = { method: string; input: { path: string; data?: string; expectedSha256?: string | null } };
 
 /** A device with files, the given features and project directories; it applies `expectedSha256` like a real client. */
-function fakeDevice(initial: Record<string, string>, view: { features?: string[]; projectRoots?: string[] } = {}) {
+function fakeDevice(initial: Record<string, string>, view: { features?: string[]; projectRoots?: string[]; workspaceRoot?: string } = {}) {
   const files = new Map(Object.entries(initial));
   const calls: Invocation[] = [];
   const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -216,6 +216,23 @@ describe("project directories", () => {
     });
     expect(await projectFilesPrompt(device.state, DEVICE)).toContain("/home/me/code/app");
     expect(await projectFilesPrompt(fakeDevice({}).state, DEVICE)).toBe("");
+  });
+
+  // Production, 2026-12-20: a bot wrote the workspace's own absolute path on Windows and was refused.
+  it("takes a path inside the workspace however it is written, as one relative to it", async () => {
+    const device = fakeDevice({ "run.ps1": "Get-Date\n" }, { workspaceRoot: "C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace" });
+    await expect(device.tool("read_file").execute!({ path: "c:/users/me/AppData/Local/AnonHub/workspace/run.ps1" }, execution())).resolves.toMatchObject({
+      status: "succeeded",
+      uri: "workspace:///run.ps1",
+    });
+    await device.tool("read_file").execute!({ path: "C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace\\run.ps1" }, execution());
+    expect(device.calls.map((call) => call.input.path)).toEqual(["run.ps1", "run.ps1"]);
+    // Elsewhere, or out of it with "..", it is still an absolute path the computer has not opened.
+    await expect(
+      device.tool("read_file").execute!({ path: "C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace\\..\\x.txt" }, execution()),
+    ).resolves.toMatchObject({
+      code: "client_update_required",
+    });
   });
 
   it("tracks reads per normalized path", async () => {

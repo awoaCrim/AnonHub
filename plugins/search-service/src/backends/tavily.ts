@@ -228,7 +228,8 @@ class TavilyBackend implements SearchBackend {
       time_range: input.timeRange,
       start_date: input.startDate,
       end_date: input.endDate,
-      include_raw_content: input.includeRawContent,
+      // Tavily takes false, never "none" (production, 2026-12-20: every search asking for "none" was refused with HTTP 400).
+      include_raw_content: input.includeRawContent === "none" ? false : input.includeRawContent,
     };
 
     try {
