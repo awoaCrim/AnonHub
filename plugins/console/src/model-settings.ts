@@ -92,12 +92,6 @@ export class ModelSettingsStore {
       ...(state.reason ? { reason: state.reason } : {}),
       connections: sourceConnections(state.provider).map(project),
       taskModels: Array.isArray(core.taskModels) ? core.taskModels.filter((value): value is string => typeof value === "string") : [],
-      taskRoutes: Array.isArray(core.taskRoutes)
-        ? core.taskRoutes.filter(object).map((route) => ({
-            name: text(route.name),
-            models: Array.isArray(route.models) ? route.models.filter((value): value is string => typeof value === "string") : [],
-          }))
-        : [],
       roles: {
         chatModel: text(core.chatModel),
         auxiliaryModel: text(core.auxiliaryModel),
@@ -138,8 +132,6 @@ export class ModelSettingsStore {
         new Set(input.taskModels).size !== input.taskModels.length)
     )
       throw new SettingsError(400, "子 Bot 的模型列表无效，请选择不重复的模型。");
-    if (Object.hasOwn(input, "taskRoutes") && !validRoutes(input.taskRoutes))
-      throw new SettingsError(400, "路由无效：名字不能重复或含冒号，每条路由至少一个不重复的模型。");
     if (
       incoming.connections.length > 100 ||
       requiredRoles.some((role) => typeof incoming.roles[role] !== "string" || incoming.roles[role].length > 512) ||
@@ -213,14 +205,10 @@ export class ModelSettingsStore {
       if (!chat.has(ref) && (taskModelsChanged || originalChat.has(ref)))
         throw new SettingsError(400, "子 Bot 的模型必须选择已启用连接中的聊天模型；删除或停用前，请先把它从子 Bot 的模型里移除。");
     }
-    const taskRoutesChanged = incoming.taskRoutes !== undefined && !isDeepStrictEqual(incoming.taskRoutes, snapshot.taskRoutes);
-    for (const route of taskRoutesChanged ? incoming.taskRoutes! : [])
-      if (route.models.some((ref) => !chat.has(ref))) throw new SettingsError(400, "路由里的模型必须是已启用连接中的聊天模型。");
     let provider: ObjectValue = { ...clone(originalProvider), connections: candidate };
     if (isDeepStrictEqual(candidate, originals)) provider = clone(originalProvider);
     const core = clone(state.core!.value);
     if (taskModelsChanged) core.taskModels = [...incoming.taskModels!];
-    if (taskRoutesChanged) core.taskRoutes = incoming.taskRoutes!.map((route) => ({ name: route.name.trim(), models: [...route.models] }));
     for (const role of ["chatModel", "auxiliaryModel", "visionModel"] as const) if (draft.roles[role] !== snapshot.roles[role]) core[role] = draft.roles[role];
     for (const role of imageRoles) if (draft.roles[role] !== snapshot.roles[role]) core[role] = draft.roles[role];
     if (draft.roles.embeddingModel !== snapshot.roles.embeddingModel) core.embeddingModel = draft.roles.embeddingModel;
@@ -578,25 +566,4 @@ function project(value: ObjectValue, index: number): ModelSettingsConnection {
       : [],
     options: publicOptions(value),
   };
-}
-
-/** Routes as Core takes them: names of 1–40 characters without a colon (a model reference has one), each once. */
-function validRoutes(value: unknown): value is { name: string; models: string[] }[] {
-  if (!Array.isArray(value) || value.length > 100) return false;
-  const names = new Set<string>();
-  for (const route of value) {
-    if (!object(route) || typeof route.name !== "string" || !Array.isArray(route.models)) return false;
-    const name = route.name.trim();
-    if (!name || name.length > 40 || name.includes(":") || names.has(name)) return false;
-    names.add(name);
-    const models = route.models;
-    if (
-      !models.length ||
-      models.length > 100 ||
-      models.some((ref) => typeof ref !== "string" || !ref || ref.length > 512) ||
-      new Set(models).size !== models.length
-    )
-      return false;
-  }
-  return true;
 }

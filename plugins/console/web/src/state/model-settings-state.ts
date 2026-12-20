@@ -7,7 +7,6 @@ import type {
   ModelSettingsRoles,
   ModelSettingsSave,
   ModelSettingsSnapshot,
-  TaskRoute,
 } from "../../../src/model-settings-types";
 import { protectedAdminFetch } from "../lib/admin-request";
 import { notifyUnauthorized } from "../lib/api";
@@ -349,20 +348,6 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     );
   }
 
-  /** Saves the 子 bots' routes whole: one added, changed or removed. */
-  function setTaskRoutes(next: TaskRoute[], label = "路由"): Promise<boolean> {
-    const before = clone(state.draft?.taskRoutes ?? []);
-    return commit(
-      label,
-      (draft) => {
-        draft.taskRoutes = clone(next);
-      },
-      (draft) => {
-        draft.taskRoutes = clone(before);
-      },
-    );
-  }
-
   return {
     state,
     selected,
@@ -371,7 +356,6 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     defaultChat,
     setRole,
     setTaskModels,
-    setTaskRoutes,
     modelChoices: (kind: boolean | "image" = false) => modelChoicesOf(state.draft, kind),
     reload: (fresh = false) => read(fresh),
     setVisible: (visible: boolean) => (visible && !state.draft ? read() : Promise.resolve()),
@@ -435,7 +419,6 @@ export function modelChoicesOf(draft: ModelSettingsSnapshot | undefined, kind: b
 function saveBody(draft: ModelSettingsSnapshot): ModelSettingsSave {
   const body: ModelSettingsSave = { revision: draft.revision, roles: clone(draft.roles), connections: clone(draft.connections) };
   if (draft.taskModels !== undefined) body.taskModels = [...draft.taskModels];
-  if (draft.taskRoutes !== undefined) body.taskRoutes = clone(draft.taskRoutes);
   for (const connection of body.connections) if (!connection.apiKey) delete connection.apiKey;
   return body;
 }

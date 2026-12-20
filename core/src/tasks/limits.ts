@@ -25,8 +25,6 @@ export interface TaskLimits {
    * all: 500s and network drops that outlasted it failed tasks that had not run a single tool.
    */
   readonly outageMinutes: number;
-  /** A model of a route that failed is passed over this long (seconds) while the route has another. */
-  readonly routeCooldownSeconds: number;
 }
 
 export const DEFAULT_TASK_LIMITS: TaskLimits = {
@@ -37,7 +35,6 @@ export const DEFAULT_TASK_LIMITS: TaskLimits = {
   maxSubagents: 3,
   handoffHours: 24,
   outageMinutes: 30,
-  routeCooldownSeconds: 60,
 };
 
 /** The longest work a bot is handed in one go: a delegation to a 子 bot, or a subagent's instruction. */

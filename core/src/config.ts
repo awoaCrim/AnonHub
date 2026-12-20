@@ -15,23 +15,6 @@ const moduleConfig = defineModuleConfig(
       .array(z.string().meta({ optionsSource: "models.chat" }))
       .default([])
       .meta({ title: "子 Bot 可用的模型，按顺序以首个为默认；留空使用当前会话的有效模型", group: "基础配置" }),
-    taskRoutes: z
-      .array(
-        z.looseObject({
-          name: z
-            .string()
-            .min(1)
-            .max(40)
-            .regex(/^[^:]+$/)
-            .meta({ title: "名字" }),
-          models: z
-            .array(z.string().meta({ optionsSource: "models.chat" }))
-            .min(1)
-            .meta({ title: "模型，按顺序优先" }),
-        }),
-      )
-      .default([])
-      .meta({ title: "子 Bot 的模型路由", widget: "table", group: "基础配置" }),
     auxiliaryModel: chatModel("所有非主对话用途的辅助模型；缺失或不可用时辅助任务失败，历史整理改用主模型").meta({ group: "基础配置" }),
     modelStream: z.boolean().default(true).meta({ title: "模型请求一律使用流式（含总结、识图等一次性请求）", group: "基础配置" }),
     visionModel: chatModel("图片理解使用的模型；选择即启用该模型的图片输入，可与默认对话模型相同；留空关闭独立识图").meta({ group: "基础配置" }),
@@ -132,7 +115,6 @@ const moduleConfig = defineModuleConfig(
         maxSubagents: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxSubagents).meta({ title: "每个任务同时运行子代理上限" }),
         handoffHours: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.handoffHours).meta({ title: "人工交接有效期", unit: "小时" }),
         outageMinutes: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.outageMinutes).meta({ title: "模型故障时最长等待", unit: "分钟" }),
-        routeCooldownSeconds: z.number().int().min(0).default(DEFAULT_TASK_LIMITS.routeCooldownSeconds).meta({ title: "路由中出错的模型暂停使用", unit: "秒" }),
       })
       .prefault({})
       .meta({ title: "后台任务" }),

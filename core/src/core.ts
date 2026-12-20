@@ -35,7 +35,6 @@ import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
 import { Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
-import { RouteCooldowns, routedFailure } from "./tasks/routes.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
 import { runtimeToolBoundary } from "./tasks/tool-execution.js";
@@ -159,8 +158,6 @@ export class YesImBotCore implements CoreService {
   public readonly identity: RuntimeIdentity;
   public readonly devices: Devices;
   public readonly tasks: Tasks;
-  /** Which models of the routes are resting after a failure. */
-  private readonly routes = new RouteCooldowns(SYSTEM_CLOCK);
   public readonly instructions: Instructions;
   /** One conversation's own reply model (the web chat's choice). */
   public readonly overrides: ChannelOverrides;
@@ -267,38 +264,24 @@ export class YesImBotCore implements CoreService {
     return true;
   }
 
-  /** The models a bot's work may run on, the default first, then the routes by name. */
+  /** The models a bot's work may run on, the default first. */
   private modelChoices(scope?: ChannelContext) {
     const config = this.config;
-    const routes = (config.taskRoutes ?? []).map((route) => route.name);
-    if (config.taskModels?.length) return [...taskModelChoices(config.taskModels, undefined), ...routes];
+    if (config.taskModels?.length) return taskModelChoices(config.taskModels, undefined);
     try {
       const current = this.model.resolveChatModel(scope ? this.runtimes.chatModelFor(scope) : (config.chatModel ?? ""), scope).fullId;
-      return [...taskModelChoices(undefined, current), ...routes];
+      return taskModelChoices(undefined, current);
     } catch {
-      return routes;
+      return [];
     }
   }
 
-  /** The route a task's model names, with only its models that are there now. */
-  private route(ref: string | undefined) {
-    const route = ref === undefined ? undefined : this.config.taskRoutes?.find((item) => item.name === ref);
-    if (!route) return undefined;
-    const registered = new Set(this.model.listChatModels().map((model) => model.fullId));
-    return { name: route.name, models: route.models.filter((model) => registered.has(model)) };
-  }
-
-  /** What a task runs on: its model, or the first model of its route that is not resting. */
   private workerModel(record: { modelRef?: string }, scope: ChannelContext) {
-    const route = this.route(record.modelRef);
-    const ref = route
-      ? this.routes.pick(route.models)
-      : selectTaskModel(
-          this.modelChoices(scope),
-          record.modelRef,
-          this.model.listChatModels().map((model) => model.fullId),
-        );
-    if (!ref) throw taskError(TASK_ERRORS.task_model_unavailable);
+    const ref = selectTaskModel(
+      this.modelChoices(scope),
+      record.modelRef,
+      this.model.listChatModels().map((model) => model.fullId),
+    );
     try {
       return this.model.resolveChatModel(ref, scope);
     } catch {
@@ -328,22 +311,6 @@ export class YesImBotCore implements CoreService {
         writeLessons: (text, character, seen) => this.instructions.writeLessons(text, character, seen),
       },
       modelChoices: (origin) => this.modelChoices(origin?.scope),
-      // A task on a route goes on with the route's next model when its model fails; that one rests a while.
-      reroute: async (record, failed, failure) => {
-        const route = this.route(record.modelRef);
-        if (!route || !routedFailure(failure)) return undefined;
-        this.routes.cool(failed, this.config.tasks.routeCooldownSeconds * 1000);
-        const next = this.routes.pick(route.models, failed);
-        const scope = next && (await this.channels.storedContext(record.channel));
-        if (!next || !scope) return undefined;
-        const chat = this.model.resolveChatModel(next, scope);
-        return {
-          modelRef: chat.fullId,
-          model: chat.model,
-          modelLimit: chat.entry.limit,
-          images: resolveReadImagePolicy(chat, undefined, this.config.imageInput).mode === "native",
-        };
-      },
       get groupRelays() {
         return core.config.groupRelays;
       },
