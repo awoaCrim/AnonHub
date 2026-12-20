@@ -52,6 +52,10 @@ const log = logger("yesimbot.core");
 /** What a background run asks the user to do by hand is checked before it is passed on: most of it the bot can do. */
 const HANDOFF_CHECK =
   "带 handoff 的是后台想请对方亲自做的事，转达前先核对它是不是委派的那件事、是不是真的只有对方能做（登录、验证码、扫码、实体操作、只有对方知道的信息）；你或新的后台任务能做的（打开开关或面板选项、查日志、装软件、改配置、换下载源）就自己接着做或委派，不转给对方。";
+// Preview, 2026-12-20: background work failed for a day on a used-up model while the main bot let it be; a model picked
+// for one run alone fails again on the next.
+const MODEL_SWITCH =
+  "失败出在模型本身（额度用完、拒绝某类输入、服务一直不可用、已不在可选模型里）时，换一个能用的模型并一直用下去：交给某个 bot 做的，用 task_agent 改它的模型；没交给 bot 的定时任务用本实例后台模型列表的第一个，用 instance_config_write 把能用的排到最前。改完让它接着做（task_control 的 update），不要只给这一次指定模型。";
 
 export interface ConversationArchiveRequest {
   readonly channel: string;
@@ -524,7 +528,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。`,
+            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。${MODEL_SWITCH}`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -633,7 +637,9 @@ function scheduledFailure(scope: ChannelContext, record: TaskRecord) {
     task: { id: record.id, status: record.status },
     text:
       `${title}这次按计划在后台执行时没有完成（这不是新的用户请求）：${JSON.stringify({ status: record.status, result })}。` +
-      "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决，需要对方处理的就告诉对方。对话里已经说过的同一个问题不再重复。",
+      "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决，需要对方处理的就告诉对方。" +
+      MODEL_SWITCH +
+      "对话里已经说过的同一个问题不再重复。",
     historyNote: `${title}在后台执行时没有完成：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
   };
 }
