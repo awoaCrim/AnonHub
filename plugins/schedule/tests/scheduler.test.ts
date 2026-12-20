@@ -761,6 +761,7 @@ describe("ScheduleScheduler", () => {
             createdAt: 0,
             updatedAt: 0,
             notification: status === "waiting" ? "delivered" : "skipped",
+            ...(status === "failed" ? { result: "模型服务额度不足。\n已执行的操作不会自动重跑。" } : {}),
           },
         }));
       const outcomes: unknown[] = [];
@@ -774,6 +775,11 @@ describe("ScheduleScheduler", () => {
         await vi.advanceTimersByTimeAsync(120_000);
         const [row] = await store.list(own);
         outcomes.push([status, row!.lastResult?.status, row!.lastResult?.notified, (await store.listRunsManaged(row!.id)).runs[0]?.error?.code]);
+        // What the run said went wrong (user, 2026-12-20: it only ever said task_failed).
+        if (status === "failed") {
+          expect(row!.lastResult?.error?.message).toBe("模型服务额度不足。");
+          expect((await store.listRunsManaged(row!.id)).runs[0]?.error?.message).toBe("后台执行没有完成。模型服务额度不足。");
+        }
       }
       expect(outcomes).toEqual([
         ["failed", "failed", false, "task_failed"],

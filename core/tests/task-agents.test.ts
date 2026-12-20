@@ -148,10 +148,11 @@ it("lets the main bot configure a 子 bot, and delegates only to one that exists
 });
 
 // User, 2026-12-08: a bot searches its earlier work instead of a list in its prompt, and sees it by conversation.
-it("lets a bot search and read its earlier work of this conversation, and none of another's", async () => {
+// User, 2026-12-20: and the work of other bots and schedules there too (a failed morning report was task_not_found).
+it("lets a bot search and read the earlier work of this conversation, and none of another's", async () => {
   const script: Record<string, unknown>[] = [
     { status: "succeeded", result: "面板改好了，到期时间要用 RFC3339。", artifacts: ["workspace:///panel.png"] },
-    { call: { name: "task_history", input: { query: "komari 到期" } } },
+    { call: { name: "task_history", input: { limit: 2 } } },
     // Filled in once the first task has its id.
     {},
     { status: "succeeded", result: "照上次的做法改完了" },
@@ -166,9 +167,30 @@ it("lets a bot search and read its earlier work of this conversation, and none o
       execution("a"),
     )) as { id: string };
     await settled(first.id);
-    script[2] = { call: { name: "task_history", input: { id: first.id } } };
+    // Finished one after another, the newest first in a search: the schedule's report, this bot's work, an older task.
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const { record: older } = await manager.store.create({
+      key: "older",
+      channel: origin.channel,
+      session: origin.session,
+      kind: "content",
+      instruction: "更早的事",
+    });
+    await manager.store.update(older.id, (row) => void (row.status = "succeeded"));
+    await tick();
+    await manager.store.update(first.id, (row) => void (row.progress = "已完成"));
+    await tick();
+    const { record: report } = await manager.store.create({
+      key: "schedule:x",
+      channel: origin.channel,
+      session: origin.session,
+      kind: "schedule",
+      instruction: "每日早报",
+    });
+    await manager.store.update(report.id, (row) => Object.assign(row, { status: "failed", result: "模型服务额度不足。" }));
+    script[2] = { call: { name: "task_history", input: { id: report.id } } };
     script[4] = { call: { name: "task_history", input: { id: first.id } } };
-    expect(requests[0]!.system).toContain("你之前做过的工作用 task_history 查。");
+    expect(requests[0]!.system).toContain("之前在后台做过的工作（你的、别的 bot 的、定时任务的）用 task_history 查。");
     // A fresh session of this conversation finds it by keywords and reads it in full.
     const second = (await create.execute({ sessionTitle: "工作", agent: "运维", instruction: "再改一台", timeLimitMinutes: 10 }, execution("b"))) as {
       id: string;
@@ -176,8 +198,12 @@ it("lets a bot search and read its earlier work of this conversation, and none o
     expect(second.id).not.toBe(first.id);
     await settled(second.id);
     expect(requests[1]!.system).not.toContain("改 Komari 面板");
-    expect(requests[2]!.messages).toContain(`succeeded：改 Komari 面板的到期时间 → 面板改好了，到期时间要用 RFC3339。（id ${first.id}）`);
-    expect(requests[3]!.messages).toContain("workspace:///panel.png");
+    expect(requests[2]!.messages).toContain(`运维 succeeded：改 Komari 面板的到期时间 → 面板改好了，到期时间要用 RFC3339。（id ${first.id}）`);
+    expect(requests[2]!.messages).toContain(`定时任务 failed：每日早报 → 模型服务额度不足。（id ${report.id}）`);
+    // `limit` pages: the oldest is left for the next page.
+    expect(requests[2]!.messages).toContain('\\"total\\":3');
+    expect(requests[2]!.messages).not.toContain("更早的事");
+    expect(requests[3]!.messages).toContain("每日早报");
     // Another conversation does not see this one's work.
     const tools = manager.plugin({ channel: "channel-b", session: "b.jsonl" }).tools as AgentTool[];
     const third = (await tools
@@ -316,6 +342,28 @@ it("runs a session's next round with only the new work, and keeps its lessons", 
     expect(await manager.store.get(second.id)).toMatchObject({ result: "重置后又激活了", timeLimitMinutes: 15, artifacts: ["workspace:///after.png"] });
     expect(await manager.store.get(first.id)).toMatchObject({ result: "已激活" });
     expect(await manager.memory.read("agy 管家")).toBe("激活入口在设置页；重置后额度栏显示 0。");
+  } finally {
+    await manager.stop();
+  }
+});
+
+// User, 2026-12-20: six bots said they could only overwrite their lessons, never read or change part of them.
+it("lets a bot read its lessons and change one passage of them", async () => {
+  const { manager, requests, create, configure, settled } = await harness([
+    { call: { name: "task_lessons", input: {} } },
+    { call: { name: "task_lessons", input: { replace: "设置页", text: "账号页" } } },
+    { call: { name: "task_lessons", input: { replace: "不存在的一段" } } },
+    { call: { name: "task_lessons", input: { replace: "\n旧的坑：登录要验证码。" } } },
+    { status: "succeeded", result: "改好了" },
+  ]);
+  try {
+    await configure.execute({ name: "记事", duty: "记经验", tools: ["computer_exec"], computer: COMPUTER }, execution("0"));
+    await manager.memory.write("记事", "激活入口在设置页。\n旧的坑：登录要验证码。");
+    const task = (await create.execute({ sessionTitle: "记", agent: "记事", instruction: "整理经验", timeLimitMinutes: 10 }, execution("a"))) as { id: string };
+    await settled(task.id);
+    expect(requests[1]!.messages).toMatch(/激活入口在设置页。.+旧的坑：登录要验证码。/);
+    expect(requests[3]!.messages).toContain("经验里没有原样出现 replace 的内容");
+    expect(await manager.memory.read("记事")).toBe("激活入口在账号页。");
   } finally {
     await manager.stop();
   }

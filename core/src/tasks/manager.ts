@@ -136,6 +136,8 @@ function atLeast(minutes: number, min: number): number {
 const READ_BEFORE_WRITE = new Set(["edit_file", "write_file"]);
 /** How many of a bot's earlier tasks one `task_history` search returns; `offset` pages on. */
 const HISTORY_PAGE = 20;
+/** The most one search may return, so a page fits the model's context. */
+const HISTORY_LIMIT = 100;
 const LESSONS_HEADING = "你之前的任务记下的经验（照着用，和实际不符时以实际为准）：";
 
 /** How often running tasks are checked against their time limit. */
@@ -1891,7 +1893,7 @@ export class Tasks {
       const pastWork = async () =>
         role
           ? (await this.store.list())
-              .filter((row) => row.agent === role.name && row.id !== id && finishedTask(row) && (seesAll || row.channel === record.channel))
+              .filter((row) => row.id !== id && finishedTask(row) && (seesAll || row.channel === record.channel))
               .sort((a, b) => b.updatedAt - a.updatedAt)
           : [];
       let lessons = await learner.read();
@@ -1995,18 +1997,37 @@ export class Tasks {
         },
       };
       // Written to disk at once; this session's prompt keeps the version it started with until its next compaction.
-      const lessonsTool: AgentTool<{ text: string }> = {
+      // User, 2026-12-20: six bots said they could only overwrite their lessons, never read or change part of them.
+      const lessonsTool: AgentTool<{ text?: string; replace?: string }> = {
         name: "task_lessons",
         description:
-          "记下你做事的经验，整段重写：保留仍然有用的旧经验，加上这次摸清的。只写怎么做事（环境、入口、有效做法、要避开的坑），不写人和对话内容，不记密码、cookie、token 或验证码。学到就可以写，不结束任务；新写的从下一个会话起出现在你的说明里。",
+          "你做事的经验。不带参数：读出现在记下的全文。只带 text：整段重写，保留仍然有用的旧经验，加上这次摸清的。带 replace：把经验里原样出现一次的这段换成 text，不带 text 就删掉这段。" +
+          "只写怎么做事（环境、入口、有效做法、要避开的坑），不写人和对话内容，不记密码、cookie、token 或验证码。学到就可以写，不结束任务；新写的从下一个会话起出现在你的说明里。",
         inputSchema: jsonSchema({
           type: "object",
-          properties: { text: { type: "string", minLength: 1 } },
-          required: ["text"],
+          properties: { text: { type: "string" }, replace: { type: "string", minLength: 1 } },
           additionalProperties: false,
         }),
-        execute: async (input) => {
-          await learner.write(input.text, lessons);
+        execute: async ({ text, replace }) => {
+          if (replace !== undefined) {
+            const current = await learner.read();
+            const found = current.split(replace).length - 1;
+            if (found !== 1)
+              return {
+                status: "rejected",
+                code: "invalid_task_input",
+                message: found
+                  ? `replace 在经验里出现了 ${found} 次；多带一些前后文，让它只出现一次。`
+                  : "经验里没有原样出现 replace 的内容；先不带参数读出全文，再照抄要换的那段。",
+                executionStatus: "not_started",
+                changed: false,
+              };
+            await learner.write(
+              current.replace(replace, () => text ?? ""),
+              current,
+            );
+          } else if (text?.trim()) await learner.write(text, lessons);
+          else return { text: await learner.read() };
           lessons = await learner.read();
           return { ok: true };
         },
@@ -2046,15 +2067,16 @@ export class Tasks {
           return this.groupHistory(group, record.agent, input.before);
         },
       };
-      const history: AgentTool<{ id?: string; query?: string; offset?: number }> = {
+      const history: AgentTool<{ id?: string; query?: string; offset?: number; limit?: number }> = {
         name: WORKER_HISTORY_TOOL,
-        description: `查你之前做过的工作。不带 id 时按 query 的关键词（空格分开，都要出现）找，最近的在前，一次 ${HISTORY_PAGE} 个，offset 往后翻；不填 query 就按时间列。带 id 读那个任务的完整说明、进度、结果和产出。只能查你自己做过、这个会话能看的。`,
+        description: `查之前在后台做过的工作：你的、别的 bot 的和定时任务的，每行标明谁做的。不带 id 时按 query 的关键词（空格分开，都要出现）找，最近的在前，一次 limit 个（默认 ${HISTORY_PAGE}），offset 往后翻；不填 query 就按时间列。带 id 读那个任务的完整说明、进度、结果和产出。只能查这个会话能看的。`,
         inputSchema: jsonSchema({
           type: "object",
           properties: {
             id: { type: "string", minLength: 1 },
             query: { type: "string", minLength: 1 },
             offset: { type: "integer", minimum: 0 },
+            limit: { type: "integer", minimum: 1, maximum: HISTORY_LIMIT },
           },
           additionalProperties: false,
         }),
@@ -2080,7 +2102,7 @@ export class Tasks {
             return terms.every((term) => text.includes(term));
           });
           const offset = input.offset ?? 0;
-          return { total: found.length, tasks: found.slice(offset, offset + HISTORY_PAGE).map(pastWorkLine) };
+          return { total: found.length, tasks: found.slice(offset, offset + (input.limit ?? HISTORY_PAGE)).map(pastWorkLine) };
         },
       };
       let worked = false;
@@ -2720,7 +2742,7 @@ function characterAgent(bot: CharacterBot, model?: string): TaskAgent {
 function agentBrief(agent: TaskAgent, lessons: string, conventions: string, roster: string) {
   const persona = agent.persona.trim() ? `\n你的人设（只影响做事的方式和报告的语气，不改变任务范围）：\n${agent.persona.trim()}` : "";
   const learned = lessons ? `\n${LESSONS_HEADING}\n${lessons}` : "";
-  const work = `${agent.workspace ? `\n你在电脑上的工作目录：${agent.workspace}` : ""}\n你之前做过的工作用 ${WORKER_HISTORY_TOOL} 查。`;
+  const work = `${agent.workspace ? `\n你在电脑上的工作目录：${agent.workspace}` : ""}\n之前在后台做过的工作（你的、别的 bot 的、定时任务的）用 ${WORKER_HISTORY_TOOL} 查。`;
   if (agent.character)
     return `你是「${agent.name}」，这次在后台做事${persona}${conventions ? `\n你做事的约定（AGENTS.md）：\n${conventions}` : ""}${roster}${learned}${work}\n`;
   return `你是子 bot「${agent.name}」，负责：${agent.duty}${persona}${roster}${learned}${work}\n`;
@@ -2757,7 +2779,8 @@ function toolFamilies(tools: readonly string[]): string[] {
 
 function pastWorkLine(row: TaskRecord): string {
   const what = clipText(row.title ?? row.instruction.split("\n", 1)[0]!.trim());
-  return `- ${new Date(row.updatedAt).toISOString().slice(0, 10)} ${row.status}：${what}${row.result ? ` → ${clipText(row.result.replace(/\s+/g, " "))}` : ""}（id ${row.id}）`;
+  const who = row.agent ?? (row.kind === "schedule" ? "定时任务" : "主对话的后台任务");
+  return `- ${new Date(row.updatedAt).toISOString().slice(0, 10)} ${who} ${row.status}：${what}${row.result ? ` → ${clipText(row.result.replace(/\s+/g, " "))}` : ""}（id ${row.id}）`;
 }
 
 const pendingSchedule = (row: TaskRecord) => row.kind === "schedule" && row.status === "waiting" && row.handoff?.state === "pending";

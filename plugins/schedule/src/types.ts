@@ -74,6 +74,8 @@ export type Schedule = {
   /** Null while the schedule is paused, cancelled, or completed. */
   nextRunAt: string | null;
   lastResult?: ScheduleLastResult;
+  /** How many of its latest runs failed one after another, when more than one did. */
+  failuresInARow?: number;
   /** Who set it up: the senders of that turn. Its background runs act for them, so they may do what those people may. */
   requesters?: string[];
   createdAt: string;
@@ -115,6 +117,7 @@ export type ScheduleProjection = {
   state: ScheduleState;
   nextRunAt: string | null;
   lastResult?: ScheduleLastResult;
+  failuresInARow?: number;
   agent?: string;
 };
 

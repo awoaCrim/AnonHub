@@ -11,6 +11,8 @@ import type { Schedule, ScheduleLastResult } from "./types.js";
 export const MAX_CONCURRENT_TRIGGERS = 5;
 
 /** Node's largest reliable timeout delay; longer waits are re-evaluated in chunks. */
+/** How much of a failed run's result a schedule keeps as its reason. */
+const REASON_CHARS = 300;
 const MAX_TIMER_DELAY = 0x7fffffff;
 
 const HEARTBEAT_PROMPT = `这是一次定时心跳，不是用户刚发来的消息：一段空闲时间，用来替对方照看事情——交给你还没了结的、你答应过的、对方明显在意的。
@@ -245,6 +247,7 @@ export class ScheduleScheduler {
     let notified: boolean | undefined;
     let error: { name: string; message: string } | undefined;
     let reason: ScheduleRunReason | undefined;
+    let why: string | undefined;
     try {
       const result = await this.deps.tasks.runScheduled(event, {
         instruction: backgroundInstruction(row),
@@ -267,14 +270,16 @@ export class ScheduleScheduler {
         if (task.status === "failed") reason = "task_failed";
         else if (task.status === "cancelled") reason = "task_stopped";
         else if (task.status === "unknown") reason = "task_unconfirmed";
-        if (status === "failed") error = { name: "TaskFailed", message: "task_failed" };
+        // What the run said went wrong (user, 2026-12-20: schedule_list only ever said task_failed).
+        if (task.status === "failed" || task.status === "unknown") why = firstLine(task.result);
+        if (status === "failed") error = { name: "TaskFailed", message: why ?? "task_failed" };
       }
     } catch (cause) {
       status = "failed";
       reason = "submission_failed";
       error = cause instanceof Error ? { name: cause.name, message: cause.message } : { name: "Error", message: String(cause) };
     }
-    await this.finish(row, occurrenceAt, detail, status, error, notified, reason);
+    await this.finish(row, occurrenceAt, detail, status, error, notified, reason, why);
   }
 
   private async finish(
@@ -285,8 +290,9 @@ export class ScheduleScheduler {
     error: { name: string; message: string } | undefined,
     notified: boolean | undefined,
     reason: ScheduleRunReason | undefined,
+    why?: string,
   ): Promise<void> {
-    await this.store.finish(row.id, occurrenceAt, status, error, notified, reason);
+    await this.store.finish(row.id, occurrenceAt, status, error, notified, reason, why);
     if (status === "completed" || status === "accepted") this.logger.info("schedule.finished", { ...detail, result: status });
     else this.logger.warn("schedule.finished", { ...detail, result: status, ...(error ? { error: error.message } : {}) });
   }
@@ -348,4 +354,13 @@ function buildDueEvent(row: Schedule, occurrenceAt: string, now: number): EventR
 /** How a heartbeat keeps its notes, the things it looks after. */
 function heartbeatNotesRule(tool: string): string {
   return `你在照看的事有增减（新接下的、已经了结的），用 ${tool} 整段替换 notes，下次心跳接着用。`;
+}
+
+/** The first line of a run's result: the reason a failed one gives. */
+function firstLine(result: string | undefined): string | undefined {
+  const line = result
+    ?.split("\n")
+    .find((item) => item.trim())
+    ?.trim();
+  return line ? (line.length > REASON_CHARS ? `${line.slice(0, REASON_CHARS)}…` : line) : undefined;
 }

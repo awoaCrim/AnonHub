@@ -177,6 +177,7 @@ function toProjection(schedule: Schedule): ScheduleProjection {
     state: schedule.state,
     nextRunAt: schedule.nextRunAt,
     lastResult: schedule.lastResult,
+    ...(schedule.failuresInARow ? { failuresInARow: schedule.failuresInARow } : {}),
     ...(schedule.agent ? { agent: schedule.agent } : {}),
   };
 }
@@ -238,7 +239,7 @@ function listTool(
     name: "schedule_list",
     description:
       "列出当前会话的全部计划（普通定时任务和心跳）；all=true 列出本实例所有会话的，带上所在会话；带 id 看一个计划的完整内容和最近的执行记录。" +
-      "查询是否开启心跳时以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。lastResult 只说明那一轮是否结束、有没有发出消息，不代表外部操作成功；completed 且 notified=false 是那一轮自己选择不发，不是故障；undelivered 才是发了没送达。",
+      "查询是否开启心跳时以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。lastResult 只说明那一轮是否结束、有没有发出消息，不代表外部操作成功；completed 且 notified=false 是那一轮自己选择不发，不是故障；undelivered 才是发了没送达。failed 的 error 里是那一轮没完成的原因，failuresInARow 是最近连续失败的次数。",
     inputSchema: LIST_SCHEMA,
     execute: async ({ all, id, before }) => {
       if (id === undefined) {

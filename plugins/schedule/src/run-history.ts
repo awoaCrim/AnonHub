@@ -23,8 +23,16 @@ const reasons = {
 
 export type ScheduleRunReason = keyof typeof reasons;
 
-export function runError(code: ScheduleRunReason): { code: ScheduleRunReason; message: string } {
-  return { code, message: reasons[code] };
+/** `detail`: what went wrong as the run said it, after the reason's own sentence. */
+export function runError(code: ScheduleRunReason, detail?: string): { code: ScheduleRunReason; message: string } {
+  return { code, message: detail ? `${reasons[code]}${detail}` : reasons[code] };
+}
+
+/** How many of the latest finished runs failed one after another. */
+export function failuresInARow(runs: readonly ScheduleRunRecord[]): number {
+  const finished = [...runs].filter((run) => !activeRun(run)).sort((a, b) => b.sequence - a.sequence);
+  const stop = finished.findIndex((run) => run.status !== "failed");
+  return stop < 0 ? finished.length : stop;
 }
 
 export function activeRun(run: ScheduleRunRecord): boolean {

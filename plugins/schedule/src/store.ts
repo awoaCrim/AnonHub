@@ -4,7 +4,7 @@ import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { reject } from "./errors.js";
 import { scheduleHostState } from "./host-state.js";
-import { activeRun, newRun, retainRuns, runError, runSnapshot, type ScheduleRunReason } from "./run-history.js";
+import { activeRun, failuresInARow, newRun, retainRuns, runError, runSnapshot, type ScheduleRunReason } from "./run-history.js";
 import {
   MAX_AGENT_LENGTH,
   MAX_NOTES_LENGTH,
@@ -365,6 +365,7 @@ export class ScheduleStore {
     error?: { name: string; message: string },
     notified?: boolean,
     reason?: ScheduleRunReason,
+    detail?: string,
   ): Promise<Schedule | null> {
     return this.mutate(async () => {
       const rows = await this.table.get({ id });
@@ -389,7 +390,7 @@ export class ScheduleStore {
                 status,
                 ...(status !== "accepted" ? { finishedAt: updatedAt } : {}),
                 ...(notified !== undefined ? { notified } : {}),
-                ...(reason ? { error: runError(reason) } : {}),
+                ...(reason ? { error: runError(reason, detail) } : {}),
               }
             : candidate,
         ),
@@ -578,6 +579,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     state: row.state,
     nextRunAt: row.nextRunAt,
     lastResult: row.lastResult ?? undefined,
+    ...(failuresInARow(row.runs ?? []) > 1 ? { failuresInARow: failuresInARow(row.runs ?? []) } : {}),
     ...(row.requesters?.length ? { requesters: row.requesters } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

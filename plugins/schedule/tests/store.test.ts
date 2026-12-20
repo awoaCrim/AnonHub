@@ -845,3 +845,14 @@ describe("ScheduleStore", () => {
     expect(receipt.startedAt).toBeUndefined();
   });
 });
+
+// User, 2026-12-20: schedule_list shows how many runs in a row failed.
+import { failuresInARow } from "../src/run-history.js";
+describe("failuresInARow", () => {
+  it("counts the latest finished runs that failed one after another", () => {
+    const run = (sequence: number, status: string) => ({ sequence, status }) as never;
+    expect(failuresInARow([run(1, "failed"), run(2, "completed"), run(3, "failed"), run(4, "failed"), run(5, "running")])).toBe(2);
+    expect(failuresInARow([run(1, "completed")])).toBe(0);
+    expect(failuresInARow([run(1, "failed"), run(2, "failed")])).toBe(2);
+  });
+});
