@@ -10,7 +10,7 @@ import { z } from "zod/v4";
 
 import type { ChannelContext } from "../src/channels/context.js";
 import { YesImBotCore } from "../src/core.js";
-import { Tasks, type TaskHost } from "../src/tasks/manager.js";
+import { modelStates, Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "../src/tasks/models.js";
 import { TaskStore, type TaskRecord } from "../src/tasks/store.js";
 import { TestEvents, testAccount } from "./helpers/index.js";
@@ -361,4 +361,26 @@ describe("Core worker model dispatch", () => {
     expect(await service.tasks.store.list()).toHaveLength(0);
     await service.tasks.stop();
   });
+});
+
+// User, 2026-12-20: what a model's quota does is learnt from its runs, not written into its note by hand.
+it("counts a model's failures since it last worked and when it last came back from a used-up quota", () => {
+  const hour = 3_600_000;
+  const base = Date.UTC(2026, 11, 19, 12);
+  const clock = { now: () => base + 30 * hour };
+  const quota = { kind: "quota" as const, status: 403, said: "全站额度已用完，北京时间 0 点恢复" };
+  const run = (hours: number, failure?: typeof quota) =>
+    ({
+      id: String(hours),
+      modelRef: "p:a",
+      status: failure ? "failed" : "succeeded",
+      ranAt: base + hours * hour,
+      ...(failure ? { modelFailure: failure } : {}),
+    }) as TaskRecord;
+  const [state] = modelStates([run(0), run(9, quota), run(10, quota), run(13), run(20, quota), run(21, quota), run(22, quota)], ["p:a"], clock);
+  expect(state).toMatchObject({ model: "p:a", failuresInARow: 3, failure: expect.stringContaining("全站额度已用完") });
+  expect(state).toHaveProperty("workedAt");
+  expect(state).toHaveProperty("quotaRecovered");
+  expect((state as { quotaRecovered: string }).quotaRecovered).toMatch(/起额度不足，.+恢复$/);
+  expect(modelStates([run(0), run(1)], ["p:a"], clock)[0]).not.toHaveProperty("failuresInARow");
 });

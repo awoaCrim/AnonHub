@@ -41,13 +41,17 @@ export function classifyModelFailure(status?: number, code = "", message = ""): 
   )
     return "context_limit";
   if (status === 401 || code === "authentication_error" || code === "invalid_api_key") return "authentication";
-  if (status === 403 || code === "permission_error") return "permission";
+  // Before 403: relays refuse a used-up quota with 403 (production, 2026-12-20: 「今日 … 全站额度已用完，北京时间 0 点恢复」).
   if (
     status === 402 ||
-    /insufficient_quota|quota_exceeded|billing_hard_limit_reached|credit_balance_too_low/.test(code) ||
-    ((status === 400 || status === 429) && /insufficient (?:quota|credit|balance)|credit balance.*too low|billing hard limit/i.test(message))
+    /insufficient_quota|insufficient_user_quota|quota_exceeded|billing_hard_limit_reached|credit_balance_too_low/.test(code) ||
+    ((status === 400 || status === 403 || status === 429) &&
+      /insufficient (?:quota|credit|balance)|quota (?:is not enough|exceeded|exhausted)|credit balance.*too low|billing hard limit|额度(?:已)?(?:用完|用尽|耗尽|不足)|余额不足/i.test(
+        message,
+      ))
   )
     return "quota";
+  if (status === 403 || code === "permission_error") return "permission";
   if (status === 429 || code === "rate_limit_error") return "rate_limit";
   if (status === 408 || status === 504) return "timeout";
   if (status !== undefined && status >= 500 && status <= 599) return "unavailable";

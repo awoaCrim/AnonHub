@@ -9,6 +9,9 @@ describe("safe model failure categories", () => {
   it.each([
     [401, {}, "authentication"],
     [403, {}, "permission"],
+    // A relay's used-up daily quota (production, 2026-12-20).
+    [403, { error: { message: "今日 gpt-x 全站额度已用完，北京时间 0 点恢复，其他模型可继续使用。" } }, "quota"],
+    [403, { error: { message: "user quota is not enough" } }, "quota"],
     [402, {}, "quota"],
     [429, { error: { code: "insufficient_quota", message: "secret upstream response" } }, "quota"],
     [400, { error: { code: "context_length_exceeded" } }, "context_limit"],

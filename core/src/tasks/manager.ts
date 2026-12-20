@@ -2557,12 +2557,33 @@ export class Tasks {
  */
 export function modelStates(rows: readonly TaskRecord[], models: readonly string[], clock: Clock) {
   return models.map((model) => {
-    // A run that ended (`ranAt`) and was not cancelled: the model answered it, unless it failed it.
-    const last = rows.filter((row) => row.modelRef === model && row.ranAt !== undefined && row.status !== "cancelled").sort((a, b) => b.ranAt! - a.ranAt!)[0];
-    if (!last) return { model };
-    const at = formatForModel(last.ranAt!, clock);
-    return last.modelFailure ? { model, failedAt: at, failure: modelFailureMessage(last.modelFailure) } : { model, workedAt: at };
+    // Runs that ended (`ranAt`) and were not cancelled, the latest first: the model answered each, unless it failed it.
+    const runs = rows.filter((row) => row.modelRef === model && row.ranAt !== undefined && row.status !== "cancelled").sort((a, b) => b.ranAt! - a.ranAt!);
+    if (!runs.length) return { model };
+    const at = (row: TaskRecord) => formatForModel(row.ranAt!, clock);
+    const worked = runs.find((row) => !row.modelFailure);
+    // The failures since it last worked.
+    const failing = worked ? runs.indexOf(worked) : runs.length;
+    const recovered = quotaRecovery(runs, at);
+    return {
+      model,
+      ...(worked ? { workedAt: at(worked) } : {}),
+      ...(failing ? { failedAt: at(runs[0]!), failure: modelFailureMessage(runs[0]!.modelFailure!), ...(failing > 1 ? { failuresInARow: failing } : {}) } : {}),
+      ...(recovered ? { quotaRecovered: recovered } : {}),
+    };
   });
+}
+
+/**
+ * When the model last came back after its quota ran out (user, 2026-12-20: learnt from its runs, not written into its
+ * note by hand): from the first run it failed for quota to the next one it answered. `runs`: the latest first.
+ */
+function quotaRecovery(runs: readonly TaskRecord[], at: (row: TaskRecord) => string): string | undefined {
+  const back = runs.findIndex((row, index) => !row.modelFailure && runs[index + 1]?.modelFailure?.kind === "quota");
+  if (back < 0) return undefined;
+  let since = back + 1;
+  while (runs[since + 1]?.modelFailure?.kind === "quota") since++;
+  return `${at(runs[since]!)} 起额度不足，${at(runs[back]!)} 恢复`;
 }
 
 export function taskOverview(
