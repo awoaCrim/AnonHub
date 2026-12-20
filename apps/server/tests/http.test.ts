@@ -66,13 +66,14 @@ describe("the host's HTTP server", () => {
     const socket = new WebSocket(`${base.replace("http", "ws")}/live`);
     const first = await new Promise<string>((resolve) => socket.once("message", (data) => resolve(String(data))));
     expect(first).toBe("hi");
+    // A path no module serves now (one restarting) drops the connection without an answer: a client that takes an HTTP
+    // refusal as final, as NotRainMeow does with its own unexpected-response handler, sees it closed and dials again.
     const refused = new WebSocket(`${base.replace("http", "ws")}/other`);
+    const answered = vi.fn();
+    refused.on("unexpected-response", answered);
     refused.on("error", () => {});
-    const status = await new Promise<number | undefined>((resolve) =>
-      refused.once("unexpected-response", (_request, response) => resolve(response.statusCode)),
-    );
-    expect(status).toBe(404);
-    refused.terminate();
+    await new Promise<void>((resolve) => refused.once("close", () => resolve()));
+    expect(answered).not.toHaveBeenCalled();
     const closed = new Promise<number>((resolve) => socket.once("close", (code) => resolve(code)));
     await server.close();
     expect(await closed).toBe(1001);

@@ -125,8 +125,10 @@ export class HttpServer {
   private upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
     const path = new URL(request.url ?? "/", "http://host").pathname;
     const entry = this.sockets.get(path);
+    // No answer for a path no module serves now: a connector restarting with Core (a settings change) has none for a few
+    // seconds, and a QQ client answered 404 then never dialled again (preview, 2026-12-20); a dropped connection it retries.
     if (!entry) {
-      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      socket.destroy();
       return;
     }
     let accepted = true;
