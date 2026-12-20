@@ -105,6 +105,9 @@ export const TASK_OVERVIEW_FINISHED = 10;
 const REPORT_RESULT_MAX = 30_000;
 
 const OVERVIEW_TEXT_POINTS = 100;
+/** How many earlier failures of the same work a failure notice names. */
+const FAILURES_LISTED = 3;
+
 /** How much of each bot's duty the overview shows: enough to choose whom to give work, not its whole persona. */
 const AGENT_DUTY_POINTS = 60;
 
@@ -1058,6 +1061,49 @@ export class Tasks {
     const computers = new Map(((await this.host.computers?.().catch(() => undefined)) ?? []).map((item) => [item.id, item.name]));
     return rosterText(others, computers, self.character ? undefined : self.tools);
   }
+  /**
+   * How a running task is doing (user, 2026-12-20: the main bot could not tell a stuck run from a slow one): when its
+   * model last answered, its latest step, and what it waits for now.
+   */
+  private liveness(row: TaskRecord): Record<string, string> | undefined {
+    const activity = this.activities.get(row.id);
+    if (!activity) return undefined;
+    const at = (ms: number) => formatForModel(ms, this.clock);
+    const call = activity.lastCall;
+    return {
+      ...(activity.answeredAt ? { lastAnswerAt: at(activity.answeredAt) } : {}),
+      ...(call ? { lastStep: `${call.tool} ${at(call.at)}${call.running ? "（还在进行）" : ""}` } : {}),
+      ...(activity.outageUntil ? { waiting: `模型服务出错，${at(activity.outageUntil)} 再试` } : {}),
+    };
+  }
+  /**
+   * The runs of the same work that failed in a row, up to `record` (user, 2026-12-20: a daily job was handed over again
+   * eleven times as it failed the same way): the same session, else the same bot, else the same schedule here. With the
+   * reasons of the ones before it; none unless it failed at least twice in a row.
+   */
+  async failureStreak(record: TaskRecord): Promise<{ count: number; of: string; earlier: string[] } | undefined> {
+    const failed = (row: TaskRecord) => row.status === "failed" || row.status === "unknown";
+    if (!failed(record)) return undefined;
+    const same = (row: TaskRecord) =>
+      record.thread
+        ? row.thread === record.thread
+        : record.agent
+          ? row.agent === record.agent
+          : row.kind === "schedule" && row.channel === record.channel && row.instruction === record.instruction;
+    const runs = (await this.store.list())
+      .filter((row) => same(row) && finishedTask(row) && row.status !== "cancelled" && row.updatedAt <= record.updatedAt)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+    const stop = runs.findIndex((row) => !failed(row));
+    const count = stop < 0 ? runs.length : stop;
+    if (count < 2) return undefined;
+    return {
+      count,
+      of: record.thread ? "这个会话" : record.agent ? `bot「${record.agent}」` : "这个定时任务",
+      earlier: runs
+        .slice(1, Math.min(count, FAILURES_LISTED + 1))
+        .map((row) => clipText((row.modelFailure ? modelFailureMessage(row.modelFailure) : (row.result ?? "").split("\n")[0]!).trim() || "没有报告")),
+    };
+  }
   /** A 子 bot's tool choices that name no tool there is now; none while what there is cannot be told. */
   unknownTools(agent: TaskAgent): string[] {
     const catalog = this.host.toolCatalog?.();
@@ -1449,6 +1495,7 @@ export class Tasks {
               await this.bots(),
               await this.threadLines(),
               (agent) => this.unknownTools(agent),
+              (row) => this.liveness(row),
             ),
             ...(models && models.length > 1 ? { models: modelStates(await this.store.list(), models, this.clock) } : {}),
           };
@@ -1550,7 +1597,7 @@ export class Tasks {
           "操作本会话已有的后台任务：" +
           "cancel 取消，已发生的外部操作不会撤销（编程会话的任务：停下发出去的那一轮，会话本身保留）；" +
           "extend 超时提醒后它还在有效推进时再给 minutes 分钟；" +
-          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的在它的会话里接着做一轮，同一件事的后续用它，不另建任务；" +
+          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的在它的会话里接着做一轮，同一件事的后续和失败后的重试都用它，不另建任务；" +
           "resolve_handoff 只在用户明确说人工处理已完成时用，继续那个任务。",
         inputSchema: z.strictObject({
           id: idSchema,
@@ -2163,13 +2210,17 @@ export class Tasks {
         messages: () => context,
         signal: controller.signal,
         // The console's steps: calls under way, then each finished one in the task's step log.
-        started: (callId, tool, input) => activity.live.started(callId, tool, input),
+        started: (callId, tool, input) => {
+          activity.live.started(callId, tool, input);
+          activity.lastCall = { id: callId, tool, at: this.clock.now(), running: true };
+        },
         ended: async (callId, tool, input, output, failed) => {
           const at = this.clock.now();
           await steps
             .append({ id: callId, tool, input, output, failed, at: activity.live.startedAt(callId) ?? at, endedAt: at })
             .catch((error) => this.host.diagnostic(error));
           activity.live.ended(callId, output, failed);
+          if (activity.lastCall?.id === callId) activity.lastCall.running = false;
           activity.live.written();
         },
         failed: (tool, message) => this.host.toolFailed?.(id, tool, message),
@@ -2197,7 +2248,10 @@ export class Tasks {
               return note ? { messages: [...messages, { role: "user" as const, content: note, timestamp: this.clock.now() }] } : undefined;
             },
             afterResponse: (message) => {
-              if (!emptyAnswer(message.content)) answered++;
+              if (!emptyAnswer(message.content)) {
+                answered++;
+                activity.answeredAt = this.clock.now();
+              }
               const words = message.content
                 .flatMap((part) => (part.type === "text" ? [part.text] : []))
                 .join("\n")
@@ -2301,7 +2355,9 @@ export class Tasks {
       // `outageMinutes`.
       const waitOut = async (diagnostic: Parameters<typeof workerTurnFailed>[0]) => {
         if (outageWaited + outageWait > this.limits.outageMinutes * 60_000) throw workerTurnFailed(diagnostic, newId());
+        activity.outageUntil = this.clock.now() + outageWait;
         await pause(outageWait, controller.signal);
+        delete activity.outageUntil;
         outageWaited += outageWait;
         outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
         input = OUTAGE_RESUMED;
@@ -2591,6 +2647,7 @@ export function taskOverview(
   agents: readonly TaskAgent[] = [],
   sessions: readonly ThreadLine[] = [],
   unknownTools: (agent: TaskAgent) => readonly string[] = () => [],
+  liveness: (row: TaskRecord) => Record<string, string> | undefined = () => undefined,
 ) {
   const open = rows.filter((row) => !finishedTask(row));
   const closed = rows.filter(finishedTask);
@@ -2627,6 +2684,7 @@ export function taskOverview(
       ...(row.result ? { result: clipText(row.result) } : {}),
       ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
       ...(row.pauseReason ? { pauseReason: row.pauseReason } : {}),
+      ...(row.status === "running" ? liveness(row) : {}),
       ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
       ...(row.timeLimitMinutes ? { timeLimitMinutes: row.timeLimitMinutes } : {}),
       ...(row.status === "running" && row.deadlineAt ? { deadlineAt: row.deadlineAt } : {}),

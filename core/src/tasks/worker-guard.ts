@@ -31,6 +31,12 @@ export class WorkerActivity {
   lastWords?: string;
   /** Its calls under way, which the console shows before the transcript has them. */
   readonly live = new LiveSteps();
+  /** When the model last answered with something in it. */
+  answeredAt?: number;
+  /** Its latest call: the tool, when it started, and whether it is still under way. */
+  lastCall?: { id: string; tool: string; at: number; running: boolean };
+  /** Until when the run waits out a failure of the model service. */
+  outageUntil?: number;
   private total = 0;
   private readonly counts = new Map<string, number>();
   private readonly recent: WorkerCall[] = [];

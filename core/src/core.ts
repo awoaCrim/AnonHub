@@ -498,11 +498,12 @@ export class YesImBotCore implements CoreService {
       notify: async (record) => {
         const scope = await this.taskScope(record);
         if (!scope) return "obsolete";
+        const streak = await this.tasks.failureStreak(record);
         // A silent schedule's finding: the conversation's bot tells it in its own words, its process unseen.
         if (record.kind === "schedule") {
           const notice =
             record.status === "failed" || record.status === "unknown"
-              ? scheduledFailure(scope, record)
+              ? scheduledFailure(scope, record, streak)
               : scheduledNotice(scope, record, this.config.tasks.handoffHours);
           const posted = await this.messenger.postAndReport(notice, {
             trigger: true,
@@ -530,7 +531,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。${MODEL_SWITCH}`,
+            text: `${streakNote(streak)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。${MODEL_SWITCH}`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -629,8 +630,17 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours
   };
 }
 
+/**
+ * What the main bot hears first about work that failed again: how many times in a row and why before, and that the same
+ * retry will fail the same way.
+ */
+function streakNote(streak: Awaited<ReturnType<Tasks["failureStreak"]>>): string {
+  if (!streak) return "";
+  return `注意：${streak.of}已经连续 ${streak.count} 次没有完成，之前几次的原因：${streak.earlier.map((reason) => `「${reason}」`).join("、")}。原因相同就不要原样再试：先换模型、换 bot 或换做法，做不到就告诉对方。\n`;
+}
+
 /** A schedule's run that did not get done: the conversation's bot judges whether anything needs doing about it. */
-function scheduledFailure(scope: ChannelContext, record: TaskRecord) {
+function scheduledFailure(scope: ChannelContext, record: TaskRecord, streak: Awaited<ReturnType<Tasks["failureStreak"]>>) {
   const title = record.instruction.split("\n")[0]?.trim() || "定时任务";
   const result = record.result?.trim() ?? "";
   return {
@@ -638,7 +648,7 @@ function scheduledFailure(scope: ChannelContext, record: TaskRecord) {
     eventType: "task.result" as const,
     task: { id: record.id, status: record.status },
     text:
-      `${title}这次按计划在后台执行时没有完成（这不是新的用户请求）：${JSON.stringify({ status: record.status, result })}。` +
+      `${streakNote(streak)}${title}这次按计划在后台执行时没有完成（这不是新的用户请求）：${JSON.stringify({ status: record.status, result })}。` +
       "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决，需要对方处理的就告诉对方。" +
       MODEL_SWITCH +
       "对话里已经说过的同一个问题不再重复。",
