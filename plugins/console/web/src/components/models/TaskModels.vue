@@ -34,6 +34,17 @@
           :aria-label="choice.label"
           @update:model-value="toggle(choice.value, $event === true)"
         />
+        <template v-if="selected.includes(choice.value) && !choice.unavailable" #below>
+          <Input
+            :model-value="notes[choice.value] ?? ''"
+            :maxlength="TASK_MODEL_NOTE_MAX"
+            :disabled="!editable"
+            :aria-label="`${choice.label} 的说明`"
+            class="rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
+            placeholder="便宜快，适合查资料"
+            @change="saveNote(choice.value, ($event.target as HTMLInputElement).value)"
+          />
+        </template>
       </GroupRow>
       <div v-if="!choices.length" class="state-line">{{ query.trim() ? "没有匹配的模型" : "没有可用的聊天模型" }}</div>
     </SettingsGroup>
@@ -41,6 +52,7 @@
 </template>
 
 <script setup lang="ts">
+import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
 import { ChevronRight } from "reicon-vue";
 import { computed, inject, ref } from "vue";
 
@@ -58,6 +70,7 @@ const { view, state, editable } = inject(MODELS_PAGE)!;
 const open = ref(false);
 const query = ref("");
 const selected = computed(() => state.draft?.taskModels ?? []);
+const notes = computed(() => state.draft?.taskModelNotes ?? {});
 const choices = computed(() => {
   const available = view.modelChoices();
   const missing = selected.value
@@ -85,6 +98,10 @@ function makeDefault(value: string) {
 
 function clear() {
   save([]);
+}
+
+function saveNote(value: string, note: string) {
+  if (editable.value && note.trim() !== (notes.value[value] ?? "")) void view.setTaskModelNote(value, note);
 }
 </script>
 <style scoped>

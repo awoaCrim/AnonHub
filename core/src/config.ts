@@ -1,5 +1,6 @@
 /** Core's settings: the zod definition of `koishi.yml`'s `yesimbot` entry and the plain shapes the kernel reads. */
 import { REPLY_TRIGGER_DEFAULTS, REPLY_TRIGGER_PLATFORMS } from "@yesimbot/contracts/reply-triggers";
+import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
 import { defineModuleConfig } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
@@ -15,6 +16,10 @@ const moduleConfig = defineModuleConfig(
       .array(z.string().meta({ optionsSource: "models.chat" }))
       .default([])
       .meta({ title: "子 Bot 可用的模型，按顺序以首个为默认；留空使用当前会话的有效模型", group: "基础配置" }),
+    taskModelNotes: z
+      .record(z.string(), z.string().max(TASK_MODEL_NOTE_MAX))
+      .default({})
+      .meta({ title: "子 Bot 模型的说明", widget: "table", group: "基础配置" }),
     auxiliaryModel: chatModel("所有非主对话用途的辅助模型；缺失或不可用时辅助任务失败，历史整理改用主模型").meta({ group: "基础配置" }),
     modelStream: z.boolean().default(true).meta({ title: "模型请求一律使用流式（含总结、识图等一次性请求）", group: "基础配置" }),
     visionModel: chatModel("图片理解使用的模型；选择即启用该模型的图片输入，可与默认对话模型相同；留空关闭独立识图").meta({ group: "基础配置" }),

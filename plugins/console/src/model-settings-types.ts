@@ -105,6 +105,8 @@ export interface ModelSettingsSave {
   roles: ModelSettingsRoles;
   /** Ordered background-worker model references. Omission retains the saved list; empty follows the current model. */
   taskModels?: string[];
+  /** The owner's word on each of `taskModels`, by reference; omission retains the saved notes. */
+  taskModelNotes?: Record<string, string>;
 }
 
 export interface ModelSettingsSnapshot extends ModelSettingsSave {

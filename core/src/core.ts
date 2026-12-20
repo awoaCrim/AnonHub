@@ -276,6 +276,28 @@ export class YesImBotCore implements CoreService {
     }
   }
 
+  /** Each model the work may use, in a line: whether it reads images, its window, and what the owner wrote of it. */
+  private modelProfiles(scope?: ChannelContext): Record<string, string> {
+    const notes = this.config.taskModelNotes ?? {};
+    return Object.fromEntries(
+      this.modelChoices(scope).map((ref) => {
+        let traits: string;
+        try {
+          const chat = this.model.resolveChatModel(ref, scope);
+          const window = chat.entry.limit?.context;
+          traits = [
+            resolveReadImagePolicy(chat, undefined, this.config.imageInput).mode === "native" ? "能看图" : "不能看图",
+            ...(window ? [`上下文 ${Math.round(window / 1000)}K`] : []),
+          ].join("，");
+        } catch {
+          traits = "当前不可用";
+        }
+        const note = notes[ref]?.trim();
+        return [ref, note ? `${traits}；${note}` : traits];
+      }),
+    );
+  }
+
   private workerModel(record: { modelRef?: string }, scope: ChannelContext) {
     const ref = selectTaskModel(
       this.modelChoices(scope),
@@ -311,6 +333,7 @@ export class YesImBotCore implements CoreService {
         writeLessons: (text, character, seen) => this.instructions.writeLessons(text, character, seen),
       },
       modelChoices: (origin) => this.modelChoices(origin?.scope),
+      modelProfiles: (origin) => this.modelProfiles(origin?.scope),
       get groupRelays() {
         return core.config.groupRelays;
       },

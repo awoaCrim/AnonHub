@@ -1,4 +1,4 @@
-import { modelFailureInfo, modelFailureMessage, type AgentDiagnostic } from "@yesimbot/agent-runtime";
+import { modelFailureInfo, modelFailureMessage, type AgentDiagnostic, type ModelFailureInfo } from "@yesimbot/agent-runtime";
 import { AppError } from "@yesimbot/foundation";
 
 import { reportedTaskFailure, TASK_ERRORS, taskError } from "./errors.js";
@@ -26,13 +26,7 @@ export function taskFailureReason(error: unknown, activity?: string): string {
     return reportedTaskFailure(error)!;
   const turn = error instanceof AppError ? TURN_DIAGNOSTICS.get(error) : undefined;
   const diagnostic = turn?.diagnostic;
-  const failure = diagnostic?.modelFailure
-    ? {
-        kind: diagnostic.modelFailure,
-        ...(Number.isInteger(diagnostic.status) && diagnostic.status! >= 100 && diagnostic.status! <= 599 ? { status: diagnostic.status } : {}),
-        ...(diagnostic.said ? { said: diagnostic.said } : {}),
-      }
-    : modelFailureInfo(error);
+  const failure = taskModelFailure(error);
   const reason = failure
     ? modelFailureMessage(failure)
     : diagnostic?.name === "AgentProtocolError"
@@ -40,6 +34,17 @@ export function taskFailureReason(error: unknown, activity?: string): string {
       : (reportedTaskFailure(error) ?? "执行未完成。 [worker_failed]");
   const diagnosticId = turn && /^[a-zA-Z0-9_-]{1,128}$/.test(turn.diagnosticId) ? turn.diagnosticId : undefined;
   return `${reason}${diagnosticId ? ` 诊断编号：${diagnosticId}` : ""}\n${activity ?? "已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。"}`;
+}
+
+/** How the model failed the run, as the model service put it; none when the trouble was not the model's. */
+export function taskModelFailure(error: unknown): ModelFailureInfo | undefined {
+  const diagnostic = error instanceof AppError ? TURN_DIAGNOSTICS.get(error)?.diagnostic : undefined;
+  if (!diagnostic?.modelFailure) return modelFailureInfo(error);
+  return {
+    kind: diagnostic.modelFailure,
+    ...(Number.isInteger(diagnostic.status) && diagnostic.status! >= 100 && diagnostic.status! <= 599 ? { status: diagnostic.status } : {}),
+    ...(diagnostic.said ? { said: diagnostic.said } : {}),
+  };
 }
 
 /**

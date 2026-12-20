@@ -156,4 +156,14 @@ describe("managed background-task models", () => {
     expect(second.store.read().taskModels).toEqual(["main:other"]);
     expect(second.reload).not.toHaveBeenCalled();
   });
+
+  // User, 2026-12-20: the main bot chooses among the models, with the owner's word on each.
+  it("keeps a note with its model, drops it with the model, and refuses an overlong one", async () => {
+    const { store, config } = fixture(["main:worker", "main:other"]);
+    await store.save({ ...store.read(), taskModelNotes: { "main:worker": " 便宜快，适合查资料 ", "main:other": "" } });
+    expect(store.read().taskModelNotes).toEqual({ "main:worker": "便宜快，适合查资料" });
+    await store.save({ ...store.read(), taskModels: ["main:other"] });
+    expect(config.plugins["yesimbot:core"]).toMatchObject({ taskModels: ["main:other"], taskModelNotes: {} });
+    await expect(store.save({ ...store.read(), taskModelNotes: { "main:other": "长".repeat(201) } })).rejects.toMatchObject({ status: 400 });
+  });
 });

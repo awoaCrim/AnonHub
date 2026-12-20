@@ -17,6 +17,9 @@
       "parts": [
         "dist/parts.d.ts"
       ],
+      "tools": [
+        "dist/tools.d.ts"
+      ],
       "role-cards": [
         "dist/role-cards.d.ts"
       ]

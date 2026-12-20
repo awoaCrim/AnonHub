@@ -2,10 +2,29 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { Conversation, EntryId } from "@earendil-works/pi-durable";
-import { createUserMessage, jsonSchema, type AgentMessage, type AgentPlugin, type AgentTool, type AgentConfig } from "@yesimbot/agent-runtime";
+import {
+  createUserMessage,
+  jsonSchema,
+  modelFailureMessage,
+  type AgentMessage,
+  type AgentPlugin,
+  type AgentTool,
+  type AgentConfig,
+} from "@yesimbot/agent-runtime";
 import { ROLE_CARD_PICTURE_MAX_BYTES, ROLE_CARD_PICTURE_TYPES, type RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { isComputerTool } from "@yesimbot/contracts/tools";
-import { AppError, newId, readJson, systemClock, toChatText, toToolResult, withPathLock, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
+import {
+  AppError,
+  formatForModel,
+  newId,
+  readJson,
+  systemClock,
+  toChatText,
+  toToolResult,
+  withPathLock,
+  writeJsonAtomic,
+  type Clock,
+} from "@yesimbot/foundation";
 import { streamText, type ModelMessage } from "ai";
 import { z } from "zod/v4";
 
@@ -58,7 +77,7 @@ import {
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
-import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "./failure.js";
+import { rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
@@ -234,6 +253,8 @@ export interface TaskHost {
   modelRetries?(): number;
   /** Core-owned ordered choices, never supplied by task tool arguments. Omit for legacy hosts. */
   modelChoices?(origin?: TaskOrigin): readonly string[];
+  /** What each of the choices is, in a line: whether it reads images, its window, the owner's word on it. */
+  modelProfiles?(origin?: TaskOrigin): Readonly<Record<string, string>>;
   /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
   origin?(channel: string): Promise<TaskOrigin | undefined>;
   /** How often bots may wake each other in a group after one word of the account holder; `null`: as often as they like. */
@@ -1249,6 +1270,8 @@ export class Tasks {
     let latest: { turnId: string; messages: readonly ModelMessage[] } | undefined;
     const own = (id: string) => this.owned(id, origin.channel);
     const models = this.host.modelChoices?.(origin);
+    const profiles = this.host.modelProfiles?.(origin) ?? {};
+    const modelLines = (models ?? []).map((model) => `\n- ${model}${profiles[model] ? `：${profiles[model]}` : ""}`).join("");
     const tools: AgentTool[] = [
       {
         name: "task_create",
@@ -1274,7 +1297,7 @@ export class Tasks {
             ? {
                 model: z
                   .enum(models as [string, ...string[]])
-                  .describe("省略用这个 bot 的默认模型")
+                  .describe(`省略用这个 bot 的默认模型。按这件事的需要选，避开 task_status 里最近出错的：${modelLines}`)
                   .optional(),
               }
             : {}),
@@ -1347,7 +1370,7 @@ export class Tasks {
             ? {
                 model: z
                   .enum(models as [string, ...string[]])
-                  .describe("它做事默认用的模型，新建时必填")
+                  .describe("它做事默认用的模型，新建时必填；各模型的情况见 task_create 的 model")
                   .optional(),
               }
             : {}),
@@ -1392,11 +1415,14 @@ export class Tasks {
             return thread ? this.threadDetail(thread) : taskDetail(await own(id));
           }
           // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
-          return taskOverview(
-            (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
-            await this.bots(),
-            await this.threadLines(),
-          );
+          return {
+            ...taskOverview(
+              (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
+              await this.bots(),
+              await this.threadLines(),
+            ),
+            ...(models && models.length > 1 ? { models: modelStates(await this.store.list(), models, this.clock) } : {}),
+          };
         },
       },
       {
@@ -2292,6 +2318,7 @@ export class Tasks {
       await this.store.update(id, (row) => {
         if (contextFill !== undefined) row.contextFill = contextFill;
         row.ranAt = this.clock.now();
+        delete row.modelFailure;
         if (row.status !== "cancelled") {
           const { handoff, notify, ...report } = result;
           const earlier = row.artifacts ?? [];
@@ -2331,6 +2358,10 @@ export class Tasks {
           : budgetExceeded(error)
             ? "任务达到上下文预算，已停止继续请求。已执行的操作不会自动重跑；请查看任务记录和已保存的工具结果，按剩余事项继续。"
             : taskFailureReason(error, workerActivity?.summary(unknownEffect));
+        const failed = controller.signal.aborted ? undefined : taskModelFailure(error);
+        if (failed)
+          row.modelFailure = { kind: failed.kind, ...(failed.status ? { status: failed.status } : {}), ...(failed.said ? { said: failed.said } : {}) };
+        else delete row.modelFailure;
         if (unknownEffect && !controller.signal.aborted) row.result = `存在结果未确认的工具操作，未自动重做。\n${row.result}`;
         // What it wrote without reporting is for a conversation that delegated the work; a group hears the result said
         // aloud, and its drafts there gave away a game's hidden roles (preview, 2026-12-07).
@@ -2481,6 +2512,20 @@ export class Tasks {
  * task_status without an id: one short row per task, so checking on tasks never floods the context.
  * Open tasks are all listed; the full record is read by id.
  */
+/**
+ * How each model the work may use last ended a run, over every conversation: the main bot picks one that works (user,
+ * 2026-12-20: it should choose among the models by itself).
+ */
+export function modelStates(rows: readonly TaskRecord[], models: readonly string[], clock: Clock) {
+  return models.map((model) => {
+    // A run that ended (`ranAt`) and was not cancelled: the model answered it, unless it failed it.
+    const last = rows.filter((row) => row.modelRef === model && row.ranAt !== undefined && row.status !== "cancelled").sort((a, b) => b.ranAt! - a.ranAt!)[0];
+    if (!last) return { model };
+    const at = formatForModel(last.ranAt!, clock);
+    return last.modelFailure ? { model, failedAt: at, failure: modelFailureMessage(last.modelFailure) } : { model, workedAt: at };
+  });
+}
+
 export function taskOverview(rows: readonly TaskRecord[], agents: readonly TaskAgent[] = [], sessions: readonly ThreadLine[] = []) {
   const open = rows.filter((row) => !finishedTask(row));
   const closed = rows.filter(finishedTask);

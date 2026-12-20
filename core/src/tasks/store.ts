@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { ModelFailureInfo } from "@yesimbot/agent-runtime";
 import { newId, readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
 import type { CodingTarget } from "./coding.js";
@@ -67,6 +68,8 @@ export interface TaskRecord {
   followUp?: string;
   /** Pinned canonical model reference. Absent on records created before model selection existed. */
   modelRef?: string;
+  /** How its model failed its latest run, as the service put it; cleared by a run that finishes. */
+  modelFailure?: Pick<ModelFailureInfo, "kind" | "status" | "said">;
   /**
    * Minutes after which the main conversation hears that a run is still going, chosen by it at delegation; absent on
    * older records. The task is never stopped for it.

@@ -348,6 +348,22 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     );
   }
 
+  function setTaskModelNote(ref: string, note: string): Promise<boolean> {
+    const before = { ...(state.draft?.taskModelNotes ?? {}) };
+    const next = { ...before };
+    if (note.trim()) next[ref] = note.trim();
+    else delete next[ref];
+    return commit(
+      "子 Bot 模型的说明",
+      (draft) => {
+        draft.taskModelNotes = { ...next };
+      },
+      (draft) => {
+        draft.taskModelNotes = { ...before };
+      },
+    );
+  }
+
   return {
     state,
     selected,
@@ -356,6 +372,7 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     defaultChat,
     setRole,
     setTaskModels,
+    setTaskModelNote,
     modelChoices: (kind: boolean | "image" = false) => modelChoicesOf(state.draft, kind),
     reload: (fresh = false) => read(fresh),
     setVisible: (visible: boolean) => (visible && !state.draft ? read() : Promise.resolve()),
@@ -419,6 +436,7 @@ export function modelChoicesOf(draft: ModelSettingsSnapshot | undefined, kind: b
 function saveBody(draft: ModelSettingsSnapshot): ModelSettingsSave {
   const body: ModelSettingsSave = { revision: draft.revision, roles: clone(draft.roles), connections: clone(draft.connections) };
   if (draft.taskModels !== undefined) body.taskModels = [...draft.taskModels];
+  if (draft.taskModelNotes !== undefined) body.taskModelNotes = { ...draft.taskModelNotes };
   for (const connection of body.connections) if (!connection.apiKey) delete connection.apiKey;
   return body;
 }

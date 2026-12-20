@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 
+import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
 import type { httpFetch } from "@yesimbot/foundation";
 
 import type { AdminAuth } from "./admin-auth.js";
@@ -92,6 +93,9 @@ export class ModelSettingsStore {
       ...(state.reason ? { reason: state.reason } : {}),
       connections: sourceConnections(state.provider).map(project),
       taskModels: Array.isArray(core.taskModels) ? core.taskModels.filter((value): value is string => typeof value === "string") : [],
+      taskModelNotes: object(core.taskModelNotes)
+        ? Object.fromEntries(Object.entries(core.taskModelNotes).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+        : {},
       roles: {
         chatModel: text(core.chatModel),
         auxiliaryModel: text(core.auxiliaryModel),
@@ -132,6 +136,12 @@ export class ModelSettingsStore {
         new Set(input.taskModels).size !== input.taskModels.length)
     )
       throw new SettingsError(400, "子 Bot 的模型列表无效，请选择不重复的模型。");
+    if (
+      Object.hasOwn(input, "taskModelNotes") &&
+      (!object(input.taskModelNotes) ||
+        Object.entries(input.taskModelNotes).some(([ref, note]) => ref.length > 512 || typeof note !== "string" || note.length > TASK_MODEL_NOTE_MAX))
+    )
+      throw new SettingsError(400, `子 Bot 模型的说明无效，每条最多 ${TASK_MODEL_NOTE_MAX} 字。`);
     if (
       incoming.connections.length > 100 ||
       requiredRoles.some((role) => typeof incoming.roles[role] !== "string" || incoming.roles[role].length > 512) ||
@@ -209,6 +219,13 @@ export class ModelSettingsStore {
     if (isDeepStrictEqual(candidate, originals)) provider = clone(originalProvider);
     const core = clone(state.core!.value);
     if (taskModelsChanged) core.taskModels = [...incoming.taskModels!];
+    // A note goes with its model: one taken off the list loses it, and an empty one is none.
+    const notes = Object.fromEntries(
+      Object.entries(incoming.taskModelNotes ?? snapshot.taskModelNotes ?? {})
+        .map(([ref, note]) => [ref, note.trim()] as const)
+        .filter(([ref, note]) => note && taskModels.includes(ref)),
+    );
+    if (!isDeepStrictEqual(notes, snapshot.taskModelNotes ?? {})) core.taskModelNotes = notes;
     for (const role of ["chatModel", "auxiliaryModel", "visionModel"] as const) if (draft.roles[role] !== snapshot.roles[role]) core[role] = draft.roles[role];
     for (const role of imageRoles) if (draft.roles[role] !== snapshot.roles[role]) core[role] = draft.roles[role];
     if (draft.roles.embeddingModel !== snapshot.roles.embeddingModel) core.embeddingModel = draft.roles.embeddingModel;

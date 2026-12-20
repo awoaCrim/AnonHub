@@ -3,8 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createFileToolJournal, type AgentTool } from "@yesimbot/agent-runtime";
+import { APICallError } from "ai";
 import { MockLanguageModelV3, convertArrayToReadableStream } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod/v4";
 
 import type { ChannelContext } from "../src/channels/context.js";
 import { YesImBotCore } from "../src/core.js";
@@ -89,6 +91,49 @@ describe("background-task model policy", () => {
       expect((await manager.store.get(second.id))?.result).toContain("可用列表");
       expect([...requests].sort()).toEqual(["p:first", "p:second"]);
       expect((await new TaskStore(path).get(second.id))?.modelRef).toBe("p:second");
+    } finally {
+      await manager.stop();
+    }
+  });
+
+  // User, 2026-12-20: the main bot chooses among the models by itself.
+  it("shows the main bot what each model is and how it last ended a run", async () => {
+    const path = await directory();
+    const refusing = new MockLanguageModelV3({
+      doStream: async () => {
+        throw new APICallError({
+          message: "x",
+          url: "https://model.invalid",
+          requestBodyValues: {},
+          statusCode: 400,
+          data: { error: { message: "今日暂不支持发送图片，请用文字描述后重试。" } },
+        });
+      },
+    });
+    const models = { "p:first": refusing, "p:second": reportingModel() };
+    const manager = new Tasks(path, {
+      modelChoices: () => ["p:first", "p:second"],
+      modelProfiles: () => ({ "p:first": "能看图，上下文 200K；推理强，额度少", "p:second": "不能看图；便宜快" }),
+      modelRetries: () => 0,
+      prepare: async (record) => ({ config: { model: models[record.modelRef as keyof typeof models] } }),
+      notify: async () => "delivered",
+      diagnostic: vi.fn(),
+      changed() {},
+    });
+    await manager.start();
+    try {
+      const plugin = manager.plugin(origin);
+      const create = plugin.tools!.find((tool) => tool.name === "task_create")!;
+      expect(JSON.stringify(z.toJSONSchema(create.inputSchema as z.ZodType))).toContain("p:first：能看图，上下文 200K；推理强，额度少");
+      await manager.create(origin, "content", "看图", "first", [], { model: "p:first" });
+      await manager.create(origin, "content", "查资料", "second", [], { model: "p:second" });
+      await waitForTask(async () => expect((await manager.store.list()).map((task) => task.notification)).toEqual(["delivered", "delivered"]));
+      const status = plugin.tools!.find((tool) => tool.name === "task_status")!;
+      const overview = (await status.execute({}, {} as never)) as { models: Record<string, string>[] };
+      expect(overview.models[0]).toMatchObject({ model: "p:first", failure: expect.stringContaining("今日暂不支持发送图片") });
+      expect(overview.models[0]).toHaveProperty("failedAt");
+      expect(overview.models[1]).toMatchObject({ model: "p:second" });
+      expect(overview.models[1]).toHaveProperty("workedAt");
     } finally {
       await manager.stop();
     }
