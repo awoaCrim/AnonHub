@@ -447,6 +447,77 @@ it("waits out a passing outage of the model service, longer each time, and carri
   }
 });
 
+it("waits out answers the model service ends empty instead of ending the task without a report", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const requests: string[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(requestText(options));
+      if (requests.length <= 3)
+        return {
+          stream: convertArrayToReadableStream([
+            { type: "stream-start" as const, warnings: [] },
+            {
+              type: "finish" as const,
+              finishReason: { unified: "stop" as const, raw: "stop" },
+              usage: { inputTokens: { total: 1 }, outputTokens: { total: 0 } },
+            },
+          ]),
+        };
+      return toolStream("task_report", { status: "succeeded", result: "恢复后做完了。" }, `report-${requests.length}`);
+    },
+  });
+  const { manager } = await fixture(async () => ({ config: { model } }));
+  try {
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "empty");
+    await waitForTask(() => expect(requests).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await waitForTask(() => expect(requests).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await waitForTask(() => expect(requests).toHaveLength(3));
+    expect((await manager.store.get(task.id))?.status).toBe("running");
+    await vi.advanceTimersByTimeAsync(120_000);
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    expect(requests[1]).toContain("模型服务刚才中断了一次");
+    expect(requests.join("\n")).not.toContain("你还没有调用 task_report");
+  } finally {
+    vi.useRealTimers();
+    await manager.stop();
+  }
+});
+
+// Preview task 7a9c7539, 2026-12-20: a service dropping every other turn made each step wait twice as long as the last.
+it("carries on at once after a dropped turn when the model answered before it in the same run", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const requests: string[] = [];
+  const empty = () => ({
+    stream: convertArrayToReadableStream([
+      { type: "stream-start" as const, warnings: [] },
+      { type: "finish" as const, finishReason: { unified: "stop" as const, raw: "stop" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 0 } } },
+    ]),
+  });
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push(requestText(options));
+      // A plan, then nothing; again a plan, then nothing; then the report.
+      if (requests.length === 1 || requests.length === 3)
+        return toolStream("task_plan", { steps: [{ step: "整理", status: "in_progress" }] }, `plan-${requests.length}`);
+      if (requests.length === 2 || requests.length === 4) return empty();
+      return toolStream("task_report", { status: "succeeded", result: "做完了。" }, `report-${requests.length}`);
+    },
+  });
+  const { manager } = await fixture(async () => ({ config: { model } }));
+  try {
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "dropped");
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    expect(requests).toHaveLength(5);
+    expect(requests[2]).toContain("模型服务刚才中断了一次");
+  } finally {
+    vi.useRealTimers();
+    await manager.stop();
+  }
+});
+
 it("fails a task the model service has kept waiting longer than its outage limit without a step", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const requests: string[] = [];

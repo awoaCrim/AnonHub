@@ -2055,6 +2055,8 @@ export class Tasks {
       }
       const activity = new WorkerActivity();
       workerActivity = activity;
+      // The model's answers with something in them, this run so far.
+      let answered = 0;
       const steps = new StepLog(join(this.directory, `${id}.jsonl`));
       this.activities.set(id, activity);
       const pi = this.pi;
@@ -2147,6 +2149,7 @@ export class Tasks {
               return note ? { messages: [...messages, { role: "user" as const, content: note, timestamp: this.clock.now() }] } : undefined;
             },
             afterResponse: (message) => {
+              if (!emptyAnswer(message.content)) answered++;
               const words = message.content
                 .flatMap((part) => (part.type === "text" ? [part.text] : []))
                 .join("\n")
@@ -2239,16 +2242,42 @@ export class Tasks {
       // How long the model service has kept the task waiting since its last answer, and the next wait.
       let outageWaited = 0;
       let outageWait = OUTAGE_FIRST_WAIT_MS;
+      // Waits out a passing failure of the model service, or ends the run once the waits since its last answer would pass
+      // `outageMinutes`.
+      const waitOut = async (diagnostic: Parameters<typeof workerTurnFailed>[0]) => {
+        if (outageWaited + outageWait > this.limits.outageMinutes * 60_000) throw workerTurnFailed(diagnostic, newId());
+        await pause(outageWait, controller.signal);
+        outageWaited += outageWait;
+        outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
+        input = OUTAGE_RESUMED;
+      };
       if (record.interruptions) void this.store.update(id, (row) => void delete row.interruptions).catch((error) => this.host.diagnostic(error));
       // A session idle long enough, and full enough, is compacted before it carries on.
       if (idleDue(record, settings, this.clock.now())) await session.compact(undefined, BACKGROUND_CONTEXT);
       for (;;) {
         const calls = activity.calls;
+        const answers = answered;
         const settled = await (await session.submit({ type: "input", content: input }, BACKGROUND_CONTEXT)).wait(BACKGROUND_CONTEXT);
         if (controller.signal.aborted || outcome) break;
         if (settled.status === "done" && settled.type === "input") {
           const answer = await answerOf(pi.pi, session, settled.answer);
           if (answer.input) contextFill = answer.input / workerWindow(setup.modelLimit);
+          // An empty answer is the model service dropping the turn (preview records, 2026-12-20: three in twelve seconds
+          // ended a running task), not the worker stopping: it waits like an outage.
+          if (answer.empty) {
+            // One dropped turn among answers is no outage: it carries on now. Preview task 7a9c7539, 2026-12-20: the service
+            // dropped every other turn, each wait doubled the last though the model answered in between, and a step took
+            // four minutes until the task was cancelled as stuck.
+            if (answered > answers) {
+              outageWaited = 0;
+              outageWait = OUTAGE_FIRST_WAIT_MS;
+              input = OUTAGE_RESUMED;
+              continue;
+            }
+            await waitOut({ name: "WorkerRunError", message: "empty answer", modelFailure: "unavailable" });
+            if (controller.signal.aborted) break;
+            continue;
+          }
           outageWaited = 0;
           outageWait = OUTAGE_FIRST_WAIT_MS;
           quietStops = activity.calls > calls ? 1 : quietStops + 1;
@@ -2275,13 +2304,10 @@ export class Tasks {
           input = OUTAGE_RESUMED;
           continue;
         }
-        if (!PASSING_MODEL_FAILURES.has(failure?.modelFailure ?? "") || outageWaited + outageWait > this.limits.outageMinutes * 60_000)
-          throw workerTurnFailed(failure ?? { name: "WorkerRunError", message: `${settled.reason} ${detail}`.trim() }, newId());
-        await pause(outageWait, controller.signal);
-        outageWaited += outageWait;
-        outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
+        const diagnostic = failure ?? { name: "WorkerRunError", message: `${settled.reason} ${detail}`.trim() };
+        if (!PASSING_MODEL_FAILURES.has(failure?.modelFailure ?? "")) throw workerTurnFailed(diagnostic, newId());
+        await waitOut(diagnostic);
         if (controller.signal.aborted) break;
-        input = OUTAGE_RESUMED;
       }
       if (controller.signal.aborted) throw taskError(TASK_ERRORS.task_cancelled, { effect: "unknown" });
       if (!outcome) throw taskError(TASK_ERRORS.task_worker_report_missing, { effect: "unknown" });
@@ -2601,13 +2627,19 @@ function clipText(text: string, kept = OVERVIEW_TEXT_POINTS): string {
 
 /** Waits, or less when the signal aborts. */
 /** What an answer of a worker said, for its last words. */
-/** The input tokens of the request that wrote a run's answer. */
-async function answerOf(pi: PiModules, session: Conversation, answer: EntryId): Promise<{ input?: number }> {
+/** The input tokens of the request that wrote a run's answer; `empty`: the model service ended it with nothing in it. */
+async function answerOf(pi: PiModules, session: Conversation, answer: EntryId): Promise<{ input?: number; empty?: boolean }> {
   const entry = await session.commit((tx) => tx.entry(pi.durable.AssistantEntry, answer), pi.context.BACKGROUND_CONTEXT);
   const message = entry?.model?.[0];
   if (!message || message.role !== "assistant") return {};
   const input = message.usage.input + message.usage.cacheRead + message.usage.cacheWrite;
-  return input > 0 ? { input } : {};
+  const empty = emptyAnswer(message.content);
+  return { ...(input > 0 ? { input } : {}), ...(empty ? { empty } : {}) };
+}
+
+/** An answer with no words, thoughts or calls: the model service ended it with nothing in it. */
+function emptyAnswer(content: readonly { type: string; text?: string; thinking?: string; redacted?: boolean }[]): boolean {
+  return content.every((part) => (part.type === "text" ? !part.text?.trim() : part.type === "thinking" ? !part.thinking?.trim() && !part.redacted : false));
 }
 
 function pause(ms: number, signal: AbortSignal): Promise<void> {
