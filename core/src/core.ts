@@ -106,7 +106,7 @@ export interface CoreService {
   /** `accept` takes a connector's input (convention 09): the record is made only once its conversation is admitted. */
   readonly messenger: Pick<Messenger, "accept" | "post" | "postAndReport" | "whisper" | "hear">;
   readonly message: Pick<MessageBatchRegistry, "use">;
-  readonly agent: Pick<Agents, "use" | "will">;
+  readonly agent: Pick<Agents, "use" | "will" | "toolGroups">;
   readonly resource: Resources;
   readonly identity: RuntimeIdentity;
   readonly devices: Devices;
@@ -452,6 +452,7 @@ export class YesImBotCore implements CoreService {
           taskSource,
           ...(computer === undefined ? {} : { computer }),
           ...(ownBot ? { bot: ownBot } : {}),
+          ...(agent ? { agent: { name: agent.name, tools: agent.character ? [] : agent.tools } } : {}),
           ...(record.group && record.agent ? { group: { id: record.group, agent: record.agent } } : {}),
           rolePromptsManaged: true,
         });

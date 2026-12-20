@@ -59,7 +59,9 @@
         <span class="field-name">工具</span>
         <ToggleGroup v-model="toolSelection" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
           <ToggleGroupItem :value="ALL_TOOLS" class="px-3 text-xs">全部</ToggleGroupItem>
-          <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{ tool }}</ToggleGroupItem>
+          <ToggleGroupItem v-for="tool in toolChoices" :key="tool" :value="tool" class="px-3 font-mono text-xs">{{
+            tool.endsWith("-*") ? tool.slice(0, -2) : tool
+          }}</ToggleGroupItem>
         </ToggleGroup>
       </div>
     </div>

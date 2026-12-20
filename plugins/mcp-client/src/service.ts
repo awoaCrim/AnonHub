@@ -3,8 +3,17 @@ import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/typ
 import { jsonSchema, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { AppError, decodeBase64, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
-import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS } from "koishi-plugin-yesimbot/kernel";
-import type { ArtifactStore, ChannelContext, ChatAccount, ModuleSkill, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
+import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS, toolSelected } from "koishi-plugin-yesimbot/kernel";
+import type {
+  ArtifactStore,
+  ChannelContext,
+  ChannelPluginSetupContext,
+  ChatAccount,
+  ModuleSkill,
+  SkillfulPlugin,
+  ToolDescriptor,
+  ToolGroup,
+} from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
 import {
@@ -67,7 +76,11 @@ export interface McpHost {
   conversation(scope: ChannelContext): Promise<Parameters<typeof hasAllowedTools>[0]>;
   resources(scope: ChannelContext): Promise<{ artifacts: ArtifactStore }>;
   /** Publishes the service's per-channel plugin; the result withdraws it. */
-  publish(plugin: { readonly id: string; setup(scope: ChannelContext, account: ChatAccount): Promise<SkillfulPlugin> }): () => void;
+  publish(plugin: {
+    readonly id: string;
+    toolGroups(): readonly ToolGroup[];
+    setup(scope: ChannelContext, account: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin>;
+  }): () => void;
 }
 
 /** What a server says about itself when it connects. */
@@ -101,11 +114,11 @@ export class McpService {
     private readonly clock: Clock,
   ) {}
 
-  public async setup(scope: ChannelContext, account: ChatAccount): Promise<SkillfulPlugin> {
+  public async setup(scope: ChannelContext, account: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin> {
     const accessScope = scope.selfId === undefined ? { ...scope, selfId: account.selfId } : scope;
     const conversation = await this.host.conversation(accessScope);
     const here = conversationKey(scope);
-    const offered = this.registeredTools.filter((entry) => this.servesHere(entry.serverName, here));
+    const offered = this.registeredTools.filter((entry) => this.servesHere(entry.serverName, here, runtime?.agent));
     // Same check as the tool gate: platform settings, chat kind and the enabled switch.
     const anyAllowed = (names: readonly string[]) =>
       hasAllowedTools(
@@ -143,10 +156,21 @@ export class McpService {
     } satisfies SkillfulPlugin;
   }
 
-  /** A server limited to some conversations offers its tools only there; one without a list offers them everywhere. */
-  private servesHere(server: string, conversation: string | undefined): boolean {
+  /**
+   * A server limited to some conversations offers its tools only there, and to the background work of a bot given its
+   * tools wherever that work was handed over (user, 2026-12-20: tools follow the bot); one without a list, everywhere.
+   */
+  private servesHere(server: string, conversation: string | undefined, agent: ChannelPluginSetupContext["agent"]): boolean {
     const only = this.config.mcpServers[server]?.conversations;
-    return !only?.length || (conversation !== undefined && only.includes(conversation));
+    if (!only?.length || (conversation !== undefined && only.includes(conversation))) return true;
+    return !!agent && this.registeredTools.some((entry) => entry.serverName === server && toolSelected(agent.tools, entry.tool.name));
+  }
+
+  /** Each server's tools, which a bot is given whole as `<server>-*`. */
+  public toolGroups(): ToolGroup[] {
+    const groups = new Map<string, string[]>();
+    for (const entry of this.registeredTools) groups.set(entry.serverName, [...(groups.get(entry.serverName) ?? []), entry.tool.name]);
+    return [...groups].map(([name, tools]) => ({ name, tools }));
   }
 
   /** One skill per server with a tool this conversation may use: its tools, and what the server says about itself. */

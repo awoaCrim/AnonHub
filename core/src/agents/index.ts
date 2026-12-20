@@ -36,6 +36,11 @@ export interface ChannelPluginSetupContext {
   readonly computer?: string | null;
   /** The 普通 bot doing this task, whose own computer switch applies. Absent: the main bot. */
   readonly bot?: string;
+  /**
+   * The bot, 子 bot or 普通 bot, doing this background task, with the tools it was given (`toolSelected`; none: every
+   * tool): what is given to a bot follows it into every conversation.
+   */
+  readonly agent?: { readonly name: string; readonly tools: readonly string[] };
   /** The console's group a background task works in, and the member doing it; absent outside a group. */
   readonly group?: { readonly id: string; readonly agent: string };
   readonly imageProjection: EphemeralImageProjectionStore;
@@ -68,9 +73,17 @@ export interface ReplyDeliverySetupContext {
   readonly registerSticker: (provider: ReplyStickerProvider) => Disposer;
 }
 
+/** Tools a bot can be given as one, by `<name>-*`: an MCP server's. */
+export interface ToolGroup {
+  readonly name: string;
+  readonly tools: readonly string[];
+}
+
 export interface ChannelPlugin {
   /** Stable plugin name, independent of runtime instance and tool names. */
   readonly id?: string;
+  /** Its tools a bot can be given as groups. */
+  toolGroups?(): readonly ToolGroup[];
   readonly roleProfile?: MainAgentRoleProvider;
   setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Awaitable<SkillfulPlugin | null>;
 }
@@ -106,6 +119,11 @@ export class Agents {
     return () => {
       if (this.plugins.delete(plugin)) this.revisionValue += 1;
     };
+  }
+
+  /** The tool groups the plugins offer bots, by name. */
+  public toolGroups(): ToolGroup[] {
+    return [...this.plugins].flatMap((plugin) => plugin.toolGroups?.() ?? []).sort((a, b) => a.name.localeCompare(b.name));
   }
 
   public will(plugin: WillPlugin): Disposer {

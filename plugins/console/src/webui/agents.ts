@@ -37,7 +37,8 @@ export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt
 }
 
 /** Tools a 子 bot can be given: every one a background task may use; the computer tools come with its computer. */
-function toolChoices(): string[] {
+/** Tools a 子 bot can be given: Core's, and each MCP server whole as `<server>-*`. */
+function toolChoices(groups: readonly { name: string }[]): string[] {
   const names = builtinToolDeclarations().flatMap((item) =>
     item.capability.executionKind === "communication" ||
     item.capability.executionKind === "computer" ||
@@ -46,7 +47,7 @@ function toolChoices(): string[] {
       ? []
       : [item.name],
   );
-  return [...new Set(names)].sort();
+  return [...[...new Set(names)].sort(), ...groups.map((group) => `${group.name}-*`)];
 }
 
 const text = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
@@ -225,7 +226,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     ]);
     return {
       items: items.filter((item) => !!item).map((item) => (kept.has(item.name) ? { ...item, sessions: kept.get(item.name) } : item)),
-      tools: toolChoices(),
+      tools: toolChoices(runtime().agent.toolGroups()),
       models: [...tasks().models()],
       main: await tasks().mainName(),
       groups: (await groups.list()).map((group) => ({ ...group, channel: groupChannel(group.id) })),

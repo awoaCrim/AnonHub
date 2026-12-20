@@ -15,7 +15,7 @@ const scope = { type: "direct", platform: "onebot", channelId: "private:owner", 
 
 type Listed = { name: string; description: string; inputSchema: { type: string }; annotations?: { readOnlyHint?: boolean } };
 
-async function start(tools: Listed[], server: Record<string, unknown>) {
+async function start(tools: Listed[], server: Record<string, unknown>, runtime?: { agent?: { name: string; tools: string[] } }) {
   const client = {
     callTool: vi.fn<() => Promise<unknown>>().mockRejectedValue(new Error("down")),
     close: vi.fn<() => Promise<void>>(),
@@ -41,7 +41,7 @@ async function start(tools: Listed[], server: Record<string, unknown>) {
   mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn<() => Promise<void>>() } });
   const service = createService(ctx as never, { mcpServers: { docs: { type: "http", url: "https://example.test/mcp", ...server } } } as never);
   await service.start();
-  const plugin = await plugins[0]!.setup(scope, {} as never);
+  const plugin = await plugins[0]!.setup(scope, {} as never, runtime as never);
   const offered = (typeof plugin.tools === "function" ? await plugin.tools({} as never) : plugin.tools) ?? [];
   return offered as AgentTool[];
 }
@@ -57,6 +57,18 @@ describe("mcp-client tool selection", () => {
   it("drops only the excluded tool when no list is given", async () => {
     const tools = await start(listed("a", "b"), { excludeTools: ["b"] });
     expect(tools.map((tool) => tool.name)).toEqual(["docs-a"]);
+  });
+
+  // User, 2026-12-20: tools follow the bot, not the conversation its work was handed over in.
+  it("offers a server limited to other conversations to the background work of a bot given its tools", async () => {
+    const server = { conversations: ["guild-onebot-elsewhere"] };
+    const offered = async (tools: string[]) => (await start(listed("a", "b"), server, { agent: { name: "bot", tools } })).map((tool) => tool.name);
+    expect(await offered(["docs-*"])).toEqual(["docs-a", "docs-b"]);
+    expect(await offered(["docs-b"])).toEqual(["docs-a", "docs-b"]);
+    // A bot given every tool has this server's too.
+    expect(await offered([])).toEqual(["docs-a", "docs-b"]);
+    expect(await offered(["web_search"])).toEqual([]);
+    expect(await start(listed("a"), server)).toEqual([]);
   });
 
   it("offers every tool when neither is set", async () => {

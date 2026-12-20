@@ -45,6 +45,7 @@ import {
   AgentMemory,
   AgentRegistry,
   MAX_AGENTS,
+  toolSelected,
   type GroupMessage,
   type AgentAvatars,
   type BotPicture,
@@ -1363,7 +1364,7 @@ export class Tasks {
         name: "task_agent",
         executionKind: "communication",
         description:
-          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create）；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
+          "新建、修改或删除这个实例的 bot，所有会话共用；修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create），MCP 服务器写「服务器名-*」整个给它，给了的在任何会话里都能用；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
           type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
@@ -2264,9 +2265,16 @@ export class Tasks {
         : afterTaskContext((await Promise.all((record.after ?? []).map((other) => this.store.get(other)))).filter((task) => !!task));
       const asked = [record.instruction, ...(record.updates ?? [])].join("\n");
       const delegation = record.followUp ?? (carried ? `主对话的新要求：${asked}` : asked);
+      // What its settings give a 子 bot that this run lacks, told so it neither works around them nor counts on them.
+      const lacking = role && !role.character ? role.tools.filter((item) => !core.tools.some((tool) => toolSelected([item], tool.name))) : [];
       let input = [
         ...taskContextText([...(conversation ? [conversation] : []), ...context, ...(previous ? [previous] : []), ...(before ? [before] : [])]),
         delegation,
+        ...(lacking.length
+          ? [
+              `这次运行没有你配置的这些工具：${lacking.join("、")}（委派你的会话不提供或不允许它们，或者这次没有可用的电脑）。用得到它们的部分不要绕路去做，在报告里写明缺了什么，由主对话换办法。`,
+            ]
+          : []),
       ].join("\n\n");
       // A first request that cannot fit the window (≈4 bytes a token) is never sent.
       const tokens = Math.ceil(Buffer.byteLength(`${prefix}${core.prompt}${input}`) / 4);
@@ -2625,9 +2633,9 @@ function agentBrief(agent: TaskAgent, lessons: string, conventions: string, rost
  * with those, a bot with every tool with none.
  */
 export function rosterText(others: readonly TaskAgent[], computers: ReadonlyMap<string, string>, tools?: readonly string[]): string {
-  const mine = tools?.length ? new Set(tools) : undefined;
+  const mine = tools?.length ? tools : undefined;
   const lines = others.map((bot) => {
-    const extra = mine && !bot.character ? bot.tools.filter((tool) => !mine.has(tool)) : [];
+    const extra = mine && !bot.character ? bot.tools.filter((tool) => !toolSelected(mine, tool)) : [];
     const notes = [
       bot.character ? "普通 bot" : "",
       bot.engine ? CLI_NAMES[bot.engine] : "",
@@ -2664,8 +2672,8 @@ const AGENT_BASE_TOOLS: readonly string[] = [...WORKER_TOOLS, "read", "read_tool
  * task has. The computer tools come with the computer it was given (a 子 bot without one is offered none).
  */
 function agentTools(agent: TaskAgent): AgentPlugin {
-  const listed = new Set([...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((name) => READ_BEFORE_WRITE.has(name)) ? ["read_file"] : [])]);
-  const allowed = (name: string) => !agent.tools.length || listed.has(name) || isComputerTool(name);
+  const listed = [...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((name) => READ_BEFORE_WRITE.has(name)) ? ["read_file"] : [])];
+  const allowed = (name: string) => !agent.tools.length || toolSelected(listed, name) || isComputerTool(name);
   return {
     name: "core.task-agent-tools",
     enforce: "post",

@@ -14,6 +14,23 @@ afterEach(async () => {
 
 const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
 
+/** The system prompt and the input of each model request. */
+function recording() {
+  const requests: { system: string; input: string }[] = [];
+  const text = (messages: { role: string; content: unknown }[], role: string) =>
+    messages
+      .filter((message) => message.role === role)
+      .map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content)))
+      .join("\n");
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push({ system: text(options.prompt, "system"), input: text(options.prompt, "user") });
+      return reportStream(`report-${requests.length}`);
+    },
+  });
+  return { requests, model };
+}
+
 function reportStream(id: string) {
   return {
     stream: convertArrayToReadableStream([
@@ -69,6 +86,31 @@ it("shows a 子 bot the other bots, their computers and the tools only they have
     // A long duty is cut to what the main bot's overview shows.
     expect(system).toContain(`- 查价：${"游戏物品查价".repeat(10)}…（有你没有的工具：poe2_trade_link）`);
     expect(system).not.toContain("- 调研：");
+  } finally {
+    await manager.stop();
+  }
+});
+
+// User, 2026-12-20: a run without tools its bot was given says which, instead of the bot finding out halfway.
+it("tells a 子 bot which of its tools this run does not have", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "yib-roster-"));
+  dirs.push(dir);
+  const { requests, model } = recording();
+  const manager = new Tasks(dir, {
+    prepare: async () => ({ config: { model } }),
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    modelRetries: () => 0,
+    changed() {},
+  });
+  await manager.start();
+  try {
+    await manager.saveAgent("外联", { duty: "外联", tools: ["task_history", "task_*", "telegram-send_message", "poe2brain-*"] });
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "发个消息", "lacking", [], { agent: "外联" });
+    await vi.waitFor(async () => expect((await manager.store.get(task.id))?.result).toBe("做完了。"), { timeout: 5000 });
+    // A group counts as there when any of its tools is.
+    expect(requests[0]!.input).toContain("这次运行没有你配置的这些工具：telegram-send_message、poe2brain-*（");
+    expect(requests[0]!.input).not.toContain("task_history（");
   } finally {
     await manager.stop();
   }

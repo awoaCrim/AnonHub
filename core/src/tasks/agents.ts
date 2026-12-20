@@ -103,6 +103,15 @@ export interface TaskAgentChange {
   rules?: string;
 }
 
+/**
+ * Whether a bot's tool selection gives it a tool: every tool when it names none, else a name it lists, or one under a
+ * group it lists as `<prefix>*` (an MCP server's `poe2brain-*`, user 2026-12-20: a server is given whole, with the
+ * tools it adds later).
+ */
+export function toolSelected(selection: readonly string[], name: string): boolean {
+  return !selection.length || selection.some((item) => item === name || (item.endsWith("*") && name.startsWith(item.slice(0, -1))));
+}
+
 /** The instance's 子 bot, in `tasks/agents.json`; small, so it is read once and rewritten whole. */
 export class AgentRegistry {
   private rows?: TaskAgent[];

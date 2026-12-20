@@ -53,7 +53,13 @@ async function fixture() {
     on: vi.fn(),
     inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) =>
       callback({
-        yesimbot: { tasks, instructions, rules, agent: { use: vi.fn(() => () => {}) }, taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }) },
+        yesimbot: {
+          tasks,
+          instructions,
+          rules,
+          agent: { use: vi.fn(() => () => {}), toolGroups: () => [{ name: "poe2brain", tools: ["poe2brain-poe2_status"] }] },
+          taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }),
+        },
         on: vi.fn(),
       }),
     ),
@@ -271,6 +277,14 @@ it("keeps the main bot's AGENTS.md and shows the bot's own rewrite", async () =>
   f.current.session = { role: "member" };
   expect((await f.post({ agents: "member" }, route)).status).not.toBe(200);
   expect(await shown()).toBe("# 分工\n- 运维的事交给运维 Bot");
+});
+
+// User, 2026-12-20: an MCP server is given to a 子 bot whole, with the tools it adds later.
+it("offers each MCP server whole among the tools a 子 bot can be given", async () => {
+  const f = await fixture();
+  const { tools } = (await f.topics.get("agents")!.get({ role: "owner" } as never)) as { tools: string[] };
+  expect(tools.at(-1)).toBe("poe2brain-*");
+  expect(tools).not.toContain("poe2brain-poe2_status");
 });
 
 // User, 2026-12-20: the rules every bot keeps to, which the account holder writes, the instance's and a 子 bot's own.
