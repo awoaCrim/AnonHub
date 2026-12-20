@@ -9,7 +9,7 @@ const OPTION_SOURCES: Readonly<Record<string, string>> = {
   "models.embedding": "registry.embeddingModels",
   "models.image": "registry.imageModels",
 };
-const WIDGET_ROLES = new Set(["table", "textarea", "path", "slider"]);
+const WIDGET_ROLES = new Set(["table", "textarea", "path", "slider", "conversations"]);
 const MAX_DEPTH = 80;
 
 /** A plugin's config as the console sees it: the form to render and the check a save must pass. */

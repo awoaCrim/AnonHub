@@ -22,7 +22,7 @@ const mcpServer = z.intersection(
     /** Defaults to true; false bypasses confirmation for this server's tools. */
     requireConfirmation: z.boolean().default(true).meta({ title: "调用前确认\n有外部影响或风险未知的工具，先问你再执行；关掉则直接执行" }),
     /** Conversation keys (`channelStorageDirectory`) that see this server's tools; absent or empty means every conversation. */
-    conversations: z.array(z.string()).optional().meta({ title: "只在这些会话可用（留空为全部会话）", widget: "table" }),
+    conversations: z.array(z.string()).optional().meta({ title: "只在这些会话可用（留空为全部会话）", widget: "conversations" }),
     /** Upstream tool names this server offers; absent or empty means every tool it lists. */
     tools: z.array(z.string()).optional().meta({ title: "只提供这些工具（留空为全部工具）", widget: "table" }),
     /** Upstream tool names left out, applied after `tools`. */

@@ -1,6 +1,9 @@
 <template>
+  <!-- Conversations, picked by name. -->
+  <ConversationsField v-if="collection.kind === 'items' && collection.node.meta?.role === 'conversations'" :collection="collection" />
+
   <!-- A fixed set of options: one switch each. -->
-  <template v-if="collection.kind === 'choices'">
+  <template v-else-if="collection.kind === 'choices'">
     <GroupRow v-for="option in options" :key="String(option.value)" :title="option.label">
       <Switch
         :aria-label="option.label"
@@ -181,6 +184,7 @@ import { Switch } from "../components/ui/switch";
 import { confirmDialog } from "../lib/dialog";
 import { CONFIG_STORE, draftStore, itemStore, type ConfigStore } from "./config-store";
 import ConfigForm from "./ConfigForm.vue";
+import ConversationsField from "./ConversationsField.vue";
 import { constOptions, hasSecret, isRecord, itemSummary, itemToggle, recordTitle, validate, type Collection } from "./schema-model";
 
 /**
