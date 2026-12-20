@@ -156,7 +156,7 @@ const moduleConfig = defineModuleConfig(
             }),
             triggerTokens: z.number().int().min(8000).optional().meta({
               title:
-                "运行时整理的长度（Token）；主 bot 实际输入达到它时运行中也整理，整理目标同上。设了就只按它，不看模型的上下文窗口；留空为 250000，并受模型窗口限制",
+                "运行时整理的长度（Token）；主 bot 实际输入达到它时运行中也整理，整理目标同上；这是上下文的唯一上限，与模型的上下文窗口无关；留空为 250000",
             }),
           })
           .prefault({})

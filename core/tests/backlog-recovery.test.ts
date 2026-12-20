@@ -77,7 +77,6 @@ async function fixture(count = 530, bytes = 4000, extra: Partial<ConstructorPara
   const model: LanguageModelV3 = { specificationVersion: "v3", provider: "main", modelId: "main", supportedUrls: {}, doStream: stream, doGenerate: stream };
   const diagnostic = vi.fn();
   const workspace = new ContextWorkspace(conversation, projection, {
-    // The capacity these production-scale backlogs were measured against (a 100000 trigger: 125000 input).
     config: { triggerTokens: 100_000 },
     model,
     onDiagnostic: diagnostic,
@@ -111,47 +110,48 @@ function context(f: Awaited<ReturnType<typeof fixture>>, turnId = "first", event
   };
 }
 
+/** A guarded request whose usage reports its own estimate (at least the 100000 running trigger) back. */
+async function run(f: Awaited<ReturnType<typeof fixture>>, turnId = "first") {
+  const result = await f.workspace.guard(context(f, turnId));
+  f.workspace.observeUsage(turnId, 0, Math.max(100_000, f.workspace.status().estimatedInputTokens));
+  return result;
+}
+
 async function settled(f: Awaited<ReturnType<typeof fixture>>) {
   await vi.waitFor(() => expect(f.workspace.status().backgroundActive).toBe(false), { timeout: 30000 });
 }
 
-describe("frozen emergency backlog recovery", () => {
-  it("drains a production-scale cold backlog beyond eight batches after one timeout without further input", async () => {
+describe("frozen backlog summaries", () => {
+  it("sends a cold backlog as it is, then drains it eight batches per usage sample at the running trigger", async () => {
     const blocked = latch();
     const aux = historian(blocked);
     const f = await fixture(undefined, undefined, { historianModel: aux.model });
     const freeze = vi.spyOn(f.conversation, "freezeContextRegion");
-    vi.useFakeTimers();
-    const outcome = f.workspace.guard(context(f)).then(
-      () => "accepted",
-      (error: Error) => error.message,
-    );
-    await aux.entered.promise;
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(await outcome).toBe("accepted");
+    const first = await f.workspace.guard(context(f));
+    // Nothing waits and nothing starts before the provider reports the input.
+    expect(JSON.stringify(first)).toContain("HISTORY_0:");
+    expect(f.workspace.status()).toMatchObject({ backgroundActive: false });
     expect(f.workspace.status().estimatedInputTokens).toBeGreaterThan(500000);
-    expect(f.workspace.status().backgroundActive).toBe(true);
+    f.workspace.observeUsage("first", 0, f.workspace.status().estimatedInputTokens);
+    await aux.entered.promise;
     f.workspace.finish({ turnId: "first" } as never);
-    vi.useRealTimers();
     const late = createEntry("message", { id: "late", role: "user", content: "LATE unrelated input", timestamp: 10000 }, { id: "late", timestamp: 10000 });
     await f.conversation.storage.append(late);
     f.workspace.capture(await f.conversation.storage.read());
     await f.workspace.guard(context(f, "event-during-recovery", true));
     f.workspace.finish({ turnId: "event-during-recovery" } as never);
     blocked.release();
-    await settled(f); // No guard, usage, message, or timer can fund another batch.
-    expect(aux.generate.mock.calls.length).toBeGreaterThan(30);
+    await settled(f);
+    expect(aux.generate).toHaveBeenCalledTimes(8);
+    expect(f.workspace.status().historianProgress).toMatchObject({ mode: "ordinary", reason: "batch-limit" });
+    await run(f, "next");
+    await settled(f);
+    expect(aux.generate).toHaveBeenCalledTimes(16);
     const sources = freeze.mock.calls.flatMap(([ids]) => [...ids]);
     expect(new Set(sources).size).toBe(sources.length);
     expect(sources).not.toContain("live");
     expect(sources).not.toContain("late");
     expect(JSON.stringify(await f.conversation.storage.read())).toContain("LATE unrelated input");
-    const count = aux.generate.mock.calls.length;
-    const next = await f.workspace.guard(context(f, "next"));
-    expect(f.workspace.status().estimatedInputTokens).toBeLessThanOrEqual(124288);
-    expect(JSON.stringify(next)).toContain("CURRENT request");
-    expect(JSON.stringify(next)).toContain("HISTORY_529:");
-    expect(aux.generate).toHaveBeenCalledTimes(count);
     expect(f.stream).not.toHaveBeenCalled();
   }, 30000);
 
@@ -178,9 +178,9 @@ describe("frozen emergency backlog recovery", () => {
       if (ids.includes("old_0")) return Promise.reject(conversationError(CONVERSATION_ERRORS.context_region_source_unavailable));
       return original(ids);
     });
-    const result = await f.workspace.guard(context(f));
+    const result = await run(f);
     await settled(f);
-    expect(aux.generate.mock.calls.length).toBeGreaterThan(8);
+    expect(aux.generate.mock.calls.length).toBeGreaterThan(0);
     expect(freeze.mock.calls.filter(([ids]) => ids.includes("old_0"))).toHaveLength(1);
     expect(JSON.stringify(result)).toContain("HISTORY_0:");
     expect(JSON.stringify(result)).toContain("CURRENT request");
@@ -235,7 +235,7 @@ describe("frozen emergency backlog recovery", () => {
           controller.enqueue({
             type: "finish",
             finishReason: { unified: "stop", raw: undefined },
-            usage: { inputTokens: { total: 100, noCache: 100, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+            usage: { inputTokens: { total: 600_000, noCache: 600_000, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
           });
           controller.close();
         },
@@ -246,6 +246,7 @@ describe("frozen emergency backlog recovery", () => {
       storage: f.conversation.storage,
       requestProjection: f.projection,
       beforeModelRequest: (request) => f.workspace.guard(request),
+      onModelUsage: ({ turnId, stepNumber, inputTokens }) => f.workspace.observeUsage(turnId, stepNumber, inputTokens),
       plugins: [
         {
           name: "capture",
@@ -269,11 +270,28 @@ describe("frozen emergency backlog recovery", () => {
     expect(JSON.stringify(await f.conversation.storage.read())).toContain("PRIVATE_TOOL_BODY");
   }, 30000);
 
-  it("defers automatic archive during timed-out recovery and runs it once recovery settles", async () => {
+  it("defers automatic archive while summaries are written and runs it once they settle", async () => {
     const blocked = latch();
     const aux = historian(blocked);
     const f = await fixture();
     const archive = vi.spyOn(f.conversation, "archiveIfOversize");
+    // The main model answers once, reporting an input past the running trigger.
+    f.stream.mockImplementation(async () => ({
+      stream: new ReadableStream<LanguageModelV3StreamPart>({
+        start(controller) {
+          controller.enqueue({ type: "stream-start", warnings: [] });
+          controller.enqueue({ type: "text-start", id: "text" });
+          controller.enqueue({ type: "text-delta", id: "text", delta: "done" });
+          controller.enqueue({ type: "text-end", id: "text" });
+          controller.enqueue({
+            type: "finish",
+            finishReason: { unified: "stop", raw: undefined },
+            usage: { inputTokens: { total: 600_000, noCache: 600_000, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+          });
+          controller.close();
+        },
+      }),
+    }));
     const runtime = new ChannelRuntime(new TestEvents(), {
       channel: f.channel,
       bot: { selfId: "bot", sendMessage: vi.fn() } as never,
@@ -302,47 +320,25 @@ describe("frozen emergency backlog recovery", () => {
     });
     try {
       await runtime.init();
-      vi.useFakeTimers();
       const started = await runtime.handle(record("initial-request"));
       expect(started.kind).toBe("run");
       await aux.entered.promise;
       const session = f.conversation.currentSessionId();
       archive.mockClear();
-      await vi.advanceTimersByTimeAsync(60000);
       if (started.kind === "run") await started.done;
       await runtime.handle(record("late-during-recovery"));
       expect(archive).not.toHaveBeenCalled();
       expect(f.conversation.currentSessionId()).toBe(session);
-      vi.useRealTimers();
       blocked.release();
       await vi.waitFor(() => expect(f.conversation.currentSessionId()).not.toBe(session), { timeout: 30000 });
       expect(archive).toHaveBeenCalledOnce();
-      expect(aux.generate.mock.calls.length).toBeGreaterThan(8);
-      // Magic no longer blocks the main provider on a local overflow estimate.
+      expect(aux.generate.mock.calls.length).toBeGreaterThan(0);
       expect(f.stream).toHaveBeenCalledOnce();
       expect(JSON.stringify(await f.conversation.storage.read())).toContain("late-during-recovery");
     } finally {
-      vi.useRealTimers();
       blocked.release();
       await runtime.stop();
     }
-  }, 30000);
-
-  it("preserves captured source costs when a model capacity change starts emergency recovery", async () => {
-    let limit = { context: 1000000, output: 8192 };
-    const aux = historian();
-    const f = await fixture(undefined, undefined, {
-      historianModel: aux.model,
-      config: {},
-      resolveModelLimit: () => limit,
-    });
-    await f.workspace.guard(context(f));
-    expect(aux.generate).not.toHaveBeenCalled();
-    limit = { context: 147200, output: 8192 };
-    await f.workspace.guard(context(f, "smaller-model"));
-    await settled(f);
-    expect(aux.generate.mock.calls.length).toBeGreaterThan(8);
-    expect(f.workspace.status().estimatedInputTokens).toBeLessThanOrEqual(124288);
   }, 30000);
 
   it("isolates explicit archive from an old in-flight recovery without publishing or scheduling maintenance", async () => {
@@ -351,11 +347,11 @@ describe("frozen emergency backlog recovery", () => {
     const maintenance = vi.fn();
     const f = await fixture(undefined, undefined, { historianModel: aux.model, onBackgroundSettled: maintenance });
     const session = f.conversation.currentSessionId();
-    const outcome = f.workspace.guard(context(f)).catch((cause: Error) => cause.message);
+    await run(f);
     await aux.entered.promise;
     await f.conversation.archive(true);
     blocked.release();
-    expect(await outcome).toBe("context_read_stale");
+    await settled(f);
     expect(await f.conversation.contextRegions()).toHaveLength(0);
     expect(maintenance).not.toHaveBeenCalled();
     await f.conversation.switch(session);
@@ -363,7 +359,7 @@ describe("frozen emergency backlog recovery", () => {
     expect(aux.generate).toHaveBeenCalledOnce();
   }, 30000);
 
-  it("retries a transient model failure after the foreground deadline without another input or SDK retries", async () => {
+  it("retries a transient model failure without another input or SDK retries", async () => {
     const blocked = latch();
     const entered = latch();
     const aux = historian();
@@ -374,20 +370,12 @@ describe("frozen emergency backlog recovery", () => {
     });
     const f = await fixture(100, 6000, { historianModel: aux.model });
     const freeze = vi.spyOn(f.conversation, "freezeContextRegion");
-    vi.useFakeTimers();
-    const outcome = f.workspace.guard(context(f)).then(
-      () => "accepted",
-      (cause: Error) => cause.message,
-    );
+    await run(f);
     await entered.promise;
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(await outcome).toBe("accepted");
-    vi.useRealTimers();
     blocked.release();
     await settled(f);
     const progress = f.workspace.status().historianProgress!;
-    expect(progress).toMatchObject({ reason: "safe", retriedBatches: 1 });
-    expect(progress.remainingEstimatedInputTokens).toBeLessThanOrEqual(124288);
+    expect(progress).toMatchObject({ reason: "target", retriedBatches: 1 });
     expect(aux.generate).toHaveBeenCalledTimes(progress.committedBatches + 1);
     expect(freeze).toHaveBeenCalledTimes(progress.committedBatches);
     const sources = freeze.mock.calls.flatMap(([ids]) => [...ids]);
@@ -405,14 +393,14 @@ describe("frozen emergency backlog recovery", () => {
     aux.generate.mockImplementationOnce(async (options) => ({ ...(await valid(options)), content: [{ type: "text", text: "PRIVATE malformed output" }] }));
     const f = await fixture(100, 6000, { historianModel: aux.model });
     const freeze = vi.spyOn(f.conversation, "freezeContextRegion");
-    const result = await f.workspace.guard(context(f));
+    const result = await run(f);
     await settled(f);
     expect(JSON.stringify(result)).toContain("CURRENT request");
     const regions = await f.conversation.contextRegions();
     expect(regions.length).toBeGreaterThan(0);
     expect(aux.generate).toHaveBeenCalledTimes(regions.length + 1);
     expect(freeze).toHaveBeenCalledTimes(regions.length);
-    expect(f.workspace.status().historianProgress).toMatchObject({ reason: "safe", retriedBatches: 1 });
+    expect(f.workspace.status().historianProgress).toMatchObject({ reason: "target", retriedBatches: 1 });
     expect(f.diagnostic).toHaveBeenCalledWith(
       expect.objectContaining({ event: "historian.retry", phase: "output", code: "output-json", finishReason: "stop" }),
     );
@@ -431,7 +419,7 @@ describe("frozen emergency backlog recovery", () => {
     if (failure !== "commit") aux.generate.mockRejectedValueOnce(failure === "http" ? error : new Error("PRIVATE unknown failure"));
     const f = await fixture(100, 6000, { historianModel: aux.model });
     if (failure === "commit") vi.spyOn(f.conversation, "commitContextRegion").mockRejectedValueOnce(error);
-    await expect(f.workspace.guard(context(f))).resolves.toBeDefined();
+    await expect(run(f)).resolves.toBeDefined();
     await settled(f);
     expect(aux.generate).toHaveBeenCalledOnce();
     expect(await f.conversation.contextRegions()).toHaveLength(0);
@@ -458,8 +446,8 @@ describe("frozen emergency backlog recovery", () => {
       },
     });
     const session = f.conversation.currentSessionId();
+    await run(f);
     vi.useFakeTimers();
-    const outcome = f.workspace.guard(context(f)).catch((cause: Error) => cause.message);
     await retrying.promise;
     expect(f.workspace.status()).toMatchObject({ backgroundActive: true, historianProgress: { reason: "retrying", attempt: 1 } });
     if (action === "stop") f.workspace.stop();
@@ -469,7 +457,7 @@ describe("frozen emergency backlog recovery", () => {
       await f.conversation.archive(true);
     }
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await outcome).toBe("context_read_stale");
+    vi.useRealTimers();
     await settled(f);
     expect(aux.generate).toHaveBeenCalledOnce();
     expect(maintenance).not.toHaveBeenCalled();
@@ -486,9 +474,9 @@ describe("frozen emergency backlog recovery", () => {
       new APICallError({ message: "PRIVATE server error", url: "https://private.invalid", requestBodyValues: {}, statusCode: 503 }),
     );
     const f = await fixture(100, 6000, { historianModel: aux.model });
-    await expect(f.workspace.guard(context(f))).resolves.toBeDefined();
+    await expect(run(f)).resolves.toBeDefined();
     await settled(f);
-    await expect(f.workspace.guard(context(f, "immediate-repeat"))).resolves.toBeDefined();
+    await expect(run(f, "immediate-repeat")).resolves.toBeDefined();
     expect(aux.generate).toHaveBeenCalledTimes(2);
     expect(f.workspace.status().historianProgress).toMatchObject({
       reason: "retry-exhausted",
@@ -506,9 +494,9 @@ describe("frozen emergency backlog recovery", () => {
   it("backs off systemic generation failures instead of trying every remaining cohort", async () => {
     const aux = historian(undefined, "invalid JSON");
     const f = await fixture(undefined, undefined, { historianModel: aux.model });
-    await expect(f.workspace.guard(context(f))).resolves.toBeDefined();
+    await expect(run(f)).resolves.toBeDefined();
     await settled(f);
-    await expect(f.workspace.guard(context(f, "retry"))).resolves.toBeDefined();
+    await expect(run(f, "retry")).resolves.toBeDefined();
     expect(aux.generate).toHaveBeenCalledTimes(2);
     expect(f.workspace.status()).toMatchObject({
       historian: "failed",
@@ -516,6 +504,5 @@ describe("frozen emergency backlog recovery", () => {
       historianProgress: { reason: "retry-exhausted", generationAttempts: 2, retriedBatches: 1, phase: "output", code: "output-json" },
     });
     expect(await f.conversation.contextRegions()).toHaveLength(0);
-    expect(f.diagnostic).toHaveBeenCalledWith(expect.objectContaining({ event: "guard.estimate", reason: "unresolved-unsafe" }));
   });
 });

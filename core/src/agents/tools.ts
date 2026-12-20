@@ -29,11 +29,7 @@ import { toolActors } from "../tool-policy.js";
 import { describeImageBytes } from "./image-preview.js";
 
 /** Failures the ctx tools report as themselves; anything else is `context_read_failed`. */
-const CONTEXT_FAILURE_CODES: ReadonlySet<string> = new Set<string>([
-  ...Object.values(CONVERSATION_ERRORS),
-  RUNTIME_ERRORS.context_budget_invalid,
-  RUNTIME_ERRORS.context_budget_media_unsupported,
-]);
+const CONTEXT_FAILURE_CODES: ReadonlySet<string> = new Set<string>([...Object.values(CONVERSATION_ERRORS), RUNTIME_ERRORS.context_budget_media_unsupported]);
 
 const READ_MAX_TEXT_CHARS = 60_000;
 

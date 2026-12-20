@@ -114,7 +114,6 @@ async function fixture(texts = ["已结束的历史原文"], extra: Partial<Cons
   const { model, calls } = mainModel();
   const workspace = new ContextWorkspace(conversation, projection, {
     config: {},
-    // The output reserve is fixed at 8192; a 1000-token model output limit keeps these budgets small.
     modelLimit: { context: 300000, output: 1000 },
     model,
     ...extra,
@@ -365,15 +364,15 @@ describe("asynchronous Magic workspace", () => {
     expect(events).toContain("historian.fallback");
     expect(events).not.toContain("historian.failed");
   });
-  it("admits fixed mandatory overflow without waiting for an impossible summary", async () => {
+  it("sends a request of any size at once, with no capacity beyond the running trigger, whatever the model's window", async () => {
     const f = await fixture([], { modelLimit: { context: 10000, output: 1000 } });
     await expect(f.workspace.guard(context(f, "turn", 0, [{ role: "assistant", content: "x".repeat(100000) }]))).resolves.toHaveLength(2);
-    expect(f.workspace.status().estimatedInputTokens).toBeGreaterThan(f.workspace.status().inputBudget);
+    expect(f.workspace.status()).toMatchObject({ idleTriggerTokens: 100_000, triggerTokens: 250_000, backgroundActive: false });
+    expect(f.workspace.status()).not.toHaveProperty("inputBudget");
   });
-  it.each([false, true])("keeps committed history projected during mandatory overflow (previous request: %s)", async (previousRequest) => {
+  it.each([false, true])("keeps committed history projected beside a large live turn (previous request: %s)", async (previousRequest) => {
     const aux = historian();
     const f = await fixture([...Array.from({ length: 5 }, (_, index) => `COVERED_RAW_${index}:` + "h".repeat(40000)), "UNSUMMARIZED history"], {
-      modelLimit: { context: 30000, output: 1000 },
       historianModel: aux.model,
     });
     for (const entry of f.entries.slice(0, 5)) {
@@ -391,31 +390,22 @@ describe("asynchronous Magic workspace", () => {
     expect(JSON.stringify(result)).toContain("UNSUMMARIZED history");
     expect(result).toContainEqual(live);
     expect(result).toContainEqual({ role: "user", content: "当前问题" });
-    expect(f.workspace.status().estimatedInputTokens).toBeGreaterThan(f.workspace.status().inputBudget);
     if (previousRequest) expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(previousBytes + 4000);
     expect(aux.generate).not.toHaveBeenCalled();
     expect((await f.conversation.storage.read()).filter((entry) => entry.type === "message")).toEqual(f.entries);
   });
-  it("limits a safety episode to sixty seconds, retains late commits without a late request", async () => {
+  it("never holds a request for a summary still being written", async () => {
     const block = latch();
     const aux = historian(block);
-    const f = await fixture(many(), { historianModel: aux.model, modelLimit: { context: 100000, output: 1000 } });
-    vi.useFakeTimers();
-    const pending = f.workspace.guard(context(f));
-    const outcome = pending.then(
-      () => "accepted",
-      (error: Error) => error.message,
-    );
+    const f = await fixture(many(), { historianModel: aux.model, config: RUNNING_AT_100K });
+    await f.workspace.guard(context(f));
+    f.workspace.observeUsage("turn", 0, 1_000_000);
     await aux.entered.promise;
-    await vi.advanceTimersByTimeAsync(59999);
+    await f.workspace.guard(context(f, "turn", 1));
     expect(f.workspace.status().historian).toBe("generating");
-    await vi.advanceTimersByTimeAsync(1);
-    expect(await outcome).toBe("accepted");
-    vi.useRealTimers();
     block.release();
     await settled(f);
     expect((await f.conversation.contextRegions()).length).toBeGreaterThan(0);
-    expect(f.calls).toHaveLength(0);
   });
   it("does not reuse a later sample from the old view after ready coverage is adopted", async () => {
     const block = latch();
@@ -443,51 +433,6 @@ describe("asynchronous Magic workspace", () => {
     expect(f.workspace.status().estimateMultiplier).toBe(0.25);
     await f.workspace.guard(context(f, "ordinary"));
     expect(aux.generate).not.toHaveBeenCalled();
-  });
-  it("includes post-progress storage reads in the same sixty-second safety deadline", async () => {
-    const block = latch();
-    const aux = historian(block);
-    const f = await fixture(many(), { historianModel: aux.model, modelLimit: { context: 100000, output: 1000 } });
-    const readBlock = latch();
-    const readEntered = latch();
-    vi.useFakeTimers();
-    const pending = f.workspace.guard(context(f));
-    const outcome = pending.then(
-      () => "accepted",
-      (error: Error) => error.message,
-    );
-    await aux.entered.promise;
-    const original = f.conversation.contextRegions.bind(f.conversation);
-    vi.spyOn(f.conversation, "contextRegions").mockImplementationOnce(async () => {
-      readEntered.release();
-      await readBlock.promise;
-      return original();
-    });
-    block.release();
-    await readEntered.promise;
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(await outcome).toBe("accepted");
-    readBlock.release();
-    vi.useRealTimers();
-    await settled(f);
-  });
-  it("consumes a delayed source rejection when cancellation wins before the deadline wrapper attaches", async () => {
-    const f = await fixture();
-    const controller = new AbortController();
-    const blocked = latch();
-    const finished = latch();
-    vi.spyOn(f.conversation, "contextRegions").mockImplementationOnce(() => {
-      controller.abort();
-      return blocked.promise.then(() => {
-        finished.release();
-        throw new Error("late source failure");
-      });
-    });
-    await expect(f.workspace.guard({ ...context(f), signal: controller.signal })).rejects.toThrow("context_stopped");
-    blocked.release();
-    await finished.promise;
-    // Let Node report an unhandled rejection if the started read was abandoned.
-    await new Promise((resolve) => setTimeout(resolve, 0));
   });
   it("stop invalidates an in-flight historian before it can commit", async () => {
     const block = latch();
@@ -526,16 +471,6 @@ describe("asynchronous Magic workspace", () => {
     expect(f.workspace.status().loadedBlocks).toBe(0);
     expect(JSON.stringify(await f.workspace.guard(context(f, "later")))).not.toContain("context_block");
   });
-  it("bounds simultaneous expansions by one shared remaining request allowance", async () => {
-    const f = await fixture(['\\"\\n'.repeat(8000), "other".repeat(4000)], { modelLimit: { context: 50000, output: 1000 } });
-    await f.workspace.guard(context(f, "turn", 0, [{ role: "assistant", content: "x".repeat(80000) }]));
-    const blocks = (await f.workspace.blocks({})).blocks;
-    const results = await Promise.allSettled(blocks.map((block) => f.workspace.load({ blockId: block.id })));
-    const successful = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-    const available = f.workspace.status().inputBudget - f.workspace.status().estimatedInputTokens;
-    expect(successful.length).toBeGreaterThan(0);
-    expect(successful.reduce((sum, result) => sum + Buffer.byteLength(JSON.stringify(result), "utf8") * 0.25, 0)).toBeLessThanOrEqual(available);
-  });
   it("does not revive a stopped workspace after delayed source reads", async () => {
     const f = await fixture();
     await f.workspace.guard(context(f));
@@ -554,27 +489,13 @@ describe("asynchronous Magic workspace", () => {
     blocked.release();
     await expect(pending).rejects.toThrow("context_read_stale");
   });
-  it.each([
-    [undefined, 312_500],
-    [8000, 10_000],
-    [14_000, 17_500],
-  ])("derives capacity from the trigger (%s) when the model has no known limit", async (trigger, inputBudget) => {
-    const f = await fixture([], { modelLimit: undefined, config: trigger === undefined ? {} : { triggerTokens: trigger } });
-    await f.workspace.guard(context(f));
-    expect(f.workspace.status()).toMatchObject({ inputBudget, outputReserveTokens: 32768 });
-    expect(f.workspace.status().inputBudget).toBeGreaterThan(trigger ?? 250_000);
+  it("takes the configured triggers, and ignores a retired contextWindow left in an old config", async () => {
+    const configured = await fixture([], { config: { triggerTokens: 14_000 } });
+    expect(configured.workspace.status()).toMatchObject({ idleTriggerTokens: 14_000, triggerTokens: 14_000 });
+    const retired = await fixture([], { modelLimit: undefined, config: { contextWindow: 20000 } as never });
+    expect(retired.workspace.status()).toMatchObject({ idleTriggerTokens: 100_000, triggerTokens: 250_000 });
   });
-  it("takes a configured trigger as the only length, whatever the model's window", async () => {
-    const f = await fixture([], { modelLimit: { context: 1_000_000, output: 8192 }, config: { triggerTokens: 14_000 } });
-    await f.workspace.guard(context(f));
-    expect(f.workspace.status()).toMatchObject({ inputBudget: 17_500 });
-  });
-  it("ignores a retired contextWindow left in an old config", async () => {
-    const f = await fixture([], { modelLimit: undefined, config: { contextWindow: 20000 } as never });
-    await f.workspace.guard(context(f));
-    expect(f.workspace.status()).toMatchObject({ inputBudget: 312_500 });
-  });
-  it("calibrates only a matching main request and updates output caps when the model limit changes", async () => {
+  it("calibrates only a matching main request and follows a changed output limit without recalibrating", async () => {
     let limit = { context: 50000, output: 1000 };
     const f = await fixture(undefined, { modelLimit: limit, resolveModelLimit: () => limit });
     await f.workspace.guard(context(f));
@@ -583,9 +504,11 @@ describe("asynchronous Magic workspace", () => {
     expect(f.workspace.status().estimateMultiplier).toBe(0.25);
     f.workspace.observeUsage("turn", 0, estimate * 2);
     expect(f.workspace.status().estimateMultiplier).toBeCloseTo(0.5, 1);
+    expect(f.workspace.outputLimit(f.model)).toBe(1000);
     limit = { context: 40000, output: 500 };
     await f.workspace.guard(context(f, "changed"));
-    expect(f.workspace.status()).toMatchObject({ contextWindow: 40000, outputReserveTokens: 500, estimateMultiplier: 0.25 });
+    expect(f.workspace.outputLimit(f.model)).toBe(500);
+    expect(f.workspace.status().estimateMultiplier).toBeCloseTo(0.5, 1);
   });
 });
 
@@ -636,26 +559,22 @@ describe("provisional tool-result safety", () => {
     expect(f.workspace.status().estimateMultiplier).toBe(0.25);
   });
 
-  it("clears measured tool identities when the model budget changes", async () => {
-    let limit = { context: 50000, output: 1000 };
-    const f = await fixture([], { resolveModelLimit: () => limit });
+  it("clears measured tool identities when the main model changes", async () => {
+    const f = await fixture([]);
     const more = toolPair("x".repeat(4000));
     await f.workspace.guard(context(f, "turn", 0, more));
     const initial = f.workspace.status().estimatedInputTokens;
     f.workspace.observeUsage("turn", 0, 500);
     await f.workspace.guard(context(f, "turn", 1, more));
     expect(f.workspace.status().estimatedInputTokens).toBe(500);
-    limit = { context: 60000, output: 1000 };
-    await f.workspace.guard(context(f, "changed", 0, more));
+    await f.workspace.guard({ ...context(f, "changed", 0, more), model: "other:model" });
     expect(f.workspace.status().estimatedInputTokens).toBe(initial);
   });
 
-  it("admits provisional costs in mandatory-only requests without starting impossible recovery", async () => {
-    const f = await fixture([], { modelLimit: { context: 10000, output: 1000 } });
-    // ~20KB previously fit at0.25 but cannot fit8k safe input at the provisional0.5.
+  it("admits provisional costs in mandatory-only requests without starting work", async () => {
+    const f = await fixture([]);
     await expect(f.workspace.guard(context(f, "turn", 0, toolPair("x".repeat(20000))))).resolves.toHaveLength(3);
     expect(f.workspace.status().backgroundActive).toBe(false);
-    expect(f.workspace.status().estimatedInputTokens).toBeGreaterThan(f.workspace.status().inputBudget);
   });
 
   it("clamps auxiliary output independently of the main reserve and rejects invalid limits without retries", async () => {
@@ -680,7 +599,7 @@ describe("provisional tool-result safety", () => {
     }
   });
 
-  it("recovers before a real SDK continuation with a large tool result, preserving the result and complete pair", async () => {
+  it("sends a real SDK continuation with a large tool result without waiting for summaries, preserving the result and complete pair", async () => {
     const blocked = latch();
     const aux = historian(blocked);
     const diagnostics: Record<string, number | string>[] = [];
@@ -693,7 +612,7 @@ describe("provisional tool-result safety", () => {
     });
     const body = "PRIVATE_TOOL_ONLY:" + "网页详情：".repeat(6000);
     const scripted = mainModel([
-      { name: "lookup", input: () => "{}", usage: 98378 },
+      { name: "lookup", input: () => "{}", usage: 120000 },
       { name: "finish", input: () => "{}", usage: 80000 },
     ]);
     const agent = createAgent({
@@ -718,10 +637,8 @@ describe("provisional tool-result safety", () => {
     });
     const run = Array.fromAsync(agent.run(createUserMessage("current question")));
     await aux.entered.promise;
-    expect(scripted.calls).toHaveLength(1); // The risky continuation has not reached the provider.
-    expect(diagnostics.some((value) => value.event === "guard.estimate" && value.reason === "unsafe" && Number(value.estimatedInputTokens) > 124288)).toBe(
-      true,
-    );
+    // The continuation reaches the provider while the summary is still being written.
+    await vi.waitFor(() => expect(scripted.calls).toHaveLength(2));
     expect(JSON.stringify(aux.generate.mock.calls)).not.toContain("PRIVATE_TOOL_ONLY");
     blocked.release();
     const events = await run;
@@ -739,9 +656,7 @@ describe("provisional tool-result safety", () => {
     );
     expect(results).toEqual(calls);
     expect(results).toContain("call_1");
-    const continuationEstimates = diagnostics.filter((value) => value.step === 1 && value.event === undefined);
-    expect(continuationEstimates.length).toBeGreaterThan(0);
-    expect(continuationEstimates.every((value) => Number(value.estimatedInputTokens) <= 124288)).toBe(true);
+    expect(diagnostics.filter((value) => value.step === 1 && value.event === undefined).length).toBeGreaterThan(0);
   });
 });
 

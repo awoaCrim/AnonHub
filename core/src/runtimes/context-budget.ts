@@ -2,24 +2,10 @@ import type { AgentModelRequestContext, AgentRequestOrigin } from "@yesimbot/age
 import { AppError } from "@yesimbot/foundation";
 import { asSchema, type ModelMessage, type ToolSet } from "ai";
 
-import type { MagicContextConfig } from "../config.js";
-import { DEFAULT_OUTPUT_TOKENS } from "../models/config.js";
 import { RUNTIME_ERRORS } from "./errors.js";
 
 /** Default `session.magicContext.triggerTokens`: actual main-model input that starts summaries while the main bot runs. */
 export const CONTEXT_TRIGGER_TOKENS = 250_000;
-
-/** Input capacity as a multiple of the trigger when no model limit is known: ordinary summaries fire before emergency. */
-export const DERIVED_INPUT_CAPACITY_FACTOR = 1.25;
-
-export type ContextBudgetOptions = Partial<Pick<MagicContextConfig, "triggerTokens">>;
-
-export interface ContextBudget {
-  readonly contextWindow: number;
-  readonly outputTokens: number;
-  readonly marginTokens: number;
-  readonly inputTokens: number;
-}
 
 export interface RequestUnit {
   readonly indices: number[];
@@ -28,42 +14,6 @@ export interface RequestUnit {
   timestamp: number;
   readonly blockIds: Set<string>;
   readonly sourceEntryIds: Set<string>;
-}
-
-/**
- * `maxOutput` is the model entry's own setting; it comes before the model's known limit and the default. A configured
- * trigger is the only length: capacity is derived from it whatever the model's window. Without one, a known model
- * window is the capacity, else the default trigger's.
- */
-export function resolveContextBudget(config: ContextBudgetOptions, modelLimit?: { context: number; output: number }, maxOutput?: number): ContextBudget {
-  const limit = config.triggerTokens === undefined ? modelLimit : undefined;
-  if (limit) {
-    positiveInteger(limit.context);
-    positiveInteger(limit.output);
-  }
-  if (maxOutput !== undefined) positiveInteger(maxOutput);
-  const wanted = maxOutput ?? limit?.output ?? DEFAULT_OUTPUT_TOKENS;
-  const contextWindow = limit ? limit.context : derivedContextWindow(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS, wanted);
-  positiveInteger(contextWindow);
-  // What a request may write (thinking included): up to half a known window; a derived window was sized to hold it.
-  const outputTokens = limit ? Math.min(wanted, Math.floor(contextWindow / 2)) : wanted;
-  const marginTokens = Math.max(1024, Math.ceil(contextWindow * 0.1));
-  const inputTokens = contextWindow - outputTokens - marginTokens;
-  positiveInteger(inputTokens);
-  return { contextWindow, outputTokens, marginTokens, inputTokens };
-}
-
-/**
- * Smallest window whose input capacity (window - output reserve - margin) reaches
- * `ceil(1.25 * trigger)`. Both closed-form bounds below are lower bounds of the answer (the margin
- * is at least 1024 and at least 10% of the window), so the final loop only closes a rounding gap.
- */
-export function derivedContextWindow(triggerTokens: number, outputTokens = DEFAULT_OUTPUT_TOKENS): number {
-  positiveInteger(triggerTokens);
-  const input = Math.ceil(triggerTokens * DERIVED_INPUT_CAPACITY_FACTOR);
-  let window = Math.max(input + outputTokens + 1024, Math.ceil((input + outputTokens) / 0.9));
-  while (window - outputTokens - windowMargin(window) < input) window += 1;
-  return window;
 }
 
 /** UTF-8/framing estimate, not provider tokenization. Media payload bytes are never counted as text. */
@@ -188,12 +138,4 @@ function rank(kind: AgentRequestOrigin["kind"]): number {
     default:
       return 3;
   }
-}
-
-function windowMargin(contextWindow: number): number {
-  return Math.max(1024, Math.ceil(contextWindow * 0.1));
-}
-
-function positiveInteger(value: number, maximum = Number.MAX_SAFE_INTEGER): void {
-  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) throw new AppError(RUNTIME_ERRORS.context_budget_invalid, { effect: "none" });
 }

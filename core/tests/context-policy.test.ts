@@ -14,12 +14,15 @@ import {
 
 describe("Magic context policy", () => {
   it("starts idle work at 100000 and running work at 250000 measured main input tokens", () => {
-    expect(contextPressure(undefined, 110000, 400000)).toMatchObject({ idle: false, ordinary: false });
-    expect(contextPressure(NaN, 110000, 400000)).toMatchObject({ idle: false, ordinary: false });
-    expect(contextPressure(99999, 110000, 400000)).toMatchObject({ idle: false, ordinary: false });
-    expect(contextPressure(100000, 110000, 400000)).toMatchObject({ idle: true, ordinary: false, emergency: false, target: 80000 });
-    expect(contextPressure(249999, 260000, 400000)).toMatchObject({ idle: true, ordinary: false });
-    expect(contextPressure(250000, 260000, 400000)).toMatchObject({ idle: true, ordinary: true, emergency: false, target: 80000 });
+    expect(contextPressure(undefined)).toEqual({ idle: false, ordinary: false });
+    expect(contextPressure(NaN)).toEqual({ idle: false, ordinary: false });
+    expect(contextPressure(99999)).toEqual({ idle: false, ordinary: false });
+    expect(contextPressure(100000)).toEqual({ idle: true, ordinary: false });
+    expect(contextPressure(249999)).toEqual({ idle: true, ordinary: false });
+    // Nothing beyond the running trigger: a million tokens is still just the running layer.
+    expect(contextPressure(250000)).toEqual({ idle: true, ordinary: true });
+    expect(contextPressure(1_000_000)).toEqual({ idle: true, ordinary: true });
+    expect(DEFAULT_CONTEXT_THRESHOLDS.target).toBe(80000);
   });
   it("uses the configured triggers and works toward 80% of the idle one, leaving the defaults unchanged when unset", () => {
     expect(contextThresholds()).toBe(DEFAULT_CONTEXT_THRESHOLDS);
@@ -29,10 +32,9 @@ describe("Magic context policy", () => {
     // An idle trigger at or above the running one adds nothing: the running one is both.
     const configured = contextThresholds({ triggerTokens: 14000 });
     expect(configured).toEqual({ idle: 14000, trigger: 14000, target: 11200 });
-    expect(contextPressure(13999, 14500, 147200, configured).ordinary).toBe(false);
-    expect(contextPressure(14000, 14500, 147200, configured)).toMatchObject({ idle: true, ordinary: true, emergency: false, target: 11200 });
-    // A trigger above the window still yields a target the window can hold.
-    expect(contextPressure(undefined, 0, 100000, contextThresholds({ idleTriggerTokens: 140000, triggerTokens: 140000 })).target).toBe(80000);
+    expect(contextPressure(13999, configured).ordinary).toBe(false);
+    expect(contextPressure(14000, configured)).toEqual({ idle: true, ordinary: true });
+    expect(contextThresholds({ idleTriggerTokens: 140000, triggerTokens: 140000 }).target).toBe(112000);
     for (const invalid of [MIN_CONTEXT_TRIGGER_TOKENS - 1, 0, -1, 14000.5, NaN]) {
       expect(() => contextThresholds({ triggerTokens: invalid })).toThrow("context_trigger_invalid");
       expect(() => contextThresholds({ idleTriggerTokens: invalid })).toThrow("context_trigger_invalid");
@@ -43,14 +45,9 @@ describe("Magic context policy", () => {
     const messages: ModelMessage[] = Array.from({ length: 40 }, (_, index) => ({ role: "user", content: `${index}:` + "x".repeat(2000) }));
     messages.forEach((message, index) => projection.register(message, { kind: "history", sourceEntryIds: [`id${index}`], timestamp: index }));
     const candidates = (thresholds = DEFAULT_CONTEXT_THRESHOLDS) =>
-      contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 200000, 1, 0, undefined, undefined, thresholds).flat().length;
+      contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 1, 0, undefined, undefined, thresholds).flat().length;
     // A smaller target protects a smaller recent tail, so more older history becomes eligible.
     expect(candidates(contextThresholds({ idleTriggerTokens: 14000 }))).toBeGreaterThan(candidates());
-  });
-  it("uses safe capacity for 95% and predicted overflow, including smaller windows", () => {
-    expect(contextPressure(37999, 39000, 40000).emergency).toBe(false);
-    expect(contextPressure(38000, 39000, 40000)).toMatchObject({ emergency: true, unsafe: false, target: 32000 });
-    expect(contextPressure(undefined, 40001, 40000)).toMatchObject({ emergency: true, unsafe: true, ordinary: false });
   });
   it("protects token-sized recent tail, current sources, unknown units and complete tool pairs", () => {
     const projection = new AgentRequestProjection();
@@ -61,7 +58,7 @@ describe("Magic context policy", () => {
     projection.register(call, { kind: "history", sourceEntryIds: ["call"] });
     projection.register(result, { kind: "live", sourceEntryIds: ["result"] });
     messages.unshift(call, result, { role: "user", content: "unknown" });
-    const batches = contextCandidates({ messages, projection, currentMessageIds: ["id0"] }, new Set(["id1"]), 100000, 1);
+    const batches = contextCandidates({ messages, projection, currentMessageIds: ["id0"] }, new Set(["id1"]), 1);
     const ids = batches.flat();
     expect(ids).not.toContain("id0");
     expect(ids).not.toContain("id1");
@@ -72,7 +69,7 @@ describe("Magic context policy", () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(batches.length).toBeGreaterThan(1);
   });
-  it("shrinks the recent tail when mandatory current content consumes the safety capacity", () => {
+  it("shrinks the recent tail when mandatory current content nears the running trigger", () => {
     const projection = new AgentRequestProjection();
     const messages: ModelMessage[] = Array.from({ length: 20 }, (_, index) => {
       const message: ModelMessage = { role: "user", content: "x".repeat(1000) };
@@ -82,9 +79,11 @@ describe("Magic context policy", () => {
     const current: ModelMessage = { role: "user", content: "x".repeat(75000) };
     projection.register(current, { kind: "live", sourceEntryIds: ["current"] });
     messages.push(current);
-    const candidates = contextCandidates({ messages, projection, currentMessageIds: ["current"] }, new Set(), 89000, 1).flat();
-    expect(candidates.length).toBeGreaterThanOrEqual(15);
-    expect(candidates).not.toContain("current");
+    const candidates = (thresholds = DEFAULT_CONTEXT_THRESHOLDS) =>
+      contextCandidates({ messages, projection, currentMessageIds: ["current"] }, new Set(), 1, 0, undefined, undefined, thresholds).flat();
+    expect(candidates().length).toBeLessThan(15);
+    expect(candidates(contextThresholds({ triggerTokens: 85000 })).length).toBeGreaterThanOrEqual(15);
+    expect(candidates(contextThresholds({ triggerTokens: 85000 }))).not.toContain("current");
   });
   it("does not make short history a candidate merely because it exceeds twenty messages", () => {
     const projection = new AgentRequestProjection();
@@ -93,7 +92,7 @@ describe("Magic context policy", () => {
       projection.register(message, { kind: "history", sourceEntryIds: [String(index)] });
       return message;
     });
-    expect(contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 200000, 0.25)).toEqual([]);
+    expect(contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 0.25)).toEqual([]);
   });
   it("decays deterministically using newer-region count, importance and summary-only pressure", () => {
     const regions = Array.from({ length: 40 }, (_, index) => ({
@@ -118,10 +117,9 @@ describe("Magic context policy", () => {
     const sent = selectContextTiers(regions, 6000, 1);
     // A fresh choice at a slightly different multiplier would differ.
     expect(selectContextTiers(regions, 6000, 1.1)).not.toEqual(sent);
-    expect(contextTiersToSend(regions, sent, 6000, 100000, 1.1)).toBe(sent);
-    // Chosen again once they run well over the allowance, or past the room left in the request.
-    expect(contextTiersToSend(regions, sent, 6000, 100000, 2)).toEqual(selectContextTiers(regions, 6000, 2));
-    expect(contextTiersToSend(regions, sent, 6000, 1000, 1)).not.toBe(sent);
-    expect(contextTiersToSend(regions, undefined, 6000, 100000, 1)).toEqual(sent);
+    expect(contextTiersToSend(regions, sent, 6000, 1.1)).toBe(sent);
+    // Chosen again once they run well over the allowance.
+    expect(contextTiersToSend(regions, sent, 6000, 2)).toEqual(selectContextTiers(regions, 6000, 2));
+    expect(contextTiersToSend(regions, undefined, 6000, 1)).toEqual(sent);
   });
 });

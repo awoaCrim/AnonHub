@@ -26,7 +26,7 @@ function sourceFixture() {
     // An indivisible recent public source exceeds the source cap and remains raw. Its
     // request cost fills the recent suffix allowance, making earlier units eligible.
     append("large-tail", { role: "user", content: "t".repeat(65000) }, 65000);
-    return contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 200000, 0.25, 0, sourceCosts);
+    return contextCandidates({ messages, projection, currentMessageIds: [] }, new Set(), 0.25, 0, sourceCosts);
   };
   return { append, publicSource, toolPair, candidates, sourceCosts };
 }

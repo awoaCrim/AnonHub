@@ -13,8 +13,6 @@ export const CONTEXT_TARGET_TOKENS = 80_000;
 /** Smallest configurable trigger: below this the system prompt and tools alone would keep it firing. */
 export const MIN_CONTEXT_TRIGGER_TOKENS = 8_000;
 
-export const CONTEXT_SAFETY_WAIT_MS = 60_000;
-
 export const CONTEXT_REGION_SOURCE_BYTES = 48_000;
 
 /** How far the summaries last sent may run over their allowance before they are chosen again (`contextTiersToSend`). */
@@ -36,9 +34,9 @@ export interface TierRegion {
 }
 
 /**
- * Two layers. `idle`: summaries start once the main bot's turn has ended, and never change its context while it runs.
- * `trigger` (larger): summaries start and commit while it runs, so a conversation that never goes idle stays bounded.
- * Both work toward `target`, 80% of the idle trigger.
+ * Two layers, and nothing beyond them. `idle`: summaries start once the main bot's turn has ended, and never change its
+ * context while it runs. `trigger` (larger): summaries start and commit while it runs, so a conversation that never goes
+ * idle stays bounded; it is the only upper line, whatever the model's window. Both work toward `target`, 80% of the idle trigger.
  */
 export interface ContextThresholds {
   readonly idle: number;
@@ -55,22 +53,16 @@ export function contextThresholds(config: Partial<Pick<MagicContextConfig, "idle
   return { idle, trigger, target: Math.floor(idle * 0.8) };
 }
 
-export function contextPressure(actual: number | undefined, estimate: number, capacity: number, thresholds: ContextThresholds = DEFAULT_CONTEXT_THRESHOLDS) {
+/** Which layer the main model's actual input has reached. */
+export function contextPressure(actual: number | undefined, thresholds: ContextThresholds = DEFAULT_CONTEXT_THRESHOLDS) {
   const valid = typeof actual === "number" && Number.isFinite(actual) && actual > 0;
-  return {
-    idle: valid && actual >= thresholds.idle,
-    ordinary: valid && actual >= thresholds.trigger,
-    emergency: (valid && actual >= capacity * 0.95) || estimate > capacity,
-    unsafe: estimate > capacity,
-    target: Math.min(thresholds.target, Math.floor(capacity * 0.8)),
-  };
+  return { idle: valid && actual >= thresholds.idle, ordinary: valid && actual >= thresholds.trigger };
 }
 
 /** Recent protection is token-based. Every source fanout and call/result pair stays atomic. */
 export function contextCandidates(
   context: Pick<AgentModelRequestContext, "messages" | "projection" | "currentMessageIds">,
   covered: ReadonlySet<string>,
-  capacity: number,
   multiplier: number,
   baseTokens = 0,
   sourceCosts?: ReadonlyMap<string, number>,
@@ -94,7 +86,8 @@ export function contextCandidates(
     units
       .filter((unit) => unit.mandatory || [...unit.sourceEntryIds].some((id) => current.has(id)))
       .reduce((sum, unit) => sum + unit.indices.reduce((total, index) => total + tokenCost(index), 0), 0);
-  const protectedTokens = Math.max(0, Math.floor(Math.min(Math.min(thresholds.target, capacity * 0.8) * 0.2, capacity * 0.9 - mandatoryTokens)));
+  // A turn that alone nears the running trigger leaves no recent history protected.
+  const protectedTokens = Math.max(0, Math.floor(Math.min(thresholds.target * 0.2, thresholds.trigger * 0.9 - mandatoryTokens)));
   let tailTokens = 0;
   const eligible = new Set<(typeof historical)[number]>();
   for (const unit of [...historical].reverse()) {
@@ -133,7 +126,7 @@ export function contextCandidates(
 
 /**
  * The tiers to send for these regions: the ones sent last time while they still fit (within `CONTEXT_SUMMARY_SLACK` of
- * the allowance and under `room`), else a fresh choice. The estimate is recalibrated after every response, so choosing
+ * the allowance), else a fresh choice. The estimate is recalibrated after every response, so choosing
  * afresh each step reshuffled the summaries; they sit at the start of the request, and any change there cost the
  * provider's prompt cache for the whole request (seen in production, 2026-12-01).
  */
@@ -141,7 +134,6 @@ export function contextTiersToSend(
   regions: readonly TierRegion[],
   previous: ReadonlyMap<string, ContextTier | null> | undefined,
   allowance: number,
-  room: number,
   multiplier: number,
 ): ReadonlyMap<string, ContextTier | null> {
   if (previous) {
@@ -149,7 +141,7 @@ export function contextTiersToSend(
       const tier = previous.get(region.id);
       return sum + (tier ? tierCost(region, tier, multiplier) : 0);
     }, 0);
-    if (cost <= allowance * CONTEXT_SUMMARY_SLACK && cost <= room) return previous;
+    if (cost <= allowance * CONTEXT_SUMMARY_SLACK) return previous;
   }
   return selectContextTiers(regions, allowance, multiplier);
 }

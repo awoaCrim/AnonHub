@@ -159,11 +159,7 @@ export class ChannelRuntime {
       resolveModelOutput: options.resolveModelOutput,
       ...(options.historyProjection === "gemini-native" ? { mergeMessages: mergeAdjacentUserMessages } : {}),
       onDiagnostic: (metadata) => {
-        const failed =
-          metadata.event === "historian.failed" ||
-          metadata.event === "historian.retry" ||
-          metadata.event === "maintenance.failed" ||
-          (metadata.event === "guard.estimate" && ["safety-deadline", "unresolved-unsafe", "mandatory-overflow"].includes(String(metadata.reason)));
+        const failed = metadata.event === "historian.failed" || metadata.event === "historian.retry" || metadata.event === "maintenance.failed";
         if (failed) this.logger.warn("runtime.context_budget", metadata);
         else this.logger.debug("runtime.context_budget", metadata);
       },
