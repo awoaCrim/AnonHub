@@ -61,7 +61,7 @@ describe("device writeFile", () => {
   it("says where the file is on the computer, for the command line", async () => {
     const device = fakeDevice({});
     const written = await device.tool("write_file").execute!({ path: "probe.ps1", content: "Get-Process\n" }, execution());
-    expect(written).toMatchObject({ status: "succeeded", uri: "workspace:///probe.ps1", path: "C:\\ws\\probe.ps1" });
+    expect(written).toMatchObject({ status: "succeeded", uri: "workspace://d1/probe.ps1", path: "C:\\ws\\probe.ps1" });
   });
 });
 
@@ -70,7 +70,7 @@ describe("device readFile", () => {
     const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join("\n") + "\n";
     const device = fakeDevice({ "big.txt": lines });
     const first = await device.tool("read_file").execute!({ path: "big.txt", limit: 10 }, execution());
-    expect(first).toMatchObject({ status: "succeeded", totalLines: 30, from: 1, to: 10, next: 11, uri: "workspace:///big.txt" });
+    expect(first).toMatchObject({ status: "succeeded", totalLines: 30, from: 1, to: 10, next: 11, uri: "workspace://d1/big.txt" });
     expect((first as { text: string }).text.split("\n")[0]).toBe("     1\tline 1");
     const tail = await device.tool("read_file").execute!({ path: "big.txt", offset: 28 }, execution());
     expect(tail).toMatchObject({ from: 28, to: 30, text: "    28\tline 28\n    29\tline 29\n    30\tline 30" });
@@ -223,7 +223,7 @@ describe("project directories", () => {
     const device = fakeDevice({ "run.ps1": "Get-Date\n" }, { workspaceRoot: "C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace" });
     await expect(device.tool("read_file").execute!({ path: "c:/users/me/AppData/Local/AnonHub/workspace/run.ps1" }, execution())).resolves.toMatchObject({
       status: "succeeded",
-      uri: "workspace:///run.ps1",
+      uri: "workspace://d1/run.ps1",
     });
     await device.tool("read_file").execute!({ path: "C:\\Users\\me\\AppData\\Local\\AnonHub\\workspace\\run.ps1" }, execution());
     expect(device.calls.map((call) => call.input.path)).toEqual(["run.ps1", "run.ps1"]);
@@ -366,7 +366,7 @@ describe("device writeFile from a resource", () => {
     const [, writeFile] = createDeviceFileTools(device.devices, scope, () => DEVICE, new DeviceFileState(device.devices), resources(docx));
     expect(writeFile!.description).toContain("source");
     const result = await writeFile!.execute!({ path: "问题汇总.docx", source: `asset://${"a".repeat(32)}` }, execution());
-    expect(result).toMatchObject({ status: "succeeded", uri: "workspace:///问题汇总.docx", bytes: docx.length });
+    expect(result).toMatchObject({ status: "succeeded", uri: "workspace://d1/问题汇总.docx", bytes: docx.length });
     expect(device.writes).toEqual([
       { path: "问题汇总.docx", size: 8 * 1024 * 1024 },
       { path: "问题汇总.docx", append: true, size: 1024 * 1024 },

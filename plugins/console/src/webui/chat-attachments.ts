@@ -21,8 +21,15 @@ const FILE_MAX_BYTES = 8 * 1024 * 1024;
 const DOWNLOAD_PART_BYTES = 4 * 1024 * 1024;
 
 const ASSET_ID = /^[a-f0-9]{32}$/;
+const COMPUTER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 type Core = Host["yesimbot"];
+
+/** A file in a computer's workspace: its path there, and the computer when its reference names one. */
+export interface ComputerFile {
+  readonly path: string;
+  readonly device?: string;
+}
 
 /** A file served as it arrives: its first bytes (what it is), its size and the whole of it as a stream. */
 interface StreamedFile {
@@ -34,14 +41,18 @@ interface StreamedFile {
 /** An image or file in the conversation's own assets. */
 export const assetUrl = (conversation: string, asset: string, name: string) => `${ATTACHMENT_PATH}?${new URLSearchParams({ c: conversation, asset, name })}`;
 
-/** A file in the conversation's directory on its computer (an upload, or one the bot sent); readable only while that computer is online. */
-export const computerFileUrl = (conversation: string, path: string, name: string) =>
-  `${ATTACHMENT_PATH}?${new URLSearchParams({ c: conversation, file: path, name })}`;
+/**
+ * A file in the workspace of a computer (an upload, or one the bot sent): the one its reference names, else the
+ * conversation's; readable only while that computer is online.
+ */
+export const computerFileUrl = (conversation: string, file: ComputerFile, name: string) =>
+  `${ATTACHMENT_PATH}?${new URLSearchParams({ c: conversation, file: file.path, ...(file.device ? { d: file.device } : {}), name })}`;
 
-/** The path of a `workspace:///` reference to a file in the conversation's directory, or undefined for anything else. */
-export function computerPath(uri: string | undefined): string | undefined {
-  const path = uri?.startsWith("workspace:///") ? uri.slice("workspace:///".length) : undefined;
-  return path && isComputerPath(path) ? path : undefined;
+/** The file a `workspace://` reference names (`workspace://<computer>/path` or `workspace:///path`), or undefined for anything else. */
+export function computerPath(uri: string | undefined): ComputerFile | undefined {
+  const match = uri ? /^workspace:\/\/([0-9a-f-]{36})?\/(.+)$/.exec(uri) : null;
+  if (!match || !isComputerPath(match[2]!)) return undefined;
+  return match[1] ? { path: match[2]!, device: match[1] } : { path: match[2]! };
 }
 
 /**
@@ -57,7 +68,7 @@ export function installChatAttachments(
   ctx.server.get(ATTACHMENT_PATH, async (http) => {
     if (!authorizeOwner(http, auth)) return;
     const core = source.core();
-    const { c: conversation, asset, file, name } = http.query;
+    const { c: conversation, asset, file, d: device, name } = http.query;
     const context = core && typeof conversation === "string" ? await source.context(conversation) : undefined;
     if (!core || !context) return fail(http, 404, "attachment_not_found");
     const filename = typeof name === "string" ? name : undefined;
@@ -66,8 +77,8 @@ export function installChatAttachments(
       // An asset's ID is its content, so it never changes; a computer's file is read fresh each time.
       if (typeof asset === "string" && ASSET_ID.test(asset))
         return sendStoredFile(http, await (await core.resource.get(context)).assets.get(asset, { maxBytes: FILE_MAX_BYTES }), filename, download, true);
-      if (typeof file === "string" && isComputerPath(file))
-        return sendStoredFile(http, await openComputerFile(http, core, context, file, ctx.clock), filename, download, false);
+      if (typeof file === "string" && isComputerPath(file) && (device === undefined || (typeof device === "string" && COMPUTER_ID.test(device))))
+        return sendStoredFile(http, await openComputerFile(http, core, context, file, ctx.clock, device), filename, download, false);
       return fail(http, 400, "invalid_attachment");
     } catch (error) {
       return error instanceof Error && error.message === "computer_offline" ? fail(http, 409, "computer_offline") : fail(http, 404, "attachment_not_found");
@@ -127,8 +138,15 @@ function isText(bytes: Uint8Array): boolean {
  * browser takes them; a part that fails, or a file whose size changes meanwhile, cuts the download short instead of
  * finishing it wrong. An older client reads the file whole, at most 8 MiB.
  */
-async function openComputerFile(http: HttpContext, core: Core, context: ChannelContext, path: string, clock: Clock): Promise<Uint8Array | StreamedFile> {
-  const deviceId = core.devices.workspaceDevice(context);
+async function openComputerFile(
+  http: HttpContext,
+  core: Core,
+  context: ChannelContext,
+  path: string,
+  clock: Clock,
+  named?: string,
+): Promise<Uint8Array | StreamedFile> {
+  const deviceId = named ?? core.devices.workspaceDevice(context);
   const device = deviceId ? (await core.devices.list()).find((item) => item.deviceId === deviceId && !item.revokedAt) : undefined;
   if (!deviceId || !device?.online || !device.capabilities.includes("workspace.files")) throw Error("computer_offline");
   const read = (input: { path: string; offset?: number; length?: number }, signal?: AbortSignal) =>

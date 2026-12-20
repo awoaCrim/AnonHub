@@ -206,7 +206,7 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
             await writeOnComputer(computer.deviceId, scope, { path, data, ...(offset ? { append: true as const } : {}) });
           }
           await verifyTarget(http, session, scope, computer.deviceId);
-          copy = { uri: `workspace:///${path}`, deviceId: computer.deviceId };
+          copy = { uri: `workspace://${computer.deviceId}/${path}`, deviceId: computer.deviceId };
         } catch (error) {
           // The image itself is already in the conversation; only its copy on the computer is missing.
           if (!asset) throw error;
@@ -261,7 +261,7 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
       }
       partials.delete(id);
       const { name, kind, path, deviceId, scope } = partial;
-      uploads.set(id, { id, name, kind, uri: `workspace:///${path}`, deviceId, scope: key(scope), expires: ctx.clock.now() + 60 * 60_000 });
+      uploads.set(id, { id, name, kind, uri: `workspace://${deviceId}/${path}`, deviceId, scope: key(scope), expires: ctx.clock.now() + 60 * 60_000 });
       http.body = { id, name, kind };
     } catch (error) {
       fail(http, error);
@@ -269,15 +269,14 @@ export function installChatUploads(ctx: Host, auth: AdminAuth, current: () => Pr
   });
   return {
     /** The uploads for one send. A copy on a computer the conversation no longer uses is dropped; a file that has only that copy expires. */
+    // A copy on a computer stays the conversation's after it changes computers: its reference names the computer it is on
+    // (user, 2026-12-20).
     async resolve(ids: readonly string[], scope: ChannelContext): Promise<Upload[]> {
       prune();
-      const deviceId = await connected(scope).catch(() => undefined);
       return ids.map((id) => {
         const file = uploads.get(id);
         if (!file || file.scope !== key(scope)) throw Error("upload_expired");
-        if (!file.uri || file.deviceId === deviceId) return file;
-        if (!file.asset) throw Error("upload_expired");
-        return { ...file, uri: undefined, deviceId: undefined };
+        return file;
       });
     },
   };

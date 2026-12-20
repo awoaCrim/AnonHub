@@ -3,7 +3,7 @@ import { basename, join, resolve } from "node:path";
 import { URL } from "node:url";
 
 import { EphemeralImageProjectionStore, type AgentPluginRuntime } from "@yesimbot/agent-runtime";
-import { uuid, workspaceOwnerKey, type ConversationIdentity, type ToolDescriptor } from "@yesimbot/contracts";
+import { SANDBOX_DEVICE_ID, uuid, workspaceOwnerKey, type ConversationIdentity, type ToolDescriptor } from "@yesimbot/contracts";
 import { AppError, contentHash, logger, resolveInside, type Clock, type Logger } from "@yesimbot/foundation";
 import type { LanguageModel } from "ai";
 import {
@@ -45,10 +45,11 @@ import { realPath } from "./real-path.js";
 import { createRenderTool, RenderFileError, type WorkspaceFileReader } from "./render.js";
 import { sandboxDevice } from "./sandbox-device.js";
 import type { MountSpec, SandboxBashConfig, WorkspacePluginConfig } from "./types.js";
+import { parseWorkspaceUri, pinWorkspaceUris, type WorkspaceRef } from "./workspace-uri.js";
 import { type SandboxWorkspaceConfig, Workspace } from "./workspace.js";
 
 const WORKSPACE_SCHEME_PROMPT =
-  'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应那台电脑的工作目录（各会话共用）。电脑文件工具使用相对路径；内置沙箱 read_file/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
+  'workspace:///relative/path 是当前会话工作区文件的对外引用。未绑定电脑时对应内置沙箱 /home/workspace/relative/path；绑定电脑后对应你正在用的那台电脑的工作目录（各会话共用），交出去时会自动带上电脑，写成 workspace://<电脑 ID>/relative/path，在哪里读都指向那台电脑。电脑文件工具使用相对路径；内置沙箱 read_file/bash 使用 /home/workspace/... 路径。命令工具不接受 workspace:// 形式。把工作区文件发出去时可用作 img/file 的 src，例如 <img src="workspace:///out/chart.png"/>。';
 
 /** The part of Core's `ctx.yesimbot` the workspace uses. */
 export type WorkspaceHost = Pick<CoreService, "config" | "identity" | "devices" | "resource" | "model" | "skills"> & {
@@ -237,16 +238,28 @@ export class WorkspaceService implements ChannelPlugin {
         ...computerTools,
         ...switchTool,
         ...(this.config.rendererUrl
-          ? [createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources)), createAnnotateTool(this.config.rendererUrl, resources)]
+          ? [
+              createRenderTool(this.config.rendererUrl, resources, this.renderFileReader(resources, current)),
+              createAnnotateTool(this.config.rendererUrl, resources),
+            ]
           : []),
       ];
       const descriptors: ToolDescriptor[] = tools.map((tool) => ({ name: tool.name, pluginId: this.id, contexts: ["direct", "group"] }));
+      const policy = createToolPolicyHooks(conversation, descriptors);
       return {
         name: "workspace",
         init,
         tools: guardToolPolicy(tools, conversation, descriptors),
         skills: computerSkill,
-        ...createToolPolicyHooks(conversation, descriptors),
+        filterTools: policy.filterTools,
+        // A file named without its computer is on the one this run uses: pinned to it, the reference holds wherever it
+        // goes (a task's report read in the chat, a chat whose computer changed since).
+        beforeToolCall: async (call, context) => {
+          const decision = await policy.beforeToolCall!(call, context);
+          if (decision && decision.type !== "allow") return decision;
+          const args = pinWorkspaceUris(call.args, current());
+          return args === call.args ? decision : { type: "replace", args };
+        },
         // Only what this conversation can use: a group gets neither the files nor the computer (user, 2026-11-18).
         appendSystemPrompt: async () => {
           if (!hasAllowedTools(conversation, descriptors) || !(granted("list_files") || computerTools.length > 0)) return undefined;
@@ -382,16 +395,15 @@ export class WorkspaceService implements ChannelPlugin {
     options: { signal: AbortSignal; maxBytes: number },
   ): Promise<{ bytes: Uint8Array; mediaType?: string; filename?: string }> {
     const binding = this.readableBinding(resources);
-    const relativePath = parseWorkspaceUri(uri.href);
-    if (!relativePath) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
-    if (binding.device)
+    const file = parseWorkspaceUri(uri.href);
+    if (!file) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
+    const device = await this.fileDevice(binding, file);
+    if (device)
       return {
-        bytes: await readDeviceFile(this.deps.host.devices, binding.scope, binding.device(), relativePath, { ...options, clock: this.deps.clock }).catch(
-          deviceReadFailure,
-        ),
-        filename: basename(relativePath),
+        bytes: await readDeviceFile(this.deps.host.devices, binding.scope, device, file.path, { ...options, clock: this.deps.clock }).catch(deviceReadFailure),
+        filename: basename(file.path),
       };
-    const realFile = await this.workspaceFile(resources, relativePath);
+    const realFile = await this.workspaceFile(resources, file.path);
     const bytes = await readBoundedFile(realFile, options);
     return { bytes, filename: basename(realFile) };
   }
@@ -400,12 +412,26 @@ export class WorkspaceService implements ChannelPlugin {
   private async locateWorkspace(resources: ChannelResources, uri: URL, options: { signal: AbortSignal }): Promise<ResourceLocation | undefined> {
     const binding = this.readableBinding(resources);
     if (!binding.device) return undefined;
-    const relativePath = parseWorkspaceUri(uri.href);
-    if (!relativePath) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
-    const size = await deviceFileSize(this.deps.host.devices, binding.scope, binding.device(), relativePath, { ...options, clock: this.deps.clock }).catch(
+    const file = parseWorkspaceUri(uri.href);
+    if (!file) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
+    const device = (await this.fileDevice(binding, file))!;
+    const size = await deviceFileSize(this.deps.host.devices, binding.scope, device, file.path, { ...options, clock: this.deps.clock }).catch(
       deviceReadFailure,
     );
-    return { size, filename: basename(relativePath) };
+    return { size, filename: basename(file.path) };
+  }
+
+  /**
+   * The computer a file is on: the one its reference names, which must be one of the owner's, or else the one the
+   * channel uses; none for the cloud workspace of an instance without computers, where a named one does not exist.
+   */
+  private async fileDevice(binding: { device?: () => string }, file: WorkspaceRef): Promise<string | undefined> {
+    if (!file.device) return binding.device?.();
+    if (!binding.device) throw new AppError(WORKSPACE_ERRORS.workspace_uri_invalid, { effect: "none", detail: "workspace" });
+    if (file.device === SANDBOX_DEVICE_ID) return file.device;
+    const known = (await this.deps.host.devices.list()).some((item) => item.deviceId === file.device && !item.revokedAt);
+    if (!known) throw resourceError(RESOURCE_ERRORS.resource_not_found);
+    return file.device;
   }
 
   /** The real host path of a workspace file; a path or link that leaves the workspace root is refused. */
@@ -421,12 +447,20 @@ export class WorkspaceService implements ChannelPlugin {
    * render's `path`: the same conversation workspace as read_file (the bound device's
    * isolated directory, or the cloud workspace root), never outside it.
    */
-  private renderFileReader(resources: ChannelResources): WorkspaceFileReader {
-    return async (relativePath, { signal, maxBytes }) => {
+  private renderFileReader(resources: ChannelResources, current?: () => string): WorkspaceFileReader {
+    return async (file, { signal, maxBytes }) => {
       const binding = this.readableBinding(resources);
-      if (binding.device) {
+      let device: string | undefined;
+      try {
+        // A file named without its computer is on the one this run uses.
+        device = file.device ? await this.fileDevice(binding, file) : binding.device && (current?.() ?? binding.device());
+      } catch {
+        throw new RenderFileError("invalid_path");
+      }
+      const relativePath = file.path;
+      if (device) {
         try {
-          return await readDeviceFile(this.deps.host.devices, binding.scope, binding.device(), relativePath, {
+          return await readDeviceFile(this.deps.host.devices, binding.scope, device, relativePath, {
             signal,
             maxBytes,
             clock: this.deps.clock,
@@ -494,21 +528,4 @@ function deviceReadFailure(error: unknown): never {
   if (code === WORKSPACE_ERRORS.workspace_device_file_too_large) throw resourceError(RESOURCE_ERRORS.resource_too_large, { cause: error });
   if (code === WORKSPACE_ERRORS.workspace_device_file_not_found) throw resourceError(RESOURCE_ERRORS.resource_not_found, { cause: error });
   throw error;
-}
-
-/** The relative path a `workspace:///` URI names. The URL parser percent-encodes a name that is not ASCII; it is decoded. */
-function parseWorkspaceUri(uri: string): string | undefined {
-  const match = /^workspace:\/\/\/([^?#]+)$/.exec(uri);
-  let path: string | undefined;
-  try {
-    path = match ? decodeURIComponent(match[1]!) : undefined;
-  } catch {
-    return undefined;
-  }
-  return path && isSafeRelativePath(path) ? path : undefined;
-}
-
-function isSafeRelativePath(path: string): boolean {
-  if (!path || path.includes("%") || path.startsWith("/") || path.endsWith("/")) return false;
-  return path.split("/").every((segment) => segment.length > 0 && segment !== "." && segment !== "..");
 }

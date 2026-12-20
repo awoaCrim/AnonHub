@@ -6,6 +6,7 @@ import { z } from "zod/v4";
 
 import { toolOperationId } from "./computer-call.js";
 import { applyExactEdit, EDIT_FILE_SCHEMA, editDiff, hasLineNumberPrefix, type ExactEditRefusal } from "./exact-edit.js";
+import { workspaceUri } from "./workspace-uri.js";
 
 /** Lines one `read_file` returns by default, and the characters it returns at most. */
 const READ_LINES = 2000;
@@ -122,7 +123,7 @@ export function createDeviceFileTools(
       const result = await call(execution, deviceId, "read", { path: input.path });
       if (result.status !== "succeeded") return explain(result, state, deviceId);
       const bytes = decodeFile(result.output);
-      const uri = isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` };
+      const uri = isAbsolutePath(input.path) ? {} : { uri: workspaceUri(deviceId, input.path) };
       let text: string;
       try {
         text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -188,7 +189,7 @@ export function createDeviceFileTools(
           state.remember(deviceId, input.path, bytes);
           return {
             status: "succeeded",
-            ...(isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` }),
+            ...(isAbsolutePath(input.path) ? {} : { uri: workspaceUri(deviceId, input.path) }),
             ...placeOnComputer(result.output),
             bytes: bytes.length,
             ...(input.content === undefined ? {} : { lines: lineCount(input.content) }),
@@ -290,7 +291,7 @@ export function createDeviceEditTool(
       return {
         status: "succeeded",
         replacements: edit.replacements,
-        ...(isAbsolutePath(input.path) ? {} : { uri: `workspace:///${input.path}` }),
+        ...(isAbsolutePath(input.path) ? {} : { uri: workspaceUri(deviceId, input.path) }),
         ...placeOnComputer(written.output),
         diff: editDiff(input.path, text, edit.text, edit.spans),
       };

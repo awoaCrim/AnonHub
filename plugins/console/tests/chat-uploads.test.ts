@@ -7,6 +7,8 @@ import type { ChannelContext } from "koishi-plugin-yesimbot";
 import { expect, it, vi } from "vitest";
 
 import type { AdminSession } from "../src/admin-auth.js";
+
+const DEVICE_A = "0d0c0b0a-0000-4000-8000-00000000000a";
 import { installChatUploads } from "../src/webui/chat-uploads.js";
 
 interface UploadHttp {
@@ -30,8 +32,8 @@ const scope = { type: "direct", platform: "web", selfId: "bot", channelId: "owne
 function fixture() {
   const routes = new Map<string, UploadRoute>();
   const devices = {
-    workspaceDevice: vi.fn(() => "device-a"),
-    list: vi.fn(async () => [{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]),
+    workspaceDevice: vi.fn(() => DEVICE_A),
+    list: vi.fn(async () => [{ deviceId: DEVICE_A, online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]),
     invoke: vi.fn(async (_deviceId: string, _request: { scope: ChannelContext; operationId: string; input: { path: string; data: string } }) => ({
       status: "succeeded",
     })),
@@ -119,7 +121,7 @@ it("requires both owner authorization and the assigned online computer", async (
   expect(((await f.call({ name: "a.txt", data: "YQ==" })).body as UploadFailure).message).toBe("upload_computer_unavailable");
   expect(f.devices.invoke).not.toHaveBeenCalled();
 });
-it("keeps uploaded files scoped, sanitizes filenames, and refuses changed device selection", async () => {
+it("keeps uploaded files scoped, sanitizes filenames, and keeps a file on the computer it went to", async () => {
   const f = fixture(),
     http = await f.call({ name: "../bad:name.txt", data: "YQ==" });
   expect(http.status).toBeUndefined();
@@ -128,9 +130,10 @@ it("keeps uploaded files scoped, sanitizes filenames, and refuses changed device
   expect(file.uri).not.toContain("/../");
   expect(file.uri).not.toContain("bad:name");
   await expect(f.uploads.resolve([(http.body as UploadResult).id], { ...scope, userId: "another", channelId: "another" })).rejects.toThrow("upload_expired");
+  // Its reference names that computer, so it holds after the conversation changes computers (user, 2026-12-20).
   f.devices.workspaceDevice.mockReturnValue("device-b");
   f.devices.list.mockResolvedValue([{ deviceId: "device-b", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]);
-  await expect(f.uploads.resolve([(http.body as UploadResult).id], scope)).rejects.toThrow("upload_expired");
+  expect((await f.uploads.resolve([(http.body as UploadResult).id], scope))[0]!.uri).toBe(file.uri);
 });
 it("does not issue a usable attachment token for unknown write results", async () => {
   const f = fixture();
@@ -150,7 +153,7 @@ it("accepts an 8 MiB file without regex stack overflow and rejects malformed enc
 
 it("refuses oversized uploads to legacy clients before dispatch", async () => {
   const f = fixture();
-  f.devices.list.mockResolvedValue([{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: [] }]);
+  f.devices.list.mockResolvedValue([{ deviceId: DEVICE_A, online: true, capabilities: ["workspace.files"], features: [] }]);
   expect(((await f.call({ name: "large.bin", data: Buffer.alloc(181 * 1024).toString("base64") })).body as UploadFailure).message).toBe("upload_client_limit");
   expect(f.devices.invoke).not.toHaveBeenCalled();
 });
@@ -178,7 +181,7 @@ it("forwards exact native bytes as base64 and sanitizes the decoded query filena
   const request = f.devices.invoke.mock.calls[0]![1];
   expect(request).toMatchObject({ scope, capability: "workspace.files", method: "write", input: { data: bytes.toString("base64") } });
   const [file] = await f.uploads.resolve([(http.body as UploadResult).id], scope);
-  expect(file.uri).toBe(`workspace:///${request.input.path}`);
+  expect(file.uri).toBe(`workspace://${DEVICE_A}/${request.input.path}`);
   expect(file.uri).not.toContain("/../");
 });
 
@@ -210,7 +213,7 @@ it.each([
   ["legacy", 180 * 1024, []],
 ] as const)("bounds %s native streams by actual bytes even when Content-Length is smaller", async (_client, limit, features) => {
   const f = fixture();
-  f.devices.list.mockResolvedValue([{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: [...features] }]);
+  f.devices.list.mockResolvedValue([{ deviceId: DEVICE_A, online: true, capabilities: ["workspace.files"], features: [...features] }]);
   const pending = f.startBinary("large.bin", { "content-length": "1" });
   await pending.reading;
   pending.req.write(Buffer.alloc(limit));
@@ -223,7 +226,7 @@ it.each([
 
 it("accepts exactly the legacy native byte limit", async () => {
   const f = fixture();
-  f.devices.list.mockResolvedValue([{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: [] }]);
+  f.devices.list.mockResolvedValue([{ deviceId: DEVICE_A, online: true, capabilities: ["workspace.files"], features: [] }]);
   expect((await f.binary("legacy.bin", Buffer.alloc(180 * 1024))).body).toMatchObject({ id: expect.any(String) });
 });
 
@@ -345,7 +348,7 @@ it.each(["conversation", "computer", "login"])("issues no native attachment toke
   const http = await f.binary("a.txt", Buffer.from("a"));
   expect(http.body).toEqual({ message: changed === "login" ? "login_required" : "upload_target_changed" });
   const request = f.devices.invoke.mock.calls[0]![1];
-  f.devices.workspaceDevice.mockReturnValue("device-a");
+  f.devices.workspaceDevice.mockReturnValue(DEVICE_A);
   await expect(f.uploads.resolve([request.operationId], scope)).rejects.toThrow("upload_expired");
 });
 
@@ -372,7 +375,7 @@ it("keeps an image in the conversation's own assets without a computer", async (
   expect(f.stored.size).toBe(1);
 });
 
-it("also puts an image on a connected computer, and sends it without that copy once the computer changes", async () => {
+it("also puts an image on a connected computer, and keeps that copy once the computer changes", async () => {
   const f = fixture();
   expect(await f.status()).toEqual({ available: true, files: true, maxBytes: 8 * 1024 * 1024, imageMaxBytes: 20 * 1024 * 1024 });
   const http = await f.binary("a.png", PNG);
@@ -382,12 +385,11 @@ it("also puts an image on a connected computer, and sends it without that copy o
   expect(file).toMatchObject({
     kind: "image",
     asset: expect.stringMatching(/^[a-f0-9]{32}$/),
-    uri: expect.stringMatching(/^workspace:\/\/\/[0-9a-f-]{36}-a\.png$/),
+    uri: expect.stringMatching(new RegExp(`^workspace://${DEVICE_A}/[0-9a-f-]{36}-a\\.png$`)),
   });
   f.devices.workspaceDevice.mockReturnValue("device-b");
   const [moved] = await f.uploads.resolve([id], scope);
-  expect(moved).toMatchObject({ asset: file.asset });
-  expect(moved.uri).toBeUndefined();
+  expect(moved).toMatchObject({ asset: file.asset, uri: file.uri, deviceId: DEVICE_A });
 });
 
 it("sends an image even when its copy on the computer fails", async () => {
@@ -408,7 +410,7 @@ it("shows the bot an image of up to 20 MB, copying it to the computer in parts w
   expect(f.stored.size).toBe(1);
   const [file] = await f.uploads.resolve([(http.body as UploadResult).id], scope);
   expect(file.asset).toEqual(expect.any(String));
-  expect(file.uri).toMatch(/^workspace:\/\/\//);
+  expect(file.uri).toMatch(new RegExp(`^workspace://${DEVICE_A}/`));
   // Larger than one part: shown, and on a computer that appends, copied there in parts.
   appending(f);
   f.devices.invoke.mockClear();
@@ -424,9 +426,7 @@ it("shows the bot an image of up to 20 MB, copying it to the computer in parts w
 const PART = 8 * 1024 * 1024;
 /** A computer whose client appends, so it takes a file of up to the transfer limit in parts. */
 function appending(f: ReturnType<typeof fixture>) {
-  f.devices.list.mockResolvedValue([
-    { deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m", "file-upload-100m"] },
-  ]);
+  f.devices.list.mockResolvedValue([{ deviceId: DEVICE_A, online: true, capabilities: ["workspace.files"], features: ["file-upload-8m", "file-upload-100m"] }]);
 }
 
 it("takes a file of up to the transfer limit in parts, each written after the last on the computer", async () => {
@@ -447,7 +447,7 @@ it("takes a file of up to the transfer limit in parts, each written after the la
   expect(Buffer.concat(writes.map((input) => Buffer.from(input.data, "base64"))).equals(Buffer.concat(parts))).toBe(true);
   expect(new Set(f.devices.invoke.mock.calls.map(([, request]) => request.operationId)).size).toBe(3);
   const [file] = await f.uploads.resolve([id], scope);
-  expect(file).toMatchObject({ name: "big.zip", kind: "file", uri: `workspace:///${writes[0]!.path}`, deviceId: "device-a" });
+  expect(file).toMatchObject({ name: "big.zip", kind: "file", uri: `workspace://${DEVICE_A}/${writes[0]!.path}`, deviceId: DEVICE_A });
   // A file that is all in its first part is an ordinary upload.
   expect((await f.first("small.txt", Buffer.from("abc"), 3)).body).toMatchObject({ name: "small.txt", kind: "file" });
 });
@@ -476,7 +476,7 @@ it("refuses a file in parts beyond the computer's limit, without a computer that
   appending(f);
   expect((await f.first("huge.bin", Buffer.alloc(PART), MAX_FILE_TRANSFER_BYTES + 1)).body).toEqual({ message: "upload_client_limit" });
   expect((await f.first("short.bin", Buffer.alloc(PART - 1), PART + 1)).body).toEqual({ message: "invalid_upload" });
-  f.devices.list.mockResolvedValue([{ deviceId: "device-a", online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]);
+  f.devices.list.mockResolvedValue([{ deviceId: DEVICE_A, online: true, capabilities: ["workspace.files"], features: ["file-upload-8m"] }]);
   expect((await f.first("big.bin", Buffer.alloc(PART), PART + 1)).body).toEqual({ message: "upload_client_limit" });
   // Without a computer a file sent in parts has nowhere to go.
   f.devices.workspaceDevice.mockReturnValue(undefined as never);

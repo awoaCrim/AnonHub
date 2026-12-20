@@ -141,7 +141,7 @@ describe("render", () => {
     const reader = vi.fn(async () => new TextEncoder().encode(html));
     const f = fixture(reader);
     const result = await f.tool.execute({ path: "./reports/daily.html", width: 1200 }, execution);
-    expect(reader).toHaveBeenCalledWith("reports/daily.html", { signal: expect.any(AbortSignal), maxBytes: 200_000 });
+    expect(reader).toHaveBeenCalledWith({ path: "reports/daily.html" }, { signal: expect.any(AbortSignal), maxBytes: 200_000 });
     expect(f.request).toHaveBeenCalledWith(
       new URL("http://renderer.internal/render"),
       expect.objectContaining({ body: JSON.stringify({ html, width: 1200 }) }),
@@ -184,8 +184,13 @@ describe("render", () => {
 
   it("accepts the forms the file tools use for the same file", () => {
     for (const path of ["report.html", "./report.html", "/home/workspace/report.html", "workspace:///report.html"])
-      expect(workspaceRelativePath(path)).toBe("report.html");
-    expect(workspaceRelativePath("日报/今天.html")).toBe("日报/今天.html");
+      expect(workspaceRelativePath(path)).toEqual({ path: "report.html" });
+    expect(workspaceRelativePath("日报/今天.html")).toEqual({ path: "日报/今天.html" });
+    // A file on a named computer.
+    expect(workspaceRelativePath("workspace://22222222-2222-4222-8222-222222222222/a/b.html")).toEqual({
+      device: "22222222-2222-4222-8222-222222222222",
+      path: "a/b.html",
+    });
   });
 
   it.each(["file_not_found", "file_too_large", "invalid_path", "file_unavailable"] as const)(
@@ -201,7 +206,7 @@ describe("render", () => {
     const reader = vi.fn(async () => new TextEncoder().encode("# 日报"));
     const f = fixture(reader);
     expect(await f.tool.execute({ path: "daily.md" }, execution)).toMatchObject({ ok: true });
-    expect(reader).toHaveBeenCalledWith("daily.md", expect.objectContaining({ maxBytes: 100_000 }));
+    expect(reader).toHaveBeenCalledWith({ path: "daily.md" }, expect.objectContaining({ maxBytes: 100_000 }));
     expect(f.request).toHaveBeenCalledWith(expect.any(URL), expect.objectContaining({ body: JSON.stringify({ markdown: "# 日报" }) }));
   });
 

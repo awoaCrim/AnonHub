@@ -22,6 +22,7 @@ const COMPLETE_ASSET_ID = /^[a-f0-9]{32}$/;
 const URI_SHAPE = /^([a-zA-Z][a-zA-Z0-9+.-]*):\/\/([^/?#]*)(?:\/([^?#]*))?$/;
 
 const RESOURCE_SOURCE = /^(asset|artifact|workspace):\/\//;
+const COMPUTER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const MEDIA_TYPES: Readonly<Record<string, string>> = {
   txt: "text/plain",
@@ -128,7 +129,8 @@ export class ChannelResources {
           throw resourceError(RESOURCE_ERRORS.resource_not_found, { cause });
         }
       }
-      if (parsed.protocol === "workspace:" && parsed.hostname) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
+      // A workspace file names its computer by ID, or none for the one in use.
+      if (parsed.protocol === "workspace:" && parsed.hostname && !COMPUTER_ID.test(parsed.hostname)) throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
       if (parsed.pathname === "" || parsed.pathname === "/") throw resourceError(RESOURCE_ERRORS.resource_uri_invalid);
 
       const reader = this.readers.get(parsed.protocol.slice(0, -1));

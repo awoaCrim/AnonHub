@@ -161,7 +161,7 @@ describe("WorkspacePlugin", () => {
       expect(await edit.execute({ path: "conf/app.ini", oldString: "a = 1", newString: "a = 2" }, execution("c1"))).toEqual({
         status: "succeeded",
         replacements: 1,
-        uri: "workspace:///conf/app.ini",
+        uri: `workspace://${deviceId}/conf/app.ini`,
         diff: "--- a/conf/app.ini\n+++ b/conf/app.ini\n@@ -1,2 +1,2 @@\n-a = 1\n+a = 2\n b = 1",
       });
       const [readCall, writeCall] = invoke.mock.calls.slice(-2) as unknown as [string, { method: string; input: { path: string; data?: string } }][];
@@ -236,16 +236,33 @@ describe("WorkspacePlugin", () => {
       (fixture.ctx.yesimbot.resource.get as ReturnType<typeof vi.fn>).mockResolvedValue(shared);
       const scope = { type: "direct", platform: "web", selfId: "bot", channelId: "alice", userId: "alice" } as const;
       await fixture.plugin.setup(scope);
-      await fixture.plugin.setup(scope, undefined, {
+      const task = (await fixture.plugin.setup(scope, undefined, {
         executionRole: "task",
         computer: taskComputer,
         imageProjection: new EphemeralImageProjectionStore(),
-      } as never);
+      } as never))!;
       const reader = fixture.readers[0] as unknown as Required<ResourceReader>;
-      const { invoke } = fixture.ctx.yesimbot.devices;
+      const { invoke, list } = fixture.ctx.yesimbot.devices;
+      const options = { signal: new AbortController().signal, maxBytes: 1024 };
       invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: Buffer.from("x").toString("base64") } } as never);
-      await reader.setup(shared as never, new URL("workspace:///guide.md"), { signal: new AbortController().signal, maxBytes: 1024 });
+      await reader.setup(shared as never, new URL("workspace:///guide.md"), options);
       expect((invoke.mock.lastCall as unknown as [string])[0]).toBe(deviceId);
+      // User, 2026-12-20: the task's own files are read from its computer. A file it names without one is pinned to it,
+      // so the reference holds in the chat too.
+      const call = { toolCallId: "c", toolName: "read", args: { uri: "workspace:///shot.png" } };
+      expect(await task.beforeToolCall!(call, {} as never)).toEqual({ type: "replace", args: { uri: `workspace://${taskComputer}/shot.png` } });
+      expect(await task.beforeToolCall!({ ...call, args: { artifacts: ["workspace:///a.png", "asset://x"] } }, {} as never)).toEqual({
+        type: "replace",
+        args: { artifacts: [`workspace://${taskComputer}/a.png`, "asset://x"] },
+      });
+      list.mockResolvedValue([{ deviceId }, { deviceId: taskComputer }] as never);
+      invoke.mockResolvedValueOnce({ status: "succeeded", output: { data: Buffer.from("y").toString("base64") } } as never);
+      await reader.setup(shared as never, new URL(`workspace://${taskComputer}/shot.png`), options);
+      expect((invoke.mock.lastCall as unknown as [string])[0]).toBe(taskComputer);
+      // Only one of the owner's computers.
+      await expect(reader.setup(shared as never, new URL("workspace://44444444-4444-4444-8444-444444444444/x.png"), options)).rejects.toMatchObject({
+        code: "resource_not_found",
+      });
     } finally {
       await fixture.plugin.stop();
       await rm(fixture.baseDir, { recursive: true, force: true });

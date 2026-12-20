@@ -5,6 +5,7 @@ import { z } from "zod/v4";
 
 import { WORKSPACE_ERRORS } from "./errors.js";
 import { DEFAULT_WORKSPACE_MOUNT } from "./mounts.js";
+import { parseWorkspaceUri, type WorkspaceRef } from "./workspace-uri.js";
 
 export const RENDER_TIMEOUT_MS = 30_000;
 
@@ -32,7 +33,7 @@ const RENDER_SCHEMA = z.strictObject({ markdown: MARKDOWN, html: HTML, width: WI
  * Reads one file of the conversation workspace (the one the file tools use), given a path relative to its root.
  * It refuses a path or link that leaves the workspace (`invalid_path`) and a file above `maxBytes`.
  */
-export type WorkspaceFileReader = (relativePath: string, options: { signal: AbortSignal; maxBytes: number }) => Promise<Uint8Array>;
+export type WorkspaceFileReader = (file: WorkspaceRef, options: { signal: AbortSignal; maxBytes: number }) => Promise<Uint8Array>;
 
 export type RenderOutput =
   | { ok: true; uri: string; mediaType: "image/png"; byteLength: number; width: number; height: number; sendMessageMarkup: string }
@@ -51,18 +52,18 @@ export class RenderFileError extends Error {
 
 /**
  * A workspace file path as the file tools write it: relative (`report.html`, `./reports/a.html`), under the
- * workspace mount (`/home/workspace/report.html`) or as a `workspace:///` reference. Anything else, including
+ * workspace mount (`/home/workspace/report.html`) or as a `workspace://` reference. Anything else, including
  * `..` segments and other absolute paths, is not in the workspace.
  */
-export function workspaceRelativePath(path: string): string | undefined {
+export function workspaceRelativePath(path: string): WorkspaceRef | undefined {
   if (!path || path.length > MAX_PATH_LENGTH || path.includes("\0") || path.includes("\\")) return undefined;
+  if (path.startsWith("workspace:")) return parseWorkspaceUri(path);
   let relative = path;
-  if (relative.startsWith("workspace:///")) relative = relative.slice("workspace:///".length);
-  else if (relative.startsWith(`${DEFAULT_WORKSPACE_MOUNT}/`)) relative = relative.slice(DEFAULT_WORKSPACE_MOUNT.length + 1);
+  if (relative.startsWith(`${DEFAULT_WORKSPACE_MOUNT}/`)) relative = relative.slice(DEFAULT_WORKSPACE_MOUNT.length + 1);
   else if (relative.startsWith("/")) return undefined;
   const segments = relative.split("/").filter((segment, index) => !(segment === "." && index === 0));
   if (!segments.length || segments.some((segment) => !segment || segment === "." || segment === "..")) return undefined;
-  return segments.join("/");
+  return { path: segments.join("/") };
 }
 
 export function createRenderTool(url: string, resources: RenderResources, readWorkspaceFile?: WorkspaceFileReader): AgentTool<RenderInput, RenderOutput> {
@@ -89,7 +90,7 @@ export function createRenderTool(url: string, resources: RenderResources, readWo
         if (!readWorkspaceFile) return { ok: false, error: "path_unavailable", message: "当前会话没有可读的工作区，请改用 markdown 或 html。" };
         const relative = typeof input.path === "string" ? workspaceRelativePath(input.path) : undefined;
         if (!relative) return { ok: false, error: "invalid_path", message: "path 只能是当前会话工作区内的相对路径。" };
-        const markdown = /\.(md|markdown)$/i.test(relative);
+        const markdown = /\.(md|markdown)$/i.test(relative.path);
         const maxBytes = markdown ? MAX_MARKDOWN_BYTES : MAX_HTML_BYTES;
         try {
           const bytes = await readWorkspaceFile(relative, { signal, maxBytes });

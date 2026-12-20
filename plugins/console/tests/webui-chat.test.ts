@@ -1000,8 +1000,8 @@ it("persists uploaded attachment references for the model while presenting only 
   await vi.waitFor(() => expect(f.handle).toHaveBeenCalled());
   const snapshot = await f.chat.snapshot();
   expect(snapshot.messages[0]).toMatchObject({ text: "请检查", attachments: [{ kind: "file", name: "note.txt" }] });
-  expect(JSON.stringify(snapshot.messages)).not.toContain("workspace:///");
-  expect(JSON.stringify(f.handle.mock.calls[0][0])).toContain("workspace:///");
+  expect(JSON.stringify(snapshot.messages)).not.toContain("workspace://");
+  expect(JSON.stringify(f.handle.mock.calls[0][0])).toContain("workspace://");
   f.finish();
 });
 
