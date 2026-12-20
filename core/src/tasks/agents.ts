@@ -43,6 +43,8 @@ export interface TaskAgent {
   readonly character?: string;
   /** The model its work runs on, one of the instance's bot models; absent, or no longer one of them: the first of those. */
   readonly model?: string;
+  /** Its own rules (its RULES.md), after the instance's: set by the account holder, never by its own tasks. */
+  readonly rules?: string;
 }
 
 /**
@@ -97,6 +99,8 @@ export interface TaskAgentChange {
   workspace?: string | null;
   engine?: AgentEngine;
   model?: string;
+  /** Empty takes them away. */
+  rules?: string;
 }
 
 /** The instance's 子 bot, in `tasks/agents.json`; small, so it is read once and rewritten whole. */
@@ -119,6 +123,7 @@ export class AgentRegistry {
       const workspace = change.workspace === undefined ? current?.workspace : (change.workspace ?? undefined);
       const engine = current ? current.engine : change.engine === "pi" ? undefined : change.engine;
       const model = change.model ?? current?.model;
+      const rules = (change.rules ?? current?.rules ?? "").trim();
       return {
         name,
         duty: change.duty ?? current?.duty ?? "",
@@ -128,6 +133,7 @@ export class AgentRegistry {
         ...(workspace ? { workspace } : {}),
         ...(engine ? { engine } : {}),
         ...(model ? { model } : {}),
+        ...(rules ? { rules } : {}),
       };
     }) as Promise<TaskAgent>;
   }

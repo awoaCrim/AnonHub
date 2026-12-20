@@ -74,12 +74,13 @@ function chatMessage(message: GroupMessage, index: number): ChatMessage {
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
-  const { name, duty, persona, tools, computer, workspace, engine, model, lessons, remove, ...rest } = body;
+  const { name, duty, persona, tools, computer, workspace, engine, model, lessons, rules, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
   if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
   if (persona !== undefined && !text(persona, LIMITS.persona)) return undefined;
   if (lessons !== undefined && typeof lessons !== "string") return undefined;
+  if (rules !== undefined && typeof rules !== "string") return undefined;
   if (tools !== undefined && (!Array.isArray(tools) || tools.length > LIMITS.tools || tools.some((tool) => !text(tool, LIMITS.tool) || !tool)))
     return undefined;
   if (computer !== undefined && computer !== null && (!text(computer, 80) || !computer)) return undefined;
@@ -98,6 +99,7 @@ function parse(body: Record<string, unknown>) {
       ...(workspace === undefined ? {} : { workspace: workspace === null ? null : (workspace as string).trim() }),
       ...(engine === undefined ? {} : { engine: engine as "pi" | "claude" | "codex" }),
       ...(model === undefined ? {} : { model: model as string }),
+      ...(rules === undefined ? {} : { rules: rules as string }),
     },
   };
 }
@@ -122,6 +124,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     const off = [
       current.tasks.subscribe(() => signal.emit()),
       current.instructions.subscribe(() => signal.emit()),
+      current.rules.subscribe(() => signal.emit()),
       current.tasks.useGroups({
         get: async (id) => (await groups.list()).find((group) => group.id === id),
         of: async (channel) => (await groups.list()).find((group) => groupStorage(group.id) === channel)?.id,
@@ -227,6 +230,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       main: await tasks().mainName(),
       groups: (await groups.list()).map((group) => ({ ...group, channel: groupChannel(group.id) })),
       instructions: tasks().characters?.main ? "" : await runtime().instructions.read(),
+      rules: await runtime().rules.read(),
     };
   };
   const unregister = topics.register({
@@ -298,7 +302,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
     }
   });
-  /** `BotFilesRequest`: a 普通 bot's AGENTS.md, whole, and its default model. */
+  /** `BotFilesRequest`: a 普通 bot's AGENTS.md, whole, and its default model; for the main bot, the instance's RULES.md. */
   ctx.server.post("/yesimbot/api/v1/agents/files", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
     let body: Record<string, unknown>;
@@ -308,13 +312,14 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       body = {};
     }
     if (!authorizeOwner(http, auth, true)) return;
-    const { character, agents, model, ...rest } = body ?? {};
+    const { character, agents, model, rules, ...rest } = body ?? {};
     const known = character === undefined || (await tasks().characters?.list())?.some((bot) => bot.id === character);
     if (
       Object.keys(rest).length ||
       !known ||
-      (agents === undefined && model === undefined) ||
+      (agents === undefined && model === undefined && rules === undefined) ||
       (agents !== undefined && typeof agents !== "string") ||
+      (rules !== undefined && typeof rules !== "string") ||
       (model !== undefined &&
         (character === undefined ||
           !text(model, LIMITS.model) ||
@@ -329,6 +334,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     try {
       if (model !== undefined) await tasks().setCharacterModel(character as string, model as string);
       if (agents !== undefined) await runtime().instructions.write(agents as string, character as string | undefined);
+      if (rules !== undefined) await runtime().rules.write(rules as string);
       signal.emit();
       http.body = { ok: true };
     } catch {

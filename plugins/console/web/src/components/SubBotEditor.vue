@@ -5,7 +5,7 @@
     :open="open"
     :title="bot ? bot.name : '新建子 Bot'"
     :tabs="tabs"
-    :text="tab === 'config' || tab === 'sessions' ? undefined : draft[tab]"
+    :text="tab === 'config' || tab === 'sessions' ? undefined : (draft[tab] ?? '')"
     :busy="busy"
     :valid="valid"
     :creating="!bot"
@@ -66,6 +66,7 @@
     <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="16000" spellcheck="false" aria-label="SOUL.md"></textarea>
     <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
     <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" spellcheck="false" aria-label="MEMORY.md"></textarea>
+    <textarea v-show="tab === 'rules'" v-model="draft.rules" class="bot-file-text" spellcheck="false" aria-label="RULES.md"></textarea>
     <BotSessions v-if="bot" v-show="tab === 'sessions'" :sessions="bot.sessions ?? []" />
   </BotFileWindow>
 </template>
@@ -91,12 +92,13 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /**
  * One 子 bot as its files (user's layout, 2026-12-02; the roles follow Muse): SOUL.md is its persona, AGENTS.md what it
- * is responsible for, MEMORY.md what its tasks learned, which it rewrites itself. 配置 holds what is no text: the
+ * is responsible for, MEMORY.md what its tasks learned, which it rewrites itself, and RULES.md its own rules, which it
+ * cannot (user, 2026-12-20). 配置 holds what is no text: the
  * computer and the tools. Nothing is written until 保存; without `bot` it makes a new one.
  */
 const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: DeviceView[]; file?: Tab }>();
 const emit = defineEmits<{ close: [] }>();
-type Tab = "config" | "persona" | "duty" | "lessons" | "sessions";
+type Tab = "config" | "persona" | "duty" | "lessons" | "rules" | "sessions";
 const ERRORS: Record<string, string> = {
   task_agent_config_required: "要写明 AGENTS.md。",
   task_agent_model_required: "要选择默认模型。",
@@ -132,6 +134,7 @@ const tabs = computed((): { id: Tab; label: string; note?: string; dirty: boolea
     { id: "persona" as const, label: "SOUL.md", note: "人设" },
     ...(props.bot ? [{ id: "lessons" as const, label: "MEMORY.md", note: "经验" }] : []),
     { id: "duty" as const, label: "AGENTS.md", note: "职责" },
+    { id: "rules" as const, label: "RULES.md", note: "规矩" },
     { id: "config" as const, label: "配置" },
     ...(props.bot ? [{ id: "sessions" as const, label: "会话" }] : []),
   ].map((item) => ({ ...item, dirty: dirty(item.id) })),
@@ -165,7 +168,7 @@ function dirty(id: Tab): boolean {
       now.model !== saved.value.model ||
       now.tools.join("\n") !== saved.value.tools.join("\n")
     );
-  return now[id] !== saved.value[id];
+  return (now[id] ?? "") !== (saved.value[id] ?? "");
 }
 /** What its work runs on now: its own choice while that is offered, else the first; a new bot has to choose. */
 const model = computed(() => (draft.value?.model && props.models.includes(draft.value.model) ? draft.value.model : props.bot ? (props.models[0] ?? "") : ""));
@@ -240,6 +243,7 @@ async function save() {
         }
       : {}),
     ...(props.bot && dirty("lessons") ? { lessons: now.lessons } : {}),
+    ...(dirty("rules") ? { rules: now.rules ?? "" } : {}),
   };
   if (!(await send(request))) return;
   toast(props.bot ? "已保存" : "已创建");
