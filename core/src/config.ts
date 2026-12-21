@@ -5,6 +5,7 @@ import { defineModuleConfig } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
+import { SECRET_NAME } from "./secrets/index.js";
 import { DEFAULT_TASK_LIMITS, MIN_TASK_MINUTES } from "./tasks/limits.js";
 
 const moduleConfig = defineModuleConfig(
@@ -116,6 +117,17 @@ const moduleConfig = defineModuleConfig(
       )
       .default([])
       .meta({ title: "技能文件或目录" }),
+    secrets: z
+      .array(
+        z.looseObject({
+          name: z.string().regex(SECRET_NAME).meta({ title: "名称" }),
+          note: z.string().default("").meta({ title: "用途" }),
+          value: z.string().min(1).meta({ title: "值", secret: true }),
+        }),
+      )
+      .default([])
+      .refine((items) => new Set(items.map((item) => item.name)).size === items.length, { message: "密钥名称不能重复" })
+      .meta({ title: "密钥" }),
     tasks: z
       .looseObject({
         maxMinutes: z.number().int().min(MIN_TASK_MINUTES).default(DEFAULT_TASK_LIMITS.maxMinutes).meta({ title: "委派任务时限上限", unit: "分钟" }),

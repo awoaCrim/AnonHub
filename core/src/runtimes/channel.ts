@@ -44,6 +44,7 @@ import {
   type Message,
   type MessageRecord,
 } from "../messages/index.js";
+import { createSecretsPlugin } from "../secrets/index.js";
 import { createSkillsPlugin, readSkillInstead, SkillsRead, unreadSkillTools } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
 import { declareBuiltinTools } from "../tool-policy.js";
@@ -287,6 +288,8 @@ export class ChannelRuntime {
         toolOutputBudget(join(options.channel.resources.path, "tool-outputs")),
         this.longTurn,
         createPostHistoryPlugin(options.roleProfile?.postHistoryInstructions),
+        // Last, so it wraps every tool the others brought.
+        createSecretsPlugin(options.config.secrets),
       ],
     });
   }

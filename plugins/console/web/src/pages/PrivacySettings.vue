@@ -1,5 +1,6 @@
 <template>
   <div class="page grouped privacy-settings">
+    <SecretVault />
     <template v-if="entry">
       <PluginSettings :path="entry.path" head />
       <SettingsGroup v-if="entry.enabled" label="模型渠道">
@@ -37,6 +38,7 @@ import { PRIVACY_PREVIEW_MAX, PRIVACY_PREVIEW_PATH, type PrivacyPreview, type Pr
 import GroupRow from "../components/group/GroupRow.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
 import PluginSettings from "../components/PluginSettings.vue";
+import SecretVault from "../components/SecretVault.vue";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
@@ -49,7 +51,10 @@ import { useTopic } from "../lib/use-topic";
 import { settingsPages } from "../nav";
 import { connectionName, requestModelSettings } from "../state/model-settings-state";
 
-/** 设置 → 隐私: the privacy extension's switch and settings, what it masked lately, and a text as a request would send it. */
+/**
+ * 设置 → 隐私: the owner's credentials the model only sees by name, then the privacy extension's switch and settings, what
+ * it masked lately, and a text as a request would send it.
+ */
 const PLUGIN = "yesimbot-privacy";
 /** The preview follows the typing, after this pause. */
 const PREVIEW_DELAY_MS = 400;

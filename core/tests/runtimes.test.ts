@@ -65,6 +65,7 @@ const config: Config = {
   resourceReadTimeout: 1,
   pacing: { charactersPerSecond: 1, maxTotalDelayMs: 1 },
   customInnerThought: true,
+  secrets: [],
   session: {
     magicContext: {},
     archive: { maxKB: 0 },

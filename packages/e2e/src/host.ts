@@ -29,6 +29,8 @@ export interface HostOptions {
   readonly files?: Readonly<Record<string, string | object>>;
   /** Main-model input size (tokens, at least 8000) at which the conversation history is summarized in the background. */
   readonly contextTriggerTokens?: number;
+  /** The owner's credentials for the bot (Core's `secrets`), by name; their values go to the secrets file. */
+  readonly secrets?: Readonly<Record<string, string>>;
   /** Debug logging, for investigating a failing scenario. */
   readonly debug?: boolean;
   /** Extensions to turn on, by module ID, with their settings (`config/<module>.json`). */
@@ -102,8 +104,14 @@ async function startServerHost(options: HostOptions): Promise<Host> {
         chatModel: "fake:main",
         ...(options.vision ? { visionModel: "fake:main" } : {}),
         ...(options.contextTriggerTokens ? { session: { magicContext: { triggerTokens: options.contextTriggerTokens } } } : {}),
+        ...(options.secrets
+          ? { secrets: Object.keys(options.secrets).map((name, index) => ({ name, note: "", value: { $secret: `/secrets/${index}/value` } })) }
+          : {}),
       },
     },
+    ...(options.secrets
+      ? { "secrets/yesimbot.json": Object.fromEntries(Object.values(options.secrets).map((value, index) => [`/secrets/${index}/value`, value])) }
+      : {}),
     "yesimbot-console.json": {
       enabled: true,
       config: {
