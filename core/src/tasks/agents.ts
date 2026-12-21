@@ -2,7 +2,7 @@ import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { RoleCardPictureType } from "@yesimbot/contracts/role-cards";
-import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
+import { AppError, newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
 import { mergeLessons } from "../agents/instructions.js";
 import { splitLists, type ResultList } from "./changes.js";
@@ -236,7 +236,7 @@ export class AgentMemory {
 
 /** One line of a group: what the account holder or a member said there. */
 export interface GroupMessage {
-  readonly id?: string;
+  readonly id: string;
   readonly at: number;
   /** The member that spoke; with the account holder's word, the one it was said to in its task's window, else empty. */
   readonly agent: string;
@@ -257,8 +257,6 @@ export interface GroupMessage {
 
 /** How much of a log's end one read takes. */
 const GROUP_READ_BYTES = 512 * 1024;
-/** A logged text's length without the runtime's lists; the task record keeps the whole. */
-const GROUP_TEXT_MAX = 16000;
 
 /**
  * What was said in each group of the console, one JSONL file per group. Work the main bot hands a bot is between the
@@ -287,7 +285,7 @@ export class GroupLog {
   ): Promise<GroupMessage> {
     await mkdir(this.directory, { recursive: true });
     const { text, lists = [] } = entry.from === "agent" ? splitLists(entry.text) : { text: entry.text };
-    const message: GroupMessage = { ...entry, id: entry.id ?? newId(), at: entry.at ?? this.clock.now(), text: text.slice(0, GROUP_TEXT_MAX) };
+    const message: GroupMessage = { ...entry, id: entry.id ?? newId(), at: entry.at ?? this.clock.now(), text };
     const logged = [message.text, ...lists.map((list) => list.text)].join("\n");
     await appendFile(this.path(group), `${JSON.stringify({ ...message, text: logged })}\n`);
     this.revisions.set(group, this.revision(group) + 1);
@@ -296,7 +294,10 @@ export class GroupLog {
   }
   /** The newest `limit` messages of a group (all within the read window by default), oldest first. */
   async read(group: string, limit = Number.POSITIVE_INFINITY): Promise<GroupMessage[]> {
-    const handle = await open(this.path(group), "r").catch(() => undefined);
+    const handle = await open(this.path(group), "r").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
     if (!handle) return [];
     try {
       const { size } = await handle.stat();
@@ -308,15 +309,14 @@ export class GroupLog {
         .toString("utf8")
         .split("\n")
         .slice(start ? 1 : 0);
-      const rows = lines.flatMap((line) => {
-        try {
+      const rows = lines
+        .filter((line) => line.trim())
+        .map((line) => {
           const row = JSON.parse(line) as GroupMessage;
-          if (typeof row?.at !== "number" || typeof row.text !== "string") return [];
-          return [row.from === "agent" ? { ...row, ...splitLists(row.text) } : row];
-        } catch {
-          return [];
-        }
-      });
+          if (typeof row?.id !== "string" || typeof row.at !== "number" || typeof row.text !== "string")
+            throw new AppError("data_invalid", { effect: "none", detail: `group ${group}: a line has no id, at or text` });
+          return row.from === "agent" ? { ...row, ...splitLists(row.text) } : row;
+        });
       return rows.sort((left, right) => left.at - right.at).slice(-limit);
     } finally {
       await handle.close();

@@ -337,19 +337,15 @@ export async function readDeviceFile(
 }
 
 /**
- * The size of a device file without its bytes, from a client that reads in parts (`file-upload-100m`, up to
- * {@link MAX_FILE_TRANSFER_BYTES}); an older client can only read it whole, at most 8 MiB.
+ * The size of a device file without its bytes, from the client that reads in parts (up to {@link MAX_FILE_TRANSFER_BYTES}).
  */
 export async function deviceFileSize(
-  devices: Pick<Devices, "invoke" | "list">,
+  devices: Pick<Devices, "invoke">,
   scope: ChannelContext,
   deviceId: string,
   path: string,
   options: DeviceReadOptions,
 ): Promise<number> {
-  const view = (await devices.list()).find((item) => item.deviceId === deviceId && !item.revokedAt);
-  if (!view?.features?.includes("file-upload-100m"))
-    return (await readDeviceFile(devices, scope, deviceId, path, { ...options, maxBytes: Number.POSITIVE_INFINITY })).length;
   const size = ((await readOnDevice(devices, scope, deviceId, { path, offset: 0, length: 0 }, options)) as { size?: unknown } | undefined)?.size;
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0 || size > MAX_FILE_TRANSFER_BYTES)
     throw new AppError("workspace_device_file_invalid", { effect: "none" });

@@ -1,4 +1,5 @@
 import type { UsagePayload } from "@yesimbot/contracts";
+import { errorFields, logger } from "@yesimbot/foundation";
 
 import type { AccountStore } from "../accounts.js";
 import type { AdminAuth } from "../admin-auth.js";
@@ -8,6 +9,8 @@ import type { TenantManagerClient } from "../tenant-manager-client.js";
 import type { TopicRegistry } from "./topics.js";
 
 export const ACCOUNTS_USAGE_PATH = "/yesimbot/admin/accounts/usage";
+
+const log = logger("console.accounts-usage");
 
 export async function collectAccountsUsage(
   store: Pick<AccountStore, "ready" | "list">,
@@ -53,7 +56,8 @@ export function installAccountsUsage(ctx: Host, auth: AdminAuth, store: AccountS
         return;
       }
       http.body = data;
-    } catch {
+    } catch (error) {
+      log.warn("usage.collect_failed", { ...errorFields(error) });
       http.status = 503;
       http.body = { message: "usage_unavailable" };
     }

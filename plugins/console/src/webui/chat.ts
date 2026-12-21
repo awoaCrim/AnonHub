@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import { SANDBOX_DEVICE_ID, uuid } from "@yesimbot/contracts";
 import { DESKTOP_DEVICE_HEADER, WEB_CHAT, WEB_CONVERSATION_ID, webChatClient, webChatConversation } from "@yesimbot/contracts/platforms";
+import { AppError, errorFields, logger } from "@yesimbot/foundation";
 import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
@@ -23,6 +24,8 @@ export const CHAT_PATH = "/yesimbot/api/v1/chat";
 
 /** Messages accepted over HTTP but not yet saved by Core. Saved messages no longer count. */
 export const CHAT_PENDING_LIMIT = 20;
+
+const log = logger("console.chat");
 
 const RETRY_WINDOW = 10 * 60_000;
 
@@ -103,13 +106,15 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
         // The list order is cosmetic: a failed write never disturbs the chat.
         void conversations
           .touch(conversation, undefined)
-          .catch(() => {})
+          .catch((error: unknown) => log.warn("chat.touch_failed", { ...errorFields(error) }))
           .finally(() => signal.emit());
       }),
       core: scope.yesimbot,
     };
     binding = current;
-    void loaded.then(() => Promise.all(conversations.list().map((entry) => apply(current.core, entry)))).catch(() => {});
+    void loaded
+      .then(() => Promise.all(conversations.list().map((entry) => apply(current.core, entry))))
+      .catch((error: unknown) => log.warn("chat.apply_failed", { ...errorFields(error) }));
     scope.on("yesimbot/turn", ({ context, turnId, active, activity, failure }) => {
       if (context.platform !== WEB_CHAT.platform || context.type !== "direct" || context.selfId !== WEB_CHAT.selfId) return;
       const conversation = webChatConversation(context.userId);
@@ -146,8 +151,11 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
         if (conversation === undefined || !conversations.get(conversation)) return null;
         return webReactionPlugin({
           isUserMessage: async (messageId) => {
-            // Core refuses an ID it does not have: that is simply not the user's message here.
-            const records = await current.core.conversation.read(context, { messageIds: [messageId] }).catch(() => []);
+            // Core refuses an ID it does not have: that is simply not the user's message here. Any other failure is real.
+            const records = await current.core.conversation.read(context, { messageIds: [messageId] }).catch((error: unknown) => {
+              if (error instanceof AppError && error.code === "conversation_source_message_invalid") return [];
+              throw error;
+            });
             return records.some((record) => record.messageId === messageId && sentByUser(record));
           },
           react: async (messageId, emoji) => {
@@ -261,7 +269,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       const body = await snapshot(typeof http.query.conversation === "string" ? http.query.conversation : undefined);
       if (auth.sessionFromCookie(http.get("cookie")) !== session) return fail(http, 401, "login_required");
       http.body = body;
-    } catch {
+    } catch (error) {
+      log.warn("chat.snapshot_failed", { ...errorFields(error) });
       fail(http, 503, "runtime_not_ready");
     }
   });
@@ -345,7 +354,7 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     };
     receipts.set(request.clientId, { message, conversation, expires: ctx.clock.now() + RETRY_WINDOW });
     failures.delete(conversation);
-    void conversations.touch(conversation, request.text).catch(() => {});
+    void conversations.touch(conversation, request.text).catch((error: unknown) => log.warn("chat.touch_failed", { ...errorFields(error) }));
     pending++;
     const username = relayChatUsername(http, session.username);
     const client = webChatClient(http.get("user-agent"));
@@ -368,7 +377,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
             await chatSource(current.core, client, device),
           );
           message.status = "sent";
-        } catch {
+        } catch (error) {
+          log.warn("chat.send_failed", { messageId: message.id, ...errorFields(error) });
           // A failure after Core persisted the input (observed as `yesimbot/message`) is not a failed
           // admission: the message is in history and a fresh retry would duplicate it.
           if (message.status !== "sent") message.status = "failed";
@@ -452,7 +462,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
     if (!conversations.get(conversation)) return fail(http, 404, "conversation_not_found");
     try {
       http.body = { stopped: await current.core.conversation.interrupt(webConversationContext(conversation)) };
-    } catch {
+    } catch (error) {
+      log.warn("chat.interrupt_failed", { ...errorFields(error) });
       return fail(http, 503, "runtime_not_ready");
     } finally {
       signal.emit();
@@ -588,6 +599,9 @@ async function chatSource(core: Core, client: WebChatSource["client"], device: s
   const computer = await core.devices
     .list()
     .then((devices) => devices.find((item) => item.deviceId === device && !item.revokedAt))
-    .catch(() => undefined);
+    .catch((error: unknown) => {
+      log.warn("chat.devices_failed", { ...errorFields(error) });
+      return undefined;
+    });
   return computer ? { client, computer: { id: computer.deviceId, name: computer.name } } : { client };
 }

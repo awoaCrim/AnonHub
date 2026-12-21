@@ -291,7 +291,7 @@ export class Modules implements ModuleControl {
           this.provideCore(core);
           this.set(CORE_MODULE, { state: "running" });
         } catch (error) {
-          await core.stop().catch(() => {});
+          await core.stop().catch((stopError: unknown) => log.warn("module.core_stop_failed", { ...errorFields(stopError) }));
           this.fail(CORE_MODULE, "start", error);
         }
     }

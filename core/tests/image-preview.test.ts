@@ -78,11 +78,11 @@ describe("Core plugin image preview capability", () => {
     expect(generateText).toHaveBeenCalledOnce();
   });
 
-  it("rejects excessive frame counts and bounds returned descriptions", async () => {
+  it("rejects excessive frame counts and returns a description whole", async () => {
     const capability = createImagePreviewCapability({ policy: { mode: "vision", visionModel: {} as never }, projection: new EphemeralImageProjectionStore() });
     expect(await capability.describe({ frames: Array(7).fill(frames[0]), question: "what" })).toBeUndefined();
     expect(generateText).not.toHaveBeenCalled();
     vi.mocked(generateText).mockResolvedValue({ text: "x".repeat(10_000) } as never);
-    expect((await capability.describe({ frames, question: "what" }))?.length).toBe(6000);
+    expect((await capability.describe({ frames, question: "what" }))?.length).toBe(10_000);
   });
 });

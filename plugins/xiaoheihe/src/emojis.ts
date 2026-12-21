@@ -1,4 +1,6 @@
-import { AppError, systemClock, type Clock } from "@yesimbot/foundation";
+import { AppError, errorFields, logger, systemClock, type Clock } from "@yesimbot/foundation";
+
+const log = logger("yesimbot.xiaoheihe");
 
 /** Protocol-only catalog normalization; no image downloads or model tools. */
 const GROUP = /^[a-z][a-z0-9]{0,31}$/;
@@ -59,7 +61,8 @@ export class EmojiCatalog {
         this.expires = this.clock.now() + 24 * 3600_000;
         return this.entries;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        log.warn("emojis.load_failed", { ...errorFields(error) });
         this.entries = [];
         this.expires = this.clock.now() + 5 * 60_000;
         return this.entries;

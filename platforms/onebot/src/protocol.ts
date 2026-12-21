@@ -102,8 +102,8 @@ export class OneBotSocket {
       payload = JSON.parse(
         Buffer.isBuffer(data) ? data.toString("utf8") : Array.isArray(data) ? Buffer.concat(data).toString("utf8") : Buffer.from(data).toString("utf8"),
       );
-    } catch {
-      log.warn("socket.unreadable");
+    } catch (error) {
+      log.warn("socket.unreadable", { ...errorFields(error) });
       return;
     }
     if (!payload || typeof payload !== "object") return;

@@ -328,9 +328,7 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     const write =
       (next: string | undefined): ModelSettingsChange =>
       (target) => {
-        // An absent image purpose keeps the server's choice; only an explicit one is sent.
-        if (next === undefined && (key === "imageModel" || key === "imageEditModel")) delete target.roles[key];
-        else target.roles[key] = next ?? "";
+        target.roles[key] = next ?? "";
       };
     return commit(label, write(value), write(before));
   }
@@ -423,7 +421,7 @@ export function modelChoicesOf(draft: ModelSettingsSnapshot | undefined, kind: b
           (!embedding || connection.type === "openai" || connection.type === "google"),
       )
       .flatMap((connection) =>
-        (image ? (connection.imageModels ?? []) : embedding ? connection.embeddingModels : connection.chatModels)
+        (image ? connection.imageModels : embedding ? connection.embeddingModels : connection.chatModels)
           .filter((model) => model.id.trim() && (!image || !("hidden" in model && model.hidden)))
           .map((model) => ({
             value: `${connection.id}:${model.id}`,

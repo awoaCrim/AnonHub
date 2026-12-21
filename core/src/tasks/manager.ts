@@ -376,7 +376,9 @@ export class Tasks {
     for (const listener of this.listeners) {
       try {
         listener();
-      } catch {}
+      } catch (error) {
+        this.host.diagnostic(error);
+      }
     }
   }
   constructor(
@@ -1077,7 +1079,7 @@ export class Tasks {
     const usable = await this.usableIn(channel);
     const others = (await this.everyBot()).filter((bot) => bot.name !== self.name && usable(bot));
     if (!others.length) return "";
-    const computers = new Map(((await this.host.computers?.().catch(() => undefined)) ?? []).map((item) => [item.id, item.name]));
+    const computers = new Map(((await this.host.computers?.()) ?? []).map((item) => [item.id, item.name]));
     return rosterText(others, computers, self.character ? undefined : self.tools);
   }
   /**
@@ -2641,7 +2643,7 @@ export class Tasks {
   }
   /** What a run came to, for whoever follows the 子 bot's work; a run cut off by shutdown has nothing to say yet. */
   private async announce(id: string) {
-    const ended = await this.store.get(id).catch(() => undefined);
+    const ended = await this.store.get(id);
     const told = ended?.kind === "schedule" ? ended.notification === "delivered" : ended?.notification !== "skipped";
     if (told && ended?.result && ended.status !== "queued" && ended.status !== "running") {
       const word = await this.tellGroup(ended, ended.result);

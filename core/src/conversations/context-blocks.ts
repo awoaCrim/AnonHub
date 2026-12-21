@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import type { AgentEntry } from "@yesimbot/agent-runtime";
-import { contentHash } from "@yesimbot/foundation";
+import { contentHash, errorFields, logger } from "@yesimbot/foundation";
 
 import { compactSourceTimestamp, formatCompactTimestamp, renderVisibleSourceRecords, type CompressionRecord } from "./compact.js";
 import { CONVERSATION_ERRORS, conversationError } from "./errors.js";
 import { MAX_CONTEXT_REGION_SOURCE_BYTES, renderContextRegionSource, validateContextRegionData, type ContextRegionEntry } from "./historian.js";
 import { collectAssistantSourceProofs, collectDeliveredSourceRecords } from "./internal-history.js";
 import { replySourceEntryIds, resolveReplyHistory, type ReplyHistoryProof } from "./reply-receipt.js";
+
+const log = logger("yesimbot.conversations");
 
 /** Total bytes of original text one ctx_search page may carry as hits. */
 const MAX_SEARCH_HIT_BYTES = 8000;
@@ -211,8 +213,10 @@ export class ContextBlockStore {
       let entry: AgentEntry | undefined;
       try {
         entry = (await this.blockSource(cached, block)).range.find(match);
-      } catch {
-        continue; // An unverifiable source holds nothing we can point to.
+      } catch (error) {
+        // An unverifiable source holds nothing we can point to.
+        log.warn("conversation.context_block_source_unverifiable", { blockId: block.id, ...errorFields(error) });
+        continue;
       }
       this.checkEpoch(sourceEpoch);
       if (entry) return { block, entry };

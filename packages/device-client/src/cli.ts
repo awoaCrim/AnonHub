@@ -7,13 +7,15 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { deviceUrl, deviceCredentialSchema } from "@yesimbot/contracts";
-import { systemClock } from "@yesimbot/foundation";
+import { configureLogging, errorFields, logger, systemClock } from "@yesimbot/foundation";
 
 import { clientConfigSchema, readPrivateJson } from "./config.js";
 import { ClientController, initialClientConfig, statusLine } from "./controller.js";
 import { startDashboard } from "./dashboard.js";
 import { ClientUpdater, newerRuntime, ownBundle, rewriteLaunchers, runtimePaths, type InstalledRuntime } from "./updater.js";
 import { CLIENT_VERSION } from "./version.js";
+
+const cliLog = logger("yesimbot.device-client");
 
 // A device credential must never inherit a host-wide TLS verification bypass.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1";
@@ -37,11 +39,7 @@ async function existingDashboard(state: string): Promise<string | undefined> {
 }
 
 async function chatUrl(configPath: string, fallback: string): Promise<string> {
-  try {
-    return clientConfigSchema.parse(await readPrivateJson(configPath)).consoleUrl ?? fallback;
-  } catch {
-    return fallback;
-  }
+  return clientConfigSchema.parse(await readPrivateJson(configPath)).consoleUrl ?? fallback;
 }
 
 async function openBrowser(url: string): Promise<void> {
@@ -190,7 +188,7 @@ async function main(): Promise<void> {
         idle: () => controller.idle(),
         restart: async (runtime: InstalledRuntime) => {
           const resume = (await controller.snapshot()).state !== "stopped";
-          await rewriteLaunchers(state, runtime).catch(() => {});
+          await rewriteLaunchers(state, runtime).catch((error) => cliLog.warn("device_client.launcher_rewrite_failed", { ...errorFields(error) }));
           await close();
           // Under systemd the service manager restarts it, and the old entry point hands over.
           if (process.env.INVOCATION_ID) process.exit(75);
@@ -223,7 +221,8 @@ async function main(): Promise<void> {
         try {
           const local = dashboard.origin + "/#" + dashboard.token;
           await openBrowser(values["open-chat"] ? await chatUrl(configPath, local) : local);
-        } catch {
+        } catch (error) {
+          cliLog.warn("device_client.browser_open_failed", { ...errorFields(error) });
           process.stderr.write("browser_open_failed; use the client shortcut again\n");
         }
       }
@@ -243,7 +242,9 @@ async function main(): Promise<void> {
     throw error;
   }
 }
+configureLogging({ sink: (record) => process.stderr.write(`${JSON.stringify(record)}\n`) });
 main().catch((error) => {
+  cliLog.error("device_client.start_failed", { ...errorFields(error) });
   const code = error instanceof Error && /^[a-z][a-z0-9_]+$/.test(error.message) ? error.message : "client_start_failed";
   process.stderr.write(code + "\n");
   process.exitCode = 1;

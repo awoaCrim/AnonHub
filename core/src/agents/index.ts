@@ -1,6 +1,6 @@
 import type { AgentPlugin, EphemeralImageProjectionStore, NativeImageInputPolicy } from "@yesimbot/agent-runtime";
 import type { ReplyTriggerConfig } from "@yesimbot/contracts/reply-triggers";
-import { AppError, logger, type Logger } from "@yesimbot/foundation";
+import { AppError, errorFields, logger, type Logger } from "@yesimbot/foundation";
 
 import type { ChatAccount } from "../accounts.js";
 import { channelDirectoryName, type ChannelContext } from "../channels/index.js";
@@ -193,7 +193,9 @@ export class Agents {
       for (const plugin of initialized.reverse()) {
         try {
           await plugin.stop?.();
-        } catch {}
+        } catch (error) {
+          this.logger.warn("agents.plugin_stop_failed", { plugin: plugin.name, ...errorFields(error) });
+        }
       }
       throw cause;
     }

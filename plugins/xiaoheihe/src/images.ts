@@ -1,4 +1,6 @@
-import { httpFetch } from "@yesimbot/foundation";
+import { errorFields, httpFetch, logger } from "@yesimbot/foundation";
+
+const log = logger("yesimbot.xiaoheihe");
 
 /** Hosts of xiaoheihe image CDNs; anything else in a post body is never fetched. */
 const HOSTS = /(^|\.)(max-c\.com|xiaoheihe\.cn)$/;
@@ -27,9 +29,18 @@ export async function storeImages(urls: readonly string[], put: (bytes: Uint8Arr
       }
       const bytes = await response.bytes();
       if (bytes.byteLength) assets.push(`asset://${await put(bytes)}`);
-    } catch {
-      /* Skip this image: unreachable, not an image, or past the size limit. */
+    } catch (error) {
+      // Skip this image: unreachable, not an image, or past the size limit.
+      log.warn("image.download_failed", { host: safeHost(raw), ...errorFields(error) });
     }
   }
   return assets;
+}
+
+function safeHost(raw: string): string | undefined {
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return undefined;
+  }
 }

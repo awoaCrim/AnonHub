@@ -144,7 +144,7 @@ export function toChatText(error: unknown, diagnosticId?: string): string {
 /** The only way an error enters a log: name, code, redacted and truncated message, detail and cause chain. */
 export function errorFields(cause: unknown): ErrorFields {
   const fields: { name: string; code?: string; message: string; detail?: string; causes?: string[] } = describe(cause, 500);
-  if (cause instanceof AppError && cause.detail) fields.detail = redact(cause.detail).slice(0, 1000);
+  if (cause instanceof AppError && cause.detail) fields.detail = cut(redact(cause.detail), 1000);
   const causes: string[] = [];
   const seen = new Set<unknown>([cause]);
   let next = cause instanceof Error ? cause.cause : undefined;
@@ -165,7 +165,7 @@ function failure(code: string, retryable: boolean, effect: ErrorEffect): ToolFai
 function describe(value: unknown, limit: number): { name: string; code?: string; message: string } {
   if (value instanceof Error) {
     const code = (value as { code?: unknown }).code;
-    return { name: value.name, ...(typeof code === "string" && code ? { code } : {}), message: redact(value.message).slice(0, limit) };
+    return { name: value.name, ...(typeof code === "string" && code ? { code } : {}), message: cut(redact(value.message), limit) };
   }
   let text: string;
   try {
@@ -173,7 +173,12 @@ function describe(value: unknown, limit: number): { name: string; code?: string;
   } catch {
     text = String(value);
   }
-  return { name: typeof value, message: redact(text).slice(0, limit) };
+  return { name: typeof value, message: cut(redact(text), limit) };
+}
+
+/** A cut is always marked, so a reader of the log knows the text goes on. */
+function cut(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
 function sameEntry(left: ErrorEntry, right: ErrorEntry): boolean {

@@ -4,10 +4,13 @@ import { accessSync, chmodSync, constants, existsSync, realpathSync } from "node
 import { dirname, isAbsolute, join } from "node:path";
 
 import { AGENT_DESKTOP_COMMANDS, AgentDesktopClient, desktopSequenceProblem } from "@yesimbot/computer-driver";
+import { errorFields, logger } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import type { DeviceDriver } from "../driver.js";
 import { ownBundle } from "../updater.js";
+
+const desktopLog = logger("yesimbot.device-agent-desktop");
 
 const inputSchema = z.object({ tool: z.enum(AGENT_DESKTOP_COMMANDS), args: z.record(z.string(), z.unknown()).default({}) }).strict();
 
@@ -38,11 +41,15 @@ export class AgentDesktopDriver implements DeviceDriver {
   /** Accessibility access is granted outside the client (macOS asks once); until then desktop control is not ready. */
   private check() {
     execFile(this.command, ["status"], { timeout: 15_000 }, (error, stdout) => {
-      if (error && !stdout) return void (this.ready = false);
+      if (error && !stdout) {
+        desktopLog.warn("agent_desktop.status_failed", { ...errorFields(error) });
+        return void (this.ready = false);
+      }
       try {
         const status = JSON.parse(stdout) as { data?: { permissions?: { accessibility?: { state?: string } } } };
         this.ready = status.data?.permissions?.accessibility?.state !== "denied" && status.data?.permissions?.accessibility?.state !== "not_granted";
-      } catch {
+      } catch (cause) {
+        desktopLog.warn("agent_desktop.status_unreadable", { ...errorFields(cause) });
         this.ready = false;
       }
     });

@@ -39,6 +39,20 @@ describe("logger", () => {
     expect(records[0]).toMatchObject({ error: { name: "AppError", message: "network_failed" }, field_channel: "spoofed" });
   });
 
+  it("marks every cut it makes in a log line", () => {
+    logger("x").warn("big.record", {
+      text: "a".repeat(2500),
+      list: Array.from({ length: 60 }, (_, index) => index),
+      table: Object.fromEntries(Array.from({ length: 60 }, (_, index) => [`k${index}`, index])),
+      error: new Error("m".repeat(900)),
+    });
+    const record = records[0] as { text: string; list: unknown[]; table: Record<string, unknown>; error: { message: string } };
+    expect(record.text.endsWith("…")).toBe(true);
+    expect(record.list.at(-1)).toBe("…[+10 items]");
+    expect(record.table["…"]).toBe("[+10 keys]");
+    expect(record.error.message.endsWith("…")).toBe(true);
+  });
+
   it("skips debug by default and logs malformed event names instead of throwing", () => {
     logger("x").debug("detail.shown");
     expect(records).toHaveLength(0);

@@ -56,7 +56,9 @@ export class Updates {
     autoUpdater.on("error", () => {
       if (this.state.step === "downloading") this.set({ step: "idle" });
     });
-    void this.reportInstalled();
+    void this.reportInstalled().catch((error: unknown) =>
+      logFile("update").write(`${new Date().toISOString()} update note unreadable: ${error instanceof Error ? error.message : String(error)}\n`),
+    );
     void this.check();
     setInterval(() => void this.check(), CHECK_MS).unref();
   }
@@ -125,8 +127,9 @@ export class Updates {
     let pending: { from: string; to: string };
     try {
       pending = JSON.parse(await readFile(path, "utf8")) as { from: string; to: string };
-    } catch {
-      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
     }
     await rm(path, { force: true });
     const now = app.getVersion();

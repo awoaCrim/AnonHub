@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { type AgentMessage, type AgentPlugin, type AgentTool } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { directChannelId, isRetiredPlatform, WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
+import { errorFields, logger } from "@yesimbot/foundation";
 import { resourceErrorCode, type ChannelContext, type ResourceOpenResult, type SkillfulPlugin, type WhisperResult } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -17,6 +18,8 @@ import { authorizeOwner } from "./plugins.js";
 export const WHISPER_PATH = "/yesimbot/api/v1/conversations/whisper";
 
 const MAX_TEXT = 32_000;
+
+const log = logger("console.global-brain");
 
 /** How long the 全局大脑 waits for the other conversation's turn before reporting it as still running. */
 const RELAY_WAIT_MS = 10 * 60_000;
@@ -371,7 +374,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
         }),
       ]);
       if (waited === "running") {
-        run.catch(() => undefined);
+        run.catch((error: unknown) => log.warn("relay.failed_after_wait", { ...errorFields(error) }));
         return { ok: true, status: "running", note: "那边还在处理，稍后可以用 read_conversation 查看结果" };
       }
       const { result, outputs } = waited;

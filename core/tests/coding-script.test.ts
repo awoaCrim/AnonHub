@@ -258,6 +258,20 @@ it("reads the latest messages and pages back from the end", async () => {
   expect(missing).toMatchObject({ error: "not_found" });
 });
 
+it("reads a long message whole, and refuses a transcript with a damaged line instead of skipping it", async () => {
+  const box = await sandbox();
+  const long = "长".repeat(5000);
+  await writeFile(box.transcript, jsonl(userLine("one"), assistantLine(long)));
+  const [whole] = await box.script({ cmd: "read", cli: "claude", id: SESSION });
+  expect((whole as { messages: { text: string }[] }).messages.at(-1)!.text).toBe(long);
+  await writeFile(box.transcript, `${jsonl(userLine("one"))}{"type":"assi\n${jsonl(assistantLine("two"))}`);
+  await expect(box.script({ cmd: "read", cli: "claude", id: SESSION })).rejects.toThrow("不是 JSON");
+  // The last line may be one the session is still writing.
+  await writeFile(box.transcript, `${jsonl(userLine("one"))}{"type":"assi`);
+  const [partial] = await box.script({ cmd: "read", cli: "claude", id: SESSION });
+  expect(partial).toMatchObject({ total: 1 });
+});
+
 it("stops an idle background worker, resumes the same session with full permission and reports the finished turn", async () => {
   const box = await sandbox();
   await writeFile(box.transcript, jsonl(userLine("start"), assistantLine("first")));

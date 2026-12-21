@@ -22,13 +22,11 @@ import type {
 } from "./model-settings-types.js";
 import { MODEL_PARAMETERS } from "./model-settings-types.js";
 
-const requiredRoles = ["chatModel", "auxiliaryModel", "visionModel", "embeddingModel"] as const;
-
 const imageRoles = ["imageModel", "imageEditModel"] as const;
 
-const roles = [...requiredRoles, ...imageRoles] as const;
+const roles = ["chatModel", "auxiliaryModel", "visionModel", "embeddingModel", ...imageRoles] as const;
 
-const options = ["format", "webSearch", "privacy", "thinking", "imageToolResultSupport", "imageToolResultPlacement", "imageToolResultMediaTypes"] as const;
+const options = ["format", "webSearch", "privacy", "imageToolResultSupport", "imageToolResultPlacement", "imageToolResultMediaTypes"] as const;
 
 const modelFields = ["id", "toolCall", "reasoning", "thinkingLevel", "thinkingLevelMap", ...MODEL_PARAMETERS.map((item) => item.key)] as const;
 
@@ -101,8 +99,8 @@ export class ModelSettingsStore {
         auxiliaryModel: text(core.auxiliaryModel),
         visionModel: text(core.visionModel),
         embeddingModel: text(core.embeddingModel),
-        ...(Object.hasOwn(core, "imageModel") ? { imageModel: text(core.imageModel) } : {}),
-        ...(Object.hasOwn(core, "imageEditModel") ? { imageEditModel: text(core.imageEditModel) } : {}),
+        imageModel: text(core.imageModel),
+        imageEditModel: text(core.imageEditModel),
       },
     };
   }
@@ -144,12 +142,11 @@ export class ModelSettingsStore {
       throw new SettingsError(400, `子 Bot 模型的说明无效，每条最多 ${TASK_MODEL_NOTE_MAX} 字。`);
     if (
       incoming.connections.length > 100 ||
-      requiredRoles.some((role) => typeof incoming.roles[role] !== "string" || incoming.roles[role].length > 512) ||
-      imageRoles.some((role) => Object.hasOwn(incoming.roles, role) && (typeof incoming.roles[role] !== "string" || incoming.roles[role]!.length > 512)) ||
+      roles.some((role) => typeof incoming.roles[role] !== "string" || incoming.roles[role].length > 512) ||
       Object.keys(incoming.roles).some((key) => !roles.includes(key as (typeof roles)[number]))
     )
       throw new SettingsError(400, "模型用途或连接数量无效。");
-    const draft = { ...incoming, roles: { ...snapshot.roles, ...incoming.roles } };
+    const draft = incoming;
     const imageEditChanged = draft.roles.imageEditModel !== snapshot.roles.imageEditModel;
     if (imageEditChanged && draft.roles.imageEditModel && !draft.roles.imageModel) throw new SettingsError(400, "请先选择生图模型，再设置独立编辑模型。");
     const originalProvider = state.provider!.value;
@@ -326,7 +323,6 @@ export class ModelSettingsStore {
     }
     const usedModelKeys = new Set<string>();
     for (const field of ["chatModels", "embeddingModels", "imageModels"] as const) {
-      if (field === "imageModels" && !Object.hasOwn(value, field)) continue;
       if (!Array.isArray(value[field]) || value[field].length > 500) throw new SettingsError(400, "模型列表无效。");
       if (priorPublic && isDeepStrictEqual(priorPublic[field], value[field])) continue;
       const previous = Array.isArray(original?.[field]) ? original[field].filter(object) : [];
@@ -343,9 +339,6 @@ export class ModelSettingsStore {
           const modelIndex = priorPublic?.[field]?.findIndex((item) => item.key === modelKey) ?? -1;
           if (modelIndex < 0) throw new SettingsError(400, "模型草稿标识不属于当前连接和模型类型，请重新加载。");
           prior = previous[modelIndex];
-        } else {
-          // Compatibility with drafts loaded before model identities were introduced.
-          prior = previous.find((item) => item.id === model.id);
         }
         const projected = projectModel(modelInput);
         if (!isDeepStrictEqual(projected, modelInput)) throw new SettingsError(400, "模型选项无效。");
@@ -547,8 +540,6 @@ function publicOptions(value: ObjectValue): ModelSettingsOptions {
   if (["chat", "responses"].includes(text(value.format))) result.format = value.format as "chat" | "responses";
   if (typeof value.webSearch === "boolean") result.webSearch = value.webSearch;
   if (typeof value.privacy === "boolean") result.privacy = value.privacy;
-  if (["auto", "none", "low", "medium", "high", "xhigh", "max"].includes(text(value.thinking)))
-    result.thinking = value.thinking as ModelSettingsOptions["thinking"];
   if (["native", "unsupported", "unknown"].includes(text(value.imageToolResultSupport)))
     result.imageToolResultSupport = value.imageToolResultSupport as ModelSettingsOptions["imageToolResultSupport"];
   if (["tool-output", "user-message"].includes(text(value.imageToolResultPlacement)))

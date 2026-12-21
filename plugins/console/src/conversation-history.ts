@@ -792,7 +792,7 @@ function toolResultError(raw: Record<string, unknown>): { name?: string; message
   if (!output) return undefined;
   if (output.type === "execution-denied") return { name: "ExecutionDenied", message: stringValue(output.reason) ?? "调用被拒绝" };
   const value = output.type === "json" || output.type === "error-json" ? objectValue(output.value) : undefined;
-  if (output.type === "error-text") return { message: stringValue(output.value)?.slice(0, 500) ?? "工具返回错误" };
+  if (output.type === "error-text") return { message: stringValue(output.value) ?? "工具返回错误" };
   if (output.type === "error-json") return diagnosticError(value) ?? { message: stringValue(value?.message) ?? "工具返回错误" };
   if (value?.ok === false) {
     const error = objectValue(value.error);

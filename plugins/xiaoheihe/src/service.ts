@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 
-import { AppError, errorEntry, logger, systemClock, type Clock, type Logger } from "@yesimbot/foundation";
+import { AppError, errorEntry, errorFields, logger, systemClock, type Clock, type Logger } from "@yesimbot/foundation";
 import { toBuffer } from "qrcode";
 
 import { Account } from "./account.js";
@@ -113,7 +113,11 @@ export class XiaoheiheService {
       // Persist refreshed cookies in order; a failed write keeps the previous session file.
       let saving = Promise.resolve();
       const persist = (cookies: StoredCookie[]) => {
-        saving = saving.then(() => saveSession(this.sessionFile, { user_id: this.config.selfId, cookies }).catch(() => {}));
+        saving = saving.then(() =>
+          saveSession(this.sessionFile, { user_id: this.config.selfId, cookies }).catch((error: unknown) =>
+            this.log.warn("session.save_failed", { ...errorFields(error) }),
+          ),
+        );
       };
       api = createXiaoheiheApi(new HeyboxHttp(session.cookies, { onCookies: persist, clock: this.clock }), this.config.selfId, this.clock);
       const account = new Account(this.config, api, store, this.clock);
@@ -127,11 +131,13 @@ export class XiaoheiheService {
       this.state = "connected";
       this.log.info("account.connected", { paused: account.store.snapshot().paused !== null });
       // One read-only look at publications whose result was uncertain; nothing else runs on its own.
-      void account.reconcileUncertain().catch(() => {});
+      void account.reconcileUncertain().catch((error: unknown) => this.log.warn("reconcile.failed", { ...errorFields(error) }));
     } catch (error) {
       const code = errorEntry(errorCodeOf(error)) ? errorCodeOf(error) : "connection_failed";
       this.log.warn("account.connect_failed", { code });
-      await store?.recordActivity({ kind: "connect", outcome: "failed", errorCode: "connection_failed" }).catch(() => {});
+      await store
+        ?.recordActivity({ kind: "connect", outcome: "failed", errorCode: "connection_failed" })
+        .catch((recordError: unknown) => this.log.warn("activity.record_failed", { ...errorFields(recordError) }));
       if (this.account) await this.account.stop();
       else {
         await api?.close();
@@ -189,7 +195,8 @@ export class XiaoheiheService {
         return this.account ? "小黑盒登录成功" : "登录已保存，但连接失败，请查看日志";
       }
       return "等待扫码超时，未保存";
-    } catch {
+    } catch (error) {
+      this.log.warn("login.failed", { ...errorFields(error) });
       return "登录失败，请稍后重试";
     }
   }

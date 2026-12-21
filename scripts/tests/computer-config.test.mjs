@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 const writer = new URL("../../docker/computer/write-config.mjs", import.meta.url);
-test("managed computer enables loopback desktop for new and existing configs, preserving local choices", () => {
+test("managed computer enables loopback desktop for a new config and leaves an existing one as it is", () => {
   const directory = mkdtempSync(join(tmpdir(), "computer-config-"));
   try {
     const run = () =>
@@ -16,17 +16,11 @@ test("managed computer enables loopback desktop for new and existing configs, pr
       fresh = JSON.parse(readFileSync(file, "utf8"));
     assert.deepEqual(fresh.capabilities.remoteDesktop, { port: 5900 });
     assert.equal(statSync(file).mode & 0o077, 0);
-    delete fresh.capabilities.remoteDesktop;
-    fresh.policy.direct = { enabled: false, tools: [] };
+    fresh.capabilities.remoteDesktop = { port: 5901 };
     fresh.gateway = "https://preserved.example";
     writeFileSync(file, JSON.stringify(fresh));
     run();
-    const migrated = JSON.parse(readFileSync(file, "utf8"));
-    assert.deepEqual(migrated, { ...fresh, capabilities: { ...fresh.capabilities, remoteDesktop: { port: 5900 } } });
-    migrated.capabilities.remoteDesktop = { port: 5901 };
-    writeFileSync(file, JSON.stringify(migrated));
-    run();
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), migrated);
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), fresh);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -199,7 +199,7 @@ it("lets the worker report again when task_report itself fails once, without an 
   }
 });
 
-it("keeps an unaccepted report as a bounded unverified draft when the correction request fails", async () => {
+it("keeps an unaccepted report as an unverified draft when the correction request fails", async () => {
   let requests = 0;
   const model = new MockLanguageModelV3({
     doStream: async () => {
@@ -221,7 +221,7 @@ it("keeps an unaccepted report as a bounded unverified draft when the correction
     expect(record.result).toContain("task_report_input_invalid");
     expect(record.result).toContain("内容未验证");
     expect(record.result).toContain("已完成文件读取，未能渲染");
-    expect(record.result!.length).toBeLessThan(2500);
+    expect(record.result).toContain("未完成部分。".repeat(1000));
     expect(record.result).toContain("模型服务的说明：SECRET_PROVIDER_BODY");
     expect(record.result).not.toMatch(/PRIVATE_TOKEN|PRIVATE_REQUEST/);
     expect(record.handoff).toBeUndefined();
@@ -570,5 +570,5 @@ it("uses typed model failure metadata and diagnostic IDs instead of arbitrary di
   const long = rejectedTaskReportDraft(`开头。${"过程。".repeat(1000)}结论：已完成。`);
   expect(long.startsWith("开头。")).toBe(true);
   expect(long.endsWith("结论：已完成。")).toBe(true);
-  expect(long.length).toBe(2003);
+  expect(long).toBe(`开头。${"过程。".repeat(1000)}结论：已完成。`);
 });

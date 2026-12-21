@@ -772,7 +772,7 @@ export class ChannelRuntime {
     void this.schedule(async () => {
       if (this.stopped || this.agent.getActiveTurnId() !== null) return;
       await this.archiveIfOversize();
-    }).catch(() => this.logger.warn("runtime.archive_check_failed", { reason: "archive_failed" }));
+    }).catch((error: unknown) => this.logger.warn("runtime.archive_check_failed", { reason: "archive_failed", ...errorFields(error) }));
   }
 
   private async archiveIfOversize(): Promise<void> {

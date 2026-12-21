@@ -114,7 +114,7 @@ export function createXiaoheiheApi(http: Http, selfId: string, clock: Clock = sy
       const name = typeof item.name === "string" ? item.name : typeof item.title === "string" ? item.title : "";
       if (item.search_type !== "topic" || !name || (typeof item.topic_id !== "string" && typeof item.topic_id !== "number")) return [];
       const description = [item.desc, item.description, item.intro].find((text): text is string => typeof text === "string" && !!text.trim());
-      return [{ id: identifier(item.topic_id), name: name.slice(0, 100), ...(description ? { description: description.slice(0, 200) } : {}) }];
+      return [{ id: identifier(item.topic_id), name, ...(description ? { description } : {}) }];
     });
   }
 
@@ -192,7 +192,7 @@ export function createXiaoheiheApi(http: Http, selfId: string, clock: Clock = sy
       const result = record(data.result ?? {});
       const profile = (result.profile ?? result.account_detail ?? {}) as Record<string, unknown>;
       const username = typeof profile.username === "string" ? profile.username : typeof profile.nickname === "string" ? profile.nickname : undefined;
-      return { userId, ...(username ? { username: username.slice(0, 100) } : {}) };
+      return { userId, ...(username ? { username } : {}) };
     },
     async feed(limit, offset = 0) {
       return normalizePosts(await get("/bbs/app/feeds", { offset, limit, pull: "0", dw: 604 }), clock).slice(0, limit);

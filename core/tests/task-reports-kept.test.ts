@@ -191,7 +191,7 @@ it("lists what a task changed with its report, leaving out what it only read", a
   await waitForTask(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
   const result = (await manager.store.get(task.id))!.result!;
   expect(result).toBe("清理完毕\n执行过的改动（不是只读的命令和文件写入，共 1 项）：\n- computer_exec command=rm -f /tmp/q.py /tmp/sftp_put.py → 完成");
-  // Read for a person, the list is apart from the report, whatever follows it and however long the report is.
+  // Read for a person, the list is apart from the report, whatever follows it and however long the report is, which is logged whole.
   const changes = result.slice("清理完毕\n".length);
   const said = { agent: "运维", from: "agent", taskId: task.id, status: "succeeded" } as const;
   await manager.groupLog.append("g", { ...said, text: `${result}\n后面的说明` });
@@ -200,7 +200,7 @@ it("lists what a task changed with its report, leaving out what it only read", a
   const [short, long, quoted] = await manager.groupLog.read("g", 10);
   const lists = [{ name: "执行过的改动.txt", text: changes }];
   expect(short).toMatchObject({ text: "清理完毕\n后面的说明", lists });
-  expect(long).toMatchObject({ text: "长".repeat(16_000), lists });
+  expect(long).toMatchObject({ text: "长".repeat(17_000), lists });
   expect(quoted).toMatchObject({ text: result });
   expect(quoted).not.toHaveProperty("lists");
   // A task that failed also lists its last calls, which are a file of their own.

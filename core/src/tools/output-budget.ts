@@ -3,12 +3,14 @@ import { mkdir, open, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
-import { newId, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
+import { errorFields, logger, newId, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { declareBuiltinTools } from "./capabilities.js";
 
 export const TOOL_OUTPUT_BYTES = 24 * 1024;
+const log = logger("yesimbot.tools");
+
 const ARCHIVE_BYTES = 8 * 1024 * 1024;
 const ARCHIVE_COUNT = 64;
 const ID = /^[a-f0-9-]{36}$/;
@@ -247,8 +249,9 @@ async function archiveOutput(directory: string, bytes: Buffer, clock: Clock): Pr
     // Best effort: losing an archive only loses the full output behind a preview.
     await writeFileAtomic(join(directory, id + ".json"), bytes, { expect: "absent", durable: false });
     return id;
-  } catch {
-    // A completed command must not become a retryable tool failure if storage fails.
+  } catch (error) {
+    // A completed command must not become a retryable tool failure if storage fails; the result says the full output is not saved.
+    log.warn("tools.output_archive_failed", { ...errorFields(error) });
     return;
   }
 }

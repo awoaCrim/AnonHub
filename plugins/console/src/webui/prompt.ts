@@ -1,4 +1,5 @@
 import { isRetiredPlatform, WEB_CHAT } from "@yesimbot/contracts/platforms";
+import { errorFields, logger } from "@yesimbot/foundation";
 
 import type { AdminAuth } from "../admin-auth.js";
 import { buildConversationIndex } from "../conversation-history.js";
@@ -10,6 +11,8 @@ import { authorizeOwner } from "./plugins.js";
 
 export const PROMPT_PATH = "/yesimbot/api/v1/prompt";
 
+const log = logger("console.prompt");
+
 /**
  * Read-only: the prompt one conversation's model receives, section by section with its source, as its
  * runtime froze it. Without `channel`, the most recently active conversation. Nothing here writes.
@@ -19,7 +22,14 @@ export function installPromptOverview(ctx: Host, auth: AdminAuth) {
   ctx.server.get(PROMPT_PATH, async (http) => {
     if (!authorizeOwner(http, auth)) return;
     const index = await buildConversationIndex(ctx, chatHistory, false);
-    const names = new Map((await conversations.list().catch(() => [])).map((item) => [item.summary.key, item.name]));
+    const names = new Map(
+      (
+        await conversations.list().catch((error: unknown) => {
+          log.warn("prompt.names_failed", { ...errorFields(error) });
+          return [];
+        })
+      ).map((item) => [item.summary.key, item.name]),
+    );
     const choices = index.channels
       .filter((channel) => !isRetiredPlatform(channel.platform) && channelContext(channel))
       .sort((left, right) => (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0));

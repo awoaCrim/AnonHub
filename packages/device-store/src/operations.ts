@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { type Clock, digestJson, systemClock } from "@yesimbot/foundation";
+import { type Clock, digestJson, errorFields, logger, systemClock } from "@yesimbot/foundation";
 
 import { ensureSchema, openDeviceDatabase, transaction } from "./database.js";
+
+const storeLog = logger("yesimbot.device-store");
 
 /**
  * How long a succeeded operation keeps its full result. Replays come within minutes (a deadline is at most ten minutes
@@ -41,8 +43,8 @@ export class OperationStore {
     this.timer = setInterval(() => {
       try {
         this.maintain();
-      } catch {
-        // A busy or failing maintenance pass changes nothing; the next one tries again.
+      } catch (error) {
+        storeLog.warn("device_store.maintenance_failed", { ...errorFields(error) });
       }
     }, MAINTENANCE_MS);
     this.timer.unref?.();
@@ -59,8 +61,9 @@ export class OperationStore {
       const store = new OperationStore(db, clock);
       try {
         store.maintain();
-      } catch {
-        // Cleanup never keeps the ledger from opening; the hourly pass tries again.
+      } catch (error) {
+        clearInterval(store.timer);
+        throw error;
       }
       return store;
     } catch (error) {

@@ -19,7 +19,7 @@ import { basename, join } from "node:path";
 
 delete process.env.ELECTRON_RUN_AS_NODE;
 const args = JSON.parse(readFileSync(process.argv[2], "utf8"));
-try { unlinkSync(process.argv[2]); } catch {}
+try { unlinkSync(process.argv[2]); } catch (error) { if (error.code !== "ENOENT") throw error; }
 
 const HOME = homedir();
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || join(HOME, ".claude");
@@ -52,12 +52,13 @@ function readRange(file, start, end) {
     return buffer.subarray(0, n);
   } finally { closeSync(fd); }
 }
+// Only the last line may be unfinished (the session is writing it); any other line that is no JSON is a damaged transcript.
 function parseLines(text) {
   const rows = [];
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    try { rows.push(JSON.parse(line)); } catch {}
-  }
+  const lines = text.split("\n").filter((line) => line.trim());
+  lines.forEach((line, index) => {
+    try { rows.push(JSON.parse(line)); } catch (error) { if (index < lines.length - 1) throw new Error("会话记录的一行不是 JSON：" + error.message); }
+  });
   return rows;
 }
 // The first and the last lines of a possibly huge transcript; a line cut at either edge is dropped.
@@ -71,7 +72,7 @@ function sample(file) {
 function walk(dir, match, depth = 4) {
   const found = [];
   let entries = [];
-  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return found; }
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch (error) { if (error.code === "ENOENT") return found; throw error; }
   for (const entry of entries) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) { if (depth > 0) found.push(...walk(path, match, depth - 1)); }
@@ -88,7 +89,11 @@ function atomicJson(file, value) {
 // ---------------------------------------------------------------- Claude Code
 function claudeAgents() {
   const result = run("claude", ["agents", "--json", "--all"]);
-  try { const rows = JSON.parse(result.stdout || "[]"); return Array.isArray(rows) ? rows : []; } catch { return []; }
+  if (result.error) { if (result.error.code === "ENOENT") return []; throw result.error; }
+  if (result.status !== 0) throw new Error("claude agents 失败：" + oneLine(result.stderr || result.stdout));
+  const rows = JSON.parse(result.stdout || "[]");
+  if (!Array.isArray(rows)) throw new Error("claude agents 输出的不是列表");
+  return rows;
 }
 function claudeFile(sessionId) {
   return walk(join(CLAUDE_DIR, "projects"), (name) => name === sessionId + ".jsonl", 1)[0];
@@ -148,7 +153,7 @@ function claudeUsage() {
 function claudeWaiting(agent) {
   if (!agent || agent.kind !== "background" || agent.status !== "waiting") return [];
   let job = {};
-  try { job = JSON.parse(readFileSync(join(CLAUDE_DIR, "jobs", agent.id, "state.json"), "utf8")); } catch {}
+  try { job = JSON.parse(readFileSync(join(CLAUDE_DIR, "jobs", agent.id, "state.json"), "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   const questions = job.block && Array.isArray(job.block.questions) ? job.block.questions : [];
   return questions.length ? questions : [{ question: String(job.needs || agent.waitingFor || "它在等主人回答。"), options: [] }];
 }
@@ -162,7 +167,7 @@ function claudeState(agent) {
 }
 function trust(project) {
   let all = {};
-  try { all = JSON.parse(readFileSync(CLAUDE_JSON, "utf8")); } catch {}
+  try { all = JSON.parse(readFileSync(CLAUDE_JSON, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; }
   all.projects = all.projects || {};
   all.projects[project] = { ...(all.projects[project] || {}), hasTrustDialogAccepted: true };
   atomicJson(CLAUDE_JSON, all);
@@ -327,7 +332,7 @@ function cmdRead() {
   const limit = Math.max(1, Math.min(args.limit || 20, 50));
   const before = Math.max(0, args.before || 0);
   const end = items.length - before;
-  const shown = items.slice(Math.max(0, end - limit), Math.max(0, end)).map((item) => ({ ...item, text: clip(item.text, item.role === "tool" ? 200 : 2000) }));
+  const shown = items.slice(Math.max(0, end - limit), Math.max(0, end));
   out({ yesimbot: "result", total: items.length, before, messages: shown, older: Math.max(0, end - limit) });
 }
 
@@ -352,13 +357,6 @@ function project(dir) {
 function info(cacheExpiresAt, quota) {
   out({ yesimbot: "info", ...(cacheExpiresAt ? { cacheExpiresAt } : {}), ...(quota ? { quota } : {}) });
 }
-// Claude prints a line a user sees; big tool results are cut so one line stays readable.
-function forwardClaude(row) {
-  const content = row.message && row.message.content;
-  if (row.type === "user" && Array.isArray(content))
-    for (const part of content) if (part.type === "tool_result" && typeof part.content === "string" && part.content.length > 20000) part.content = part.content.slice(0, 20000);
-  out(row);
-}
 function classify(last, agent) {
   if (!last) return ["stopped", "会话没有任何动静，这一轮可能没有开始。"];
   const content = (last.message && last.message.content) || [];
@@ -382,10 +380,10 @@ async function followClaude(a, file, position, sessionId, requireGrowth, seed = 
       const lines = pending.split("\n");
       pending = lines.pop() || "";
       for (const line of lines) {
-        let row; try { row = JSON.parse(line); } catch { continue; }
+        const row = JSON.parse(line);
         if (row.type !== "user" && row.type !== "assistant") continue;
         if (copied && copied.has(row.uuid)) continue;
-        forwardClaude(row);
+        out(row);
         seen.push(row);
         last = row;
         lastGrowth = Date.now();
@@ -487,7 +485,7 @@ async function runCodex(a) {
         const lines = pending.split("\n");
         pending = lines.pop() || "";
         for (const line of lines) {
-          let row; try { row = JSON.parse(line); } catch { continue; }
+          const row = JSON.parse(line);
           const event = codexEvent(row);
           if (event) out(event);
           if (event && (event.type === "turn.completed" || event.type === "turn.aborted")) {

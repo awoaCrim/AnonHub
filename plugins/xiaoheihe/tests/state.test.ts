@@ -46,7 +46,7 @@ describe("account state", () => {
     });
   });
 
-  it("reads legacy state and persists only the latest 300 bounded activity records", async () => {
+  it("reads legacy state and persists only the latest 300 activity records", async () => {
     const { store, dir } = await open();
     const legacy = store.snapshot();
     await store.close();
@@ -75,7 +75,7 @@ describe("account state", () => {
     const data = JSON.parse(await readFile(join(dir, "state.json"), "utf8"));
     expect(data.activities).toHaveLength(300);
     expect(data.activities[0].id).toBe("6");
-    expect(data.activities.at(-1).title).toHaveLength(200);
+    expect(data.activities.at(-1).title).toHaveLength(500);
     expect(data.activities.at(-1)).not.toHaveProperty("body");
     expect(data.actions).toEqual([]);
   });

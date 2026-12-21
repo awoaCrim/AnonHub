@@ -40,7 +40,7 @@ export function createServer({ launch = launchBrowser, render = draw, idleMs = 6
     clearTimeout(idle);
     const current = browser;
     browser = undefined;
-    void current?.then((value) => value.close()).catch(() => {});
+    void current?.then((value) => value.close()).catch((error) => console.error("renderer browser could not be closed:", error));
   };
   const acquire = () => {
     clearTimeout(idle);
@@ -82,6 +82,7 @@ export function createServer({ launch = launchBrowser, render = draw, idleMs = 6
       response.end(bytes);
     } catch (error) {
       const known = error instanceof RenderError;
+      if (!known) console.error("render failed:", error);
       json(response, known ? error.status : 500, { error: known ? error.message : "render_failed" });
       // A timed-out browser may still be working: it goes, and the next render starts another.
       if (known && error.message === "renderer_timeout") closeBrowser();

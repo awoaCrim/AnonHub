@@ -199,7 +199,10 @@ class TavilyBackend implements SearchBackend {
       });
       if (response.ok) return (await response.json()) as T;
       const status = response.status;
-      const upstream = (await response.text().catch(() => "")).slice(0, 300);
+      const upstream = await response.text().catch((error: unknown) => {
+        log.warn("tavily.error_body_unreadable", { status, ...errorFields(error) });
+        return "";
+      });
       if (status === 432 || status === 433) {
         this.keyBlockedUntil.set(index, this.clock.now() + TAVILY_QUOTA_COOLDOWN_MS);
         log.warn("tavily.key_quota_exhausted", { key: index + 1, status });
@@ -266,14 +269,10 @@ class TavilyBackend implements SearchBackend {
       const topLevel = Array.isArray(response.images) ? response.images : [];
       const candidates = normalizeImageCandidates(
         [
-          ...rawResults
-            .slice(0, 16)
-            .flatMap((result) =>
-              Array.isArray(result.images)
-                ? result.images.slice(0, 16).map((image) => ({ ...toImageCandidate(image), sourcePageUrl: result.url, title: result.title }))
-                : [],
-            ),
-          ...topLevel.slice(0, 32).map(toImageCandidate),
+          ...rawResults.flatMap((result) =>
+            Array.isArray(result.images) ? result.images.map((image) => ({ ...toImageCandidate(image), sourcePageUrl: result.url, title: result.title })) : [],
+          ),
+          ...topLevel.map(toImageCandidate),
         ],
         { blacklist: this.blacklist, limit },
       );
@@ -328,7 +327,7 @@ class TavilyBackend implements SearchBackend {
       if (Array.isArray(response.failed_results)) {
         for (const result of response.failed_results) {
           // Tavily's reason is for the log; the model reads one registered sentence.
-          log.info("tavily.extract_page_failed", { reason: String(result.error ?? "").slice(0, 300) });
+          log.info("tavily.extract_page_failed", { reason: String(result.error ?? "") });
           results.push({ url: result.url, error: modelText("search_extract_failed") });
         }
       }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { type BrowserWindow, type Rectangle, screen } from "electron";
 
 import { writePrivate } from "./local.js";
+import { appLog } from "./log.js";
 
 const FILE = "window.json";
 const SAVE_MS = 500;
@@ -19,7 +20,8 @@ export function savedWindow(root: string): WindowState | undefined {
   let state: WindowState;
   try {
     state = JSON.parse(readFileSync(join(root, FILE), "utf8")) as WindowState;
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") appLog(`window state unreadable: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
   }
   const { x, y, width, height } = state.bounds ?? {};
@@ -37,7 +39,9 @@ export function rememberWindow(window: BrowserWindow, root: string): void {
     timer = setTimeout(() => {
       if (window.isDestroyed() || window.isMinimized()) return;
       const state: WindowState = { bounds: window.getNormalBounds(), maximized: window.isMaximized() };
-      void writePrivate(join(root, FILE), state).catch(() => undefined);
+      void writePrivate(join(root, FILE), state).catch((error: unknown) =>
+        appLog(`window state not saved: ${error instanceof Error ? error.message : String(error)}`),
+      );
     }, SAVE_MS);
   };
   window.on("resize", save);

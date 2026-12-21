@@ -132,6 +132,20 @@ describe("AgentWechatClient", () => {
     expect(String(fetch.mock.calls[2]![0])).toBe("http://127.0.0.1:6174/v1/accounts/bot/groups/1%40chatroom/members/refresh");
   });
 
+  it("refuses to return a partial member list when the pages never end", async () => {
+    const fetch = vi.fn<typeof httpFetch>(async () => respond(200, { items: [], nextCursor: "more" }));
+    const client = new AgentWechatClient({ endpoint: "http://127.0.0.1:6174", token: TOKEN, fetch });
+    await expect(client.groupMembers("bot", "1@chatroom")).rejects.toMatchObject({ code: "group_members_page_limit" });
+  });
+
+  it("lets a failed health request reach the caller", async () => {
+    const fetch = vi.fn<typeof httpFetch>(async () => {
+      throw new Error("connection refused");
+    });
+    const client = new AgentWechatClient({ endpoint: "http://127.0.0.1:6174", token: TOKEN, fetch });
+    await expect(client.health()).rejects.toThrow("connection refused");
+  });
+
   it("asks for internal routing, and keeps an event stream open past the request timeout", async () => {
     const server = createServer((_request, response) => {
       response.writeHead(200, { "content-type": "text/event-stream" });

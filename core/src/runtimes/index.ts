@@ -1,6 +1,6 @@
 import { EphemeralImageProjectionStore, EphemeralVideoProjectionStore, type NativeImageInputPolicy } from "@yesimbot/agent-runtime";
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
-import { AppError, logger, serialize, type Logger } from "@yesimbot/foundation";
+import { AppError, errorFields, logger, serialize, type Logger } from "@yesimbot/foundation";
 
 import { isWebChatAccount, type ChatAccount, type SameAccount } from "../accounts.js";
 import { createImagePreviewCapability } from "../agents/image-preview.js";
@@ -200,7 +200,9 @@ export class Runtimes {
         for (const plugin of plugins.reverse()) {
           try {
             await plugin.stop?.();
-          } catch {}
+          } catch (error) {
+            this.logger.warn("runtimes.plugin_stop_failed", { key, ...errorFields(error) });
+          }
         }
         retry = true;
         return;
@@ -238,7 +240,7 @@ export class Runtimes {
       try {
         await runtime.init();
       } catch (cause) {
-        await runtime.stop().catch(() => undefined);
+        await runtime.stop().catch((error: unknown) => this.logger.warn("runtimes.runtime_stop_failed", { key, ...errorFields(error) }));
         throw cause;
       }
       // Already-persisted history is canonical; retrying never rolls it back.
@@ -500,7 +502,7 @@ export class Runtimes {
     this.logger.info("runtimes.replace_after_turn", { key });
     void runtime
       .wait()
-      .catch(() => undefined)
+      .catch((error: unknown) => this.logger.warn("runtimes.wait_failed", { key, ...errorFields(error) }))
       .then(() =>
         serialize(key, async () => {
           this.retiring.delete(runtime);

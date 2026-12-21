@@ -174,7 +174,7 @@ export class ClientController {
         this.report({ state: this.state });
       } catch (error) {
         this.state = "stopped";
-        this.report({ state: "stopped", cause: error instanceof Error ? error.message.slice(0, 120) : "start_failed" });
+        this.report({ state: "stopped", cause: error instanceof Error ? error.message : "start_failed" });
         throw error;
       }
     });

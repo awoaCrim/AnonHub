@@ -55,11 +55,11 @@ const text = (value: unknown, max: number) => typeof value === "string" && value
 const CLIENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** One line of a group's log as the chat shows it. */
-function chatMessage(message: GroupMessage, index: number): ChatMessage {
+function chatMessage(message: GroupMessage): ChatMessage {
+  if (message.id === undefined) throw new Error(`group log line at ${message.at} has no id`);
   const bot = message.from === "agent";
   return {
-    // Lines from before messages had an ID.
-    id: message.id ?? `${message.at}-${index}`,
+    id: message.id,
     role: bot ? "bot" : "user",
     // The account holder's word in a bot's task window names the bot only beside the text.
     text: !bot && message.agent ? `@${message.agent} ${message.text}` : message.text,
@@ -432,7 +432,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       const group = (await groups.list()).find((row) => row.id === http.query.id);
       const snapshot = group && {
         conversation: { platform: WEB_CHAT.platform, channel: group.id, session: "", id: group.id },
-        messages: (await tasks().groupLog.read(group.id, LIMITS.messages)).map(chatMessage),
+        messages: (await tasks().groupLog.read(group.id, LIMITS.messages)).map((message) => chatMessage(message)),
         replying: (await replying())(group.id),
       };
       if (!authorizeOwner(http, auth)) return;

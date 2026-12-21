@@ -148,7 +148,12 @@ class RuntimeManager {
       if (new Set(qqs).size !== qqs.length || qqs.includes(this.config.reservedOwnerQQ)) throw fail("invalid-state");
     }
     this.server = http.createServer((req, res) => this.handle(req, res).catch((e) => this.error(res, e)));
-    this.server.on("upgrade", (req, socket, head) => this.upgrade(req, socket, head).catch(() => socket.destroy()));
+    this.server.on("upgrade", (req, socket, head) =>
+      this.upgrade(req, socket, head).catch((e) => {
+        logError("WebSocket upgrade failed", e);
+        socket.destroy();
+      }),
+    );
     this.server.on("clientError", (_error, socket) => socket.destroy());
     this.server.requestTimeout = 30000;
     this.server.headersTimeout = 15000;
@@ -158,8 +163,8 @@ class RuntimeManager {
     if (fs.existsSync(savedGoogle)) {
       try {
         this.googleApp = validateGoogleApp(JSON.parse(readPrivate(savedGoogle)));
-      } catch {
-        process.stderr.write("Saved Google app unreadable; friends see Google as not set up until the owner publishes it again.\n");
+      } catch (e) {
+        logError("Saved Google app unreadable; friends see Google as not set up until the owner publishes it again", e);
       }
     }
     if (this.config.contextPolicyFile) {
@@ -272,8 +277,8 @@ class RuntimeManager {
         atomic(this.config.rootDir + "/google-app.json", next);
         this.googleApp = next;
       }
-    } catch {
-      process.stderr.write("Google app source unavailable; retaining the last valid one.\n");
+    } catch (e) {
+      logError("Google app source unavailable; retaining the last valid one", e);
     }
     for (const r of this.records.values()) if (fs.existsSync(this.config.rootDir + "/" + r.id)) this.writeGoogleApp(r);
   }
@@ -296,27 +301,26 @@ class RuntimeManager {
         atomic(this.config.rootDir + "/context-policy.json", next);
         this.contextPolicy = next;
       }
-    } catch {
+    } catch (e) {
       if (!this.contextPolicy) throw fail("context-policy-unavailable");
-      process.stderr.write("Context policy source unavailable; retaining last valid policy.\n");
+      logError("Context policy source unavailable; retaining last valid policy", e);
     }
     for (const r of this.records.values()) if (fs.existsSync(this.config.rootDir + "/" + r.id)) this.writeContextPolicy(r);
   }
   queue(r, fn) {
     const previous = this.locks.get(r.id) || Promise.resolve();
-    const task = previous
-      .catch(() => {})
-      .then(fn)
-      .catch(async () => {
-        this.closeSockets(r.id);
-        this.cookies.delete(r.id);
-        try {
-          await this.stopContainer(r);
-        } catch {
-          /* Never act on foreign containers. */
-        }
-        this.update(r, "error", "runtime-operation-failed");
-      });
+    // Every stored lock is a task that already handled its own failure, so `previous` never rejects.
+    const task = previous.then(fn).catch(async (e) => {
+      logError("Runtime " + r.id + " operation failed", e);
+      this.closeSockets(r.id);
+      this.cookies.delete(r.id);
+      try {
+        await this.stopContainer(r);
+      } catch (stopError) {
+        logError("Runtime " + r.id + " could not be stopped after the failure", stopError);
+      }
+      this.update(r, "error", "runtime-operation-failed");
+    });
     this.locks.set(r.id, task);
     task.finally(() => {
       if (this.locks.get(r.id) === task) this.locks.delete(r.id);
@@ -413,7 +417,9 @@ class RuntimeManager {
     for (const [chain, args] of this.firewallRules(bridge, hostGateway)) {
       try {
         await this.run("iptables", ["-w", "-C", chain, ...args]);
-      } catch {
+      } catch (e) {
+        // iptables -C exits 1 when no such rule exists; anything else is a real failure.
+        if (e.exitCode !== 1) throw e;
         await this.run("iptables", ["-w", "-I", chain, "1", ...args]);
       }
     }
@@ -421,11 +427,13 @@ class RuntimeManager {
   async unfirewall(bridge, hostGateway) {
     // Deleting a member removes exactly the rules its bridge was given, however many copies exist.
     for (const [chain, args] of this.firewallRules(bridge, hostGateway))
-      for (let copy = 0; copy < 8; copy++) {
+      for (;;) {
         try {
           await this.run("iptables", ["-w", "-D", chain, ...args]);
-        } catch {
-          break;
+        } catch (e) {
+          // iptables -D exits 1 once no copy of the rule is left.
+          if (e.exitCode === 1) break;
+          throw e;
         }
       }
   }
@@ -534,6 +542,7 @@ class RuntimeManager {
     if (r.port < 1024 || r.port > 65535) throw fail("unsafe-port");
     this.persist();
     this.cookies.delete(r.id);
+    let notReady;
     for (let attempt = 0; attempt < this.readinessAttempts; attempt++) {
       if (r.desired !== "running") return;
       try {
@@ -541,10 +550,12 @@ class RuntimeManager {
         r.appliedQQ = r.qqAccount ?? "";
         this.update(r, "running");
         return;
-      } catch {
+      } catch (e) {
+        notReady = e;
         await sleep(this.retryDelay);
       }
     }
+    logError("Runtime " + r.id + " never became ready", notReady);
     await this.stopContainer(r);
     throw fail("runtime-not-ready", 502);
   }
@@ -661,17 +672,20 @@ class RuntimeManager {
     const joined = (part) => podSpec(part, { ...context, netId: net.Id });
     await this.runPart(r, joined("app"), pins.app, net);
     this.cookies.delete(r.id);
-    let ready = false;
+    let ready = false,
+      notReady;
     for (let attempt = 0; attempt < this.readinessAttempts && !ready; attempt++) {
       if (r.desired !== "running") return;
       try {
         await this.cookie(r);
         ready = true;
-      } catch {
+      } catch (e) {
+        notReady = e;
         await sleep(this.retryDelay);
       }
     }
     if (!ready) {
+      logError("Runtime " + r.id + " never became ready", notReady);
       await this.stopContainer(r);
       throw fail("runtime-not-ready", 502);
     }
@@ -803,7 +817,7 @@ class RuntimeManager {
     const gateway = this.config.deviceGateway;
     if (gateway) {
       // Devices first (they need the tenant's session), then the session itself.
-      if (gateway.controlPort) await this.revokeDevices(r).catch(() => process.stderr.write("Device revocation for " + r.id + " was incomplete.\n"));
+      if (gateway.controlPort) await this.revokeDevices(r).catch((e) => logError("Device revocation for " + r.id + " was incomplete", e));
       await this.run(process.execPath, [gateway.cli, "revoke-runtime", "--state", gateway.stateDir, "--tenant", r.id]);
     }
     const n = await this.inspect("network", network);
@@ -1007,7 +1021,7 @@ class RuntimeManager {
     if (r.qqAccount) instance.programs.napcat = containerProgram(parts.napcat);
     for (const part of ["napcat", "wechat"]) {
       if (!parts[part]?.State?.Running) continue;
-      const stats = await this.docker(["stats", "--no-stream", "--format", "{{json .}}", names[part]]).then(parseStats, () => undefined);
+      const stats = await this.docker(["stats", "--no-stream", "--format", "{{json .}}", names[part]]).then(parseStats);
       if (stats?.memory && instance.memory)
         instance.memory = { usedBytes: instance.memory.usedBytes + stats.memory.usedBytes, limitBytes: instance.memory.limitBytes + stats.memory.limitBytes };
       if (stats?.cpuPercent !== undefined && instance.cpuPercent !== undefined) instance.cpuPercent += stats.cpuPercent;
@@ -1018,7 +1032,10 @@ class RuntimeManager {
     const instances = await Promise.all([
       ...(this.config.owner ? [this.opsOwner()] : []),
       ...[...this.records.values()].map((r) =>
-        this.opsMember(r).catch(() => ({ target: r.id, container: { name: this.names(r.id).container, running: false }, programs: {} })),
+        this.opsMember(r).catch((e) => {
+          logError("Inspecting runtime " + r.id + " failed", e);
+          return { target: r.id, container: { name: this.names(r.id).container }, programs: {}, errorCode: "runtime-operation-failed" };
+        }),
       ),
     ]);
     return { generatedAt: new Date().toISOString(), instances };
@@ -1036,7 +1053,7 @@ class RuntimeManager {
       // The caller is this Koishi: answer first, then restart it.
       this.json(res, 202, { accepted: true });
       res.once("close", () => {
-        this.supervisor(container, "restart", "koishi").catch(() => process.stderr.write("Owner Koishi restart failed.\n"));
+        this.supervisor(container, "restart", "koishi").catch((e) => logError("Owner Koishi restart failed", e));
       });
       return;
     }
@@ -1062,17 +1079,22 @@ class RuntimeManager {
         if (program === "koishi") {
           this.closeSockets(r.id);
           this.cookies.delete(r.id);
-          let ready = false;
+          let ready = false,
+            notReady;
           for (let attempt = 0; attempt < this.readinessAttempts && !ready; attempt++) {
             if (!available()) throw fail("runtime-unavailable", 409);
             try {
               await this.cookie(r);
               ready = true;
-            } catch {
+            } catch (e) {
+              notReady = e;
               await sleep(this.retryDelay);
             }
           }
-          if (!ready) throw fail("runtime-not-ready", 502);
+          if (!ready) {
+            logError("Runtime " + r.id + " never became ready after restart", notReady);
+            throw fail("runtime-not-ready", 502);
+          }
         }
       } finally {
         this.grace.set(r.id, Date.now() + RESTART_GRACE_MS);
@@ -1085,6 +1107,7 @@ class RuntimeManager {
     res.end(JSON.stringify(body));
   }
   error(res, e) {
+    if (!e.status || e.status >= 500) logError("Request failed", e);
     if (res.headersSent) return res.destroy();
     this.json(res, e.status || 502, {
       errorCode: [
@@ -1256,15 +1279,15 @@ class RuntimeManager {
       this.server.once("error", reject);
       this.server.listen(this.config.port, this.config.bindHost, resolve);
     });
-    this.timer = setInterval(() => this.monitor().catch(() => {}), 30000);
+    this.timer = setInterval(() => this.monitor().catch((e) => logError("Runtime monitor failed", e)), 30000);
     this.timer.unref();
     this.contextTimer = setInterval(() => {
       try {
         this.syncContextPolicy();
         this.syncGoogleApp();
         void this.syncExternalPolicies();
-      } catch {
-        process.stderr.write("Context policy synchronization failed.\n");
+      } catch (e) {
+        logError("Context policy synchronization failed", e);
       }
     }, 5000);
     this.contextTimer.unref();
@@ -1321,7 +1344,8 @@ class RuntimeManager {
     } else if (req.method !== "GET" || action) throw fail("invalid-request");
     try {
       return this.json(res, 200, { runtime: await this.externalRecord(external) });
-    } catch {
+    } catch (e) {
+      logError("External runtime " + external.id + " unreadable", e);
       return this.json(res, 200, { runtime: { id: external.id, state: "error", location: "local", name: external.name, errorCode: "local_runtime_offline" } });
     }
   }
@@ -1329,7 +1353,13 @@ class RuntimeManager {
     if (this.externalPolicySync) return;
     this.externalPolicySync = true;
     try {
-      await Promise.allSettled(this.config.externalRuntimes.map((external) => this.externalRequest(external, "/policy", "PUT", this.contextPolicy)));
+      const results = await Promise.allSettled(
+        this.config.externalRuntimes.map((external) => this.externalRequest(external, "/policy", "PUT", this.contextPolicy)),
+      );
+      results.forEach((result, index) => {
+        if (result.status === "rejected")
+          logError("Context policy was not delivered to external runtime " + this.config.externalRuntimes[index].id, result.reason);
+      });
     } finally {
       this.externalPolicySync = false;
     }
@@ -1426,12 +1456,20 @@ function parseRelease(output) {
     return undefined;
   }
 }
-const fail = (code, status = 400) => Object.assign(new Error(code), { code, status });
+const fail = (code, status = 400, cause) => Object.assign(new Error(code, { cause }), { code, status });
+/** Writes a failure and its real cause (error code, message, command output) to stderr. */
+function logError(what, error) {
+  const cause = error?.cause ?? error;
+  const detail = [error?.code, error?.message, cause !== error ? cause?.message : undefined, cause?.stderr]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" | ");
+  process.stderr.write(what + ": " + (detail || String(error)) + "\n");
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function runCommand(command, args) {
   return new Promise((resolve, reject) =>
-    execFile(command, args, { timeout: 60000, maxBuffer: 1024 * 1024 }, (error, stdout) =>
-      error ? reject(fail("runtime-operation-failed", 502)) : resolve(stdout),
+    execFile(command, args, { timeout: 60000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) =>
+      error ? reject(Object.assign(fail("runtime-operation-failed", 502, Object.assign(error, { stderr })), { exitCode: error.code })) : resolve(stdout),
     ),
   );
 }
@@ -1517,7 +1555,6 @@ function validateConfig(c) {
           "egress",
           "owner",
           "pod",
-          "computer", // Read-only upgrade compatibility: ignored and omitted from the validated config.
         ].includes(k),
     ) ||
     typeof c.image !== "string" ||
@@ -1736,8 +1773,8 @@ if (process.argv[1] && import.meta.url === new URL("file://" + process.argv[1]).
     const manager = new RuntimeManager(JSON.parse(readPrivate(process.argv[2])));
     await manager.listen();
     for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => manager.close().then(() => process.exit(0)));
-  } catch {
-    process.stderr.write("Runtime manager failed to initialize.\n");
+  } catch (e) {
+    logError("Runtime manager failed to initialize", e);
     process.exitCode = 1;
   }
 }

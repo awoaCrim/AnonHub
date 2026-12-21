@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { OPTIONAL_PLUGINS, RuntimeManager, validateConfig, validateContextPolicy, chatIdentityHeaders, desktopIdentityHeaders } from "../runtime-manager.mjs";
+import { iptablesMock } from "./iptables-mock.mjs";
 const A = "11111111-1111-4111-8111-111111111111",
   B = "22222222-2222-4222-8222-222222222222";
 const image = "sha256:" + "a".repeat(64),
@@ -30,7 +31,7 @@ test("root-selected host services allow only the member bridge gateway and TCP p
   const calls = [];
   const { manager, config } = fixture(t, async (command, args) => {
     calls.push([command, ...args]);
-    if (args.includes("-C")) throw Error("absent");
+    if (args.includes("-C")) throw Object.assign(Error("absent"), { exitCode: 1 });
     return "";
   });
   manager.config = validateConfig({ ...config, hostGatewayPorts: [18334] });
@@ -66,7 +67,7 @@ test("host service access defaults closed and invalid ports or gateway never cre
   const calls = [];
   const { manager, config } = fixture(t, async (command, args) => {
     calls.push([command, ...args]);
-    if (args.includes("-C")) throw Error("absent");
+    if (args.includes("-C")) throw Object.assign(Error("absent"), { exitCode: 1 });
     return "";
   });
   await manager.firewall("yb111111111111");
@@ -215,12 +216,10 @@ function dockerMock() {
     containers = new Map(),
     networks = new Map();
   let port = 22000;
+  const firewall = iptablesMock();
   const run = async (cmd, args) => {
     calls.push([cmd, ...args]);
-    if (cmd === "iptables") {
-      if (args.includes("-C")) throw Error("absent");
-      return "";
-    }
+    if (cmd === "iptables") return firewall(args);
     if (args[0] === "image") return JSON.stringify([{ Id: image }]);
     if (args[0] === "network" && args[1] === "ls") return [...networks.keys()].join("\n");
     if (args[0] === "network" && args[1] === "create") {
@@ -338,7 +337,7 @@ test("the device gateway's local entry is each member's own bridge address, open
   const run = async (command, args) => {
     if (command === "iptables") {
       firewall.push(args);
-      if (args.includes("-C")) throw Error("absent");
+      if (args.includes("-C")) throw Object.assign(Error("absent"), { exitCode: 1 });
       return "";
     }
     if (args.includes("ensure-runtime")) {
@@ -707,13 +706,16 @@ test("plugin grants are validated, written to a read-only policy mount and updat
   manager.cookie = async () => "private-cookie";
   await listen(manager.server);
   assert.equal((await api(manager, "/v1/runtimes/" + A, "PUT", { plugins: ["yesimbot-unknown"] })).status, 400);
-  assert.equal((await api(manager, "/v1/runtimes/" + A, "PUT", { plugins: ["yesimbot-xiaoheihe", "yesimbot-memorizer"], qqAccount: "11111" })).status, 200);
-  assert.deepEqual(manager.records.get(A).plugins, ["yesimbot-memorizer", "yesimbot-xiaoheihe"]);
+  assert.equal(
+    (await api(manager, "/v1/runtimes/" + A, "PUT", { plugins: ["yesimbot-xiaoheihe", "yesimbot-sticker-manager"], qqAccount: "11111" })).status,
+    200,
+  );
+  assert.deepEqual(manager.records.get(A).plugins, ["yesimbot-sticker-manager", "yesimbot-xiaoheihe"]);
   assert.equal((await api(manager, "/v1/runtimes/" + A + "/start", "POST", { plugins: [] })).status, 400);
   assert.equal((await api(manager, "/v1/runtimes/" + A + "/start", "POST", {})).status, 200);
   await manager.drain();
   const policy = root + "/members/" + A + "/policy/plugins.json";
-  assert.deepEqual(JSON.parse(fs.readFileSync(policy, "utf8")), { version: 1, plugins: ["yesimbot-memorizer", "yesimbot-xiaoheihe"] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(policy, "utf8")), { version: 1, plugins: ["yesimbot-sticker-manager", "yesimbot-xiaoheihe"] });
   assert.equal(fs.statSync(policy).mode & 0o777, 0o600);
   const mount = mock.containers.get(manager.names(A).container).Mounts.find((m) => m.Destination === "/run/yesimbot/policy");
   assert.deepEqual(mount, { Type: "bind", Source: root + "/members/" + A + "/policy", Destination: "/run/yesimbot/policy", RW: false });
@@ -840,14 +842,12 @@ function legacyComputerHost(t, records = []) {
     if (command === "docker" && args[0] === "network" && args[1] === "rm") return void mock.networks.delete(args[2]) ?? "";
     return mock.run(command, args);
   };
-  const legacyComputer = { image: "yesimbot-computer:tested", cpus: 1, memoryMB: 1024, diskGB: 5 };
   const config = {
     rootDir: root + "/members",
     tokenFile: root + "/token",
     image: "yesimbot:tested",
     publicOrigin: "https://bot.example",
     deviceGateway: { origin: "https://devices.example", cli: root + "/gateway.cjs", stateDir: root + "/gateway", localPort: 17401, controlPort: 17400 },
-    computer: legacyComputer,
   };
   const manager = new RuntimeManager(config, {
     run,
@@ -877,7 +877,7 @@ function legacyComputerHost(t, records = []) {
     if (manager.server.listening) await manager.close();
     fs.rmSync(root, { recursive: true, force: true });
   });
-  return { manager, root, config, legacyComputer, mock, volumes, loops, gatewayCalls, commands, seedComputer };
+  return { manager, root, config, mock, volumes, loops, gatewayCalls, commands, seedComputer };
 }
 
 function assertNoComputerWork(commands, gatewayCalls) {
@@ -890,17 +890,18 @@ function assertNoComputerWork(commands, gatewayCalls) {
   assert.deepEqual(gatewayCalls, []);
 }
 
-test("legacy computer config is ignored while normal device gateway configuration is preserved", (t) => {
+test("a computer config key is rejected while normal device gateway configuration is preserved", (t) => {
   const { config, root } = fixture(t);
   const deviceGateway = { origin: "https://devices.example", cli: root + "/gateway.cjs", stateDir: root + "/gateway", localPort: 17401, controlPort: 17400 };
-  const validated = validateConfig({ ...config, deviceGateway, computer: { image: "yesimbot-computer:old", cpus: 2, memoryMB: 2048, diskGB: 10 } });
-  assert.ok(!Object.hasOwn(validated, "computer"));
+  assert.throws(() => validateConfig({ ...config, deviceGateway, computer: { image: "yesimbot-computer:old", cpus: 2, memoryMB: 2048, diskGB: 10 } }), {
+    code: "invalid-config",
+  });
+  const validated = validateConfig({ ...config, deviceGateway });
   assert.deepEqual(validated.deviceGateway, deviceGateway);
 });
 
 test("creating and updating a friend never provisions a managed computer even with stale in-memory config", async (t) => {
-  const { manager, root, legacyComputer, commands, gatewayCalls } = legacyComputerHost(t);
-  manager.config.computer = legacyComputer;
+  const { manager, root, commands, gatewayCalls } = legacyComputerHost(t);
   await listen(manager.server);
   const response = await api(manager, "/v1/runtimes/" + A, "PUT", {});
   assert.equal(response.status, 200);
@@ -920,8 +921,7 @@ test("start, reconcile, monitor and stop ignore legacy computer records and pres
     { id: A, desired: "stopped", state: "stopped", computer },
     { id: B, desired: "stopped", state: "stopped", computer: { ...computer, pending: "configure" } },
   ];
-  const { manager, root, legacyComputer, mock, commands, gatewayCalls, seedComputer } = legacyComputerHost(t, records);
-  manager.config.computer = legacyComputer;
+  const { manager, root, mock, commands, gatewayCalls, seedComputer } = legacyComputerHost(t, records);
   const b = seedComputer(B);
   manager.start(A, {});
   await manager.drain();
@@ -958,8 +958,7 @@ test("start, reconcile, monitor and stop ignore legacy computer records and pres
 });
 
 test("retired manager computer endpoints return 404 without state, Docker or gateway side effects", async (t) => {
-  const { manager, root, legacyComputer, commands, gatewayCalls } = legacyComputerHost(t);
-  manager.config.computer = legacyComputer;
+  const { manager, root, commands, gatewayCalls } = legacyComputerHost(t);
   manager.register(A, {});
   manager.get(A).computer = { state: "ready", pending: "repair" };
   manager.persist();
@@ -1151,7 +1150,7 @@ test("ops without an owner config and with a foreign member container never touc
   mock.containers.set(manager.names(A).container, { Config: { Labels: {} }, State: { Running: true } });
   await listen(manager.server);
   const { data } = await api(manager, "/v1/ops");
-  assert.deepEqual(data.instances, [{ target: A, container: { name: manager.names(A).container, running: false }, programs: {} }]);
+  assert.deepEqual(data.instances, [{ target: A, container: { name: manager.names(A).container }, programs: {}, errorCode: "runtime-operation-failed" }]);
   assert.ok(!mock.calls.some((call) => call[1] === "exec" || call[1] === "stats"));
   assert.equal((await api(manager, "/v1/ops/owner/restart", "POST", { program: "napcat" })).status, 404);
 });
@@ -1285,4 +1284,25 @@ test("patchedFrom lets an in-place patched container keep running; stale or fore
     mode: 0o600,
   });
   assert.throws(() => new RuntimeManager(config), /invalid-state/);
+});
+
+test("an iptables failure other than a missing rule is an error, and every copy of a rule is removed", async (t) => {
+  const broken = fixture(t, async () => {
+    throw Object.assign(Error("iptables: Resource temporarily unavailable"), { exitCode: 4 });
+  });
+  await assert.rejects(() => broken.manager.firewall("yb111111111111", "172.30.0.1"), { exitCode: 4 });
+  const copies = new Map();
+  const calls = [];
+  const { manager } = fixture(t, async (command, args) => {
+    calls.push([command, ...args]);
+    if (!args.includes("-D")) return "";
+    const key = args.join(" "),
+      left = copies.get(key) ?? 12;
+    copies.set(key, left - 1);
+    if (left === 0) throw Object.assign(Error("absent"), { exitCode: 1 });
+    return "";
+  });
+  const first = manager.firewallRules("yb111111111111", "172.30.0.1")[0];
+  await manager.unfirewall("yb111111111111", "172.30.0.1");
+  assert.ok(calls.filter((call) => call.includes("-D") && call.includes(first[0])).length > 8);
 });

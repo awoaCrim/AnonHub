@@ -23,7 +23,10 @@ export async function setBuiltinProgram(name: BuiltinProgram, running: boolean, 
 
 /** Its output whatever the exit code: `status` exits 3 for a stopped program, and that is still the answer. */
 function supervisorctl(config: string, ...args: string[]): Promise<string> {
-  return new Promise((resolve) => {
-    execFile("/usr/bin/supervisorctl", ["-c", config, ...args], { timeout: 60_000 }, (_error, stdout) => resolve(String(stdout ?? "")));
+  return new Promise((resolve, reject) => {
+    execFile("/usr/bin/supervisorctl", ["-c", config, ...args], { timeout: 60_000 }, (error, stdout) => {
+      if (error && !(args[0] === "status" && error.code === 3)) reject(error);
+      else resolve(String(stdout ?? ""));
+    });
   });
 }

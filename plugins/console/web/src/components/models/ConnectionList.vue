@@ -84,7 +84,7 @@ const { view, state, selected, creating, editable, selectConnection, closeConnec
   inject(MODELS_PAGE)!;
 const adding = ref(false);
 const empty = (connection: ModelSettingsConnection) =>
-  !connection.enabled && !connection.chatModels.length && !connection.embeddingModels.length && !connection.imageModels?.length;
+  !connection.enabled && !connection.chatModels.length && !connection.embeddingModels.length && !connection.imageModels.length;
 function enable(connection: ModelSettingsConnection, on: boolean) {
   if (editable.value) void setConnection(connection, `${on ? "启用" : "停用"} ${connectionName(connection)}`, "enabled", on);
 }

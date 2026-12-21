@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 describe("public reference image search", () => {
-  it("requests Tavily images with descriptions, keeps real attribution, and bounds candidates", async () => {
+  it("requests Tavily images with descriptions, keeps real attribution, and bounds candidates by the requested limit", async () => {
     const fetch = stubFetch(() =>
       jsonResponse({
         images: [{ url: "https://cdn.example/a.png", description: "duplicate without attribution" }, "https://cdn.example/b.png", null],
@@ -53,7 +53,7 @@ describe("public reference image search", () => {
       ],
     });
     const results = (output as { results: Array<{ description?: string; sourcePageUrl?: string }> }).results;
-    expect(results[0]?.description?.length).toBeLessThanOrEqual(301);
+    expect(results[0]?.description).toBe("x".repeat(1000));
     expect(results[1]?.sourcePageUrl).toBeUndefined();
     expect(JSON.stringify(output)).not.toContain("secret");
   });

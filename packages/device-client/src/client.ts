@@ -20,13 +20,15 @@ import {
   type DeviceServerFrame,
 } from "@yesimbot/contracts";
 import { bindDeviceDirectory, OperationStore, DeviceProcessLease } from "@yesimbot/device-store";
-import { type Clock, systemClock } from "@yesimbot/foundation";
+import { type Clock, errorFields, logger, systemClock } from "@yesimbot/foundation";
 import { WebSocket } from "ws";
 
 import { LocalDesktopTunnel } from "./desktop-tunnel.js";
 import type { DeviceDriver } from "./driver.js";
 import { DeviceExecutor } from "./executor.js";
 import { CLIENT_VERSION, isReleaseVersion } from "./version.js";
+
+const clientLog = logger("yesimbot.device-client");
 
 /** After the local address cannot be reached, the public one is used; the local one is checked again this often. */
 const LOCAL_RETRY_MS = 5 * 60_000;
@@ -221,7 +223,7 @@ export class DeviceClient extends EventEmitter {
     });
     socket.on("error", (error: NodeJS.ErrnoException) => {
       // close handles recovery; only the code or ws's own message is kept, never credential-bearing request objects.
-      cause ??= error.code ?? error.message.slice(0, 120);
+      cause ??= error.code ?? error.message;
     });
     socket.on("close", (code) => {
       clearTimeout(welcomeTimer);
@@ -265,8 +267,14 @@ export class DeviceClient extends EventEmitter {
           return;
         }
         if (frame.type === "welcome" || frame.connectionId !== this.connectionId) throw new Error("stale_frame");
-        void this.handle(frame).catch(() => socket.close(1011, "client_state_unavailable"));
-      } catch {
+        void this.handle(frame).catch((error) => {
+          clientLog.warn("device_client.frame_handling_failed", { frameType: frame.type, ...errorFields(error) });
+          cause ??= "client_state_unavailable";
+          socket.close(1011, "client_state_unavailable");
+        });
+      } catch (error) {
+        clientLog.warn("device_client.invalid_gateway_frame", { ...errorFields(error) });
+        cause ??= error instanceof Error && /^[a-z][a-z0-9_]+$/.test(error.message) ? error.message : "invalid_gateway_frame";
         socket.close(1008, "invalid_gateway_frame");
       }
     });

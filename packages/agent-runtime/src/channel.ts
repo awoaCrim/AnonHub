@@ -1,4 +1,8 @@
+import { errorFields, logger } from "@yesimbot/foundation";
+
 import type { AgentCustomChannelEvent, AgentCustomChannelEvents } from "./event.js";
+
+const channelLog = logger("yesimbot.agent-channel");
 
 export type AgentEventListener<T = unknown> = (event: T) => Promise<void> | void;
 
@@ -27,7 +31,9 @@ export const createAgentChannel = (options?: CreateAgentChannelOptions): AgentCh
         ...Array.from(listeners).map(async (listener) => {
           try {
             await listener(event);
-          } catch {}
+          } catch (error) {
+            channelLog.warn("agent.channel_listener_failed", { eventChannel: channel, ...errorFields(error) });
+          }
         }),
       );
     }

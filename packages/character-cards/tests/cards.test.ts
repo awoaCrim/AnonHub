@@ -12,6 +12,7 @@ import {
   editRoleCard,
   encodeRoleCard,
   isRoleCardId,
+  listRoleCardIds,
   listRoleCardPresets,
   readRoleCard,
   readRoleCardPicture,
@@ -36,6 +37,13 @@ const card = (name = "爱音"): RoleCard => ({ ...blankRoleCardText(name), pictu
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+it("lists no cards for a library that does not exist yet, and reports any other read failure", async () => {
+  const root = await state();
+  expect(await listRoleCardIds(root)).toEqual([]);
+  await writeFile(join(root, "data"), "not a directory");
+  await expect(listRoleCardIds(root)).rejects.toMatchObject({ code: "ENOTDIR" });
 });
 
 it("reads only cards in the current format", () => {

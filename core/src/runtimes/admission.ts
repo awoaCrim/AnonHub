@@ -1,7 +1,7 @@
 import type { Agent } from "@yesimbot/agent-runtime";
 import { createEventEntry, createInternalEvent } from "@yesimbot/agent-runtime";
 import type { Part } from "@yesimbot/contracts/parts";
-import type { Logger } from "@yesimbot/foundation";
+import { errorFields, type Logger } from "@yesimbot/foundation";
 
 import type { WillBatchDecision, WillState } from "../agents/will.js";
 import type { ChannelContext } from "../channels/index.js";
@@ -250,7 +250,9 @@ export class AdmissionGate {
       result = await this.deps.startAdmitted(selected.input, decision.reservationId, inputs);
     } catch (cause) {
       if (decision.reservationId) {
-        await this.deps.ledger.settleReservation(decision.reservationId, { kind: "release", reason: "start-failed" }).catch(() => undefined);
+        await this.deps.ledger.settleReservation(decision.reservationId, { kind: "release", reason: "start-failed" }).catch((error: unknown) => {
+          this.deps.logger.warn("runtime.will_reservation_settlement_failed", { reservationId: decision.reservationId, ...errorFields(error) });
+        });
       }
       throw cause;
     }

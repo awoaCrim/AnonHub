@@ -8,6 +8,7 @@ const SCOPE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 const EVENT = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 const RESERVED = new Set(["time", "level", "scope", "event", "account", "channel", "turnId", "taskId", "requestId"]);
 const MAX_STRING = 2000;
+const MAX_ITEMS = 50;
 const context = new AsyncLocalStorage<LogContext>();
 let minimum: number = LEVELS.info;
 let sink: (record: LogRecord) => void = writeLine;
@@ -93,10 +94,15 @@ function clean(value: unknown, depth: number): unknown {
   if (value instanceof Error) return errorFields(value);
   if (value === null || typeof value !== "object") return typeof value === "bigint" ? value.toString() : value;
   if (depth >= 4) return "[nested]";
-  if (Array.isArray(value)) return value.slice(0, 50).map((item) => clean(item, depth + 1));
+  if (Array.isArray(value)) {
+    const items = value.slice(0, MAX_ITEMS).map((item) => clean(item, depth + 1));
+    return value.length > MAX_ITEMS ? [...items, `…[+${value.length - MAX_ITEMS} items]`] : items;
+  }
   if (value instanceof Date) return value.toISOString();
   const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value).slice(0, 50)) out[key] = clean(item, depth + 1);
+  const entries = Object.entries(value);
+  for (const [key, item] of entries.slice(0, MAX_ITEMS)) out[key] = clean(item, depth + 1);
+  if (entries.length > MAX_ITEMS) out["…"] = `[+${entries.length - MAX_ITEMS} keys]`;
   return out;
 }
 

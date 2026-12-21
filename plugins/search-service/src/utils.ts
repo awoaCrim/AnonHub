@@ -14,8 +14,6 @@ const DEFAULT_RESULT_LIMIT = 5;
 /** Upper bound for a search call's `limit`; image candidates are additionally capped by `MAX_IMAGE_CANDIDATES`. */
 const MAX_RESULT_LIMIT = 20;
 
-const MAX_IMAGE_TEXT_LENGTH = 300;
-
 export interface ImageCandidateSource {
   readonly imageUrl: unknown;
   readonly sourcePageUrl?: unknown;
@@ -203,7 +201,5 @@ export function cleanPageText(text: string): string {
 
 function normalizeCandidateText(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  if (!trimmed) return undefined;
-  return trimmed.length > MAX_IMAGE_TEXT_LENGTH ? `${trimmed.slice(0, MAX_IMAGE_TEXT_LENGTH)}…` : trimmed;
+  return value.trim() || undefined;
 }

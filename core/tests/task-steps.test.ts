@@ -72,15 +72,13 @@ it("reads a transcript's calls with their results, parsing only what was appende
   expect(await new TranscriptSteps(join(await directory(), "missing.jsonl")).read()).toEqual([]);
 });
 
-it("keeps long text's start and end, and leaves out images and binary data", () => {
+it("keeps long text whole, and leaves out images and binary data", () => {
   const output = "开头" + "x".repeat(10_000) + "结尾";
   const clipped = workValue({ stdout: output, image: "data:image/png;base64,AAAA", raw: "QUJD".repeat(300) }) as Record<string, string>;
-  expect(clipped.stdout.startsWith("开头")).toBe(true);
-  expect(clipped.stdout.endsWith("结尾")).toBe(true);
-  expect(clipped.stdout).toContain(`（中间省略 ${output.length - 4000} 字）`);
+  expect(clipped.stdout).toBe(output);
   expect(clipped.image).toBe("[图片或二进制内容，未显示]");
   expect(clipped.raw).toBe("[图片或二进制内容，未显示]");
-  expect(workValue(Array.from({ length: 60 }, (_, index) => index))).toHaveLength(51);
+  expect(workValue(Array.from({ length: 60 }, (_, index) => index))).toHaveLength(60);
 });
 
 it("lists calls under way after the written ones, until the transcript has them", () => {

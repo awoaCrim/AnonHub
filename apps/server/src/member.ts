@@ -127,8 +127,9 @@ export function contextPublisher(baseDir: string, session: () => unknown, interv
       const data = JSON.stringify(contextPolicy(current)) + "\n";
       try {
         if (readFileSync(file, "utf8") === data) return;
-      } catch {
-        /* First publication. */
+      } catch (error) {
+        // First publication: no file yet.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
       await mkdir(dirname(file), { recursive: true, mode: 0o700 });
       await writeFileAtomic(file, data, { mode: 0o600 });
@@ -147,7 +148,8 @@ function signature(file: string): string {
   try {
     const info = statSync(file);
     return `${info.ino}:${info.size}:${info.mtimeMs}`;
-  } catch {
-    return "missing";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    throw error;
   }
 }

@@ -5,13 +5,14 @@ import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type Clock, contentHash, createDirectory, newId, systemClock, writeFileAtomic } from "@yesimbot/foundation";
+import { type Clock, contentHash, createDirectory, errorFields, logger, newId, systemClock, writeFileAtomic } from "@yesimbot/foundation";
 
 import { readPrivateJson, writePrivateJson } from "./config.js";
 import { RELEASE_PUBLIC_KEY } from "./release-key.js";
 import { CLIENT_VERSION, compareVersions, isReleaseVersion } from "./version.js";
 import { readFlatZip, type ZipEntry } from "./zip.js";
 
+const updaterLog = logger("yesimbot.device-updater");
 const MAX_MANIFEST_BYTES = 64 * 1024;
 
 const MAX_PACKAGE_BYTES = 200 * 1024 * 1024;
@@ -104,8 +105,9 @@ export class ClientUpdater {
     try {
       const preference = (await readPrivateJson(join(options.state, "update.json"))) as { auto?: unknown };
       updater.auto = preference?.auto !== false;
-    } catch {
-      // No preference yet: updates are automatic.
+    } catch (error) {
+      // No preference yet: updates are automatic. A preference file that cannot be read is an error.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     return updater;
   }
@@ -127,7 +129,7 @@ export class ClientUpdater {
     if (!this.supported || this.stopped) return;
     const delay = this.options.delay ?? 2 * 60_000;
     this.schedule(delay);
-    setTimeout(() => void this.cleanup(), delay).unref();
+    setTimeout(() => void this.cleanup().catch((error) => updaterLog.warn("device_updater.cleanup_failed", { ...errorFields(error) })), delay).unref();
   }
   stop(): void {
     this.stopped = true;
@@ -192,7 +194,7 @@ export class ClientUpdater {
   }
   private async install(release: ClientRelease, site: URL): Promise<InstalledRuntime> {
     const state = this.options.state;
-    const existing = await readInstalledRuntime(state).catch(() => undefined);
+    const existing = await readInstalledRuntime(state);
     if (existing?.version === release.version && (await newerRuntime(state, this.version))) return existing;
     this.status = "downloading";
     const zip = await this.download(new URL(release.url, site), release.size, 15 * 60_000);
@@ -239,7 +241,7 @@ export class ClientUpdater {
         chunks.push(value);
       }
     } finally {
-      await reader.cancel().catch(() => {});
+      await reader.cancel().catch((error) => updaterLog.warn("device_updater.download_cancel_failed", { ...errorFields(error) }));
     }
     return Buffer.concat(chunks);
   }
@@ -247,20 +249,24 @@ export class ClientUpdater {
   async cleanup(): Promise<void> {
     const state = this.options.state;
     const keep = new Set<string>([dirname(ownBundle())]);
-    const installed = await readInstalledRuntime(state).catch(() => undefined);
+    const installed = await readInstalledRuntime(state);
     if (installed) keep.add(join(state, installed.directory));
     let names: string[];
     try {
       names = await readdir(state);
-    } catch {
-      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
     }
     const finished = names
       .filter((name) => RUNTIME_DIRECTORY.test(name) && !keep.has(join(state, name)))
       .sort((a, b) => compareVersions(RUNTIME_DIRECTORY.exec(b)![1]!, RUNTIME_DIRECTORY.exec(a)![1]!));
     const remove = [...names.filter((name) => UNPACK_LEFTOVER.test(name)), ...finished.slice(1)];
     // Files of a running process (Windows) cannot be removed; they go on a later start.
-    await Promise.allSettled(remove.map((name) => rm(join(state, name), { recursive: true, force: true })));
+    const results = await Promise.allSettled(remove.map((name) => rm(join(state, name), { recursive: true, force: true })));
+    results.forEach((result, index) => {
+      if (result.status === "rejected") updaterLog.warn("device_updater.cleanup_failed", { ...errorFields(result.reason), entry: remove[index] });
+    });
   }
 }
 
@@ -365,13 +371,14 @@ export async function readInstalledRuntime(state: string): Promise<InstalledRunt
  */
 export async function newerRuntime(state: string, own = CLIENT_VERSION): Promise<string | undefined> {
   if (!isReleaseVersion(own)) return;
-  const runtime = await readInstalledRuntime(state).catch(() => undefined);
+  const runtime = await readInstalledRuntime(state);
   if (!runtime || compareVersions(runtime.version, own) <= 0) return;
   const { client } = runtimePaths(state, runtime);
   try {
     return sha256(await readFile(client)) === runtime.sha256 ? client : undefined;
-  } catch {
-    return undefined;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
 }
 

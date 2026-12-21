@@ -1,5 +1,5 @@
 import { directChannelId, PLATFORMS, WEB_CHAT } from "@yesimbot/contracts/platforms";
-import type { Clock } from "@yesimbot/foundation";
+import { errorFields, logger, type Clock } from "@yesimbot/foundation";
 
 import type { AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
@@ -7,6 +7,8 @@ import type { BotContacts, ContactEntry, ContactsResponse } from "../shared/cont
 import { authorizeOwner } from "./plugins.js";
 
 export const CONTACTS_PATH = "/yesimbot/api/v1/bot/contacts";
+
+const log = logger("console.contacts");
 const MAX_PER_KIND = 10_000;
 const TIMEOUT_MS = 5_000;
 const CACHE_MS = 60_000;
@@ -129,7 +131,8 @@ async function collect<T>(
       }
       next = typeof result?.next === "string" && result.next ? result.next : undefined;
     } while (next);
-  } catch {
+  } catch (error) {
+    log.warn("contacts.page_failed", { ...errorFields(error) });
     return { items, partial: true };
   }
   return { items, partial: false };

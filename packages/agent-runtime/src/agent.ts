@@ -1,4 +1,5 @@
 import { asSchema, safeValidateTypes } from "@ai-sdk/provider-utils";
+import { errorFields, logger } from "@yesimbot/foundation";
 import {
   APICallError,
   isLoopFinished,
@@ -43,6 +44,7 @@ import { createTurnQueue, TurnResult, type AgentHistoryMode, type AgentWaitOptio
 const DEFAULT_MAX_STEPS = 100;
 
 const MAX_MODEL_RETRIES = 5;
+const runtimeLog = logger("yesimbot.agent-runtime");
 
 const TERMINAL_TOOL_RECOVERY_PROMPT =
   "The previous step used a non-terminal tool and stopped before completing the turn. Continue now by calling exactly one available terminal tool. Use finish when available; send_message only sends a message and does not end the turn. Do not call an intermediate tool and do not reply with assistant text; this is an internal repair step.";
@@ -310,7 +312,9 @@ export function createAgent(config: AgentConfig): Agent {
       }
     }
 
-    void Promise.resolve(channel.emit("internal", created)).catch(() => undefined);
+    void Promise.resolve(channel.emit("internal", created)).catch((error) =>
+      runtimeLog.warn("agent.internal_emit_failed", { eventType: created.type, ...errorFields(error) }),
+    );
 
     return created;
   };
@@ -534,9 +538,10 @@ export function createAgent(config: AgentConfig): Agent {
                   try {
                     if (tool.terminal === true || (typeof tool.terminal === "function" && tool.terminal(nextInput, result)))
                       acceptedTerminalCalls.set(options.toolCallId, toolName);
-                  } catch {
+                  } catch (error) {
                     // A failing acceptance predicate cannot establish a terminal result, and must
                     // not turn an already completed effect into a retryable execution failure.
+                    runtimeLog.warn("agent.terminal_predicate_failed", { toolName, toolCallId: options.toolCallId, ...errorFields(error) });
                   }
                 }
                 return result;
@@ -1120,7 +1125,7 @@ export function createAgent(config: AgentConfig): Agent {
       };
     },
     async stop() {
-      await initPromise?.catch(() => undefined);
+      await initPromise?.catch((error) => runtimeLog.warn("agent.init_failed_before_stop", { ...errorFields(error) }));
       if (!initialized) return;
 
       await pluginHost.stop();

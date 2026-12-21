@@ -1,5 +1,5 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
-import { errorEntry, logger, systemClock, type Clock } from "@yesimbot/foundation";
+import { errorEntry, errorFields, logger, systemClock, type Clock } from "@yesimbot/foundation";
 import { declareBuiltinTools, type ChannelContext, type SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -80,7 +80,10 @@ export function createXiaoheiheTools(host: XiaoheiheToolHost): AgentTool[] {
     async (account, input) => {
       switch (input.action) {
         case "read_post": {
-          const put = await host.assets?.().catch(() => undefined);
+          const put = await host.assets?.().catch((error: unknown) => {
+            log.warn("assets.unavailable", { ...errorFields(error) });
+            return undefined;
+          });
           return account.readPostView(input.postId, put ? (urls) => storeImages(urls, put) : undefined, input.commentPage);
         }
         case "read_replies":
@@ -145,7 +148,15 @@ export function createXiaoheihePlugin(host: XiaoheiheToolHost, scope: Pick<Chann
         name: "xiaoheihe",
         description: "小黑盒（游戏社区）：看帖子、评论和社区，以绑定账号发帖、评论。用户问到小黑盒或要发帖、评论时读它。",
         // Native emoji codes only matter where the account may publish; they are fetched when the skill is read.
-        instructions: async () => xiaoheihePrompt(scope.type === "direct" ? await emojis().catch(() => "") : ""),
+        instructions: async () =>
+          xiaoheihePrompt(
+            scope.type === "direct"
+              ? await emojis().catch((error: unknown) => {
+                  log.warn("emojis.prompt_failed", { ...errorFields(error) });
+                  return "";
+                })
+              : "",
+          ),
         tools: tools.map((tool) => tool.name),
       },
     ],

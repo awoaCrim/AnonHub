@@ -68,17 +68,14 @@ describe("managed Images model settings", () => {
     const { store, config, reload } = fixture(canonical);
     const before = structuredClone(config);
     const draft = store.read();
-    if (!canonical) {
-      expect(draft.roles).not.toHaveProperty("imageModel");
-      expect(draft.roles).not.toHaveProperty("imageEditModel");
-    }
+    if (!canonical) expect(draft.roles).toMatchObject({ imageModel: "", imageEditModel: "" });
     await store.save(draft);
     expect(config).toEqual(before);
     expect(reload).not.toHaveBeenCalled();
   });
 
   it("saves an explicit disabled main Images role", async () => {
-    const { store, config, reload } = fixture(false);
+    const { store, config, reload } = fixture();
     const draft = store.read();
     draft.roles.imageModel = "";
     const saved = await store.save(draft);
@@ -96,28 +93,24 @@ describe("managed Images model settings", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("preserves Images tables, credentials and choices when an older client edits a chat setting", async () => {
-    const { store, native, config } = fixture();
+  it("rejects a draft that leaves out the Images tables or purposes", async () => {
+    const { store, config, reload } = fixture();
     const before = structuredClone(config);
-    const draft = store.read();
-    for (const connection of draft.connections) delete connection.imageModels;
-    delete draft.roles.imageModel;
-    delete draft.roles.imageEditModel;
-    draft.connections[0].chatModels[0].toolCall = false;
-    await store.save(draft);
-    expect(native()).toEqual({
-      ...before.plugins["yesimbot-model-provider:p"].connections[0],
-      chatModels: [{ id: "chat", toolCall: false, sdkOption: "chat-opaque" }],
-    });
-    expect(config.plugins["yesimbot:core"]).toEqual(before.plugins["yesimbot:core"]);
-    expect(config.plugins["yesimbot-model-provider:p"].connections[1]).toEqual(before.plugins["yesimbot-model-provider:p"].connections[1]);
+    const withoutRole = store.read();
+    delete (withoutRole.roles as Partial<typeof withoutRole.roles>).imageModel;
+    await expect(store.save(withoutRole)).rejects.toMatchObject({ status: 400 });
+    const withoutTable = store.read();
+    delete (withoutTable.connections[0] as Partial<(typeof withoutTable.connections)[0]>).imageModels;
+    await expect(store.save(withoutTable)).rejects.toMatchObject({ status: 400 });
+    expect(config).toEqual(before);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("preserves native image options across rename and reorder without copying sanitized URLs", async () => {
     const { store, native } = fixture();
     const original = structuredClone(native());
     const draft = store.read();
-    const models = draft.connections[0].imageModels!;
+    const models = draft.connections[0].imageModels;
     models.reverse();
     models[1].id = "new-generate";
     models[1].name = "New label";
@@ -136,7 +129,7 @@ describe("managed Images model settings", () => {
     const { store, config, reload } = fixture();
     const before = structuredClone(config);
     const draft = store.read();
-    draft.connections[0].imageModels![0].key = draft.connections[0][table][0].key;
+    draft.connections[0].imageModels[0].key = draft.connections[0][table][0].key;
     await expect(store.save(draft)).rejects.toMatchObject({ status: 400 });
     expect(config).toEqual(before);
     expect(reload).not.toHaveBeenCalled();
@@ -186,7 +179,7 @@ describe("managed Images model settings", () => {
     draft.roles.imageEditModel = "";
     const saved = await store.save(draft);
     expect(saved.roles.imageEditModel).toBe("");
-    expect(saved.roles).not.toHaveProperty("imageModel");
+    expect(saved.roles.imageModel).toBe("");
   });
 
   it("allows an explicitly disabled main to retain its unchanged editing choice for later restoration", async () => {
@@ -204,7 +197,7 @@ describe("managed Images model settings", () => {
     expect(config.plugins["yesimbot:core"]).toMatchObject({ imageModel: "", imageEditModel: "shared:edit" });
   });
 
-  it.each(["shared:edit", ""])("preserves a preexisting partial editing role (%s) during unrelated saves and older-client omissions", async (existingEdit) => {
+  it.each(["shared:edit", ""])("preserves a preexisting partial editing role (%s) during unrelated saves", async (existingEdit) => {
     const { store, config, reload } = fixture(false);
     Object.assign(config.plugins["yesimbot:core"], { imageEditModel: existingEdit });
     const before = structuredClone(config);
@@ -212,8 +205,6 @@ describe("managed Images model settings", () => {
     expect(config).toEqual(before);
     expect(reload).not.toHaveBeenCalled();
     const draft = store.read();
-    delete draft.roles.imageModel;
-    delete draft.roles.imageEditModel;
     draft.connections[0].chatModels[0].toolCall = false;
     await store.save(draft);
     expect(config.plugins["yesimbot:core"]).toEqual(before.plugins["yesimbot:core"]);

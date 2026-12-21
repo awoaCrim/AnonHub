@@ -250,8 +250,9 @@ async function resolveFileUrl(session: OneBotSession, view: ElementView, actions
         if (isDownloadable(data.url)) return data.url;
       }
     }
-  } catch {
+  } catch (error) {
     // Keep the original element when OneBot cannot resolve the attachment.
+    log.warn("file_source_failed", { cause: error });
   }
   const recovered = await recoverFileUrl(session, fileId, actions);
   if (recovered) return recovered;
@@ -270,7 +271,8 @@ async function recoverFileUrl(session: OneBotSession, fileId: string, actions: I
       (candidates.length === 1 ? candidates[0] : undefined);
     const source = matching && attributeText(matching, "src");
     return isDownloadable(source) ? source : undefined;
-  } catch {
+  } catch (error) {
+    log.warn("file_source_recover_failed", { cause: error });
     return undefined;
   }
 }

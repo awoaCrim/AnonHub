@@ -255,7 +255,7 @@ export function createModelsPage(view: ModelSettingsView, routeState: typeof use
       (draft) => {
         const target = findConnection(draft, ref);
         if (!target) return;
-        const list = modelList(target, into, true)!;
+        const list = modelList(target, into)!;
         for (const id of fresh) list.push(into === "chat" ? { id, toolCall: true, reasoning: false } : { id });
         if (into === "chat") view.defaultChat(draft);
       },
@@ -400,17 +400,16 @@ export function createModelsPage(view: ModelSettingsView, routeState: typeof use
   };
 }
 
-/** The models of one kind of a service; `create` makes the image list for a service that has none yet. */
-export function modelList(connection: ModelSettingsConnection | undefined, kind: ModelKind, create = false): AnyModel[] | undefined {
+/** The models of one kind of a service. */
+export function modelList(connection: ModelSettingsConnection | undefined, kind: ModelKind): AnyModel[] | undefined {
   if (!connection) return undefined;
   if (kind === "chat") return connection.chatModels;
   if (kind === "embedding") return connection.embeddingModels;
-  if (create) connection.imageModels ??= [];
   return connection.imageModels;
 }
 
 export function connectionSubtitle(connection: ModelSettingsConnection): string {
-  const count = connection.chatModels.length + connection.embeddingModels.length + (connection.imageModels?.length ?? 0);
+  const count = connection.chatModels.length + connection.embeddingModels.length + connection.imageModels.length;
   return [
     protocolLabel(connection),
     connectionHost(connection) !== connectionName(connection) ? connectionHost(connection) : "",

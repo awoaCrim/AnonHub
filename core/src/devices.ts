@@ -108,7 +108,9 @@ export class RuntimeIdentity {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     } finally {
-      await unlink(temporary).catch(() => {});
+      await unlink(temporary).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
     }
     // A concurrent creator's `link` leaves the file with two names until it removes its temporary
     // name, so a second link count is waited out briefly; a lasting hard link is still rejected.

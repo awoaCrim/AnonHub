@@ -1,5 +1,7 @@
+import { errorFields, logger } from "@yesimbot/foundation";
 import type { LanguageModelMiddleware } from "ai";
 
+const streamLog = logger("yesimbot.model-stream");
 const MAX_BUFFER_BYTES = 4 * 1024 * 1024;
 const MAX_BUFFER_PARTS = 16_384;
 
@@ -24,8 +26,11 @@ export async function bufferModelStream(result: StreamResult, signal?: AbortSign
   const buffered: StreamPart[] = [];
   let bytes = 0;
   let handedOff = false;
+  const cancelReader = (reason?: unknown) => {
+    void reader.cancel(reason).catch((error) => streamLog.warn("model_stream.cancel_failed", { ...errorFields(error) }));
+  };
   const abort = () => {
-    void reader.cancel(signal?.reason).catch(() => undefined);
+    cancelReader(signal?.reason);
   };
   signal?.addEventListener("abort", abort, { once: true });
   const checkAbort = () => {
@@ -65,7 +70,7 @@ export async function bufferModelStream(result: StreamResult, signal?: AbortSign
                 controller.enqueue(next.value);
               }
             } catch (error) {
-              void reader.cancel(error).catch(() => undefined);
+              cancelReader(error);
               controller.error(error);
             }
           },
@@ -77,6 +82,6 @@ export async function bufferModelStream(result: StreamResult, signal?: AbortSign
     }
   } finally {
     signal?.removeEventListener("abort", abort);
-    if (!handedOff) void reader.cancel().catch(() => undefined);
+    if (!handedOff) cancelReader();
   }
 }

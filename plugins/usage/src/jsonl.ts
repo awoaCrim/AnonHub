@@ -1,9 +1,13 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
+import { errorFields, logger } from "@yesimbot/foundation";
+
 import { addUsage, emptyTokenCounts, getLocalDateNumber, RECENT_DAY_COUNT } from "./aggregate.js";
 import { normalizeLanguageUsage } from "./middleware.js";
 import type { TokenCounts, UsageHistorySnapshot, UsageHistorySource } from "./types.js";
+
+const log = logger("yesimbot.usage");
 
 interface CachedScan {
   key: string;
@@ -38,11 +42,17 @@ export class JsonlUsageHistory implements UsageHistorySource {
     for (const file of await this.files()) {
       const content = await stat(file)
         .then(async (entry) => (entry.isFile() ? readFile(file, "utf8") : ""))
-        .catch(() => "");
+        .catch((error: unknown) => {
+          // A file that vanished since the walk has no usage left to count.
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") log.warn("history.file_unreadable", { file, ...errorFields(error) });
+          return "";
+        });
 
+      let unreadable = 0;
       for (const line of content.split("\n")) {
         if (!line.trim()) continue;
         const entry = parseJsonlLine(line);
+        if (!entry) unreadable++;
         if (!entry || entry.type !== "message" || entry.data?.role !== "assistant" || entry.data?.usage == null) continue;
 
         const id = entry.data.id ?? entry.id;
@@ -58,6 +68,7 @@ export class JsonlUsageHistory implements UsageHistorySource {
         addUsage(recent[today - date], usage);
         if (date === today) addUsage(byHour[new Date(timestamp).getHours()], usage);
       }
+      if (unreadable) log.warn("history.lines_unreadable", { file, count: unreadable });
     }
 
     const value: UsageHistorySnapshot = { recent, byHour };
@@ -80,7 +91,9 @@ export class JsonlUsageHistory implements UsageHistorySource {
     const root = this.root;
     try {
       await this.walk(root, result);
-    } catch {
+    } catch (error) {
+      // No history directory yet is an empty history; anything else is not.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       return result;
     }
     return result;

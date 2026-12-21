@@ -459,15 +459,11 @@ async function gitConfig(git: IsomorphicGit, fs: FsClient, dir: string, args: st
   const path = args[0]!;
   if (args.length === 1) {
     // Get
-    try {
-      const value = await git.getConfig({ fs, dir, path });
-      if (value === undefined) {
-        return { stdout: "", stderr: "", exitCode: 1 };
-      }
-      return { stdout: `${value}\n`, stderr: "", exitCode: 0 };
-    } catch {
+    const value = await git.getConfig({ fs, dir, path });
+    if (value === undefined) {
       return { stdout: "", stderr: "", exitCode: 1 };
     }
+    return { stdout: `${value}\n`, stderr: "", exitCode: 0 };
   }
 
   // Set

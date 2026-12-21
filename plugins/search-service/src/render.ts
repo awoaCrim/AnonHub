@@ -1,4 +1,4 @@
-import { httpFetch, isPublicAddress, logger } from "@yesimbot/foundation";
+import { errorFields, httpFetch, isPublicAddress, logger } from "@yesimbot/foundation";
 
 import type { RenderConfig } from "./config.js";
 
@@ -53,14 +53,14 @@ export function createPageRenderer(config: RenderConfig | undefined): PageRender
           maxBytes: MAX_RENDER_BYTES,
         });
         if (!response.ok) {
-          await response.cancel().catch(() => {});
+          await response.cancel().catch((error: unknown) => log.warn("render.cancel_failed", { ...errorFields(error) }));
           log.info("render.rejected", { status: response.status });
           return undefined;
         }
         const text = (await response.text()).trim();
         return text || undefined;
       } catch (error) {
-        log.warn("render.failed", { reason: error instanceof Error ? error.message.slice(0, 200) : "unknown" });
+        log.warn("render.failed", { ...errorFields(error) });
         return undefined;
       }
     },

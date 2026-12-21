@@ -8,6 +8,7 @@ import type {
   LanguageModelV3ToolResultOutput,
   LanguageModelV3TextPart,
 } from "@ai-sdk/provider";
+import { logger } from "@yesimbot/foundation";
 
 export const imageToolResultUserMessageMiddleware: LanguageModelV3Middleware = {
   specificationVersion: "v3",
@@ -16,6 +17,8 @@ export const imageToolResultUserMessageMiddleware: LanguageModelV3Middleware = {
     prompt: promoteImageToolResultsToUserMessages(params.prompt),
   }),
 };
+
+const log = logger("yesimbot.provider");
 
 type ToolResultContentPart = Extract<LanguageModelV3ToolResultOutput, { type: "content" }>["value"][number];
 
@@ -123,7 +126,10 @@ function promoteImagePart(part: ToolResultContentPart): LanguageModelV3FilePart 
   }
   if (part.type === "image-url") {
     const data = parseSafeImageUrl(part.url);
-    if (!data) return null;
+    if (!data) {
+      log.warn("image_tool_result.url_unusable");
+      return null;
+    }
     return {
       type: "file",
       data,
@@ -140,7 +146,7 @@ function parseSafeImageUrl(value: string): URL | undefined {
     if (url.protocol === "data:") return value.toLowerCase().startsWith("data:image/") ? url : undefined;
     if ((url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password) return url;
   } catch {
-    // Invalid and non-absolute image URLs must not break the provider call.
+    // An invalid or non-absolute image URL is left out; the caller logs it.
   }
   return undefined;
 }

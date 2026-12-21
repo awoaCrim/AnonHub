@@ -85,9 +85,7 @@ it("recognizes only known computer operation envelopes, leaving other tool resul
   expect(computerOperationUnknown("custom_tool", unknown)).toBe(false);
   expect(computerOperationUnknown("computer_exec", { status: "succeeded", output: unknown })).toBe(false);
   expect(computerOperationUnknown("computer_exec", { status: "unknown" })).toBe(false);
-  // An older client's timeout: the command ran and was stopped, not lost track of.
-  expect(computerOperationUnknown("computer_exec", { status: "unknown", code: "shell_interrupted", message: "…" })).toBe(false);
-  expect(computerOperationUnknown("computer_ui", { status: "unknown", code: "shell_interrupted" })).toBe(true);
+  expect(computerOperationUnknown("computer_exec", { status: "unknown", code: "shell_interrupted", message: "…" })).toBe(true);
 });
 
 it("lets a task keep running commands after a command was stopped at its timeout", async () => {
@@ -100,7 +98,9 @@ it("lets a task keep running commands after a command was stopped at its timeout
   ];
   let requests = 0;
   const exec = vi.fn(async ({ command }: { command: string }) =>
-    command === "yarn build" ? { status: "unknown", code: "shell_interrupted" } : { status: "succeeded", output: { exitCode: 0, stdout: "" } },
+    command === "yarn build"
+      ? { status: "succeeded", output: { exitCode: null, timedOut: true } }
+      : { status: "succeeded", output: { exitCode: 0, stdout: "" } },
   );
   const model = new MockLanguageModelV3({
     doStream: async () => {

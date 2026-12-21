@@ -1,9 +1,11 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { dayKey, writeFileAtomic, type Clock } from "@yesimbot/foundation";
+import { dayKey, errorFields, logger, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
 import type { Host } from "../host.js";
+
+const log = logger("console.call-counter");
 
 /**
  * Today's model calls in this runtime, from Core's `yesimbot/model-usage` events. It works
@@ -29,8 +31,9 @@ export class CallCounter {
         this.day = saved.day;
         this.calls += saved.calls;
       }
-    } catch {
-      // Missing or unreadable: start from zero.
+    } catch (error) {
+      // No file yet: start from zero. Anything else is a count that could not be read.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") log.warn("count.unreadable", { file: this.file, ...errorFields(error) });
     }
   }
 
@@ -69,7 +72,7 @@ export function installCallCounter(ctx: Host, file: string): CallCounter {
   const counter = new CallCounter(file, ctx.clock);
   const loaded = counter.load();
   ctx.on("yesimbot/model-usage", () => void loaded.then(() => counter.record()));
-  const save = () => void counter.save().catch(() => {});
+  const save = () => void counter.save().catch((error: unknown) => log.warn("count.save_failed", { ...errorFields(error) }));
   const timer = setInterval(save, 30_000);
   timer.unref?.();
   ctx.on("dispose", () => {

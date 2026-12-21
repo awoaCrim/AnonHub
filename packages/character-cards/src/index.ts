@@ -14,7 +14,17 @@ import {
   type RoleCardPictureType,
   type RoleCardText,
 } from "@yesimbot/contracts/role-cards";
-import { AppError, contentHash, createDirectory, defineErrors, detectImageType, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
+import {
+  AppError,
+  contentHash,
+  createDirectory,
+  defineErrors,
+  detectImageType,
+  errorFields,
+  logger,
+  resolveInside,
+  writeFileAtomic,
+} from "@yesimbot/foundation";
 
 /**
  * Role card files (the format is `@yesimbot/contracts/role-cards`): `<ROLE_CARDS_DIR>/<id>/card.json`, each picture
@@ -35,6 +45,7 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
  * Cards that ship with the system, each laid out like a stored card. A library takes one as its own copy, edited there
  * like any other card. The build copies them next to the bundle, so the same path holds in `src/` and `dist/`.
  */
+const cardLog = logger("yesimbot.character-cards");
 const PRESETS_DIR = fileURLToPath(new URL("./presets/", import.meta.url));
 
 export interface RoleCardPicture {
@@ -127,7 +138,10 @@ export async function readRoleCard(baseDir: string, id: string): Promise<StoredR
 
 /** The IDs of the cards under `baseDir`, every directory of the library; one whose card cannot be read is in it too. */
 export async function listRoleCardIds(baseDir: string): Promise<string[]> {
-  const entries = await readdir(join(baseDir, ROLE_CARDS_DIR), { withFileTypes: true }).catch(() => []);
+  const entries = await readdir(join(baseDir, ROLE_CARDS_DIR), { withFileTypes: true }).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  });
   return entries.flatMap((entry) => (entry.isDirectory() && isRoleCardId(entry.name) ? [entry.name] : [])).sort();
 }
 
@@ -149,7 +163,11 @@ export async function writeRoleCardEdit(stored: Pick<StoredRoleCard, "dir" | "by
   for (const { file, bytes } of edit.added) await writeFileAtomic(join(stored.dir, file), bytes);
   const after = Buffer.from(encodeRoleCard(edit.card));
   await writeFileAtomic(join(stored.dir, ROLE_CARD_FILE), after, { expect: stored.bytes });
-  for (const file of edit.removed) await unlink(join(stored.dir, file)).catch(() => undefined);
+  for (const file of edit.removed) {
+    await unlink(join(stored.dir, file)).catch((error) => {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    });
+  }
   return after;
 }
 
@@ -164,15 +182,15 @@ export async function createRoleCard(baseDir: string, id: string, card: RoleCard
   });
 }
 
-/** The cards that ship with the system, by id; one that cannot be read is left out. */
+/** The cards that ship with the system, by id; one that cannot be read is left out and logged. */
 export async function listRoleCardPresets(): Promise<RoleCardPreset[]> {
   const presets: RoleCardPreset[] = [];
   for (const entry of (await readdir(PRESETS_DIR, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || !isRoleCardId(entry.name)) continue;
     try {
       presets.push({ id: entry.name, name: decodeRoleCard(await readFile(join(PRESETS_DIR, entry.name, ROLE_CARD_FILE))).name });
-    } catch {
-      continue;
+    } catch (error) {
+      cardLog.warn("role_card.preset_unreadable", { id: entry.name, ...errorFields(error) });
     }
   }
   return presets;

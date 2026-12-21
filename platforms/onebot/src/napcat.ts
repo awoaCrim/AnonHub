@@ -184,9 +184,9 @@ export class NapCatGateway {
       let result: RecordValue;
       try {
         result = await this.post(path, body, token, timeout);
-      } catch {
+      } catch (error) {
         this.token = undefined;
-        throw new Error(UNAVAILABLE);
+        throw new Error(UNAVAILABLE, { cause: error });
       }
       if (result.code === 0) return result.data;
       const reason = text(result.message) ?? "";
@@ -206,7 +206,8 @@ export class NapCatGateway {
     let data: RecordValue;
     try {
       data = record(await this.request("QQLogin/CheckLoginStatus"));
-    } catch {
+    } catch (error) {
+      log.warn("check.failed", { cause: error });
       return undefined;
     }
     const now = this.clock.now();
@@ -217,7 +218,12 @@ export class NapCatGateway {
         this.signedOut = undefined;
       }
       if (data.isOffline !== true) return { offline: false };
-      const account = record(await this.request("QQLogin/GetQQLoginInfo").catch(() => undefined));
+      const account = record(
+        await this.request("QQLogin/GetQQLoginInfo").catch((error) => {
+          log.warn("login_info.failed", { cause: error });
+          return undefined;
+        }),
+      );
       return { offline: true, accountId: text(account.uin) };
     }
     if (!this.signedInSeen || this.logoutPending) return { offline: true };
@@ -256,15 +262,16 @@ export class NapCatGateway {
     try {
       await this.request("QQLogin/RestartNapCat");
       log.info("qq.restart_for_login", { attempt });
-    } catch {
-      log.warn("qq.restart_failed", { attempt });
+    } catch (error) {
+      log.warn("qq.restart_failed", { attempt, cause: error });
     }
   }
   private async quickLoginAccount(): Promise<string | undefined> {
     try {
       const config = record(JSON.parse(await readFile(this.config.webuiConfigFile, "utf8")));
       return typeof config.autoLoginAccount === "string" && /^[1-9]\d{4,14}$/.test(config.autoLoginAccount) ? config.autoLoginAccount : undefined;
-    } catch {
+    } catch (error) {
+      log.warn("quick_login.config_unreadable", { cause: error });
       return undefined;
     }
   }
@@ -286,7 +293,8 @@ export class NapCatGateway {
         ...(seen ? { qrId: seen.id, qrAge: Math.floor((this.clock.now() - seen.since) / 1000) } : {}),
         ...(problem ? { loginProblem: problem } : {}),
       };
-    } catch {
+    } catch (error) {
+      log.warn("status.failed", { cause: error });
       return { available: false, loggedIn: false, message: "Cannot reach NapCat. Check its process, WebUI configuration and server-side credentials." };
     }
   }
@@ -310,7 +318,8 @@ export class NapCatGateway {
         online: offline ? false : typeof account.online === "boolean" ? account.online : undefined,
         avatarUrl: accountId && /^[1-9]\d{0,19}$/.test(accountId) ? `https://q1.qlogo.cn/g?b=qq&nk=${accountId}&s=140` : undefined,
       };
-    } catch {
+    } catch (error) {
+      log.warn("login_info.failed", { cause: error });
       if (offline === undefined) return status;
       return {
         ...status,
@@ -360,8 +369,8 @@ export class NapCatGateway {
         // Keep explicit logout intent even if the restart acknowledgement is lost.
         await this.request("QQLogin/RestartNapCat");
         return { accepted: true as const, message: "QQ logout requested. Wait for NapCat to reconnect and confirm its login state." };
-      } catch {
-        throw new Error("Cannot request QQ logout. Check NapCat availability and server-side configuration.");
+      } catch (error) {
+        throw new Error("Cannot request QQ logout. Check NapCat availability and server-side configuration.", { cause: error });
       } finally {
         this.logoutPending = undefined;
       }
@@ -381,7 +390,8 @@ export class NapCatGateway {
     try {
       const current = await this.currentQr();
       return current.source ? await encodeQr(current.source) : { message: current.loggedIn ? "QQ is already logged in." : QR_NOT_READY };
-    } catch {
+    } catch (error) {
+      log.warn("qrcode.failed", { cause: error });
       return { message: QR_FAILED };
     }
   }
@@ -408,7 +418,8 @@ export class NapCatGateway {
             return current.source ? { ...(await encodeQr(current.source)), message: "NapCat has not issued a new QR code yet." } : { message: QR_NOT_READY };
           }
         }
-      } catch {
+      } catch (error) {
+        log.warn("qr.refresh_failed", { cause: error });
         return { message: QR_FAILED };
       } finally {
         this.refreshPending = undefined;

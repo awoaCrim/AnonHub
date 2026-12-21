@@ -71,7 +71,9 @@ export function installFiles(ctx: Host, auth: AdminAuth) {
     let names: string[];
     try {
       names = await readdir(absolute);
-    } catch {
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
       throw new FileError(404, "not_found");
     }
     const entries: FileEntry[] = [];
@@ -86,8 +88,9 @@ export function installFiles(ctx: Host, auth: AdminAuth) {
           size: info.isDirectory() ? 0 : info.size,
           mtime: info.mtimeMs,
         });
-      } catch {
-        // Broken links and unreadable entries are skipped.
+      } catch (error) {
+        // A broken link is not an entry; any other failure is not hidden.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
     }
     entries.sort((a, b) => (a.type === b.type ? 0 : a.type === "directory" ? -1 : 1));

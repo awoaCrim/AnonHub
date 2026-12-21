@@ -109,7 +109,7 @@ export class AgentDesktopClient {
       const wanted = (name: string) =>
         AGENT_DESKTOP_TOOLS.includes(name.replace(/^desktop_/, "") as AgentDesktopTool) && (!args.tool || name === `desktop_${args.tool}`);
       return {
-        text: JSON.stringify(catalog.tools.filter((t) => wanted(t.name)).map((t) => ({ ...t, name: t.name.replace(/^desktop_/, "") }))).slice(0, 30000),
+        text: JSON.stringify(catalog.tools.filter((t) => wanted(t.name)).map((t) => ({ ...t, name: t.name.replace(/^desktop_/, "") }))),
         isError: false,
       };
     }
@@ -126,7 +126,7 @@ export class AgentDesktopClient {
     for (const step of actions) {
       signal.throwIfAborted();
       const output = await this.act(step.tool, step.args ?? {}, signal);
-      results.push({ tool: step.tool, text: output.text.slice(0, 2000), isError: output.isError, ...(output.physical ? { physical: true } : {}) });
+      results.push({ tool: step.tool, text: output.text, isError: output.isError, ...(output.physical ? { physical: true } : {}) });
       if (output.isError) {
         failedAt = results.length - 1;
         break;
@@ -158,10 +158,17 @@ export class AgentDesktopClient {
   }
   private async withScreenshot(output: AgentDesktopOutput, signal: AbortSignal): Promise<AgentDesktopOutput> {
     signal.throwIfAborted();
-    const shot = await this.run("quiet", "screenshot", {}, signal).catch(() => undefined);
+    let failure: string | undefined;
+    const shot = await this.run("quiet", "screenshot", {}, signal).catch((error) => {
+      signal.throwIfAborted();
+      failure = error instanceof Error ? error.message : String(error);
+      return undefined;
+    });
     signal.throwIfAborted();
     // Preserve scale_factor metadata as plain text for the screen-coordinate adapter.
-    return shot?.data ? { ...output, data: shot.data, mediaType: shot.mediaType, text: `${output.text}\n${shot.text}` } : output;
+    if (shot?.data) return { ...output, data: shot.data, mediaType: shot.mediaType, text: `${output.text}\n${shot.text}` };
+    // The action itself went through; say that the screen after it could not be captured.
+    return { ...output, text: `${output.text}\nscreenshot_unavailable: ${failure ?? shot?.text ?? "no image"}` };
   }
   private async run(mode: "quiet" | "physical", tool: string, args: Record<string, unknown>, signal: AbortSignal): Promise<AgentDesktopOutput> {
     signal.throwIfAborted();
@@ -176,7 +183,7 @@ export class AgentDesktopClient {
       .map((b) => b.text ?? "")
       .join("\n");
     return {
-      text: text.slice(0, 30000),
+      text,
       isError: result.isError === true || envelopeFailed(text),
       ...(image ? { data: image.data!, mediaType: image.mimeType! } : {}),
     };
@@ -184,7 +191,9 @@ export class AgentDesktopClient {
   async close() {
     const clients = [...this.clients.values()];
     this.clients.clear();
-    await Promise.all(clients.map((client) => client.close().catch(() => {})));
+    const results = await Promise.allSettled(clients.map((client) => client.close()));
+    const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []));
+    if (failures.length) throw new AggregateError(failures, "desktop_client_close_failed");
   }
 }
 

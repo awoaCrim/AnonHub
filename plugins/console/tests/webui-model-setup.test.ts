@@ -32,7 +32,7 @@ function snapshot(models: string[] = [], chatModel = ""): ModelSettingsSnapshot 
   return {
     revision: "initial",
     writable: true,
-    roles: { chatModel, auxiliaryModel: "", visionModel: "", embeddingModel: "" },
+    roles: { chatModel, auxiliaryModel: "", visionModel: "", embeddingModel: "", imageModel: "", imageEditModel: "" },
     connections: models.length
       ? [
           {
@@ -202,17 +202,14 @@ describe("model settings saved in place", () => {
     }
   });
 
-  it("does not turn an omitted background list or image purpose from an older server into an explicit choice", async () => {
+  it("does not turn an omitted background list into an explicit choice", async () => {
     const initial = snapshot(["chat"], "legacy-explicit:chat");
     initial.connections[0]!.imageModels = [{ id: "paint" }];
     const api = server(initial);
     await api.view.setVisible(true);
     await api.view.setRole("auxiliaryModel", "legacy-explicit:chat", "辅助");
     expect(api.bodies[0]).not.toHaveProperty("taskModels");
-    expect(api.bodies[0]!.roles).not.toHaveProperty("imageModel");
-    expect(api.bodies[0]!.roles).not.toHaveProperty("imageEditModel");
-    await api.view.setRole("imageModel", "", "生图");
-    expect(api.bodies[1]!.roles).toHaveProperty("imageModel", "");
+    expect(api.bodies[0]!.roles).toMatchObject({ imageModel: "", imageEditModel: "" });
   });
 
   it("keeps image models separate from chat and follows the endpoint", async () => {

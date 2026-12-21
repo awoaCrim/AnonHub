@@ -3,8 +3,10 @@ import { BlockList, isIP } from "node:net";
 
 import { Agent, ProxyAgent, type Dispatcher } from "undici";
 
-import { AppError, isAbortError } from "./errors.js";
+import { AppError, errorFields, isAbortError } from "./errors.js";
+import { logger } from "./log.js";
 
+const netLog = logger("yesimbot.net");
 const DEFAULT_USER_AGENT = "Mozilla/5.0";
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const UNTRUSTED_REDIRECTS = 3;
@@ -219,7 +221,7 @@ async function exchange(
     }
     if (REDIRECTS.has(response.status) && hops > 0) {
       const location = response.headers.get("location");
-      await response.body?.cancel().catch(() => undefined);
+      await response.body?.cancel().catch((error) => netLog.warn("net.body_cancel_failed", { ...errorFields(error) }));
       await route.close();
       if (!location) throw new AppError("network_failed", { effect: "unknown", detail: `redirect ${response.status} without location` });
       if (hop >= hops) throw new AppError("network_too_many_redirects", { effect: "unknown" });
@@ -299,7 +301,7 @@ async function routeFor(
       },
     } as Agent.Options["connect"],
   });
-  return { dispatcher: agent, close: () => agent.destroy().catch(() => undefined) };
+  return { dispatcher: agent, close: () => agent.destroy().catch((error) => netLog.warn("net.dispatcher_destroy_failed", { ...errorFields(error) })) };
 }
 
 function bounded(
@@ -313,7 +315,7 @@ function bounded(
   const declared = Number(response.headers.get("content-length"));
   let body: ReadableStream<Uint8Array> | null = null;
   if (Number.isFinite(declared) && declared > maxBytes) {
-    void response.body?.cancel().catch(() => undefined);
+    void response.body?.cancel().catch((error) => netLog.warn("net.body_cancel_failed", { ...errorFields(error) }));
     void close();
     throw new AppError("network_response_too_large", { effect: "unknown" });
   }
@@ -343,7 +345,7 @@ function bounded(
         }
         total += chunk.value.byteLength;
         if (total > maxBytes) {
-          await reader.cancel().catch(() => undefined);
+          await reader.cancel().catch((error) => netLog.warn("net.body_cancel_failed", { ...errorFields(error) }));
           finish();
           controller.error(new AppError("network_response_too_large", { effect: "unknown" }));
           return;
@@ -351,8 +353,11 @@ function bounded(
         controller.enqueue(chunk.value);
       },
       async cancel(reason) {
-        await reader.cancel(reason).catch(() => undefined);
-        finish();
+        try {
+          await reader.cancel(reason);
+        } finally {
+          finish();
+        }
       },
     });
   } else void close();
@@ -392,8 +397,9 @@ function bounded(
         throw new AppError("network_failed", { effect: "done", detail: "response is not JSON", cause: error });
       }
     },
+    // A body already taken by a reader is that reader's to finish; only an untaken one is cancelled here.
     cancel: async () => {
-      await stream?.cancel().catch(() => undefined);
+      if (stream && !stream.locked) await stream.cancel();
     },
   };
 }

@@ -348,7 +348,10 @@ async function fileContent(save: SaveFile, bytes: Uint8Array, filename: string, 
   const uri = await save(bytes, { filename, ...(mediaType ? { mediaType } : {}) });
   const clip = (text: string) => (text.length > FILE_TEXT_CHARS ? { text: text.slice(0, FILE_TEXT_CHARS), truncated: true } : { text });
   if (isPdf(bytes)) {
-    const document = await pdfText(bytes).catch(() => undefined);
+    const document = await pdfText(bytes).catch((error: unknown) => {
+      log.warn("pdf.text_failed", { filename, ...errorFields(error) });
+      return undefined;
+    });
     if (!document) return { uri, textUnavailable: "invalid_pdf" };
     return document.text ? { uri, pages: document.pages, ...clip(document.text) } : { uri, pages: document.pages, textUnavailable: "no_text_layer" };
   }

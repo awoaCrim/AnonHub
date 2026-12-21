@@ -10,8 +10,6 @@ import { excludeCurrentReplyJournal, isReplyDeliveryProof, resolveReplyHistory }
 /** Keep native send calls/results; delivery journals remain durable recovery data only. */
 const HISTORICAL_OUTPUT_TOOL_NAME = "send_message";
 const HISTORICAL_EPHEMERAL_TOOL_NAMES = new Set(["edit_image", "generate_image"]);
-/** Upper bound for an event's history note; it labels past activity, it does not carry content. */
-const HISTORY_NOTE_MAX = 200;
 
 /** Same reuse as the reply history proof: keyed by the read, redone once it has grown. */
 const deliveredRecords = new WeakMap<readonly AgentEntry[], { readonly length: number; readonly records: ReadonlyMap<string, readonly CompressionRecord[]> }>();
@@ -68,7 +66,7 @@ export function stripInternalAssistantInputs(
       // heartbeat at 16:00") stays, so later turns can tell what that past activity was.
       const note = (message.data as { historyNote?: unknown } | undefined)?.historyNote;
       if (typeof note === "string" && note.trim()) {
-        const data = { ...message, data: { ...message.data, text: note.trim().slice(0, HISTORY_NOTE_MAX) } } as typeof message;
+        const data = { ...message, data: { ...message.data, text: note.trim() } } as typeof message;
         projection?.inherit(data, [message]);
         projected.push({ ...entry, data });
       }

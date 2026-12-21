@@ -3,12 +3,16 @@ import { isAbsolute, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { isBrowserControl, isScreenViewRead, type ControlAction, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
-import { AppError, type Clock, newId, resolveInside, systemClock } from "@yesimbot/foundation";
+import { AppError, type Clock, errorFields, logger, newId, resolveInside, systemClock } from "@yesimbot/foundation";
 import WebSocket from "ws";
 import { z } from "zod/v4";
 
 import { localDesktopEndpoint } from "../config.js";
 import type { DeviceDriver } from "../driver.js";
+
+const browserLog = logger("yesimbot.device-browser");
+/** A failure with nothing to receive it: the cause goes to the log under `event`. */
+const logged = (event: string) => (error: unknown) => browserLog.warn(event, { ...errorFields(error) });
 
 const targetId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
@@ -268,7 +272,8 @@ export class LocalBrowserDriver implements DeviceDriver {
   private probedAt = 0;
   /** Not reachable yet (e.g. started together with the browser): look again every 30 s, in the background. */
   healthy() {
-    if (!this.available && !this.stopped && this.clock.now() - this.probedAt > 30_000) void this.probe(AbortSignal.timeout(5000)).catch(() => {});
+    if (!this.available && !this.stopped && this.clock.now() - this.probedAt > 30_000)
+      void this.probe(AbortSignal.timeout(5000)).catch(logged("device_browser.probe_failed"));
     return this.available && !this.stopped;
   }
   readonly methods: DeviceDriver["methods"] = {
@@ -364,7 +369,9 @@ export class LocalBrowserDriver implements DeviceDriver {
         const accept = type === "alert" || type === "beforeunload" || (choice?.accept ?? false);
         const promptText = type === "prompt" && accept ? (choice?.text ?? "") : undefined;
         dialogs.push({ type, message: String(params.message ?? "").slice(0, 300), handled: accept ? "accepted" : "dismissed" });
-        void cdp.call("Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) }).catch(() => {});
+        void cdp
+          .call("Page.handleJavaScriptDialog", { accept, ...(promptText === undefined ? {} : { promptText }) })
+          .catch(logged("device_browser.dialog_handling_failed"));
       }
     });
     const call = cdp.call;
@@ -556,8 +563,16 @@ export class LocalBrowserDriver implements DeviceDriver {
     await response.body?.cancel();
     this.snapshots.delete(id);
     if (this.lastTarget === id) this.lastTarget = undefined;
-    const tabs = await this.tabs(signal).catch(() => undefined);
-    return { action: "close", completed: true, ...(tabs ? { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) } : {}) };
+    const tabs = await this.tabs(signal).catch((cause) => {
+      signal.throwIfAborted();
+      browserLog.warn("device_browser.tabs_unavailable", { ...errorFields(cause) });
+      return undefined;
+    });
+    return {
+      action: "close",
+      completed: true,
+      ...(tabs ? { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) } : { tabsError: "browser_tabs_unavailable" }),
+    };
   }
   /**
    * Looks at the page until `text` shows where a person could see it (or, `untilLoaded`, until it has loaded), at most `ms`.
@@ -602,8 +617,12 @@ export class LocalBrowserDriver implements DeviceDriver {
   }
   /** Tabs that appeared (a popup, target=_blank) or vanished since the operation began, so the bot knows where the page went. */
   private async tabChanges(before: Array<{ id: string }>, target: string, signal: AbortSignal) {
-    const after = await this.tabs(signal).catch(() => undefined);
-    if (!after) return {};
+    const after = await this.tabs(signal).catch((cause) => {
+      signal.throwIfAborted();
+      browserLog.warn("device_browser.tabs_unavailable", { ...errorFields(cause) });
+      return undefined;
+    });
+    if (!after) return { tabsError: "browser_tabs_unavailable" };
     const opened = after.filter((tab) => !before.some((known) => known.id === tab.id)).map(({ id, title, url }) => ({ targetId: id, title, url }));
     const closed = !after.some((tab) => tab.id === target);
     if (opened[0]) this.lastTarget = opened[0].targetId;
@@ -938,7 +957,7 @@ export class LocalBrowserDriver implements DeviceDriver {
       if (backendNodeId === "timeout" || backendNodeId === undefined) throw new Error("browser_file_chooser_not_opened");
       await call("DOM.setFileInputFiles", { files, backendNodeId });
     } finally {
-      await call("Page.setInterceptFileChooserDialog", { enabled: false }).catch(() => {});
+      await call("Page.setInterceptFileChooserDialog", { enabled: false }).catch(logged("device_browser.cleanup_failed"));
     }
   }
   /** One left click at a screenshot pixel, then a fresh screenshot. The click is never repeated. */
@@ -1066,9 +1085,11 @@ export class LocalBrowserDriver implements DeviceDriver {
       error = cause instanceof Error && /^\w+$/.test(cause.message) ? cause.message : "browser_action_failed";
       // Do not leave the button held down in the page.
       if (pressed && !html5 && last)
-        await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...last, button: "left", buttons: 0, clickCount: 1 }).catch(() => {});
+        await call("Input.dispatchMouseEvent", { type: "mouseReleased", ...last, button: "left", buttons: 0, clickCount: 1 }).catch(
+          logged("device_browser.cleanup_failed"),
+        );
     } finally {
-      if (intercepting) await call("Input.setInterceptDrags", { enabled: false }).catch(() => {});
+      if (intercepting) await call("Input.setInterceptDrags", { enabled: false }).catch(logged("device_browser.cleanup_failed"));
     }
     const result: Record<string, unknown> = {
       action: "drag",

@@ -45,7 +45,7 @@ node /opt/computer/write-config.mjs "$STATE" || exit 1
 
 # First start: pair with the code the manager left; it is single-use and valid for five minutes.
 if [ ! -f "$STATE/credential.json" ] && [ -s /run/computer/pair-code ]; then
-  node "$CLIENT" pair --state "$STATE" --code "$(cat /run/computer/pair-code)" --name "${COMPUTER_NAME:-bot-computer}" || echo "pairing failed; the manager will issue a new code"
+  node "$CLIENT" pair --state "$STATE" --code "$(cat /run/computer/pair-code)" --name "${COMPUTER_NAME:-bot-computer}" || { echo "pairing failed" >&2; exit 1; }
 fi
 
 # Exit code 75 means the client installed an update and wants to be restarted into it.

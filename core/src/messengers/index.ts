@@ -106,7 +106,7 @@ export class Messenger {
     });
     if (result.kind !== "run") return { kind: result.kind };
     await this.track(result.done);
-    const outcome = await result.outcome?.catch(() => undefined);
+    const outcome = await result.outcome;
     return outcome ? { kind: "run", outcome } : { kind: "run" };
   }
 
@@ -149,7 +149,7 @@ export class Messenger {
     log.debug("messenger.whisper", { platform: context.platform, channelId: context.channelId, result: result.kind });
     if (result.kind !== "run") return { kind: result.kind, messageId };
     await this.track(result.done);
-    const outcome = await result.outcome?.catch(() => undefined);
+    const outcome = await result.outcome;
     return outcome ? { kind: "run", messageId, outcome } : { kind: "run", messageId };
   }
 

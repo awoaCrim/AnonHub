@@ -478,7 +478,11 @@ export function partTextLength(part: Part): number {
 }
 
 export async function sleep(timeout: number, signal?: AbortSignal): Promise<void> {
-  if (timeout > 0) await wait(timeout, undefined, { signal }).catch(() => undefined);
+  if (timeout > 0)
+    await wait(timeout, undefined, { signal }).catch((error: unknown) => {
+      // An abort ends the wait early; any other failure is real.
+      if ((error as Error)?.name !== "AbortError") throw error;
+    });
 }
 
 /** With `innerThought`, the bot may note why it stays silent; the note is private and never sent. */

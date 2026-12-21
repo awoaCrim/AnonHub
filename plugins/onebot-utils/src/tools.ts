@@ -191,7 +191,7 @@ async function persistForwardImages(
         const imageUrl = url ?? (await internal.getImage(file))?.url;
         return imageUrl ? { file, url: imageUrl } : undefined;
       } catch (cause) {
-        log.debug("onebot.forward_image_unresolved", { ...errorFields(cause) });
+        log.warn("onebot.forward_image_unresolved", { ...errorFields(cause) });
         return undefined;
       }
     }),
@@ -206,7 +206,7 @@ async function persistForwardImages(
           assetIds.set(item.file, await resources.assets.put(await downloadForwardImage(item.url)));
         } catch (cause) {
           // The image stays a plain [图片] placeholder.
-          log.debug("onebot.forward_image_failed", { ...errorFields(cause) });
+          log.warn("onebot.forward_image_failed", { ...errorFields(cause) });
         }
       }),
     );

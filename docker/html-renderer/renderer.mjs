@@ -88,7 +88,7 @@ export async function preparePage(browser, { html, width, height: fixed }) {
     await context.route("**/*", (route) => route.abort("blockedbyclient"));
     const page = await context.newPage();
     page.setDefaultTimeout(LIMITS.timeoutMs);
-    page.on("dialog", (dialog) => dialog.dismiss().catch(() => {}));
+    page.on("dialog", (dialog) => dialog.dismiss().catch((error) => console.error("renderer dialog could not be dismissed:", error)));
     await page.setContent(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}">${html}`, {
       waitUntil: "load",
       timeout: LIMITS.timeoutMs,
@@ -110,7 +110,7 @@ export async function preparePage(browser, { html, width, height: fixed }) {
     if (height > LIMITS.maxHeight) throw new RenderError("document_too_tall");
     return { context, page, width, height: Math.max(1, height) };
   } catch (error) {
-    await context.close().catch(() => {});
+    await context.close().catch((closeError) => console.error("renderer context could not be closed:", closeError));
     throw error;
   }
 }
@@ -136,7 +136,7 @@ export async function draw(browser, document) {
     if (bytes.byteLength > LIMITS.imageBytes) throw new RenderError("image_too_large");
     return bytes;
   } finally {
-    await context.close().catch(() => {});
+    await context.close().catch((error) => console.error("renderer context could not be closed:", error));
   }
 }
 

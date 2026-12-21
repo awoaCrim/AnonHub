@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
-import { AppError, httpFetch } from "@yesimbot/foundation";
+import { AppError, httpFetch, logger } from "@yesimbot/foundation";
 
 import { MEDIA_ERRORS, type MediaFetcher, type MediaKind } from "./input.js";
 
@@ -10,6 +10,7 @@ const BASE64_URL = /^base64:\/\/([\s\S]*)$/;
 /** Content types that carry no signal about the real payload; the checks after download stay authoritative. */
 const AMBIGUOUS_TYPES: readonly string[] = ["application/octet-stream", "binary/octet-stream", "application/unknown"];
 const BINARY_KINDS: readonly string[] = ["image", "audio", "video", "font"];
+const log = logger("yesimbot.media");
 
 /**
  * Downloads a media source the way chat platforms give it: `data:` and `base64://` inline, `file:` on this machine
@@ -37,7 +38,7 @@ export const fetchPlatformMedia: MediaFetcher = async ({ src, kind }, { maxBytes
         },
       );
   } catch (cause) {
-    void response.cancel().catch(() => undefined);
+    void response.cancel().catch((error: unknown) => log.warn("media.response_cancel_failed", failureKind(error)));
     throw cause;
   }
   onStage?.("body");
@@ -67,7 +68,7 @@ async function readBody(stream: ReadableStream<Uint8Array> | null, signal: Abort
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
-  const abort = () => void reader.cancel(signal.reason).catch(() => undefined);
+  const abort = () => void reader.cancel(signal.reason).catch((error: unknown) => log.warn("media.reader_cancel_failed", failureKind(error)));
   signal.addEventListener("abort", abort, { once: true });
   try {
     if (signal.aborted) abort();
@@ -113,4 +114,10 @@ function decodeBase64Url(src: string, maxBytes: number): Uint8Array | null {
   const decoded = new Uint8Array(Buffer.from(payload, "base64"));
   if (decoded.byteLength > maxBytes) throw new AppError(MEDIA_ERRORS.media_too_large, { effect: "none" });
   return decoded;
+}
+
+/** A stream failure's kind only: its message can carry the remote body or URL. */
+function failureKind(error: unknown): { name: string; code?: string } {
+  const code = (error as { code?: unknown } | null)?.code;
+  return { name: error instanceof Error ? error.name : typeof error, ...(typeof code === "string" ? { code } : {}) };
 }

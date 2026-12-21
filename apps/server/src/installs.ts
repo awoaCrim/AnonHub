@@ -186,7 +186,9 @@ export class Installs {
         return module;
       } catch (error) {
         this.records = this.records.filter((item) => item !== record);
-        await rm(dir, { recursive: true, force: true }).catch(() => {});
+        await rm(dir, { recursive: true, force: true }).catch((removeError: unknown) =>
+          log.warn("extension.install_cleanup_failed", { package: request.name, dir, ...errorFields(removeError) }),
+        );
         this.failures.set(request.name, codeOf(error, INSTALL_ERRORS.extension_install_failed));
         log.warn("extension.install_failed", { package: request.name, ...errorFields(error) });
         throw error;
@@ -235,11 +237,16 @@ export class Installs {
     let names: string[];
     try {
       names = await readdir(this.root);
-    } catch {
-      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
     }
     const kept = new Set(this.records.map((record) => record.dir));
-    for (const name of names) if (name !== "state.json" && !kept.has(name)) await rm(join(this.root, name), { recursive: true, force: true }).catch(() => {});
+    for (const name of names)
+      if (name !== "state.json" && !kept.has(name))
+        await rm(join(this.root, name), { recursive: true, force: true }).catch((error: unknown) =>
+          log.warn("extension.sweep_failed", { ...errorFields(error), entry: name }),
+        );
   }
 }
 
@@ -359,8 +366,9 @@ function hostYarn(): string {
     try {
       const release = readdirSync(join(dir, ".yarn", "releases")).find((file) => /^yarn-.*\.cjs$/.test(file));
       if (release) return join(dir, ".yarn", "releases", release);
-    } catch {
-      /* Not here; one level up. */
+    } catch (error) {
+      // No .yarn/releases at this level; look one up.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     if (dirname(dir) === dir) throw new Error("extension_package_manager_unavailable");
   }

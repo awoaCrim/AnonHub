@@ -1,7 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
-import { isRecord, newId, writeFileAtomic } from "@yesimbot/foundation";
+import { errorFields, isRecord, logger, newId, writeFileAtomic } from "@yesimbot/foundation";
 import {
   AgentWechatError,
   agentWechatClient,
@@ -14,6 +14,8 @@ import {
 import type { AdminAuth, AdminHttpContext } from "./admin-auth.js";
 import type { Host } from "./host.js";
 import type { WechatLoginAttempt, WechatLoginStatus, WechatQrCode } from "./shared/wechat.js";
+
+const log = logger("console.wechat-login");
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled", "expired", "rejected", "needs_login"]);
 
@@ -49,7 +51,8 @@ export class WechatLoginGateway {
       const daemon = await this.daemon();
       api = daemon.api;
       account = await api.findAccount(daemon.account);
-    } catch {
+    } catch (error) {
+      log.warn("login.status_failed", { ...errorFields(error) });
       return { available: false, loggedIn: false, online: false };
     }
     const loggedIn = !!account?.authenticated && !!account.ownUsername;
@@ -136,7 +139,8 @@ export class WechatLoginGateway {
       const value: unknown = JSON.parse(await readFile(this.stateFile, "utf8"));
       const id = value && typeof value === "object" ? (value as { operation?: unknown }).operation : undefined;
       return typeof id === "string" && /^[A-Za-z0-9_.:-]{1,200}$/.test(id) ? id : undefined;
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") log.warn("login.state_unreadable", { file: this.stateFile, ...errorFields(error) });
       return undefined;
     }
   }
@@ -188,7 +192,8 @@ export function installWechatLogin(ctx: Host, config: WechatLoginConfig, auth: A
         http.status = 404;
         http.body = { message: "二维码暂未就绪" };
       }
-    } catch {
+    } catch (error) {
+      log.warn("login.qr_failed", { ...errorFields(error) });
       unavailable(http);
     }
   });
@@ -197,7 +202,8 @@ export function installWechatLogin(ctx: Host, config: WechatLoginConfig, auth: A
     try {
       await gateway.cancel();
       http.body = await gateway.status();
-    } catch {
+    } catch (error) {
+      log.warn("login.cancel_failed", { ...errorFields(error) });
       unavailable(http);
     }
   });
@@ -207,7 +213,8 @@ export function installWechatLogin(ctx: Host, config: WechatLoginConfig, auth: A
       await gateway.logout();
       http.status = 202;
       http.body = { accepted: true };
-    } catch {
+    } catch (error) {
+      log.warn("login.logout_failed", { ...errorFields(error) });
       unavailable(http);
     }
   });

@@ -1,10 +1,12 @@
 import type { AgentEntry, ContextRegionEntryData } from "@yesimbot/agent-runtime";
 import { escapeMarkup } from "@yesimbot/contracts/parts";
-import { AppError } from "@yesimbot/foundation";
+import { AppError, errorFields, logger } from "@yesimbot/foundation";
 import { APICallError, generateText, type LanguageModel } from "ai";
 
 import { HISTORY_SOURCE_POLICY, type CompressionRecord } from "./compact.js";
 import { CONVERSATION_ERRORS, conversationError, isConversationError, type ConversationErrorCode } from "./errors.js";
+
+const log = logger("yesimbot.conversations");
 
 export const CONTEXT_REGION_PROMPT_VERSION = "magic-region-v3";
 
@@ -235,8 +237,9 @@ export async function generateContextRegionDraft(input: {
   };
   try {
     input.onOutput?.(metadata);
-  } catch {
+  } catch (error) {
     // Observer failures must not turn valid generation into another provider call.
+    log.warn("conversation.context_region_observer_failed", { ...errorFields(error) });
   }
   const invalid = (code: ContextRegionFailure["code"]) =>
     generationError(CONVERSATION_ERRORS.context_region_output_invalid, { phase: "output", code, retryable: 1, ...metadata });

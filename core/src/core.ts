@@ -334,7 +334,7 @@ export class YesImBotCore implements CoreService {
         this.resuming = true;
         for (const account of this.host.accounts()) this.accountOnline(account);
       })
-      .catch(() => {});
+      .catch((error: unknown) => log.warn("core.resume_failed", { ...errorFields(error) }));
   }
 
   /**
@@ -495,8 +495,8 @@ export class YesImBotCore implements CoreService {
         const scope = await this.channels.storedContext(record.channel);
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
         const device = (await this.devices.list()).find((item) => item.deviceId === deviceId && !item.revokedAt);
-        if (!device?.online || !device.features?.includes("shell-jobs")) throw taskError(TASK_ERRORS.task_coding_unavailable);
-        if (!device.features.includes("node-scripts")) throw taskError(TASK_ERRORS.task_coding_client_old);
+        if (!device?.online) throw taskError(TASK_ERRORS.task_coding_unavailable);
+        if (!device.features?.includes("node-scripts")) throw taskError(TASK_ERRORS.task_coding_client_old);
         // Each call is its own operation: the gateway keeps every result, and one operation ID would answer from it.
         const call = (capability: "computer.shell" | "workspace.files", method: string, input: unknown, waitMs: number, aborts = signal) =>
           this.devices.invoke(
@@ -790,7 +790,7 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours
       `${title}刚在后台按计划执行完，认为有件事值得告诉对方（这不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: `超过 ${handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。` +
       "以你的身份，接着当前对话自然地告诉对方：先说结论，通常一条短消息，更多细节等对方追问；不提后台任务和检查过程，不写成检查报告。区分已核实的事实和不确定的信息。" +
       `对话里已经告诉过对方的就不再重复，直接用 finish 结束。${HANDOFF_CHECK}`,
-    historyNote: `${title}在后台执行后交给你转告的结果：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
+    historyNote: `${title}在后台执行后交给你转告的结果：${result}`,
   };
 }
 
@@ -816,7 +816,7 @@ function scheduledFailure(scope: ChannelContext, record: TaskRecord, streak: Awa
       "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决，需要对方处理的就告诉对方。" +
       MODEL_SWITCH +
       "对话里已经说过的同一个问题不再重复。",
-    historyNote: `${title}在后台执行时没有完成：${result.length > 300 ? `${result.slice(0, 300)}…` : result}`,
+    historyNote: `${title}在后台执行时没有完成：${result}`,
   };
 }
 

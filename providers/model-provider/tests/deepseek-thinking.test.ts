@@ -3,18 +3,18 @@ import { describe, expect, it } from "vitest";
 import { resolveDeepSeekThinking } from "../src/deepseek.js";
 
 describe("DeepSeek thinking settings", () => {
-  it("keeps the legacy global default when no model level is configured", () => {
-    expect(resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro" }, "auto")).toEqual({
+  it("leaves DeepSeek's own default when no model level is configured", () => {
+    expect(resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro" })).toEqual({
       actualId: "deepseek-v4-pro",
       clamped: false,
       level: undefined,
-      options: { thinking: { type: "adaptive" } },
+      options: {},
       requested: undefined,
     });
   });
 
-  it("uses the explicit model level before the legacy global default", () => {
-    expect(resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro", reasoning: true, thinkingLevel: "high" }, "low")).toEqual({
+  it("uses the explicit model level", () => {
+    expect(resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro", reasoning: true, thinkingLevel: "high" })).toEqual({
       actualId: "deepseek-v4-pro",
       clamped: false,
       level: "high",
@@ -24,7 +24,7 @@ describe("DeepSeek thinking settings", () => {
   });
 
   it("disables thinking for off", () => {
-    expect(resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro", reasoning: true, thinkingLevel: "off" }, "high")).toEqual({
+    expect(resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro", reasoning: true, thinkingLevel: "off" })).toEqual({
       actualId: "deepseek-v4-pro",
       clamped: false,
       level: "off",
@@ -35,7 +35,7 @@ describe("DeepSeek thinking settings", () => {
 
   it("clamps a model-declared unsupported level", () => {
     expect(
-      resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro", reasoning: true, thinkingLevel: "max", thinkingLevelMap: { max: null } }, "high"),
+      resolveDeepSeekThinking("deepseek-v4-pro", { id: "deepseek-v4-pro", reasoning: true, thinkingLevel: "max", thinkingLevelMap: { max: null } }),
     ).toEqual({
       actualId: "deepseek-v4-pro",
       clamped: true,
@@ -45,13 +45,7 @@ describe("DeepSeek thinking settings", () => {
     });
   });
 
-  it("keeps the legacy suffix as the most specific override", () => {
-    expect(resolveDeepSeekThinking("deepseek-v4-pro:high", { id: "deepseek-v4-pro:high", reasoning: true, thinkingLevel: "off" }, "none")).toEqual({
-      actualId: "deepseek-v4-pro",
-      clamped: false,
-      level: undefined,
-      options: { thinking: { type: "enabled" }, reasoningEffort: "high" },
-      requested: undefined,
-    });
+  it("treats a trailing :level as part of the model ID", () => {
+    expect(resolveDeepSeekThinking("deepseek-v4-pro:high", { id: "deepseek-v4-pro:high" }).actualId).toBe("deepseek-v4-pro:high");
   });
 });

@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { RuntimeManager, validateConfig } from "../runtime-manager.mjs";
 import { NAPCAT_WRAPPER_TARGET, podNames } from "../runtime-pod.mjs";
+import { iptablesMock } from "./iptables-mock.mjs";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const token = "b".repeat(64);
@@ -26,13 +27,11 @@ function docker() {
   let clock = Date.parse("2026-11-25T00:00:00Z");
   let ids = 0;
   let port = 23000;
+  const firewall = iptablesMock();
   const size = (value) => Number(value.replace(/m$/, "")) * 1024 * 1024;
   const run = async (command, args) => {
     calls.push([command, ...args]);
-    if (command === "iptables") {
-      if (args.includes("-C")) throw Error("absent");
-      return "";
-    }
+    if (command === "iptables") return firewall(args);
     if (args[0] === "image") {
       const id = IMAGES[args[2]];
       if (!id) throw Error("no such image");

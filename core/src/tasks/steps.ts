@@ -4,15 +4,11 @@ import { newId, systemClock, type Clock } from "@yesimbot/foundation";
 
 import { operationFailed } from "../computer-activity.js";
 
-/** Longer strings keep their start and end: the end of a command's output usually says how it went. */
-const CLIP_FROM = 4500;
-const CLIP_HEAD = 1500;
-const CLIP_TAIL = 2500;
 /** What one read takes of a transcript's growth; the rest comes with the next read. */
 const READ_BYTES = 32 * 1024 * 1024;
 
 /**
- * One tool call of an agent for people to read: what it asked for and what came back. Values are cut down by
+ * One tool call of an agent for people to read: what it asked for and what came back. Values go through
  * `workValue`.
  */
 export interface WorkStep {
@@ -165,25 +161,18 @@ export function mergeSteps(written: readonly WorkStep[], live: readonly WorkStep
   ];
 }
 
-/** A value cut down for display: long strings keep their start and end; binary content and deep nesting are left out. */
+/** A value as shown: binary content and deep nesting are left out. */
 export function workValue(value: unknown, depth = 0): unknown {
   if (typeof value === "string") {
     if (/^data:[\w.+-]+\/[\w.+-]+;base64,/.test(value) || (value.length > 512 && /^[A-Za-z0-9+/=\r\n]+$/.test(value))) return "[图片或二进制内容，未显示]";
-    return value.length > CLIP_FROM
-      ? `${value.slice(0, CLIP_HEAD)}\n…（中间省略 ${value.length - CLIP_HEAD - CLIP_TAIL} 字）…\n${value.slice(-CLIP_TAIL)}`
-      : value;
+    return value;
   }
   if (value === null || typeof value !== "object") return value;
   if (depth >= 6) return "[…]";
   if (Array.isArray(value)) {
-    const items = value.slice(0, 50).map((item) => workValue(item, depth + 1));
-    return value.length > 50 ? [...items, `…（还有 ${value.length - 50} 项）`] : items;
+    return value.map((item) => workValue(item, depth + 1));
   }
-  return Object.fromEntries(
-    Object.entries(value)
-      .slice(0, 50)
-      .map(([key, item]) => [key, workValue(item, depth + 1)]),
-  );
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, workValue(item, depth + 1)]));
 }
 
 /** A tool result as written: AI SDK outputs wrap the value (`{type: "json", value}`), and error types mean it failed. */

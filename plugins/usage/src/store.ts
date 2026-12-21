@@ -1,7 +1,9 @@
-import { systemClock, type Clock } from "@yesimbot/foundation";
+import { errorFields, logger, systemClock, type Clock } from "@yesimbot/foundation";
 
 import { addRow, emptyTokenCounts, getLocalDateNumber, RECENT_DAY_COUNT } from "./aggregate.js";
 import type { NormalizedUsage, RateSnapshot, UsageByModel, UsageHistorySource, UsagePayload, UsageRecordInput, UsageRow } from "./types.js";
+
+const log = logger("yesimbot.usage");
 
 /** The snapshot sums the whole window and labels it per minute, so the window must be 60 one-second slots. */
 const RATE_WINDOW_SECONDS = 60;
@@ -83,7 +85,7 @@ export class UsageStore {
       calls: 1,
       ...input.usage,
     };
-    void this.enqueueUpsert(row).catch(() => undefined);
+    void this.enqueueUpsert(row).catch((error: unknown) => log.warn("usage.write_failed", { ...errorFields(error) }));
   }
 
   public tickRate(): void {

@@ -1,6 +1,10 @@
+import { errorFields, logger } from "@yesimbot/foundation";
+
 import type { AdminSession } from "../admin-auth.js";
 
 export const topicName = /^[a-z][a-z0-9-]{0,31}$/;
+
+const log = logger("console.topics");
 
 /** A live data source the WebUI subscribes to over server-sent events. */
 export interface Topic<T = unknown> {
@@ -40,8 +44,9 @@ export class ChangeSignal {
     for (const listener of [...this.listeners]) {
       try {
         listener();
-      } catch {
+      } catch (error) {
         // One broken subscriber must not starve the others.
+        log.warn("subscriber.failed", { ...errorFields(error) });
       }
     }
   }

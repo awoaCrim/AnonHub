@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import { uuid, type DeviceView } from "@yesimbot/contracts";
-import { readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
+import { errorFields, logger, readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import type { Devices, WorkspaceComputerSwitch, WorkspaceSwitchControl } from "../devices.js";
@@ -14,6 +14,8 @@ const SWITCH_COMPUTER_SCHEMA = z.strictObject({ deviceId: z.string().describe("�
 const SWITCH = z.object({ deviceId: uuid, switchedAt: z.number().finite() });
 
 const RECORD_FILE = z.object({ version: z.literal(2), basis: z.string(), bots: z.record(z.string(), SWITCH) });
+
+const log = logger("yesimbot.workspace");
 
 /** The key of the main bot's switch; a 普通 bot's is its name. */
 const MAIN_BOT = "";
@@ -37,13 +39,14 @@ export class ComputerSwitchStore implements WorkspaceSwitchControl {
     let value: z.infer<typeof RECORD_FILE> | null | undefined;
     try {
       value = await readJson(this.file, RECORD_FILE);
-    } catch {
+    } catch (error) {
       // Unreadable or in another format: the owner's choice wins, as for a stale record.
+      log.warn("workspace.computer_switch_unreadable", { file: this.file, ...errorFields(error) });
       value = null;
     }
     if (value === undefined) return;
     if (value && value.basis === this.basis) this.bots = value.bots;
-    else await rm(this.file, { force: true }).catch(() => {});
+    else await rm(this.file, { force: true });
   }
 
   /** The bot's own switch in force: the main bot's when `bot` is absent. */

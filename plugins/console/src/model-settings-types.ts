@@ -57,7 +57,6 @@ export interface ModelSettingsOptions {
   webSearch?: boolean;
   /** Masked by the privacy extension while it runs. */
   privacy?: boolean;
-  thinking?: "auto" | "none" | "low" | "medium" | "high" | "xhigh" | "max";
   imageToolResultSupport?: "native" | "unsupported" | "unknown";
   imageToolResultPlacement?: "tool-output" | "user-message";
   imageToolResultMediaTypes?: string[];
@@ -82,8 +81,7 @@ export interface ModelSettingsConnection {
   apiKey?: string;
   chatModels: ModelSettingsModel[];
   embeddingModels: ModelSettingsModel[];
-  /** Older clients may omit this table; omission preserves the saved Images models. */
-  imageModels?: ModelSettingsImageModel[];
+  imageModels: ModelSettingsImageModel[];
   options: ModelSettingsOptions;
   registered?: boolean;
 }
@@ -93,10 +91,10 @@ export interface ModelSettingsRoles {
   auxiliaryModel: string;
   visionModel: string;
   embeddingModel: string;
-  /** Omission from an older client preserves the saved choice; an empty value disables generation. */
-  imageModel?: string;
+  /** An empty value disables generation. */
+  imageModel: string;
   /** Empty follows imageModel. */
-  imageEditModel?: string;
+  imageEditModel: string;
 }
 
 export interface ModelSettingsSave {

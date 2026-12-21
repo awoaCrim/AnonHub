@@ -2,6 +2,7 @@ import { mkdir, open, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import { createEntry, createJsonlStorage, type AgentEntry, type AgentStorage } from "@yesimbot/agent-runtime";
+import { errorFields, logger } from "@yesimbot/foundation";
 
 import { type MessageRecord } from "../messages/index.js";
 import { requestUnits } from "../runtimes/context-budget.js";
@@ -34,6 +35,8 @@ import {
 } from "./read-query.js";
 import type { ReplyJournalSink } from "./reply-journal.js";
 import { replyHistoryContent, replySourceEntryIds, resolveReplyHistory } from "./reply-receipt.js";
+
+const log = logger("yesimbot.conversations");
 
 export type ConversationInfo = { filename: string; isActive: boolean; size: number; createdAt: string };
 
@@ -163,7 +166,8 @@ export class Conversation {
         let data;
         try {
           data = validateContextRegionData(existing.data);
-        } catch {
+        } catch (error) {
+          log.warn("conversation.context_region_invalid", { entryId: existing.id, ...errorFields(error) });
           continue;
         }
         if (!data.sourceEntryIds.some((id) => frozen.sourceEntryIds.includes(id))) continue;

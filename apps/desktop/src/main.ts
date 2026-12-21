@@ -186,6 +186,7 @@ async function start(): Promise<void> {
     instance.browserPort,
     () => instance.browser,
     () => refreshTray(),
+    (error) => appLog(`error bot browser: ${error.message}`),
   );
   void browser.start();
   const link = await readRemote(root);
@@ -198,11 +199,23 @@ async function start(): Promise<void> {
   createTray();
   answerPages();
   // After sleep the gateway connection is usually dead without either side knowing yet: dial again at once.
-  powerMonitor.on("resume", () => void device?.request({ type: "reconnect" }).catch(() => undefined));
+  powerMonitor.on(
+    "resume",
+    () =>
+      void device
+        ?.request({ type: "reconnect" })
+        .catch((error: unknown) => appLog(`error reconnect after resume: ${error instanceof Error ? error.message : String(error)}`)),
+  );
   if (app.isPackaged) updates.start();
   if (app.isPackaged) void checkInstall();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
-  setInterval(() => void (mode === "local" ? signIn() : recheck()).catch(() => undefined), RENEW_MS).unref();
+  setInterval(
+    () =>
+      void (mode === "local" ? signIn() : recheck()).catch((error: unknown) =>
+        appLog(`error renewing sign-in: ${error instanceof Error ? error.message : String(error)}`),
+      ),
+    RENEW_MS,
+  ).unref();
   if (mode === "remote") {
     createWindow(!process.argv.includes(HIDDEN), site);
     blocked = await siteMismatch(site);
@@ -283,15 +296,17 @@ async function stopHost(): Promise<void> {
 async function ready(): Promise<void> {
   const clock = systemClock();
   const deadline = clock.now() + READY_TIMEOUT_MS;
+  let lastError: unknown;
   for (;;) {
     try {
       const response = await httpFetch(`${consoleOrigin(instance)}/yesimbot/admin/session`, { purpose: "internal", timeoutMs: 5_000, maxBytes: 64 * 1024 });
       await response.cancel();
       if (response.ok) return;
-    } catch {
-      // Not listening yet.
+    } catch (error) {
+      // Not listening yet; the last reason is kept for the failure below.
+      lastError = error;
     }
-    if (clock.now() > deadline) throw new Error("host_not_ready");
+    if (clock.now() > deadline) throw new Error("host_not_ready", { cause: lastError });
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
 }
@@ -527,7 +542,9 @@ async function finishConnect(): Promise<void> {
     refreshTray();
     await stopHost();
   } catch (error) {
-    await device?.request({ type: "unpair" }).catch(() => undefined);
+    await device
+      ?.request({ type: "unpair" })
+      .catch((unpairError: unknown) => appLog(`error unpair: ${unpairError instanceof Error ? unpairError.message : String(unpairError)}`));
     await device?.stop();
     device = undefined;
     siteDevice = undefined;
@@ -644,7 +661,9 @@ function deviceItem(): MenuItemConstructorOptions[] {
 
 function report(title: string, error: unknown): void {
   const code = error instanceof Error ? error.message : String(error);
-  appLog(`error ${title}: ${code}`);
+  const cause =
+    error instanceof Error && error.cause !== undefined ? ` (cause: ${error.cause instanceof Error ? error.cause.message : String(error.cause)})` : "";
+  appLog(`error ${title}: ${code}${cause}`);
   dialog.showErrorBox(title, MESSAGES[code] ?? code);
 }
 

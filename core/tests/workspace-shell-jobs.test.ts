@@ -56,40 +56,31 @@ describe("computer_exec with background jobs", () => {
     expect(result).toMatchObject({ status: "succeeded", message: expect.stringContaining("computer_job"), output: { running: true, jobId: "job-1" } });
   });
 
-  it("starts a background command with only the command and cwd", async () => {
+  it("starts a background command with only the command, cwd and session", async () => {
     const { invoke, tool } = setup(["shell-jobs"], () => ({ status: "succeeded", output: { jobId: "job-2", state: "running" } }));
     const result = await tool("computer_exec").execute!({ command: "yarn install", cwd: "/repo", timeoutMs: 9000, background: true }, execution());
     expect(invoke.mock.calls[0]![1]).toMatchObject({ method: "start", input: { command: "yarn install", cwd: "/repo" } });
-    expect(Object.keys(invoke.mock.calls[0]![1].input).sort()).toEqual(["command", "cwd"]);
+    expect(Object.keys(invoke.mock.calls[0]![1].input).sort()).toEqual(["command", "cwd", "session"]);
     expect(result).toMatchObject({ message: expect.stringContaining("job-2") });
   });
 
-  it("sends an older client only the fields it accepts, and refuses background work without reaching it", async () => {
-    for (const features of [[], "list-fails"] as const) {
-      const { invoke, tool } = setup(features as string[] | "list-fails");
-      await tool("computer_exec").execute!({ command: "pwd", background: false }, execution());
-      expect(invoke.mock.calls[0]![1]).toMatchObject({ method: "exec", input: { command: "pwd" } });
-      expect(Object.keys(invoke.mock.calls[0]![1].input)).toEqual(["command"]);
-      await expect(tool("computer_exec").execute!({ command: "yarn build", background: true }, execution())).resolves.toMatchObject({
-        status: "rejected",
-        code: "client_update_required",
-      });
-      await expect(tool("computer_job").execute!({ action: "list" }, execution())).resolves.toMatchObject({ code: "client_update_required" });
-      expect(invoke).toHaveBeenCalledTimes(1);
-    }
+  it("always asks for the session and for a command to continue past its wait, whatever the client announces", async () => {
+    const { invoke, tool } = setup([]);
+    await tool("computer_exec").execute!({ command: "pwd" }, execution());
+    expect(invoke.mock.calls[0]![1]).toMatchObject({ method: "exec", input: { command: "pwd", session: true, continueAfterTimeout: true } });
+    await tool("computer_exec").execute!({ command: "yarn build", background: true }, execution());
+    expect(invoke.mock.calls[1]![1]).toMatchObject({ method: "start", input: { command: "yarn build", session: true } });
+    await tool("computer_job").execute!({ action: "list" }, execution());
+    expect(invoke.mock.calls[2]![1]).toMatchObject({ method: "job", input: { action: "list" } });
   });
 
-  it("explains a command stopped at its timeout, by an older client or a newer one", async () => {
-    const old = setup([], () => ({ status: "unknown", code: "shell_interrupted" }));
-    await expect(old.tool("computer_exec").execute!({ command: "sleep 99" }, execution())).resolves.toMatchObject({
+  it("explains a command stopped at its timeout", async () => {
+    const interrupted = setup([], () => ({ status: "unknown", code: "shell_interrupted" }));
+    await expect(interrupted.tool("computer_exec").execute!({ command: "sleep 99" }, execution())).resolves.toMatchObject({
       status: "unknown",
       code: "shell_interrupted",
       message: expect.stringContaining("先检查当前状态"),
     });
-    // Pipeline audit, 2026-11-20: on such a client installs and downloads were cut off, planned as if they kept running.
-    const told = (await old.tool("computer_exec").execute!({ command: "pip install paramiko" }, execution())) as { message: string };
-    expect(told.message).toContain("这台电脑的客户端不支持后台命令");
-    expect(told.message).toContain("curl --max-time、pip --timeout");
     const newer = setup(["shell-jobs"], () => ({ status: "succeeded", output: { exitCode: null, timedOut: true, backgroundUnavailable: "shell_jobs_busy" } }));
     await expect(newer.tool("computer_exec").execute!({ command: "sleep 99" }, execution())).resolves.toMatchObject({
       status: "succeeded",
@@ -101,11 +92,10 @@ describe("computer_exec with background jobs", () => {
     expect(newerMessage).not.toContain("不支持后台命令");
   });
 
-  it("does not promise that a command outlives its wait on every client", () => {
-    const { tool } = setup([]);
-    const description = tool("computer_exec").description!;
-    expect(description).not.toContain("到时还没结束的命令不会被终止");
-    expect(description).toContain("较旧的客户端不支持后台命令");
+  it("tells the model a command past its wait goes to the background", () => {
+    const description = setup([]).tool("computer_exec").description!;
+    expect(description).toContain("background: true");
+    expect(description).not.toContain("较旧的客户端");
   });
 });
 

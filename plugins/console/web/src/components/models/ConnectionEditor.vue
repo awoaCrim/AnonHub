@@ -98,17 +98,6 @@
                 @update:model-value="setOption(connection, '隐私保护', 'privacy', $event || undefined)"
               />
             </GroupRow>
-            <GroupRow v-if="connection.type === 'deepseek'" title="默认思考等级" :icon="Brain">
-              <div class="control">
-                <PickerMenu
-                  :model-value="connection.options.thinking"
-                  field
-                  label="默认思考等级"
-                  :options="THINKING_OPTIONS"
-                  @update:model-value="setOption(connection, '默认思考等级', 'thinking', $event)"
-                />
-              </div>
-            </GroupRow>
             <GroupRow v-if="connection.type === 'openai'" title="图片工具结果能力" :icon="ImageIcon">
               <div class="control">
                 <PickerMenu
@@ -156,7 +145,6 @@
 <script setup lang="ts">
 import {
   Pulse as Activity,
-  Bulb as Brain,
   Gallery as FileImage,
   Fingerprint,
   Globe,
@@ -206,10 +194,6 @@ const { view, state, selected, creating, editable, tab, removeConnection, setCon
 const plugins = useTopic<PluginsSnapshot>("plugins");
 /** The connection's privacy switch does something only while the privacy extension runs. */
 const privacyOn = computed(() => !!flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot-privacy")?.enabled);
-const THINKING_OPTIONS: PickerOption<ModelSettingsOptions["thinking"]>[] = [
-  { value: undefined, label: "使用默认值" },
-  ...(["auto", "none", "low", "medium", "high", "xhigh", "max"] as const).map((level) => ({ value: level, label: level })),
-];
 const IMAGE_SUPPORT_OPTIONS: PickerOption<ModelSettingsOptions["imageToolResultSupport"]>[] = [
   { value: undefined, label: "按接口协议判断" },
   { value: "native", label: "原生支持" },
@@ -223,7 +207,7 @@ const IMAGE_PLACEMENT_OPTIONS: PickerOption<ModelSettingsOptions["imageToolResul
 ];
 const connection = computed(() => creating.value ?? selected.value);
 const connectionTabs = computed(() =>
-  CONNECTION_TABS.filter((item) => item.key !== "image" || servesImages(connection.value?.type) || connection.value?.imageModels?.length),
+  CONNECTION_TABS.filter((item) => item.key !== "image" || servesImages(connection.value?.type) || connection.value?.imageModels.length),
 );
 const tabOptions = computed(() =>
   connectionTabs.value.map((item) => ({

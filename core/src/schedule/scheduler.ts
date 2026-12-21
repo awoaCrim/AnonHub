@@ -12,8 +12,6 @@ import type { Schedule, ScheduleLastResult } from "./types.js";
 export const MAX_CONCURRENT_TRIGGERS = 5;
 
 /** Node's largest reliable timeout delay; longer waits are re-evaluated in chunks. */
-/** How much of a failed run's result a schedule keeps as its reason. */
-const REASON_CHARS = 300;
 const MAX_TIMER_DELAY = 0x7fffffff;
 
 const HEARTBEAT_PROMPT = `这是一次定时心跳，不是用户刚发来的消息：一段空闲时间，用来替对方照看事情——交给你还没了结的、你答应过的、对方明显在意的。
@@ -363,5 +361,5 @@ function firstLine(result: string | undefined): string | undefined {
     ?.split("\n")
     .find((item) => item.trim())
     ?.trim();
-  return line ? (line.length > REASON_CHARS ? `${line.slice(0, REASON_CHARS)}…` : line) : undefined;
+  return line || undefined;
 }

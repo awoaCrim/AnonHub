@@ -43,27 +43,15 @@ const watchSchema = z.object({
 
 const activitySchema = z
   .object({
-    id: z.string().transform((value) => value.slice(0, 80)),
+    id: z.string(),
     at: z.number().finite().nonnegative(),
-    kind: z.string().transform((value) => value.slice(0, 48)),
+    kind: z.string(),
     outcome: z.enum(["ok", "failed", "blocked"]),
-    postId: z
-      .string()
-      .transform((value) => value.slice(0, 80))
-      .optional(),
-    title: z
-      .string()
-      .transform((value) => value.slice(0, 200))
-      .optional(),
-    source: z
-      .string()
-      .transform((value) => value.slice(0, 200))
-      .optional(),
+    postId: z.string().optional(),
+    title: z.string().optional(),
+    source: z.string().optional(),
     count: z.number().int().nonnegative().optional(),
-    errorCode: z
-      .string()
-      .transform((value) => value.slice(0, 80))
-      .optional(),
+    errorCode: z.string().optional(),
   })
   .strip();
 
@@ -83,18 +71,15 @@ const replySchema = z.object({
 const recentCommentSchema = z.object({
   at: z.number(),
   postId: z.string().max(80),
-  title: z
-    .string()
-    .transform((value) => value.slice(0, 120))
-    .optional(),
-  text: z.string().transform((value) => value.slice(0, 300)),
+  title: z.string().optional(),
+  text: z.string(),
   reply: z.boolean().optional(),
 });
 
 /** Communities the Agent chose to browse, newest last. */
 const recentCommunitySchema = z.object({
   id: z.string().max(80),
-  name: z.string().transform((value) => value.slice(0, 100)),
+  name: z.string(),
   at: z.number(),
   visits: z.number().int().nonnegative(),
   /** Unseen posts the last visit returned; 0 tells the next round the community is drained. */
@@ -103,7 +88,7 @@ const recentCommunitySchema = z.object({
 
 /** Keywords the Agent searched lately, so a round does not repeat the same search. */
 const recentSearchSchema = z.object({
-  keyword: z.string().transform((value) => value.slice(0, 50)),
+  keyword: z.string(),
   at: z.number(),
   count: z.number().int().nonnegative(),
 });

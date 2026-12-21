@@ -17,11 +17,13 @@ import {
   type OperationResult,
   deviceRoots,
 } from "@yesimbot/contracts";
-import { type Clock, httpFetch, systemClock, type BoundedResponse } from "@yesimbot/foundation";
+import { type Clock, errorFields, httpFetch, logger, systemClock, type BoundedResponse } from "@yesimbot/foundation";
 import { WebSocket } from "ws";
 
 /** Connection-level failures: the request never reached the gateway, so sending it again elsewhere cannot repeat it. */
 const UNSENT = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "EADDRNOTAVAIL", "UND_ERR_CONNECT_TIMEOUT"]);
+
+const clientLog = logger("yesimbot.device-gateway");
 
 const LOCAL_RETRY_MS = 60_000;
 
@@ -96,7 +98,6 @@ export class GatewayClient {
     };
   }
   async list(): Promise<DeviceView[]> {
-    // An older gateway ignores the query and omits features; such devices simply show none.
     const result = await this.request("GET", "/v1/devices?features=1");
     if (!Array.isArray(result) || result.length > 10_000) throw new Error("invalid_device_list");
     return result.map((value) => {
@@ -139,7 +140,9 @@ export class GatewayClient {
           Math.min(610_000, Math.max(1000, invocation.expiresAt - this.clock.now() + 5000)),
         ),
       );
-    } catch {
+    } catch (error) {
+      // The invocation may have reached the device, so the outcome is genuinely unknown; the cause is recorded.
+      clientLog.warn("device_gateway.invoke_result_unavailable", { deviceId, operationId: invocation.operationId, ...errorFields(error) });
       return { status: "unknown", code: "gateway_result_unavailable" };
     }
   }

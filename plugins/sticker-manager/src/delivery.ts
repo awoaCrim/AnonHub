@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@yesimbot/agent-runtime";
-import { AppError, contentHash } from "@yesimbot/foundation";
+import { AppError, contentHash, errorFields, logger } from "@yesimbot/foundation";
 import {
   replyPlatformIds,
   RESOURCE_MAX_BYTES,
@@ -17,6 +17,8 @@ import { hasCompletedPreviewResult, type StickerPreviewEvidence, type StickerPre
 import type { StickerSender } from "./sender.js";
 import type { StickerRecordBinding, StickerStore } from "./store.js";
 import { channelKeyFor, scopeKeyFor, type StickerConfig } from "./types.js";
+
+const log = logger("yesimbot.sticker-manager");
 
 export interface StickerProviderLease extends ReplyStickerLease {
   readonly category: string;
@@ -81,9 +83,15 @@ export class StickerDeliveryService {
     if (this.retired || this.closedTurn === turnId || !current()) return undefined;
     const evidence = this.evidence(turnId, messages);
     if (!evidence) return undefined;
-    const sticker = await this.options.store.get(this.scopeKey, evidence.stickerId).catch(() => null);
+    const sticker = await this.options.store.get(this.scopeKey, evidence.stickerId).catch((error: unknown) => {
+      log.warn("view.sticker_unreadable", { stickerId: evidence.stickerId, ...errorFields(error) });
+      return null;
+    });
     if (!sticker) return undefined;
-    const bytes = await this.options.store.readBytes(sticker, RESOURCE_MAX_BYTES).catch(() => undefined);
+    const bytes = await this.options.store.readBytes(sticker, RESOURCE_MAX_BYTES).catch((error: unknown) => {
+      log.warn("view.bytes_unreadable", { stickerId: evidence.stickerId, ...errorFields(error) });
+      return undefined;
+    });
     if (
       this.retired ||
       this.closedTurn === turnId ||
@@ -189,8 +197,9 @@ export class StickerDeliveryService {
       try {
         prepared = prepareStaticGif(bytes, mediaType);
         if (prepared.bytes.byteLength > RESOURCE_MAX_BYTES) throw new AppError(STICKER_ERRORS.sticker_prepare_failed, { effect: "none" });
-      } catch {
+      } catch (error) {
         release();
+        log.warn("delivery.prepare_failed", { stickerId: sticker.id, ...errorFields(error) });
         return { error: "sticker_prepare_failed" };
       }
       const lease: StickerProviderLease = {
@@ -209,7 +218,8 @@ export class StickerDeliveryService {
               const actual = replyPlatformIds(ids);
               if (!actual) return { status: "uncertain", messageIds: [], contentHash: input.stickerId, error: "sticker_delivery_uncertain" };
               ids = actual;
-            } catch {
+            } catch (error) {
+              log.warn("delivery.send_failed", { stickerId: input.stickerId, ...errorFields(error) });
               return { status: "uncertain", messageIds: [], contentHash: input.stickerId, error: "sticker_delivery_uncertain" };
             }
             slot.confirm(input.turnId, token);
@@ -221,8 +231,9 @@ export class StickerDeliveryService {
               warning = "sticker_usage_update_failed";
               try {
                 this.options.onUsageWarning?.(sticker.id, cause);
-              } catch {
-                /* Observer cannot revoke delivery. */
+              } catch (observerError) {
+                // The observer cannot revoke the delivery.
+                log.warn("delivery.usage_observer_failed", { stickerId: sticker.id, ...errorFields(observerError) });
               }
             }
             return { status: "confirmed", messageIds: ids, contentHash: input.stickerId, ...(warning ? { warning } : {}) };
@@ -245,6 +256,7 @@ export class StickerDeliveryService {
             );
             return started ? await started.value : failure("sticker_not_found");
           } catch (cause) {
+            if (!signal?.aborted) log.warn("delivery.start_failed", { stickerId: input.stickerId, ...errorFields(cause) });
             return failure(signal?.aborted ? "request_aborted" : errorCode(cause) === "sticker_too_large" ? "sticker_preview_stale" : "sticker_not_found");
           }
         },
@@ -252,6 +264,7 @@ export class StickerDeliveryService {
       return { lease };
     } catch (cause) {
       release();
+      if (!input.signal?.aborted) log.warn("delivery.preflight_failed", { stickerId: input.stickerId, ...errorFields(cause) });
       return { error: input.signal?.aborted ? "request_aborted" : errorCode(cause) === "sticker_too_large" ? "sticker_preview_stale" : "sticker_not_found" };
     }
   }

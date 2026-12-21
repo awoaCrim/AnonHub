@@ -77,25 +77,13 @@ const googleShape = {
 
 const deepseekShape = {
   ...common("deepseek"),
-  thinking: z
-    .union([
-      z.literal("auto").meta({ title: "自适应" }),
-      z.literal("none").meta({ title: "关闭" }),
-      z.literal("low").meta({ title: "低" }),
-      z.literal("medium").meta({ title: "中" }),
-      z.literal("high").meta({ title: "高" }),
-      z.literal("xhigh").meta({ title: "极高" }),
-      z.literal("max").meta({ title: "最大" }),
-    ])
-    .default("high")
-    .meta({ title: "默认思考等级（模型 ID 可用 :level 覆盖；模型行 thinkingLevel 优先于本项）" }),
   chatModels: chatModels(
     [
       { id: "deepseek-v4-flash", toolCall: true, reasoning: true },
       { id: "deepseek-v4-pro", toolCall: true, reasoning: true },
     ],
     ["low", "medium", "high", "xhigh", "max"],
-    "使用上方默认思考等级",
+    "使用 DeepSeek 默认行为",
     "逐模型覆写通用等级到 DeepSeek reasoningEffort；null 表示该等级不可用，off 固定映射为 thinking disabled",
   ),
 };

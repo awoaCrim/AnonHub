@@ -1,6 +1,10 @@
+import { errorFields, logger } from "@yesimbot/foundation";
+
 import type { ChannelContext } from "../channels/index.js";
 import type { Event, Message } from "../messages/index.js";
 import type { Awaitable } from "../types.js";
+
+const log = logger("yesimbot.message-batches");
 
 type Disposer = () => void;
 
@@ -65,7 +69,9 @@ export class MessageBatchRegistry {
     for (const listener of this.revisionListeners) {
       try {
         listener(this.revisionValue);
-      } catch {}
+      } catch (error) {
+        log.warn("message_batches.revision_listener_failed", { ...errorFields(error) });
+      }
     }
   }
 }

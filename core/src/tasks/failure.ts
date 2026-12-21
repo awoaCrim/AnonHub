@@ -6,10 +6,6 @@ import { reportedTaskFailure, TASK_ERRORS, taskError } from "./errors.js";
 /** The runtime diagnostic of a failed worker turn: already classified, but its message and cause stay private. */
 const TURN_DIAGNOSTICS = new WeakMap<AppError, { readonly diagnostic: AgentDiagnostic; readonly diagnosticId: string }>();
 
-/** How much of a long rejected draft is kept: some of its start and more of its end, where a conclusion usually is. */
-const DRAFT_HEAD = 600;
-const DRAFT_TAIL = 1400;
-
 /** A worker turn that failed; its diagnostic is kept beside the error for {@link taskFailureReason}, never in its text. */
 export function workerTurnFailed(diagnostic: AgentDiagnostic, diagnosticId: string): AppError {
   const error = taskError(TASK_ERRORS.task_worker_turn_failed, { effect: "unknown", detail: `diagnostic ${diagnosticId}` });
@@ -75,7 +71,7 @@ export function rejectedTaskReportDraft(result: string): string {
         return "[redacted URL]";
       }
     });
-  return redacted.length > DRAFT_HEAD + DRAFT_TAIL ? `${redacted.slice(0, DRAFT_HEAD)}\n…\n${redacted.slice(-DRAFT_TAIL)}` : redacted;
+  return redacted;
 }
 
 function diagnosticFailure(diagnostic: AgentDiagnostic): ModelFailureInfo {

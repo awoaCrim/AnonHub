@@ -172,6 +172,7 @@ describe("managed model settings store", () => {
       apiKey: "new-account-key",
       chatModels: [{ id: "chat" }],
       embeddingModels: [],
+      imageModels: [],
       options: {},
     });
     draft.roles.chatModel = "new:chat";
@@ -181,7 +182,9 @@ describe("managed model settings store", () => {
     expect(JSON.stringify(saved)).not.toContain("new-account-key");
     const expected = structuredClone(before);
     expected.plugins["group:models"]["yesimbot-model-provider:provider"] = {
-      connections: [{ enabled: true, type: "openai", id: "new", apiKey: "new-account-key", chatModels: [{ id: "chat" }], embeddingModels: [] }],
+      connections: [
+        { enabled: true, type: "openai", id: "new", apiKey: "new-account-key", chatModels: [{ id: "chat" }], embeddingModels: [], imageModels: [] },
+      ],
     } as never;
     expected.plugins["yesimbot:core"].chatModel = "new:chat";
     expect(config).toStrictEqual(expected);
@@ -324,6 +327,7 @@ describe("managed model settings store", () => {
       apiKey: "new-private-key",
       chatModels: [{ id: "claude" }],
       embeddingModels: [],
+      imageModels: [],
       options: {},
     });
     draft.roles.chatModel = "new-provider:claude";

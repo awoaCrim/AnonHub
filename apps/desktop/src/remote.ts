@@ -10,7 +10,7 @@ import { net, utilityProcess, type UtilityProcess, type WebContents } from "elec
 
 import type { DeviceReply, DeviceRequest, DeviceStatusMessage } from "./device.js";
 import { deviceCapabilities, type LocalTools, writePrivate } from "./local.js";
-import { keepOutput } from "./log.js";
+import { appLog, keepOutput } from "./log.js";
 
 const LINK_FILE = "remote.json";
 
@@ -72,7 +72,12 @@ export class Device {
   }
   async stop(): Promise<void> {
     this.stopping = true;
-    await Promise.race([this.request({ type: "exit" }).catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 10_000))]);
+    await Promise.race([
+      this.request({ type: "exit" }).catch((error: unknown) =>
+        appLog(`device process did not take the exit request: ${error instanceof Error ? error.message : String(error)}`),
+      ),
+      new Promise((resolve) => setTimeout(resolve, 10_000)),
+    ]);
     this.child.kill();
   }
 }
@@ -115,7 +120,9 @@ export async function siteMismatch(origin: string): Promise<"client" | "site" | 
     const text = await response.text();
     if (!response.ok || text.length > 64 * 1024) return undefined;
     body = JSON.parse(text);
-  } catch {
+  } catch (error) {
+    // Not a mismatch: the connection itself then fails visibly. The reason is kept in the log.
+    appLog(`site compatibility not checked: ${error instanceof Error ? error.message : String(error)}`);
     return undefined;
   }
   if (!body || typeof body !== "object" || !("authenticated" in body)) return undefined;
@@ -126,7 +133,10 @@ export async function siteMismatch(origin: string): Promise<"client" | "site" | 
 
 /** Whether the page, on the website, is signed in there. */
 export async function signedIn(page: WebContents): Promise<boolean> {
-  const result = await pageJson<{ authenticated?: unknown }>(page, "/yesimbot/admin/session").catch(() => undefined);
+  const result = await pageJson<{ authenticated?: unknown }>(page, "/yesimbot/admin/session").catch((error: unknown) => {
+    appLog(`sign-in state of the site unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  });
   return result?.authenticated === true;
 }
 

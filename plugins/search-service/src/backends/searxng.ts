@@ -91,9 +91,12 @@ class SearXNGBackend implements SearchBackend {
           });
           const limit = Math.min(clampLimit(input.limit), MAX_IMAGE_CANDIDATES);
           const results = normalizeImageCandidates(
-            (Array.isArray(response.results) ? response.results : [])
-              .slice(0, 64)
-              .map((result) => ({ imageUrl: result.img_src, sourcePageUrl: result.url, title: result.title, description: result.content })),
+            (Array.isArray(response.results) ? response.results : []).map((result) => ({
+              imageUrl: result.img_src,
+              sourcePageUrl: result.url,
+              title: result.title,
+              description: result.content,
+            })),
             { blacklist: this.blacklist, limit },
           );
           return { provider: this.name, query: input.query, results };
@@ -115,7 +118,10 @@ class SearXNGBackend implements SearchBackend {
     const response = await httpFetch(url, { purpose: "public", headers, timeoutMs: REQUEST_TIMEOUT_MS, maxBytes: MAX_RESPONSE_BYTES });
     if (!response.ok) {
       // The instance's own text goes to the log only (through `detail`).
-      const upstream = (await response.text().catch(() => "")).slice(0, 300);
+      const upstream = await response.text().catch((error: unknown) => {
+        log.warn("searxng.error_body_unreadable", { status: response.status, ...errorFields(error) });
+        return "";
+      });
       throw new AppError(response.status >= 500 ? "search_request_failed" : "search_upstream_rejected", {
         effect: "none",
         detail: `HTTP ${response.status} ${upstream}`,

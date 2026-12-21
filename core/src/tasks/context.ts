@@ -85,12 +85,12 @@ export function previousTaskContext(chain: readonly Pick<TaskRecord, "id" | "sta
   const parent = chain.at(-1);
   if (!parent) return undefined;
   const rounds = chain.map((task, index) => {
-    const result = task.result?.trim() ? clip(task.result.trim(), index === chain.length - 1 ? 8000 : 1500) : "（没有报告）";
+    const result = task.result?.trim() ? task.result.trim() : "（没有报告）";
     const artifacts = task.artifacts?.length ? `\n留下的资源：${task.artifacts.join("、")}` : "";
     return `【第 ${index + 1} 轮 ${task.id}，状态 ${task.status}${index === chain.length - 1 ? "，上一轮" : ""}】\n${result}${artifacts}`;
   });
   return createUserMessage(
-    `（背景，不是新的要求）这项工作接着之前的后台任务，已经接力 ${chain.length} 轮。最初的委派：\n${clip(chain[0]!.instruction.trim(), 2000)}\n\n各轮的报告（从早到晚）：\n${rounds.join("\n\n")}\n\n` +
+    `（背景，不是新的要求）这项工作接着之前的后台任务，已经接力 ${chain.length} 轮。最初的委派：\n${chain[0]!.instruction.trim()}\n\n各轮的报告（从早到晚）：\n${rounds.join("\n\n")}\n\n` +
       "最初委派里的要求仍然有效，除非后来的委派说明改了它。已经做成、确认生效的不要重做；之前留下的文件和现场可以接着用，先核实再用。",
   );
 }
@@ -99,16 +99,16 @@ export function previousTaskContext(chain: readonly Pick<TaskRecord, "id" | "sta
 export function afterTaskContext(tasks: readonly Pick<TaskRecord, "id" | "status" | "instruction" | "result" | "artifacts">[]): AgentMessage | undefined {
   if (!tasks.length) return undefined;
   const reports = tasks.map((task) => {
-    const result = task.result?.trim() ? clip(task.result.trim(), 4000) : "（没有报告）";
+    const result = task.result?.trim() ? task.result.trim() : "（没有报告）";
     const artifacts = task.artifacts?.length ? `\n留下的资源：${task.artifacts.join("、")}` : "";
-    return `【${task.id}，状态 ${task.status}】\n委派：${clip(task.instruction.trim(), 500)}\n报告：${result}${artifacts}`;
+    return `【${task.id}，状态 ${task.status}】\n委派：${task.instruction.trim()}\n报告：${result}${artifacts}`;
   });
   return createUserMessage(`（背景，不是新的要求）这项任务排在下面的后台任务之后开始，它们的报告：\n\n${reports.join("\n\n")}`);
 }
 
 /** The report of a schedule's previous run, which this run carries on from instead of checking everything again. */
 export function previousRunContext(task: Pick<TaskRecord, "id" | "status" | "result" | "notification">): AgentMessage {
-  const result = task.result?.trim() ? clip(task.result.trim(), 4000) : "（没有报告）";
+  const result = task.result?.trim() ? task.result.trim() : "（没有报告）";
   const told = task.notification === "delivered" ? "，结果已转告对方" : task.notification === "skipped" ? "，没有通知对方" : "";
   return createUserMessage(
     `（背景，不是新的要求）这个计划上一次执行（${task.id}，状态 ${task.status}${told}）的报告：\n${result}\n\n接着上次查到的地方往下做，不从头重复同样的检查；已经转告过的不再通知。`,
@@ -178,8 +178,6 @@ export function taskContextText(messages: readonly AgentMessage[]): string[] {
     .filter((text) => text.trim());
 }
 
-const clip = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…（已截断）` : text);
-
 function isMessage(message: AgentMessage): message is Message {
   return message.role === "custom" && message.type === "yesimbot.message";
 }
@@ -200,8 +198,8 @@ function attachmentParts(parts: readonly Part[]): Part[] {
   });
 }
 
-/** A request message as plain text; tool calls and results clipped to `clipAt` characters. */
-export function transcriptText(message: ModelMessage, clipAt = 2000): string {
+/** A request message as plain text. */
+export function transcriptText(message: ModelMessage): string {
   if (message.role === "system") return "";
   if (typeof message.content === "string") return message.content.trim();
   return message.content
@@ -214,11 +212,11 @@ export function transcriptText(message: ModelMessage, clipAt = 2000): string {
         case "file":
           return "[文件]";
         case "tool-call":
-          return `调用 ${part.toolName}：${clip(JSON.stringify(part.input) ?? "", clipAt)}`;
+          return `调用 ${part.toolName}：${JSON.stringify(part.input) ?? ""}`;
         case "tool-result": {
           const output = part.output as { type?: string; value?: unknown };
           const value = typeof output?.value === "string" ? output.value : JSON.stringify(output?.value ?? output);
-          return `${part.toolName} 返回：${clip(value ?? "", clipAt)}`;
+          return `${part.toolName} 返回：${value ?? ""}`;
         }
         default:
           return "";

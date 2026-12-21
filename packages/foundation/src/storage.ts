@@ -3,8 +3,10 @@ import { appendFile, chmod, lstat, mkdir, open, readFile, truncate, unlink, type
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { AppError } from "./errors.js";
+import { AppError, errorFields } from "./errors.js";
+import { logger } from "./log.js";
 
+const storageLog = logger("yesimbot.storage");
 const OWNER = /^[a-z][a-z0-9-]*$/;
 const PART = /^[^/\\\0]+$/;
 const BOOT_IDENTITY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:\d+$/;
@@ -119,7 +121,7 @@ export function stateDb(): DatabaseSync {
     db.close();
     throw error;
   }
-  if (process.platform !== "win32") void chmod(path, 0o600).catch(() => undefined);
+  if (process.platform !== "win32") void chmod(path, 0o600).catch((error) => storageLog.warn("storage.chmod_failed", { path, ...errorFields(error) }));
   database = db;
   return db;
 }
@@ -269,8 +271,10 @@ async function processIdentity(pid: number): Promise<string | undefined> {
     const [boot, stat] = await Promise.all([readFile("/proc/sys/kernel/random/boot_id", "utf8"), readFile(`/proc/${pid}/stat`, "utf8")]);
     const start = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];
     if (BOOT_IDENTITY.test(`${boot.trim()}:${start}`)) return `${boot.trim()}:${start}`;
-  } catch {
-    // PID-only liveness applies when Linux process identity cannot be read.
+  } catch (error) {
+    // A process that is already gone has no identity; every other read failure is real.
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ESRCH") throw error;
   }
 }
 

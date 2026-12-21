@@ -19,6 +19,7 @@ function connection(type: string, options: ModelSettingsConnection["options"] = 
     hasApiKey: true,
     chatModels: [{ id: "deepseek-v4.1-flash" }],
     embeddingModels: [],
+    imageModels: [],
     options,
   };
 }

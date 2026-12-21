@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { AppError, httpFetch, type BoundedResponse, isRecord } from "@yesimbot/foundation";
+import { AppError, httpFetch, logger, type BoundedResponse, isRecord } from "@yesimbot/foundation";
 
 import { AGENT_WECHAT_ERRORS } from "./errors.js";
 import type {
@@ -30,6 +30,8 @@ export const MAX_IMAGE_BYTES = 26_214_383;
  * clear.
  */
 const LOOPBACK = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+const wechatLog = logger("yesimbot.agent-wechat");
 
 const MAX_JSON_BYTES = 16 * 1024 * 1024;
 
@@ -121,18 +123,14 @@ export class AgentWechatClient {
   }
 
   public async health(signal?: AbortSignal): Promise<boolean> {
-    try {
-      const response = await this.fetcher(new URL("health", this.endpoint), {
-        purpose: this.purpose,
-        timeoutMs: this.timeoutMs,
-        maxBytes: MAX_ERROR_BYTES,
-        signal,
-      });
-      await response.cancel();
-      return response.ok;
-    } catch {
-      return false;
-    }
+    const response = await this.fetcher(new URL("health", this.endpoint), {
+      purpose: this.purpose,
+      timeoutMs: this.timeoutMs,
+      maxBytes: MAX_ERROR_BYTES,
+      signal,
+    });
+    await response.cancel();
+    return response.ok;
   }
 
   public status(): Promise<{ serverId: string }> {
@@ -222,9 +220,9 @@ export class AgentWechatClient {
       );
       members.push(...result.items);
       cursor = result.nextCursor;
-      if (!cursor) break;
+      if (!cursor) return members;
     }
-    return members;
+    throw new AgentWechatError(502, "group_members_page_limit");
   }
 
   /** Asks WeChat for the group's whole member list; the operation's result says `completeRoster`. */
@@ -483,8 +481,9 @@ async function errorCode(response: BoundedResponse): Promise<string> {
   try {
     const body: unknown = JSON.parse(new TextDecoder().decode(await readBounded(response, MAX_ERROR_BYTES)));
     if (isRecord(body) && isRecord(body.error) && typeof body.error.code === "string" && ERROR_CODE.test(body.error.code)) return body.error.code;
-  } catch {
-    // Never surface response text or token-bearing details.
+  } catch (error) {
+    // Never surface response text or token-bearing details: only the kind of failure is logged.
+    wechatLog.warn("agent_wechat.error_body_unreadable", { status: response.status, errorName: error instanceof Error ? error.name : typeof error });
   }
   return "request_failed";
 }

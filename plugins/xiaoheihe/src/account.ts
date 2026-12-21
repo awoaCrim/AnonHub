@@ -1,4 +1,4 @@
-import { AppError, contentHash, errorEntry, formatForModel, systemClock, type Clock } from "@yesimbot/foundation";
+import { AppError, contentHash, errorEntry, errorFields, formatForModel, logger, systemClock, type Clock } from "@yesimbot/foundation";
 
 import type { Config } from "./config.js";
 import { commentVerification, matchesComment, publicationError, publicationHash } from "./delivery.js";
@@ -7,6 +7,8 @@ import { errorCodeOf } from "./errors.js";
 import { identifier } from "./protocol.js";
 import { AccountStore, canIsolateUncertain, dayKey, quarantineSummary, type Activity } from "./store.js";
 import type { Comment, Community, PostDetail, PostSummary, Receipt, ReplyTarget, XiaoheiheApi } from "./types.js";
+
+const log = logger("yesimbot.xiaoheihe");
 
 /** Posts per page of the home feed, one community or one search. */
 const LIST_POSTS = 10;
@@ -127,8 +129,9 @@ export class Account {
           postId: evidence.kind === "comment" ? evidence.postId : action.id,
           source: evidence.kind === "post" ? "uncertain_post" : evidence.replyTarget ? "uncertain_reply" : "uncertain_comment",
         });
-      } catch {
-        /* Stays quarantined. */
+      } catch (error) {
+        // The publication stays quarantined.
+        log.warn("reconcile.failed", { action: action.id, ...errorFields(error) });
       }
     }
   }
@@ -141,7 +144,11 @@ export class Account {
     const detail = await this.readPost(id, commentPage);
     const count = detail.imageUrls?.length ?? 0;
     let images: string[] = [];
-    if (count && loadImages) images = await loadImages(detail.imageUrls!.slice(0, 4)).catch(() => []);
+    if (count && loadImages)
+      images = await loadImages(detail.imageUrls!.slice(0, 4)).catch((error: unknown) => {
+        log.warn("post.images_failed", { postId: id, ...errorFields(error) });
+        return [];
+      });
     return {
       ...this.view(commentPage > 1 ? detail : (this.observed.get(detail.id) ?? detail), images, commentPage),
       ...(count

@@ -18,16 +18,19 @@ try {
     if (!response.ok) throw new Error("HTTP unavailable");
     await response.body?.cancel();
   }
-} catch {
-  console.error("The host or NapCat is unavailable");
+} catch (error) {
+  console.error("The host or NapCat is unavailable:", error);
   process.exitCode = 1;
 }
 
 function qqExternal() {
+  const file = join(process.env.KOISHI_STATE_DIR || "/var/lib/yesimbot", "config/adapter-onebot.json");
+  let text;
   try {
-    const file = join(process.env.KOISHI_STATE_DIR || "/var/lib/yesimbot", "config/adapter-onebot.json");
-    return JSON.parse(readFileSync(file, "utf8")).config?.mode === "external";
-  } catch {
-    return false;
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
   }
+  return JSON.parse(text).config?.mode === "external";
 }

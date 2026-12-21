@@ -1,5 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
+import { AppError } from "@yesimbot/foundation";
 
 import { CALLS_HEADING, CHANGES_HEADING } from "./changes.js";
 import { rejectedTaskReportDraft } from "./failure.js";
@@ -110,12 +111,15 @@ export function transcriptActivity(transcript: string): WorkerActivity {
   const pending = new Map<string, { toolName: string; args: unknown }>();
   const done = (toolName: string, args: unknown, result: unknown, isError: boolean) =>
     activity.plugin.afterToolCall?.({ toolName, args, result, isError } as never, undefined as never);
-  for (const line of transcript.split("\n")) {
+  const lines = transcript.split("\n").filter((line) => line.trim());
+  for (const [index, line] of lines.entries()) {
     let entry: { type?: unknown; data?: { role?: unknown; content?: unknown } };
     try {
       entry = JSON.parse(line);
-    } catch {
-      continue;
+    } catch (error) {
+      // The process may have ended in the middle of writing its last line; any other line that is no JSON is a damaged transcript.
+      if (index === lines.length - 1) continue;
+      throw new AppError("data_invalid", { effect: "none", cause: error, detail: `transcript line ${index + 1} is not JSON` });
     }
     if (entry?.type !== "message" || !Array.isArray(entry.data?.content)) continue;
     for (const part of entry.data.content as Record<string, unknown>[]) {

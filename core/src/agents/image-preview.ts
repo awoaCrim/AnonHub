@@ -1,9 +1,11 @@
 import type { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
-import { AppError } from "@yesimbot/foundation";
+import { AppError, errorFields, logger } from "@yesimbot/foundation";
 import { generateText, type LanguageModel } from "ai";
 
 import { AGENT_ERRORS } from "./errors.js";
 import type { ReadImageMode, ReadImagePolicy } from "./tools.js";
+
+const log = logger("yesimbot.agents");
 
 const MAX_PREVIEW_FRAMES = 6;
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
@@ -71,8 +73,10 @@ export function createImagePreviewCapability(options: {
           describeImageFrames({ model, frames: request.frames, question: request.question, abortSignal: controller.signal, bounded: true }),
           cancelled,
         ]);
-        return !controller.signal.aborted && text.trim() ? text.trim().slice(0, 6000) : undefined;
-      } catch {
+        return !controller.signal.aborted && text.trim() ? text.trim() : undefined;
+      } catch (error) {
+        // A cancel or the timeout is the caller's own; any other failure is the vision model's.
+        if (!controller.signal.aborted) log.warn("agents.image_preview_failed", { ...errorFields(error) });
         return undefined;
       } finally {
         clearTimeout(timer);

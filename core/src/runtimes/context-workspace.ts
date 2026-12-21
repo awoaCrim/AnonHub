@@ -1,6 +1,6 @@
 import { type AgentEntry, type AgentModelRequestContext, type AgentRequestProjection, type TurnResult } from "@yesimbot/agent-runtime";
 import { escapeMarkup } from "@yesimbot/contracts/parts";
-import { systemClock, type Clock } from "@yesimbot/foundation";
+import { errorFields, logger, systemClock, type Clock } from "@yesimbot/foundation";
 import type { LanguageModel, ModelMessage } from "ai";
 import { z } from "zod/v4";
 
@@ -37,6 +37,8 @@ export const contextLoadInput = z.strictObject({
   cursor: z.string().max(256).optional(),
   limit: z.int().min(1).max(50).optional(),
 });
+
+const log = logger("yesimbot.context-workspace");
 
 const HISTORIAN_MAX_GENERATION_ATTEMPTS = 2;
 /** Raw text one ctx_expand returns; older tool results in a long turn are shortened like any other. */
@@ -226,8 +228,9 @@ export class ContextWorkspace {
       let bytes = Infinity;
       try {
         bytes = Buffer.byteLength(renderContextRegionSource([record]), "utf8");
-      } catch {
-        // An indivisible public record that cannot fit remains raw.
+      } catch (error) {
+        // An indivisible public record that cannot be rendered remains raw.
+        this.diagnose({ event: "source.unrenderable", entryId: record.entryId, cause: errorFields(error).message });
       }
       this.sourceCosts.set(record.entryId, (this.sourceCosts.get(record.entryId) ?? 0) + bytes);
     }
@@ -629,8 +632,8 @@ export class ContextWorkspace {
         while (this.attempted.size > 256) this.attempted.delete(this.attempted.keys().next().value!);
         try {
           this.options.onBackgroundSettled?.();
-        } catch {
-          this.diagnose({ event: "maintenance.failed", reason: "callback-failed" });
+        } catch (error) {
+          this.diagnose({ event: "maintenance.failed", reason: "callback-failed", cause: errorFields(error).message });
         }
       });
   }
@@ -643,8 +646,8 @@ export class ContextWorkspace {
     if (!sourceEntryIds.length) return Promise.resolve();
     for (const id of sourceEntryIds) this.reviewed.add(id);
     while (this.reviewed.size > MAX_REVIEWED_SOURCES) this.reviewed.delete(this.reviewed.values().next().value!);
-    return review({ request: returned.request, sourceEntryIds, signal: job.controller.signal }).catch(() => {
-      this.diagnose({ event: "review.failed", generation: job.generation });
+    return review({ request: returned.request, sourceEntryIds, signal: job.controller.signal }).catch((error: unknown) => {
+      this.diagnose({ event: "review.failed", generation: job.generation, cause: errorFields(error).message });
     });
   }
 
@@ -664,8 +667,9 @@ export class ContextWorkspace {
   private diagnose(metadata: Record<string, number | string>): void {
     try {
       this.options.onDiagnostic?.(metadata);
-    } catch {
+    } catch (error) {
       // Observability must not reject requests or strand background maintenance.
+      log.warn("context.diagnostic_failed", { event: String(metadata.event), ...errorFields(error) });
     }
   }
 

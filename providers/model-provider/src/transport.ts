@@ -8,7 +8,7 @@ import {
   modelDiagnosticId,
   type ModelFailure,
 } from "@yesimbot/agent-runtime";
-import { logger, systemClock, type Clock, type modelFetch } from "@yesimbot/foundation";
+import { errorFields, logger, systemClock, type Clock, type modelFetch } from "@yesimbot/foundation";
 
 const MAX_ERROR_BYTES = 65536;
 
@@ -50,7 +50,9 @@ export function modelTransport(
       const parsed: unknown = JSON.parse(options.body);
       if (!object(parsed)) return fetcher(url, options);
       body = parsed;
-    } catch {
+    } catch (error) {
+      // Not JSON: nothing here to adapt; the upstream judges the request as it is.
+      log.warn("request.body_unreadable", { connection, ...errorFields(error) });
       return fetcher(url, options);
     }
     const inputUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
@@ -63,8 +65,9 @@ export function modelTransport(
     const emit = (event: RequestDiagnostic) => {
       try {
         observe?.(event);
-      } catch {
-        /* diagnostics never change execution */
+      } catch (error) {
+        // Diagnostics never change execution.
+        log.warn("diagnostic.observer_failed", { connection, ...errorFields(error) });
       }
     };
     const usageOnly = object(body.stream_options) && body.stream_options.include_usage === true && Object.keys(body.stream_options).length === 1;
@@ -102,7 +105,7 @@ export function modelTransport(
         ...(omit || adapted ? { compatibility: "omit_usage_metadata" as const } : {}),
       });
       if (!omit) return response;
-      void response.body?.cancel().catch(() => {});
+      void response.body?.cancel().catch((error: unknown) => log.warn("response.cancel_failed", { connection, ...errorFields(error) }));
       if (incompatible.size >= MAX_COMPATIBILITY_ENTRIES) incompatible.delete(incompatible.values().next().value!);
       incompatible.add(key);
       delete body.stream_options;
@@ -194,7 +197,7 @@ async function errorDetail(response: Response): Promise<{ code: string; param: s
     return empty;
   } finally {
     if (timer) clearTimeout(timer);
-    void reader.cancel().catch(() => {});
+    void reader.cancel().catch((error: unknown) => log.warn("error_body.cancel_failed", { ...errorFields(error) }));
   }
 }
 

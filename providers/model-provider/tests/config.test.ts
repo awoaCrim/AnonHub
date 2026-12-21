@@ -70,7 +70,7 @@ describe("unified Provider configuration", () => {
       expect(config).toMatchObject({ imageToolResultMediaTypes: ["image/png", "image/jpeg"], embeddingModels: [] });
       expect(config).not.toHaveProperty("videoToolResultSupport");
     }
-    if (type === "deepseek") expect(config).toHaveProperty("thinking", "high");
+    if (type === "deepseek") expect(config).not.toHaveProperty("thinking");
   });
 
   it.each(types)("preserves explicit IDs, empty model lists, endpoints and operator metadata for %s", (type) => {

@@ -1,4 +1,5 @@
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
+import { errorFields, logger } from "@yesimbot/foundation";
 import type { CoreService, ScheduleManager } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
@@ -8,6 +9,8 @@ import type { ScheduledTask, ScheduleRun, ScheduleRunsSnapshot, SchedulesSnapsho
 import { authorizeOwner } from "./plugins.js";
 
 export const SCHEDULES_PATH = "/yesimbot/api/v1/schedules";
+
+const log = logger("console.schedules");
 
 const runErrors: Record<string, string> = {
   turn_failed: "执行轮次失败，未确认任务完成。",
@@ -80,7 +83,8 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
           return (a.nextRunAt ?? "").localeCompare(b.nextRunAt ?? "") || a.id.localeCompare(b.id);
         }),
       } satisfies SchedulesSnapshot;
-    } catch {
+    } catch (error) {
+      log.warn("schedules.list_failed", { ...errorFields(error) });
       if (!authorizeOwner(http, auth)) return;
       http.status = 503;
       http.body = { message: "schedules_unavailable" };
@@ -123,7 +127,9 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
         try {
           const row = (await manager.list()).find((item) => item.id === input.id);
           if (row) task = projectTask(row);
-        } catch {}
+        } catch (error) {
+          log.warn("schedules.read_back_failed", { id: input.id, ...errorFields(error) });
+        }
         if (authorized()) http.body = { ok: true, ...(task ? { task } : {}) };
       } catch (cause) {
         if (!authorized()) return;

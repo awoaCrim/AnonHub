@@ -126,15 +126,13 @@ function initialize() {
     throw new Error("This runtime's settings are still in koishi.yml, which this version no longer reads; they belong in config/.");
   if (account && !/^[1-9][0-9]{4,14}$/.test(account)) throw new Error("QQ_ACCOUNT must be a valid QQ account number when supplied.");
   if (freshConfig) writeNew(endpointFile, { path: `/onebot/${randomBytes(32).toString("hex")}` });
-  // Older managed installations retain their original endpoint until explicitly migrated.
-  let onebotPath = "/onebot";
-  if (fs.existsSync(endpointFile)) {
-    try {
-      onebotPath = JSON.parse(fs.readFileSync(endpointFile, "utf8")).path;
-      if (typeof onebotPath !== "string" || !/^\/onebot\/[a-f0-9]{64}$/.test(onebotPath)) throw new Error();
-    } catch {
-      throw new Error("Invalid internal OneBot endpoint state.");
-    }
+  if (!fs.existsSync(endpointFile)) throw new Error("Internal OneBot endpoint state is missing.");
+  let onebotPath;
+  try {
+    onebotPath = JSON.parse(fs.readFileSync(endpointFile, "utf8")).path;
+    if (typeof onebotPath !== "string" || !/^\/onebot\/[a-f0-9]{64}$/.test(onebotPath)) throw new Error("The path is not an OneBot endpoint.");
+  } catch (error) {
+    throw new Error("Invalid internal OneBot endpoint state.", { cause: error });
   }
   const consoleNapcat = { enabled: napcatBeside, endpoint: "http://127.0.0.1:6099", webuiConfigFile: "/app/napcat/config/webui.json" };
   const consoleAdmin = {
@@ -245,11 +243,15 @@ function initialize() {
 function externalPlatforms() {
   const configDir = path.join(process.env.KOISHI_STATE_DIR || "/var/lib/yesimbot", "config");
   const external = (id) => {
+    let text;
     try {
-      return JSON.parse(fs.readFileSync(path.join(configDir, `${id}.json`), "utf8")).config?.mode === "external";
-    } catch {
-      return false;
+      text = fs.readFileSync(path.join(configDir, `${id}.json`), "utf8");
+    } catch (error) {
+      // A module that was never configured is not external.
+      if (error.code === "ENOENT") return false;
+      throw error;
     }
+    return JSON.parse(text).config?.mode === "external";
   };
   return [...(external("adapter-onebot") ? ["qq"] : []), ...(external("adapter-wechat-bridge") ? ["wechat"] : [])];
 }

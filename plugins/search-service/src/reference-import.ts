@@ -93,7 +93,7 @@ export function createImportImageReferenceTool(options: {
           });
           if (execution.abortSignal?.aborted) return referenceFailureFor("aborted");
           if (!description?.trim()) return referenceFailureFor("image_input_unavailable");
-          inspection = { mode: "vision", description: description.trim().slice(0, 6000) };
+          inspection = { mode: "vision", description: description.trim() };
         }
         let uri: string;
         try {

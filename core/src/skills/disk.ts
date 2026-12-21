@@ -79,7 +79,9 @@ async function fromDirectory(dir: string, rootFiles: boolean, root: string, visi
   let real: string;
   try {
     real = await realPath(dir);
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      diagnostics.push({ message: error instanceof Error ? error.message : "failed to resolve skill directory", path: dir });
     return [];
   }
   if (!contained(root, real) || visited.has(real)) return [];
@@ -87,7 +89,8 @@ async function fromDirectory(dir: string, rootFiles: boolean, root: string, visi
   let entries;
   try {
     entries = await readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (error) {
+    diagnostics.push({ message: error instanceof Error ? error.message : "failed to read skill directory", path: dir });
     return [];
   }
   if (entries.some((entry) => entry.name === "SKILL.md")) {
@@ -101,7 +104,9 @@ async function fromDirectory(dir: string, rootFiles: boolean, root: string, visi
     let stats;
     try {
       stats = await stat(full);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+        diagnostics.push({ message: error instanceof Error ? error.message : "failed to read skill entry", path: full });
       continue;
     }
     if (stats.isDirectory()) skills.push(...(await fromDirectory(full, false, root, visited, diagnostics)));

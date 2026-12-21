@@ -63,6 +63,8 @@ export class BotBrowser {
     private readonly chosen: () => string | undefined,
     /** Whether a browser is found changed. */
     private readonly changed: () => void,
+    /** The browser could not be started or died with an error. */
+    private readonly failed: (error: Error) => void,
   ) {}
 
   public async start(): Promise<void> {
@@ -100,7 +102,7 @@ export class BotBrowser {
       this.child = undefined;
       if (!this.stopped) this.timer = setTimeout(() => void this.start(), RESTART_MS);
     });
-    child.once("error", () => undefined);
+    child.once("error", (error) => this.failed(error));
   }
 
   /** Starts again with whichever browser `chosen` now gives; resolves whether it answers on its DevTools port. */

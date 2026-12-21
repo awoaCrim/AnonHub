@@ -7,15 +7,9 @@ import type { ChannelContext } from "../channels/index.js";
 import type { Devices } from "../devices.js";
 import { COMMAND_DESCRIPTION } from "../tools/command-description.js";
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
-import { deviceFeature, toolOperationId } from "./computer-call.js";
+import { toolOperationId } from "./computer-call.js";
 
 const TERMINAL_TEXT_FIELDS = ["stdout", "stderr", "output"] as const;
-
-const SHELL_JOBS_UNSUPPORTED = {
-  status: "rejected",
-  code: "client_update_required",
-  message: "这台电脑的客户端还不支持后台命令，需要先更新电脑客户端。在那之前命令只能在前台运行，最长 5 分钟。",
-} as const;
 
 /** Programs that click or capture the screen from a shell, with no feedback on what they hit. */
 const GUI_SHELL_PROGRAMS = new Set(["xdotool", "maim", "scrot", "xwd", "import"]);
@@ -114,11 +108,10 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
       description:
         "在当前工作区明确绑定的用户电脑上执行命令。文件工作区也在这台电脑上；执行后检查返回的 cwd、退出码和输出。" +
         "Windows 上命令由 PowerShell 执行（装了 PowerShell 7 就用 7，否则是系统自带的 5.1）：直接写 PowerShell 命令，不要再套一层 pwsh 或 powershell -Command，多一层引号容易出错。" +
-        "电脑客户端支持时，命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE（Windows 上 $env:WORKSPACE）是电脑的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
+        "命令接着本会话上一条命令：cd 到的目录和 export 的变量会保留到下一条，$WORKSPACE（Windows 上 $env:WORKSPACE）是电脑的工作目录（返回的 cwd 是命令结束时所在的目录）。" +
         "互不依赖的命令（读几个文件、查几台主机、几项检查）在同一步里一起调用，它们同时执行；后一条要用前一条的结果时再分步。同时执行的命令都从此前的目录和变量出发，看不到彼此的 cd 和 export：用到的目录写进命令（cd /path && …）或用 cwd。" +
-        "timeoutMs 是前台最多等待的时间（默认 60000，最多 300000）。电脑客户端支持后台命令时，到时还没结束的命令转到后台继续运行并返回 jobId，之后用 computer_job 查看输出、等它结束或停止它；" +
+        "timeoutMs 是前台最多等待的时间（默认 60000，最多 300000）。到时还没结束的命令转到后台继续运行并返回 jobId，之后用 computer_job 查看输出、等它结束或停止它；" +
         "预计要跑很久的命令（安装依赖、构建、完整测试、部署、下载大文件）直接设 background: true 在后台启动。" +
-        "较旧的客户端不支持后台命令（background 和 computer_job 返回 client_update_required），到时命令会被终止：这时下载、安装这类长命令要自己限时（curl --max-time、pip --timeout）或拆成几段。" +
         "timedOut 表示命令到时被终止，可能已经部分执行；结果 unknown 表示不确定有没有执行：都先核实实际状态，再决定重做还是继续，不要原样重复。" +
         "连接远程主机的命令（ssh、scp、sftp、rsync、curl、wget）要设连接超时（ssh、scp、sftp 加 -o ConnectTimeout=15，curl 加 --connect-timeout 15），也不要让命令停在等待输入的提示上：这样的命令只会一直等到超时，结果还可能变成未知。",
       inputSchema: z.strictObject({
@@ -139,13 +132,9 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
         const browser = shellBrowserProgram(input.command) ?? shellUrlOpener(input.command);
         const deviceId = device();
         if (browser && (await connectedBrowser(devices, deviceId))) return fixedBrowserRefusal(browser);
-        const jobs = await shellJobs(devices, deviceId);
         const background = input.background === true;
-        if (background && !jobs) return SHELL_JOBS_UNSUPPORTED;
         const timeoutMs = Math.min(300_000, input.timeoutMs ?? 60_000);
-        // Older clients refuse unknown fields: `session` goes only to clients announcing `shell-session`.
-        const session = await deviceFeature(devices, deviceId, "shell-session");
-        const command = { command: input.command, ...(input.cwd !== undefined ? { cwd: input.cwd } : {}), ...(session ? { session: true } : {}) };
+        const command = { command: input.command, ...(input.cwd !== undefined ? { cwd: input.cwd } : {}), session: true };
         const result = await devices.invoke(
           deviceId,
           {
@@ -153,16 +142,13 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
             operationId: toolOperationId(execution, background ? "shell-start" : "shell"),
             capability: "computer.shell",
             method: background ? "start" : "exec",
-            // Older clients refuse unknown fields: `continueAfterTimeout` goes only to clients announcing `shell-jobs`.
-            input: background
-              ? command
-              : { ...command, ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}), ...(jobs ? { continueAfterTimeout: true } : {}) },
+            input: background ? command : { ...command, ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}), continueAfterTimeout: true },
             // The client stops waiting at its own timeout; the margin keeps the invocation deadline from racing it.
             expiresAt: clock.now() + (background ? 30_000 : timeoutMs + 15_000),
           },
           execution.abortSignal,
         );
-        return explainShellResult(cleanShellResult(result), background, jobs);
+        return explainShellResult(cleanShellResult(result), background);
       },
     },
     {
@@ -180,7 +166,6 @@ export function createShellTools(devices: Devices, scope: ChannelContext, device
       }),
       execute: async (input, execution) => {
         const deviceId = device();
-        if (!(await shellJobs(devices, deviceId))) return SHELL_JOBS_UNSUPPORTED;
         if (input.action !== "list" && typeof input.jobId !== "string")
           return { status: "rejected", code: "invalid_job_input", message: "read 和 stop 需要 jobId；不知道时先用 list 查看。" };
         const waitMs = input.action === "read" && typeof input.waitMs === "number" ? input.waitMs : 0;
@@ -289,23 +274,12 @@ function shellSegments(command: string): string[] {
   return segments;
 }
 
-/** Whether the computer's client keeps commands running past their wait as background jobs (`shell-jobs`). */
-async function shellJobs(devices: Devices, deviceId: string): Promise<boolean> {
-  return deviceFeature(devices, deviceId, "shell-jobs");
-}
-
-/**
- * What the model needs next after a shell result. Without `jobs` the client ends commands at their timeout and has no
- * background: it is told so, not to retry the same long command (pipeline audit, 2026-11-20: two tasks lost about 18
- * minutes to installs and downloads cut off at 180–290 s on such a client, planned as if they kept running).
- */
-function explainShellResult(result: OperationResult, background: boolean, jobs: boolean): unknown {
-  const noJobs =
-    "这台电脑的客户端不支持后台命令，到时就会终止命令：下载、安装这类长命令要自己限时（curl --max-time、pip --timeout）或拆成几段，不要原样再跑一次同样长的命令。";
+/** What the model needs next after a shell result. */
+function explainShellResult(result: OperationResult, background: boolean): unknown {
   if (result.status === "unknown" && result.code === "shell_interrupted")
     return {
       ...result,
-      message: `命令运行超时或被中断，已被终止，可能已经部分执行。先检查当前状态再决定是否重跑；不要原样重跑有副作用的命令。${jobs ? "" : noJobs}`,
+      message: `命令运行超时或被中断，已被终止，可能已经部分执行。先检查当前状态再决定是否重跑；不要原样重跑有副作用的命令。`,
     };
   if (result.status !== "succeeded" || !result.output || typeof result.output !== "object") return result;
   const output = result.output as Record<string, unknown>;
@@ -314,7 +288,7 @@ function explainShellResult(result: OperationResult, background: boolean, jobs: 
     : output.running === true
       ? `命令还在运行，已转到后台（jobId ${String(output.jobId)}）。用 computer_job read 查看新输出，可带 waitMs 等它结束；用 stop 停止。不要再次执行同一条命令。`
       : output.timedOut === true
-        ? `命令到时被终止（exitCode 为空），可能已经部分执行。先检查当前状态再决定是否重跑；${jobs ? "预计较长的命令用 background: true 在后台运行。" : noJobs}`
+        ? `命令到时被终止（exitCode 为空），可能已经部分执行。先检查当前状态再决定是否重跑；预计较长的命令用 background: true 在后台运行。`
         : undefined;
   return message ? { status: result.status, message, output } : result;
 }

@@ -1,5 +1,5 @@
 import type { Agent, AgentPlugin } from "@yesimbot/agent-runtime";
-import { AppError, retry, type Logger } from "@yesimbot/foundation";
+import { AppError, errorFields, retry, type Logger } from "@yesimbot/foundation";
 
 import type { WillEngine, WillReservationOutcome } from "../agents/will.js";
 import type { MessageBatchInput } from "../message-batches/index.js";
@@ -108,7 +108,9 @@ export class TurnLedger {
     tracker.deliveredMessageId = messageId;
     if (tracker.reservationId) {
       const settlement = this.settle(tracker, { kind: "commit", turnId, messageId });
-      void settlement.catch(() => undefined);
+      settlement.catch((cause: unknown) =>
+        this.deps.logger.warn("runtime.will_reservation_settlement_failed", { reservationId: tracker.reservationId, outcome: "commit", ...errorFields(cause) }),
+      );
     }
   }
 
@@ -128,7 +130,14 @@ export class TurnLedger {
 
   public async settleAtTerminal(tracker: TurnDeliveryTracker, outcome: WillReservationOutcome): Promise<void> {
     const active = tracker.settlement;
-    if (active) await active.catch(() => undefined);
+    if (active)
+      await active.catch((cause: unknown) =>
+        this.deps.logger.warn("runtime.will_reservation_settlement_failed", {
+          reservationId: tracker.reservationId,
+          outcome: outcome.kind,
+          ...errorFields(cause),
+        }),
+      );
     if (!tracker.settled) await this.settle(tracker, outcome);
   }
 

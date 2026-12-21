@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 import { platformDefinition } from "@yesimbot/contracts/platforms";
+import { errorFields, logger } from "@yesimbot/foundation";
 import { NapCatGateway, type NapCatLoginStep, type NapCatStatus } from "@yesimbot/onebot/napcat";
 
 import { readAdminLoginBody, type AdminAuth, type AdminHttpContext } from "./admin-auth.js";
@@ -11,6 +12,8 @@ import type { QQPresence } from "./qq-presence.js";
 const ONLINE = 1;
 /** How often the console asks NapCat whether its QQ is online (and signs it in again after QQ pushed it out). */
 const PRESENCE_INTERVAL = 30_000;
+
+const log = logger("console.napcat");
 
 type RecordValue = Record<string, unknown>;
 
@@ -30,7 +33,7 @@ export function installNapCatGateway(ctx: Host, config: NapCatConfig, auth: Admi
       builtin() &&
       void gateway.check().then(
         (report) => presence.update(report),
-        () => {},
+        (error: unknown) => log.warn("presence.check_failed", { ...errorFields(error) }),
       );
     ctx.on("ready", () => {
       check();

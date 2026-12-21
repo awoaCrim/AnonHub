@@ -181,7 +181,7 @@ export async function readMessageImage(
         if (READABLE_IMAGE.test(mediaType) && content.bytes.byteLength > 0) return { bytes: content.bytes, mediaType };
       } catch (error) {
         // Not cached in this representation; try the next.
-        log.debug("media.representation_unavailable", { representation, ...errorFields(error) });
+        log.warn("media.representation_unavailable", { representation, ...errorFields(error) });
       }
     }
     return undefined;
@@ -206,7 +206,7 @@ export async function readMessageFile(
       if (content.bytes.byteLength > FILE_MAX_BYTES) return { failure: "too_large" as const };
       return { bytes: content.bytes, mediaType: baseType(content.contentType) || "application/octet-stream" };
     } catch (error) {
-      log.debug("media.file_download_failed", { ...errorFields(error) });
+      log.warn("media.file_download_failed", { ...errorFields(error) });
       return { failure: "download_failed" as const };
     }
   });
@@ -335,7 +335,7 @@ async function readMessageAsset<T extends object>(
       const item = assets.some((asset) => typeof asset.recordItem === "number") ? rank(assets.filter((asset) => asset.state !== "available"))[0] : undefined;
       await api
         .transferMedia(account, message.id, "best", signal, item?.id)
-        .catch((error: unknown) => log.debug("media.transfer_request_failed", { ...errorFields(error) }));
+        .catch((error: unknown) => log.warn("media.transfer_request_failed", { ...errorFields(error) }));
     }
     if (clock.now() + delay > deadline) return undefined;
     await sleep(delay, signal);

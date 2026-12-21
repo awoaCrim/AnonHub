@@ -260,7 +260,7 @@ export class WechatConnection {
     try {
       value = (await lookup())?.trim() || undefined;
     } catch (error) {
-      log.debug("names.lookup_failed", { key, ...errorFields(error) });
+      log.warn("names.lookup_failed", { key, ...errorFields(error) });
       value = undefined;
     }
     this.names.delete(key);
@@ -273,7 +273,7 @@ export class WechatConnection {
     try {
       this.presence(await this.api.findAccount(this.config.account));
     } catch (error) {
-      log.debug("presence.refresh_failed", { ...errorFields(error) });
+      log.warn("presence.refresh_failed", { ...errorFields(error) });
       this.host.presence({ online: false, error: "微信服务暂不可用" });
     }
   }

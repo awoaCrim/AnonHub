@@ -83,7 +83,7 @@ export class GroupRosters {
       return true;
     } catch (error) {
       if (signal?.aborted) throw error;
-      log.debug("roster.refresh_failed", { room, ...errorFields(error) });
+      log.warn("roster.refresh_failed", { room, ...errorFields(error) });
       return false;
     }
   }
