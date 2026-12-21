@@ -34,10 +34,39 @@ RUN --mount=type=cache,id=yesimbot-yarn,target=/root/.yarn/berry/cache,sharing=l
     YARN_ENABLE_IMMUTABLE_INSTALLS=true yarn workspaces focus @yesimbot/distribution-app --production \
  && node docker/prepare-runtime.mjs
 
-# The pinned agent-wechat daemon (WeChat), checksum-verified with its license notices.
-FROM node-runtime AS agent-wechat
-COPY docker/fetch-agent-wechat.mjs /tmp/fetch-agent-wechat.mjs
-RUN node /tmp/fetch-agent-wechat.mjs /opt/agent-wechat
+# The agent-wechat daemon (WeChat) source, a checksum-pinned upstream tag. Where GitHub is unreachable, pass a
+# directory holding the same tarball: --build-context agent-wechat-source=<dir with agent-wechat.tar.gz>.
+FROM scratch AS agent-wechat-source
+ADD https://github.com/thisnick/agent-wechat/archive/refs/tags/v3.4.1.tar.gz /agent-wechat.tar.gz
+
+# The daemon built as upstream's release does (deploy/native/Dockerfile), with forwarded-media.patch: a forwarded chat
+# history lists its items as `#N time sender: text`, and each image, video or file in it is a media asset carrying
+# `recordItem` N, which the WeChat bridge downloads. Its /v1 API is upstream's otherwise.
+FROM rust:1.93.1-bookworm AS agent-wechat
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cmake \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY --from=agent-wechat-source /agent-wechat.tar.gz /tmp/agent-wechat.tar.gz
+COPY docker/agent-wechat/forwarded-media.patch /tmp/forwarded-media.patch
+RUN echo "6fb6be5af26281ffae6be27a9b58cced26466745548b6830ecb9a431eea62e50  /tmp/agent-wechat.tar.gz" | sha256sum -c - \
+ && tar xzf /tmp/agent-wechat.tar.gz --strip-components=1 \
+ && patch -d packages/native-client-rust -p1 < /tmp/forwarded-media.patch
+# Where crates.io and static.rust-lang.org are slow, name mirrors: --build-arg CARGO_MIRROR=sparse+https://…/index/
+# --build-arg RUSTUP_MIRROR=https://….
+ARG CARGO_MIRROR=""
+ARG RUSTUP_MIRROR=""
+RUN --mount=type=cache,id=agent-wechat-cargo,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=agent-wechat-target,target=/build/packages/native-client-rust/target,sharing=locked \
+    if [ -n "$CARGO_MIRROR" ]; then \
+      printf '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "%s"\n' "$CARGO_MIRROR" > "$CARGO_HOME/config.toml"; \
+    fi \
+ && if [ -n "$RUSTUP_MIRROR" ]; then export RUSTUP_DIST_SERVER="$RUSTUP_MIRROR"; fi \
+ && cargo build --release --locked --manifest-path packages/native-client-rust/Cargo.toml --package wx-native \
+ && install -D -m 755 packages/native-client-rust/target/release/wx /opt/agent-wechat/wx \
+ && install -m 644 LICENSE /opt/agent-wechat/LICENSE \
+ && install -m 644 packages/cli/THIRD_PARTY_NOTICES.txt /opt/agent-wechat/THIRD-PARTY-NOTICES.txt \
+ && echo "v3.4.1+forwarded-media" > /opt/agent-wechat/VERSION
 
 # An account as separate containers (leave-koishi 6.7) on one shared network, so each restarts alone
 # (docs/account-runtime-manager.md): the application (`--target app`), the unmodified NapCat image, and agent-wechat

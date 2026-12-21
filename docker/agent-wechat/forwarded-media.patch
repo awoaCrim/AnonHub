@@ -1,0 +1,776 @@
+diff --git a/crates/wechat-core/src/big_xml.rs b/crates/wechat-core/src/big_xml.rs
+index 47c9f7b..b2535f1 100644
+--- a/crates/wechat-core/src/big_xml.rs
++++ b/crates/wechat-core/src/big_xml.rs
+@@ -939,7 +939,7 @@ mod tests {
+         assert_eq!(after_msg["appMessageType"], 19);
+         assert_eq!(
+             after_msg["body"],
+-            "[Chat History] Chat History for Team\nAlice: Full message one\nBob: Full message two"
++            "[Chat History] Chat History for Team\n#1 Alice: Full message one\n#2 Bob: Full message two"
+         );
+ 
+         let events_after = core.store.events("one", 0, 50).unwrap();
+diff --git a/crates/wechat-core/src/forwarded.rs b/crates/wechat-core/src/forwarded.rs
+index 8d34119..753478b 100644
+--- a/crates/wechat-core/src/forwarded.rs
++++ b/crates/wechat-core/src/forwarded.rs
+@@ -1,4 +1,5 @@
+-//! Display-only rendering of appmsg subtype 19 (Combine and Forward).
++//! Display-only rendering of appmsg subtype 19 (Combine and Forward): one line per item,
++//! `#N time sender: text`, N counting items across nested histories as their media's `recordItem` does.
+ //! Parse each XML layer once; message text is never searched for metadata.
+ use roxmltree::{Document, Node, ParsingOptions};
+ 
+@@ -69,12 +70,27 @@ pub(super) fn fallback_title(title: &str) -> String {
+     )
+ }
+ 
++/// A downloadable item of a forwarded chat history. Fields are the item's own text, unchecked.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub(super) struct RecordMedia {
++    /// Position among the history's items, from 1, depth first: the order `render` lists them in.
++    pub item: u32,
++    /// The `dataitem` datatype: 2 image, 4 video, 8 file.
++    pub datatype: u32,
++    pub data_url: Option<String>,
++    pub data_key: Option<String>,
++    pub data_size: Option<String>,
++    pub full_md5: Option<String>,
++    pub title: Option<String>,
++}
++
+ #[derive(Default)]
+ struct Renderer {
+     output: String,
+     items: usize,
+     parsed_bytes: usize,
+     truncated: bool,
++    media: Vec<RecordMedia>,
+ }
+ 
+ impl Renderer {
+@@ -142,6 +158,20 @@ impl Renderer {
+                 break;
+             }
+             self.items += 1;
++            if let Some(datatype @ (2 | 4 | 8)) = item
++                .attribute("datatype")
++                .and_then(|v| v.parse::<u32>().ok())
++            {
++                self.media.push(RecordMedia {
++                    item: u32::try_from(self.items).unwrap_or(u32::MAX),
++                    datatype,
++                    data_url: field(item, "cdndataurl"),
++                    data_key: field(item, "cdndatakey"),
++                    data_size: field(item, "datasize"),
++                    full_md5: field(item, "fullmd5"),
++                    title: field(item, "datatitle"),
++                });
++            }
+             let sender = field(item, "sourcename")
+                 .or_else(|| field(item, "displayname"))
+                 .or_else(|| {
+@@ -159,14 +189,19 @@ impl Renderer {
+             } else {
+                 body
+             };
+-            self.line(
+-                depth,
+-                &if sender.is_empty() {
+-                    body
+-                } else {
+-                    format!("{sender}: {body}")
+-                },
+-            );
++            // `#N` is the item's number, the one its media carries as `recordItem`; then when it was sent.
++            let mut head = format!("#{}", self.items);
++            if let Some(time) = field(item, "sourcetime")
++                .or_else(|| child(item, "dataitemsource").and_then(|source| field(source, "sourcetime")))
++            {
++                head.push(' ');
++                head.push_str(&time);
++            }
++            if !sender.is_empty() {
++                head.push(' ');
++                head.push_str(&sender);
++            }
++            self.line(depth, &format!("{head}: {body}"));
+             if self.truncated {
+                 break;
+             }
+@@ -188,6 +223,16 @@ impl Renderer {
+ /// types retain their existing formatting. Missing/invalid records use a title
+ /// fallback, not raw XML; missing nested records are labeled explicitly.
+ pub(super) fn render(content: &str) -> Option<String> {
++    render_with_media(content).map(|(text, _)| text)
++}
++
++/// The downloadable items of a well-formed subtype-19 message, numbered as `render` lists them.
++/// None when the message is not one; empty when its history is missing or unreadable.
++pub(super) fn media(content: &str) -> Option<Vec<RecordMedia>> {
++    render_with_media(content).map(|(_, media)| media)
++}
++
++fn render_with_media(content: &str) -> Option<(String, Vec<RecordMedia>)> {
+     let document = parse(content)?;
+     let root = document.root_element();
+     if !root.has_tag_name("msg") || root.tag_name().namespace().is_some() {
+@@ -199,7 +244,7 @@ pub(super) fn render(content: &str) -> Option<String> {
+     }
+     let title = field(app, "title").unwrap_or_default();
+     let Some(record) = child(app, "recorditem") else {
+-        return Some(fallback_title(&title));
++        return Some((fallback_title(&title), vec![]));
+     };
+     let mut renderer = Renderer {
+         parsed_bytes: content.len(),
+@@ -215,9 +260,9 @@ pub(super) fn render(content: &str) -> Option<String> {
+     );
+     let valid = renderer.embedded_record(record, 0);
+     if !renderer.truncated && (!valid || renderer.items == 0) {
+-        return Some(fallback_title(&title));
++        return Some((fallback_title(&title), vec![]));
+     }
+-    Some(renderer.output)
++    Some((renderer.output, renderer.media))
+ }
+ 
+ fn unavailable_stub_body(title: &str, description: Option<&str>) -> String {
+diff --git a/crates/wechat-core/src/forwarded_tests.rs b/crates/wechat-core/src/forwarded_tests.rs
+index 4ee88d4..387e1f6 100644
+--- a/crates/wechat-core/src/forwarded_tests.rs
++++ b/crates/wechat-core/src/forwarded_tests.rs
+@@ -32,13 +32,13 @@ fn nested(inner: &str, encoded: bool) -> String {
+ #[test]
+ fn observed_plain_bundle_preserves_text_and_media_descriptions() {
+     let xml = include_str!("../tests/fixtures/merged-forward.xml");
+-    assert_eq!(render(xml).unwrap(), "[Chat History] Group conversation\nAlice: First forwarded text\nBob: [Photo]\nAlice: Last forwarded text\nCarol: [Sticker]");
++    assert_eq!(render(xml).unwrap(), "[Chat History] Group conversation\n#1 2026-01-01 12:00 Alice: First forwarded text\n#2 2026-01-01 12:00 Bob: [Photo]\n#3 2026-01-01 12:00 Alice: Last forwarded text\n#4 2026-01-01 12:00 Carol: [Sticker]");
+ }
+ 
+ #[test]
+ fn observed_nested_bundle_preserves_first_inner_message_without_phantom_media() {
+     let xml = include_str!("../tests/fixtures/merged-forward-nested.xml");
+-    assert_eq!(render(xml).unwrap(), "[Chat History] Test conversation\nTest sender: Extra text\nTest sender: [Chat History] Group conversation\n  Alice: First forwarded text\n  Bob: [Photo]\n  Alice: Last forwarded text\n  Carol: [Sticker]");
++    assert_eq!(render(xml).unwrap(), "[Chat History] Test conversation\n#1 2026-01-01 12:00 Test sender: Extra text\n#2 Test sender: [Chat History] Group conversation\n  #3 2026-01-01 12:00 Alice: First forwarded text\n  #4 2026-01-01 12:00 Bob: [Photo]\n  #5 2026-01-01 12:00 Alice: Last forwarded text\n  #6 2026-01-01 12:00 Carol: [Sticker]");
+ }
+ 
+ #[test]
+@@ -48,7 +48,7 @@ fn ordinary_unicode_messages_preserve_order() {
+             &(item("Alice", "Hello") + &item("测试者", "中文🙂正文"))
+         )))
+         .unwrap(),
+-        "[Chat History] Fixture\nAlice: Hello\n测试者: 中文🙂正文"
++        "[Chat History] Fixture\n#1 Alice: Hello\n#2 测试者: 中文🙂正文"
+     );
+ }
+ 
+@@ -57,7 +57,7 @@ fn entities_are_decoded_once_per_xml_layer_not_repeatedly() {
+     let body = "Fish & Chips <three> \"quoted\" 'ok'; literal &lt; and &#65;";
+     assert_eq!(
+         render(&outer(&record(&item("Alice & Bob", body)))).unwrap(),
+-        format!("[Chat History] Fixture\nAlice & Bob: {body}")
++        format!("[Chat History] Fixture\n#1 Alice & Bob: {body}")
+     );
+ }
+ 
+@@ -66,7 +66,7 @@ fn numeric_entities_are_decoded() {
+     let items = "<dataitem datatype='1'><datadesc>&#x4F60;&#x597D; &#38; &#39;ok&#39;</datadesc><sourcename>Alice</sourcename></dataitem>";
+     assert_eq!(
+         render(&outer(&record(items))).unwrap(),
+-        "[Chat History] Fixture\nAlice: 你好 & 'ok'"
++        "[Chat History] Fixture\n#1 Alice: 你好 & 'ok'"
+     );
+ }
+ 
+@@ -76,7 +76,7 @@ fn cdata_xml_lookalikes_remain_message_text_not_metadata() {
+     let items = format!("<dataitem datatype='1'><datadesc><![CDATA[{body}]]></datadesc><sourcename>Alice</sourcename></dataitem>");
+     assert_eq!(
+         render(&outer(&record(&items))).unwrap(),
+-        format!("[Chat History] Fixture\nAlice: {body}")
++        format!("[Chat History] Fixture\n#1 Alice: {body}")
+     );
+ }
+ 
+@@ -88,7 +88,7 @@ fn cdata_record_and_adjacent_text_nodes_are_supported() {
+     let xml = format!("<msg><appmsg><title>Fixture</title><type>19</type><recorditem><![CDATA[{encoded_record}]]></recorditem></appmsg></msg>");
+     assert_eq!(
+         render(&xml).unwrap(),
+-        "[Chat History] Fixture\nAlice: before <tag> after"
++        "[Chat History] Fixture\n#1 Alice: before <tag> after"
+     );
+ }
+ 
+@@ -99,14 +99,60 @@ fn nested_structural_and_escaped_records_preserve_following_sibling() {
+         let xml = outer(&record(
+             &(nested(&inside, encoded) + &item("Dave", "after")),
+         ));
+-        assert_eq!(render(&xml).unwrap(), "[Chat History] Fixture\nForwarder: [Chat History] Nested history\n  Bob: inner one\n  Charlie: inner two\nDave: after");
++        assert_eq!(render(&xml).unwrap(), "[Chat History] Fixture\n#1 Forwarder: [Chat History] Nested history\n  #2 Bob: inner one\n  #3 Charlie: inner two\n#4 Dave: after");
+     }
+ }
+ 
+ #[test]
+ fn item_metadata_is_scoped_and_media_remains_display_only() {
+     let items = "<dataitem datatype='2'><datatitle/><datadesc>[Photo]</datadesc><sourcename>Outer</sourcename><cdnurl>https://example.invalid/private</cdnurl><aeskey>private-key</aeskey></dataitem><dataitem datatype='34'><displayname>Voice sender</displayname></dataitem><dataitem datatype='8'><datatitle>report.pdf</datatitle><datadesc>description</datadesc></dataitem><dataitem datatype='37'><dataitemsource><displayname>Sticker sender</displayname></dataitemsource></dataitem>";
+-    assert_eq!(render(&outer(&record(items))).unwrap(), "[Chat History] Fixture\nOuter: [Photo]\nVoice sender: [media]\nreport.pdf\nSticker sender: [media]");
++    assert_eq!(render(&outer(&record(items))).unwrap(), "[Chat History] Fixture\n#1 Outer: [Photo]\n#2 Voice sender: [media]\n#3: report.pdf\n#4 Sticker sender: [media]");
++}
++
++#[test]
++fn media_items_are_numbered_in_the_order_render_lists_them() {
++    let image = |id: &str| {
++        format!("<dataitem datatype='2'><sourcename>Bob</sourcename><cdndataurl>{id}</cdndataurl><cdndatakey>key-{id}</cdndatakey><datasize>2048</datasize><fullmd5>md5-{id}</fullmd5><cdnthumburl>{id}-thumb</cdnthumburl><cdnthumbkey>thumb-key-{id}</cdnthumbkey><thumbsize>512</thumbsize></dataitem>")
++    };
++    let inside = record(&image("inner"));
++    let file = "<dataitem datatype='8'><datatitle>report.pdf</datatitle><cdndataurl>file</cdndataurl><cdndatakey>key-file</cdndatakey><datasize>8260</datasize></dataitem>";
++    let xml = outer(&record(
++        &(item("Alice", "look") + &image("outer") + &nested(&inside, true) + file),
++    ));
++    assert_eq!(render(&xml).unwrap(), "[Chat History] Fixture\n#1 Alice: look\n#2 Bob: [media]\n#3 Forwarder: [Chat History] Nested history\n  #4 Bob: [media]\n#5: report.pdf");
++    let found = media(&xml).unwrap();
++    assert_eq!(
++        found
++            .iter()
++            .map(|m| (
++                m.item,
++                m.datatype,
++                m.data_url.as_deref(),
++                m.data_key.as_deref()
++            ))
++            .collect::<Vec<_>>(),
++        vec![
++            (2, 2, Some("outer"), Some("key-outer")),
++            (4, 2, Some("inner"), Some("key-inner")),
++            (5, 8, Some("file"), Some("key-file")),
++        ]
++    );
++    assert_eq!(
++        found[0],
++        RecordMedia {
++            item: 2,
++            datatype: 2,
++            data_url: Some("outer".into()),
++            data_key: Some("key-outer".into()),
++            data_size: Some("2048".into()),
++            full_md5: Some("md5-outer".into()),
++            title: None,
++        }
++    );
++    assert_eq!(found[2].title.as_deref(), Some("report.pdf"));
++    assert_eq!(media(&outer(&record(&item("Alice", "text")))), Some(vec![]));
++    assert_eq!(media(&outer("not XML")), Some(vec![]));
++    assert_eq!(media("<msg><appmsg><type>6</type></appmsg></msg>"), None);
+ }
+ 
+ #[test]
+@@ -115,7 +161,7 @@ fn sender_is_not_borrowed_from_nested_record() {
+     let items = format!("<dataitem datatype='17'><datatitle>Nested</datatitle><recordxml>{inner}</recordxml></dataitem>");
+     assert_eq!(
+         render(&outer(&record(&items))).unwrap(),
+-        "[Chat History] Fixture\n[Chat History] Nested\n  Inner sender: inner"
++        "[Chat History] Fixture\n#1: [Chat History] Nested\n  #2 Inner sender: inner"
+     );
+ }
+ 
+@@ -142,7 +188,7 @@ fn invalid_nested_record_is_labeled_without_losing_later_messages() {
+             "<dataitem datatype='17'><datatitle>Nested</datatitle>{extra}</dataitem>{}",
+             item("Alice", "after")
+         );
+-        assert_eq!(render(&outer(&record(&items))).unwrap(), "[Chat History] Fixture\n[Chat History] Nested\n  [Nested chat history unavailable]\nAlice: after");
++        assert_eq!(render(&outer(&record(&items))).unwrap(), "[Chat History] Fixture\n#1: [Chat History] Nested\n  [Nested chat history unavailable]\n#2 Alice: after");
+     }
+ }
+ 
+@@ -162,7 +208,7 @@ fn outer_attributes_and_literal_type_tags_in_title_do_not_change_subtype() {
+     let xml = format!("<msg version='1'><appmsg><title><![CDATA[<type>5</type>]]></title><type>19</type><recorditem>{}</recorditem></appmsg></msg>", escape(&record(&item("Alice", "text"))));
+     assert_eq!(
+         render(&xml).unwrap(),
+-        "[Chat History] <type>5</type>\nAlice: text"
++        "[Chat History] <type>5</type>\n#1 Alice: text"
+     );
+ }
+ 
+@@ -201,7 +247,7 @@ fn large_normal_bundle_preserves_all_150_messages() {
+         .collect();
+     let expected = "[Chat History] Fixture\n".to_owned()
+         + &(0..150)
+-            .map(|i| format!("Alice: message {i}"))
++            .map(|i| format!("#{} Alice: message {i}", i + 1))
+             .collect::<Vec<_>>()
+             .join("\n");
+     assert_eq!(render(&outer(&record(&items))).unwrap(), expected);
+@@ -297,7 +343,7 @@ fn big_xml_inline_record_renders_entries_and_non_19_inner_type_is_ignored() {
+     );
+     assert_eq!(
+         render_big_xml(&inline).unwrap(),
+-        "[Chat History] Fixture\nAlice: hello"
++        "[Chat History] Fixture\n#1 Alice: hello"
+     );
+ 
+     let note = "<msg><appmsg><title>Favorite Note</title><type>40</type><realinnertype>24</realinnertype></appmsg></msg>";
+diff --git a/crates/wechat-core/src/media.rs b/crates/wechat-core/src/media.rs
+index 71f0f83..c9424f6 100644
+--- a/crates/wechat-core/src/media.rs
++++ b/crates/wechat-core/src/media.rs
+@@ -967,28 +967,21 @@ impl Core {
+             .context("media_metadata_unavailable")?;
+         let mut quoted = msg.clone();
+         let plans = if let Some((link, direct)) = message_card(&msg) {
+-            card_plans(link, direct)
++            unnumbered(card_plans(link, direct))
+         } else if let Some(content) = crate::quotes::quoted_image_content(&msg) {
+             quoted.message_type = 3;
+-            discover(&quoted, &content)?
++            unnumbered(discover(&quoted, &content)?)
+         } else if let Some((kind, content)) = crate::quotes::quoted_sticker_content(&msg) {
+             quoted.message_type = i64::from(kind);
+             quoted.local_type = kind.to_string();
+-            discover(&quoted, &content)?
++            unnumbered(discover(&quoted, &content)?)
+         } else {
+-            discover(&msg, content)?
++            discover_items(&msg, content)?
+         };
+ 
+         let mut assets = vec![];
+-        for (_, variant, _, _) in plans {
+-            let hash = digest(&serde_json::to_vec(&(
+-                "bound-source-v1",
+-                account,
+-                &binding,
+-                variant,
+-                content,
+-            ))?);
+-            let id = format!("asset_{}", &hash[..40]);
++        for (item, (_, variant, _, _)) in plans {
++            let id = asset_id(account, &binding, variant, content, item)?;
+             let Some(row) = rows.iter().find(|row| row.id == id) else {
+                 return Ok(None);
+             };
+@@ -1063,22 +1056,24 @@ impl Core {
+             || crate::quotes::message_app(&msg).is_some_and(|app| app.sticker.is_some());
+         let mut quoted = msg.clone();
+         let mut plans = if let Some((link, direct)) = link {
+-            card_plans(link, direct)
++            unnumbered(card_plans(link, direct))
+         } else if let Some(content) = &quoted_image {
+             quoted.message_type = 3;
+-            discover(&quoted, content)?
++            unnumbered(discover(&quoted, content)?)
+         } else if let Some((kind, content)) = &quoted_sticker {
+             quoted.message_type = i64::from(*kind);
+             // Embedded subtype belongs to the quote, not the outer reply.
+             quoted.local_type = kind.to_string();
+-            discover(&quoted, content)?
++            unnumbered(discover(&quoted, content)?)
+         } else if msg.message_type == 34 && self.streaming_voice_active(account, message_id)? {
+             // In-progress streaming voice note (endflag="0") within its bounded settle
+             // window: wait for endflag="1" (or fallback settlement) before creating assets.
+             vec![]
+         } else {
+-            discover(&msg, content)?
++            discover_items(&msg, content)?
+         };
++        // The official profile has no place for the items of a forwarded chat history.
++        let sidecar_only = sidecar_only || plans.iter().any(|(item, _)| item.is_some());
+         if msg.message_type == 34 {
+             if let Some(server) = &msg.server_message_id {
+                 // A plan keeps encoded audio only from a retained sync batch,
+@@ -1089,7 +1084,7 @@ impl Core {
+                 } else {
+                     self.native_inline(account, &msg)?
+                 };
+-                for (_, _, plan, _) in &mut plans {
++                for (_, (_, _, plan, _)) in &mut plans {
+                     if let DownloadPlan::Voice {
+                         server_id,
+                         inline: target,
+@@ -1107,15 +1102,8 @@ impl Core {
+             .account_settings(account)?
+             .auto_download_max_bytes;
+         let mut out = vec![];
+-        for (kind, variant, plan, filename) in plans {
+-            let identity = digest(&serde_json::to_vec(&(
+-                "bound-source-v1",
+-                account,
+-                &binding,
+-                variant,
+-                content,
+-            ))?);
+-            let id = format!("asset_{}", &identity[..40]);
++        for (item, (kind, variant, plan, filename)) in plans {
++            let id = asset_id(account, &binding, variant, content, item)?;
+             let expires = match &plan {
+                 DownloadPlan::Cdn { descriptor } => descriptor.expires_at,
+                 DownloadPlan::TpHttp { descriptor } => descriptor.expires_at,
+@@ -1146,6 +1134,7 @@ impl Core {
+                     auto_download_allowed: None,
+                     sha256: None,
+                     filename,
++                    record_item: item,
+                     expires_at: expires,
+                     reason: None,
+                     retryable: true,
+@@ -3301,7 +3290,11 @@ fn validate_media_bytes(kind: MediaKind, bytes: &[u8]) -> Result<(String, Option
+ }
+ 
+ type DiscoveredMedia = (MediaKind, MediaVariant, DownloadPlan, Option<String>);
+-fn discover(msg: &wechat_profile::Message, content: &str) -> Result<Vec<DiscoveredMedia>> {
++/// Discovered media with the position of its item inside a forwarded chat history, if any.
++type NumberedMedia = (Option<u32>, DiscoveredMedia);
++
++/// The message XML, without the `<sender>:\n` prefix group messages carry.
++fn message_xml<'a>(msg: &wechat_profile::Message, content: &'a str) -> Result<&'a str> {
+     ensure!(content.len() <= 1024 * 1024, "media_metadata_limit");
+     let mut xml = content.trim_start();
+     if !xml.starts_with('<')
+@@ -3322,6 +3315,163 @@ fn discover(msg: &wechat_profile::Message, content: &str) -> Result<Vec<Discover
+             xml = rest;
+         }
+     }
++    Ok(xml)
++}
++
++/// Media of a message, numbered by item when it is a forwarded chat history.
++fn discover_items(msg: &wechat_profile::Message, content: &str) -> Result<Vec<NumberedMedia>> {
++    if let Some(record) = discover_record(msg, content)? {
++        return Ok(record
++            .into_iter()
++            .map(|(item, media)| (Some(item), media))
++            .collect());
++    }
++    Ok(unnumbered(discover(msg, content)?))
++}
++
++fn unnumbered(plans: Vec<DiscoveredMedia>) -> Vec<NumberedMedia> {
++    plans.into_iter().map(|media| (None, media)).collect()
++}
++
++/// Images, videos and files inside a Combine and Forward message (appmsg subtype 19), each with
++/// the position of its item in the rendered history. Each item carries the CDN file ID and key
++/// of its full copy (`cdndataurl`, `cdndatakey`). None when the message is not one.
++fn discover_record(
++    msg: &wechat_profile::Message,
++    content: &str,
++) -> Result<Option<Vec<(u32, DiscoveredMedia)>>> {
++    if msg.message_type != 49 {
++        return Ok(None);
++    }
++    let xml = message_xml(msg, content)?;
++    let Some(items) = crate::forwarded::media(xml) else {
++        return Ok(None);
++    };
++    let number = |v: Option<&str>| {
++        v.filter(|v| !v.is_empty() && v.len() <= 20 && v.bytes().all(|b| b.is_ascii_digit()))
++            .and_then(|v| v.parse::<u64>().ok())
++    };
++    let md5 = |v: Option<&str>| {
++        v.filter(|v| v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit()))
++            .map(str::to_ascii_lowercase)
++    };
++    let mut out = vec![];
++    for item in items {
++        let (Some(file_id), Some(aes_key)) = (
++            item.data_url.as_deref().filter(|v| v.len() <= 4096),
++            item.data_key.as_deref().and_then(record_key),
++        ) else {
++            continue;
++        };
++        let expected_bytes = number(item.data_size.as_deref());
++        if expected_bytes == Some(0) {
++            continue;
++        }
++        let expected_md5 = md5(item.full_md5.as_deref());
++        let descriptor = |quality, strict_size| MediaDescriptor {
++            file_id: file_id.into(),
++            aes_key: aes_key.clone(),
++            quality,
++            expected_bytes,
++            expected_md5: expected_md5.clone(),
++            strict_size,
++            expires_at: None,
++        };
++        match item.datatype {
++            2 => {
++                // Only the full image: the CDN refuses a record item's thumbnail as a
++                // thumbnail download (media_service_rejected, observed 2026-11-30).
++                out.push((
++                    item.item,
++                    (
++                        MediaKind::Image,
++                        MediaVariant::Original,
++                        DownloadPlan::Cdn {
++                            descriptor: descriptor(MediaQuality::Original, false),
++                        },
++                        None,
++                    ),
++                ));
++            }
++            4 => out.push((
++                item.item,
++                (
++                    MediaKind::Video,
++                    MediaVariant::Normal,
++                    DownloadPlan::Cdn {
++                        descriptor: descriptor(MediaQuality::Video, false),
++                    },
++                    None,
++                ),
++            )),
++            8 => {
++                let quality = file_upload_quality(
++                    usize::try_from(expected_bytes.unwrap_or(0)).unwrap_or(usize::MAX),
++                );
++                let filename = item.title.filter(|s| {
++                    s.len() <= 255 && !s.contains(['/', '\\']) && !s.chars().any(|c| c.is_control())
++                });
++                out.push((
++                    item.item,
++                    (
++                        MediaKind::File,
++                        MediaVariant::Original,
++                        DownloadPlan::Cdn {
++                            descriptor: descriptor(quality, true),
++                        },
++                        filename,
++                    ),
++                ));
++            }
++            _ => {}
++        }
++    }
++    Ok(Some(out))
++}
++
++/// A record item's AES key: 16 bytes as 32 hex digits, sometimes hex-encoded once more as text.
++fn record_key(value: &str) -> Option<Vec<u8>> {
++    if value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()) {
++        let inner = (0..64)
++            .step_by(2)
++            .map(|i| u8::from_str_radix(&value[i..i + 2], 16).ok())
++            .collect::<Option<Vec<u8>>>()?;
++        return hex_decode(std::str::from_utf8(&inner).ok()?).ok();
++    }
++    hex_decode(value).ok()
++}
++
++/// A media asset's ID: the message binding, the copy and the message content, and for an item of
++/// a forwarded chat history its position, so each item gets its own asset.
++fn asset_id(
++    account: &str,
++    binding: &impl Serialize,
++    variant: MediaVariant,
++    content: &str,
++    item: Option<u32>,
++) -> Result<String> {
++    let hash = match item {
++        None => digest(&serde_json::to_vec(&(
++            "bound-source-v1",
++            account,
++            binding,
++            variant,
++            content,
++        ))?),
++        Some(item) => digest(&serde_json::to_vec(&(
++            "bound-source-v1",
++            account,
++            binding,
++            variant,
++            content,
++            item,
++        ))?),
++    };
++    Ok(format!("asset_{}", &hash[..40]))
++}
++
++fn discover(msg: &wechat_profile::Message, content: &str) -> Result<Vec<DiscoveredMedia>> {
++    let xml = message_xml(msg, content)?;
+     ensure!(
+         !xml.to_ascii_uppercase().contains("<!DOCTYPE")
+             && !xml.to_ascii_uppercase().contains("<!ENTITY"),
+@@ -6759,6 +6909,7 @@ mod tests {
+             auto_download_allowed: None,
+             sha256: None,
+             filename: Some("report.txt".into()),
++            record_item: None,
+             expires_at: Some(1),
+             reason: None,
+             retryable: true,
+@@ -7215,6 +7366,111 @@ mod tests {
+             "unsupported_application_media"
+         );
+     }
++    fn forwarded_history(items: &str) -> String {
++        let record = format!("<recordinfo><datalist>{items}</datalist></recordinfo>")
++            .replace('&', "&amp;")
++            .replace('<', "&lt;")
++            .replace('>', "&gt;");
++        format!("<msg><appmsg><title>History</title><type>19</type><recorditem>{record}</recorditem></appmsg></msg>")
++    }
++    #[test]
++    fn forwarded_history_lists_each_item_media_with_its_position() {
++        let key = "0123456789abcdef0123456789abcdef";
++        let doubled: String = key.bytes().map(|b| format!("{b:02x}")).collect();
++        let xml = forwarded_history(&format!(
++            "<dataitem datatype='1'><datadesc>text</datadesc></dataitem>\
++             <dataitem datatype='2'><cdndataurl>image-id</cdndataurl><cdndatakey>{doubled}</cdndatakey><datasize>2048</datasize><fullmd5>0123456789ABCDEF0123456789ABCDEF</fullmd5><cdnthumburl>thumb-id</cdnthumburl><cdnthumbkey>{key}</cdnthumbkey><thumbsize>512</thumbsize></dataitem>\
++             <dataitem datatype='2'><cdndataurl>keyless-id</cdndataurl></dataitem>\
++             <dataitem datatype='8'><datatitle>report.pdf</datatitle><cdndataurl>file-id</cdndataurl><cdndatakey>{key}</cdndatakey><datasize>8260</datasize></dataitem>\
++             <dataitem datatype='4'><cdndataurl>video-id</cdndataurl><cdndatakey>{key}</cdndatakey><datasize>0</datasize></dataitem>"
++        ));
++        let plans = discover_items(&message(49), &xml).unwrap();
++        let bytes = hex_decode(key).unwrap();
++        let summary = plans
++            .iter()
++            .map(|(item, (kind, variant, plan, filename))| {
++                let DownloadPlan::Cdn { descriptor } = plan else {
++                    panic!("record items use the CDN");
++                };
++                (
++                    *item,
++                    *kind,
++                    *variant,
++                    descriptor.file_id.clone(),
++                    descriptor.quality,
++                    descriptor.aes_key == bytes,
++                    descriptor.expected_bytes,
++                    descriptor.expected_md5.clone(),
++                    descriptor.strict_size,
++                    filename.clone(),
++                )
++            })
++            .collect::<Vec<_>>();
++        assert_eq!(
++            summary,
++            vec![
++                (
++                    Some(2),
++                    MediaKind::Image,
++                    MediaVariant::Original,
++                    "image-id".into(),
++                    MediaQuality::Original,
++                    true,
++                    Some(2048),
++                    Some("0123456789abcdef0123456789abcdef".into()),
++                    false,
++                    None
++                ),
++                (
++                    Some(4),
++                    MediaKind::File,
++                    MediaVariant::Original,
++                    "file-id".into(),
++                    MediaQuality::File,
++                    true,
++                    Some(8260),
++                    None,
++                    true,
++                    Some("report.pdf".into())
++                ),
++            ]
++        );
++        // A history without downloadable items has no media instead of an error.
++        let text = forwarded_history("<dataitem datatype='1'><datadesc>text</datadesc></dataitem>");
++        assert!(discover_items(&message(49), &text).unwrap().is_empty());
++        // Other application messages keep their plans, unnumbered.
++        let file = file_message_xml("", "<cdnattachurl>synthetic-file-id</cdnattachurl>");
++        let plans = discover_items(&message(49), &file).unwrap();
++        assert_eq!(plans.len(), 1);
++        assert!(plans[0].0.is_none());
++    }
++    #[test]
++    fn record_item_keys_and_asset_ids() {
++        let key = "0123456789abcdef0123456789abcdef";
++        let doubled: String = key.bytes().map(|b| format!("{b:02x}")).collect();
++        assert_eq!(record_key(key), hex_decode(key).ok());
++        assert_eq!(record_key(&doubled), hex_decode(key).ok());
++        assert_eq!(record_key("not-a-key"), None);
++        assert_eq!(record_key(&"0".repeat(64)), None);
++        let legacy = format!(
++            "asset_{}",
++            &digest(
++                &serde_json::to_vec(&(
++                    "bound-source-v1",
++                    "acct",
++                    "binding",
++                    MediaVariant::Original,
++                    "content"
++                ))
++                .unwrap()
++            )[..40]
++        );
++        let id =
++            |item| asset_id("acct", &"binding", MediaVariant::Original, "content", item).unwrap();
++        assert_eq!(id(None), legacy);
++        assert_ne!(id(Some(1)), id(Some(2)));
++        assert_ne!(id(Some(1)), legacy);
++    }
+     fn message(kind: i64) -> wechat_profile::Message {
+         wechat_profile::Message {
+             id: wechat_profile::SourceMessageId {
+diff --git a/crates/wechat-core/src/media_types.rs b/crates/wechat-core/src/media_types.rs
+index 513f1d5..9ae5f3b 100644
+--- a/crates/wechat-core/src/media_types.rs
++++ b/crates/wechat-core/src/media_types.rs
+@@ -184,6 +184,11 @@ pub struct MediaAsset {
+     pub sha256: Option<String>,
+     /// File name of the attachment, when it has one. Null otherwise.
+     pub filename: Option<String>,
++    /// Position of the attachment's item inside a forwarded chat history, from 1, in the order the
++    /// message body lists its items. Omitted for other attachments.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    #[ts(optional)]
++    pub record_item: Option<u32>,
+     /// When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+     #[ts(type = "number | null")]
+     pub expires_at: Option<u64>,
+diff --git a/crates/wechat-core/src/sticker_media.rs b/crates/wechat-core/src/sticker_media.rs
+index eaf1403..390eb95 100644
+--- a/crates/wechat-core/src/sticker_media.rs
++++ b/crates/wechat-core/src/sticker_media.rs
+@@ -101,6 +101,7 @@ impl Core {
+             auto_download_allowed: Some(false),
+             sha256: None,
+             filename: None,
++            record_item: None,
+             expires_at: None,
+             reason: None,
+             retryable: true,
+diff --git a/crates/wechat-core/src/sticker_pack_download.rs b/crates/wechat-core/src/sticker_pack_download.rs
+index 7d19159..fe91813 100644
+--- a/crates/wechat-core/src/sticker_pack_download.rs
++++ b/crates/wechat-core/src/sticker_pack_download.rs
+@@ -272,6 +272,7 @@ impl Core {
+             auto_download_allowed: Some(false),
+             sha256: Some(digest(bytes)),
+             filename: Some(filename.into()),
++            record_item: None,
+             expires_at: None,
+             reason: None,
+             retryable: false,
+diff --git a/crates/wechat-core/src/sticker_preparations.rs b/crates/wechat-core/src/sticker_preparations.rs
+index bf653b1..c8cfcd4 100644
+--- a/crates/wechat-core/src/sticker_preparations.rs
++++ b/crates/wechat-core/src/sticker_preparations.rs
+@@ -237,6 +237,7 @@ impl Core {
+                 "{id}.{}",
+                 if role == "original" { "gif" } else { "png" }
+             )),
++            record_item: None,
+             expires_at: None,
+             reason: None,
+             retryable: false,
+diff --git a/crates/wechat-core/src/sticker_send.rs b/crates/wechat-core/src/sticker_send.rs
+index 9f1e152..d1a8dcb 100644
+--- a/crates/wechat-core/src/sticker_send.rs
++++ b/crates/wechat-core/src/sticker_send.rs
+@@ -357,6 +357,7 @@ impl Core {
+             auto_download_allowed: Some(false),
+             sha256: Some(digest(&bytes)),
+             filename: Some(format!("{}.gif", plan.content_id)),
++            record_item: None,
+             expires_at: None,
+             reason: None,
+             retryable: false,
