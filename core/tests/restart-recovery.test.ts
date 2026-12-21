@@ -11,6 +11,7 @@ import type { WillEngine } from "../src/agents/will.js";
 import { Channel } from "../src/channels/index.js";
 import type { MessageBatchPlugin } from "../src/message-batches/index.js";
 import type { MessageRecord } from "../src/messages/index.js";
+import { Messenger } from "../src/messengers/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import { unfinishedInputs } from "../src/runtimes/recovery.js";
 import { currentBodies, defaultConfig, promptTexts, TestEvents } from "./helpers/index.js";
@@ -180,4 +181,29 @@ it("does not answer again a turn that had begun its reply when the restart came"
   const second = await boot(root, { stream: () => send("DUPLICATE") });
   await second.runtime.wait();
   expect(second.requests).toHaveLength(0);
+});
+
+// Production, 2026-12-21: a runtime that could not be made (its recovery failed on an older record) dropped the group
+// message that asked for it; only a warning was left.
+it("keeps an input whose runtime could not be made, and the next runtime there answers it", async () => {
+  const root = await conversation();
+  const channel = new Channel(scope, root);
+  await channel.conversation.init();
+  const messenger = new Messenger({
+    allowedChannels: () => [{ platform: "test", channelId: "*" }] as never,
+    channels: { start: async () => {}, resolve: async () => channel } as never,
+    runtimes: { get: async () => Promise.reject(new Error("setup failed")) } as never,
+    account: () => ({ platform: "test", selfId: "bot" }) as never,
+    assignee: async () => "bot",
+  });
+  const record = input("KEPT_QUESTION");
+  await messenger.accept({ context: scope, selfId: "bot", routeId: "r", translate: async () => record });
+  expect(unfinishedInputs(await channel.conversation.storage.read()).undecided).toHaveLength(1);
+
+  let answered = false;
+  const next = await boot(root, { stream: () => (answered ? finish() : ((answered = true), send("ANSWER"))) });
+  await waitForTask(() => expect(next.sendMessage).toHaveBeenCalledOnce());
+  await next.runtime.wait();
+  expect(currentBodies(promptTexts(next.requests[0]!.prompt))).toEqual(["KEPT_QUESTION"]);
+  expect(unfinishedInputs(await next.channel.conversation.storage.read())).toEqual({ unanswered: [], undecided: [] });
 });

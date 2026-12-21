@@ -1,14 +1,15 @@
+import { createEventEntry, createInternalEvent, createMessageEntry, sanitizeAgentEntriesForPersistence } from "@yesimbot/agent-runtime";
 import { textPart, type Part } from "@yesimbot/contracts/parts";
 import { WEB_CHAT, webChatConversation } from "@yesimbot/contracts/platforms";
 import { AppError, detectImageType, logger, newId, systemClock, type Clock } from "@yesimbot/foundation";
 
 import type { ChatAccount } from "../accounts.js";
-import type { Channels } from "../channels/index.js";
+import type { Channel, Channels } from "../channels/index.js";
 import { type ChannelContext, contextFromRecord } from "../channels/index.js";
 import type { ChannelAllowRule } from "../config.js";
-import { CHANNEL_TYPE, type EventRecord, type MessageRecord } from "../messages/index.js";
+import { CHANNEL_TYPE, createEvent, createMessage, isMessageRecord, type EventRecord, type MessageRecord } from "../messages/index.js";
 import type { ChannelResources, ResourceOpenResult } from "../resources/index.js";
-import type { PostOptions, Runtimes } from "../runtimes/index.js";
+import type { ChannelRuntime, PostOptions, Runtimes } from "../runtimes/index.js";
 import { unfinishedInputs } from "../runtimes/recovery.js";
 import type { TurnOutcome } from "../runtimes/types.js";
 import { MESSENGER_ERRORS } from "./errors.js";
@@ -217,7 +218,7 @@ export class Messenger {
         selfId: record.selfId,
         channelId: record.channel.id,
       });
-      const runtime = await this.options.runtimes.get(channel, this.requireAccount(record.platform, record.selfId));
+      const runtime = await this.openRuntime(channel, record);
       const result = await runtime.handle(record);
       log.debug("messenger.route.result", { routeId, result: result.kind, eventId: result.eventId });
       // The turn runs on: a later input reaches the runtime meanwhile, which batches or interrupts. stop() waits for it.
@@ -225,6 +226,26 @@ export class Messenger {
     } catch (cause) {
       log.warn("messenger.route_failed", { platform: context.platform, cause });
       if (strict) throw cause;
+    }
+  }
+
+  /**
+   * The record's conversation runtime. When none can be made (a plugin's setup or the model fails, the account is gone),
+   * the input is kept in the conversation as received and not yet decided, and the failure still propagates: the next
+   * runtime made there takes it up as it does an input a restart cut off. No runtime of the conversation is alive then
+   * (`Runtimes.get` stops the old one first), so nothing holds the conversation in memory meanwhile.
+   */
+  private async openRuntime(channel: Channel, record: MessageRecord | EventRecord): Promise<ChannelRuntime> {
+    try {
+      return await this.options.runtimes.get(channel, this.requireAccount(record.platform, record.selfId));
+    } catch (cause) {
+      const input = isMessageRecord(record) ? createMessage(record) : createEvent(record);
+      await channel.conversation.storage.append(
+        ...sanitizeAgentEntriesForPersistence([createMessageEntry(input)]),
+        createEventEntry(createInternalEvent({ type: "input.received", inputId: input.id })),
+      );
+      log.warn("messenger.input_kept", { platform: record.platform, channelId: record.channel.id, inputId: input.id });
+      throw cause;
     }
   }
 
