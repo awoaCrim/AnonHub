@@ -33,7 +33,7 @@ const RECALL_SCHEMA = z.strictObject({
 
 const CREATE_SCHEMA = z.strictObject({
   action: z.literal("create"),
-  content: z.string().min(1).describe("以后单独看也能懂的一句话：写明是谁、什么事、具体日期"),
+  content: z.string().min(1).describe("这件事的完整记录：是谁、什么事、具体日期、在什么情况下、原话的前提和例外；以后单独看也能照着做对"),
   sources: z.array(z.string()).min(1).max(MAX_WRITE_SOURCES).describe("支持这条记忆的消息 messageId，逐字复制"),
   type: z
     .enum(MEMORY_TYPES)
