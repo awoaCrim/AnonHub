@@ -527,6 +527,21 @@ export class YesImBotCore implements CoreService {
         );
         return posted.kind === "run" && posted.outcome?.delivered ? "delivered" : "unknown";
       },
+      outage: async (record, reason, minutes) => {
+        const scope = await this.taskScope(record);
+        if (!scope) return;
+        const about = rejectedTaskReportDraft(record.instruction.replace(/\s+/g, " ").slice(0, 80));
+        await this.messenger.postAndReport(
+          {
+            ...taskEventBase(scope),
+            eventType: "task.outage",
+            task: { id: record.id, status: record.status },
+            text: `后台任务 ${record.id}（${record.kind}：${about}）用的模型 ${record.modelRef ?? "默认模型"} 出错了：${reason}\n它在等模型恢复后接着做，最多等 ${minutes} 分钟，还不行就以失败结束。这是提醒，不是新的用户请求，也不是任务结果。\n看情况决定：像是一时的就等它；一直不可用就换模型。运行中的任务换不了模型：先换好模型（交给某个 bot 做的，用 task_agent 改它的模型；没交给 bot 的，用 instance_config_write 把能用的模型排到本实例后台模型列表最前），再用 task_control 的 cancel 停下它，接着用 update 让它在原来的会话里换新模型接着做。不需要告诉用户；没有要做的就直接结束这一轮。`,
+            historyNote: `后台任务 ${record.id} 的模型 ${record.modelRef ?? "默认模型"} 出错，当时它在等模型恢复。`,
+          },
+          { trigger: true, ifBusy: "defer", historyMode: "event" },
+        );
+      },
       overtime: async (record, progress) => {
         const scope = await this.taskScope(record);
         if (!scope) return;

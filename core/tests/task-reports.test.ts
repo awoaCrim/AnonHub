@@ -21,7 +21,7 @@ const directories: string[] = [];
 afterEach(async () => {
   await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
-async function fixture(prepare: TaskHost["prepare"], limits?: Partial<TaskLimits>) {
+async function fixture(prepare: TaskHost["prepare"], limits?: Partial<TaskLimits>, host?: Partial<TaskHost>) {
   const path = await mkdtemp(join(tmpdir(), "yib-task-report-"));
   directories.push(path);
   const diagnostic = vi.fn(),
@@ -34,6 +34,7 @@ async function fixture(prepare: TaskHost["prepare"], limits?: Partial<TaskLimits
     modelRetries: () => 0,
     changed() {},
     ...(limits ? { limits: { ...DEFAULT_TASK_LIMITS, ...limits } } : {}),
+    ...host,
   });
   await manager.start();
   return { path, diagnostic, toolFailed, manager };
@@ -429,11 +430,17 @@ it("waits out a passing outage of the model service, longer each time, and carri
       return toolStream("task_report", { status: "succeeded", result: "恢复后做完了。" }, `report-${requests.length}`);
     },
   });
-  const { manager } = await fixture(async () => ({ config: { model } }));
+  const outage = vi.fn();
+  const { manager } = await fixture(async () => ({ config: { model } }), undefined, { outage });
   try {
     const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "整理资料", "outage");
     await waitForTask(() => expect(requests).toHaveLength(1));
     expect((await manager.store.get(task.id))?.status).toBe("running");
+    // The main conversation hears of the first wait at once, with what the service said, and only once a run.
+    await waitForTask(() => expect(outage).toHaveBeenCalledTimes(1));
+    expect(outage.mock.calls[0]?.[0]).toMatchObject({ id: task.id, status: "running" });
+    expect(outage.mock.calls[0]?.[1]).toBe("模型服务暂时不可用。 [unavailable:503] 模型服务的说明：down");
+    expect(outage.mock.calls[0]?.[2]).toBe(DEFAULT_TASK_LIMITS.outageMinutes);
     // The first wait is 30 s, the next twice that.
     await vi.advanceTimersByTimeAsync(30_000);
     await waitForTask(() => expect(requests).toHaveLength(2));
@@ -443,6 +450,7 @@ it("waits out a passing outage of the model service, longer each time, and carri
     await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
     expect(requests[2]).toContain("模型服务刚才中断了一次");
     expect(requests[2]).toContain("整理资料");
+    expect(outage).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
     await manager.stop();

@@ -80,7 +80,7 @@ import {
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
-import { rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
+import { outageReason, rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
@@ -298,6 +298,11 @@ export interface TaskHost {
   toolFailed?(taskId: string, toolName: string, error: string): void;
   /** Tells the main conversation that a task is still running past its time limit; `progress` is what it did so far. */
   overtime?(record: TaskRecord, progress: string): Promise<unknown> | void;
+  /**
+   * Tells the main conversation that a task's model failed and the task waits for it to recover, at most `minutes`;
+   * `reason` is what the model service said. Told once a run, so the main conversation can switch the model in time.
+   */
+  outage?(record: TaskRecord, reason: string, minutes: number): Promise<unknown> | void;
   /**
    * The conversation a schedule's due event belongs to, as a task origin, and with `history` its recent messages for
    * the worker to read first. Undefined when the event's conversation or account is gone.
@@ -2365,11 +2370,23 @@ export class Tasks {
       // How long the model service has kept the task waiting since its last answer, and the next wait.
       let outageWaited = 0;
       let outageWait = OUTAGE_FIRST_WAIT_MS;
+      let outageTold = false;
       // Waits out a passing failure of the model service, or ends the run once the waits since its last answer would pass
       // `outageMinutes`.
       const waitOut = async (diagnostic: Parameters<typeof workerTurnFailed>[0]) => {
         if (outageWaited + outageWait > this.limits.outageMinutes * 60_000) throw workerTurnFailed(diagnostic, newId());
         activity.outageUntil = this.clock.now() + outageWait;
+        // The main conversation hears of the first wait at once instead of after the whole outage limit (production
+        // 2026-12-21: two 子 bots waited on a model answering 503 while the main conversation knew nothing). Nobody steers
+        // a schedule's run.
+        if (!outageTold && record.kind !== "schedule") {
+          outageTold = true;
+          const reason = outageReason(diagnostic);
+          void this.store
+            .get(id)
+            .then((row) => row?.status === "running" && this.host.outage?.(row, reason, this.limits.outageMinutes))
+            .catch((error) => this.host.diagnostic(error));
+        }
         await pause(outageWait, controller.signal);
         delete activity.outageUntil;
         outageWaited += outageWait;

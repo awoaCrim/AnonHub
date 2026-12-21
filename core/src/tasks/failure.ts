@@ -40,11 +40,12 @@ export function taskFailureReason(error: unknown, activity?: string): string {
 export function taskModelFailure(error: unknown): ModelFailureInfo | undefined {
   const diagnostic = error instanceof AppError ? TURN_DIAGNOSTICS.get(error)?.diagnostic : undefined;
   if (!diagnostic?.modelFailure) return modelFailureInfo(error);
-  return {
-    kind: diagnostic.modelFailure,
-    ...(Number.isInteger(diagnostic.status) && diagnostic.status! >= 100 && diagnostic.status! <= 599 ? { status: diagnostic.status } : {}),
-    ...(diagnostic.said ? { said: diagnostic.said } : {}),
-  };
+  return diagnosticFailure(diagnostic);
+}
+
+/** What a passing failure of the model service that a worker now waits out was, as the service put it (redacted). */
+export function outageReason(diagnostic: AgentDiagnostic): string {
+  return modelFailureMessage(diagnostic.modelFailure ? diagnosticFailure(diagnostic) : { kind: "unavailable" });
 }
 
 /**
@@ -75,4 +76,12 @@ export function rejectedTaskReportDraft(result: string): string {
       }
     });
   return redacted.length > DRAFT_HEAD + DRAFT_TAIL ? `${redacted.slice(0, DRAFT_HEAD)}\n…\n${redacted.slice(-DRAFT_TAIL)}` : redacted;
+}
+
+function diagnosticFailure(diagnostic: AgentDiagnostic): ModelFailureInfo {
+  return {
+    kind: diagnostic.modelFailure!,
+    ...(Number.isInteger(diagnostic.status) && diagnostic.status! >= 100 && diagnostic.status! <= 599 ? { status: diagnostic.status } : {}),
+    ...(diagnostic.said ? { said: diagnostic.said } : {}),
+  };
 }

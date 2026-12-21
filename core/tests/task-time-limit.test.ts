@@ -190,6 +190,57 @@ it("tells the bot to keep other bots and background tasks to itself before anyon
   expect(create.description).toContain("对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号");
 });
 
+it("tells the conversation that delegated a task whose model failed and waits, so it can switch the model", async () => {
+  const path = await directory();
+  await writeFile(join(path, "models.json"), "{}");
+  const scope: ChannelContext = { type: "direct", platform: "test", channelId: "channel", selfId: "bot", userId: "user" };
+  const service = new YesImBotCore({
+    baseDir: path,
+    config: { basePath: path, chatModel: "test:model" },
+    events: new TestEvents(),
+    account: () => testAccount(scope.platform, scope.selfId),
+  });
+  const internal = service as unknown as { channels: { storedContext: unknown; resolve: unknown }; messenger: { postAndReport: unknown } };
+  internal.channels.storedContext = vi.fn(async () => scope);
+  internal.channels.resolve = vi.fn(async () => ({ conversation: { currentSessionId: () => "session" } }));
+  const postAndReport = vi.fn(async (_event: Record<string, unknown>, _options: unknown) => ({ kind: "run", outcome: { delivered: true } }));
+  internal.messenger.postAndReport = postAndReport;
+  const host = (service.tasks as unknown as { host: TaskHost }).host;
+  const record: TaskRecord = {
+    id: "22222222-2222-4222-8222-222222222222",
+    channel: "channel",
+    session: "session.jsonl",
+    key: "outage",
+    kind: "task",
+    instruction: "配置每日自动更新",
+    status: "running",
+    modelRef: "provider:worker",
+    createdAt: 0,
+    updatedAt: 0,
+  };
+  try {
+    await host.outage!(record, "模型服务暂时不可用。 [unavailable:503]", 30);
+    const [event, options] = postAndReport.mock.calls[0]!;
+    expect(event).toMatchObject({ eventType: "task.outage", task: { id: record.id, status: "running" }, channel: { id: "channel" }, user: { id: "user" } });
+    const text = String(event.text);
+    for (const part of [
+      "provider:worker",
+      "[unavailable:503]",
+      "最多等 30 分钟",
+      "配置每日自动更新",
+      "不是新的用户请求，也不是任务结果",
+      "task_agent",
+      "cancel",
+      "update",
+      "不需要告诉用户",
+    ])
+      expect(text).toContain(part);
+    expect(options).toEqual({ trigger: true, ifBusy: "defer", historyMode: "event" });
+  } finally {
+    await service.tasks.stop();
+  }
+});
+
 it("posts an overtime notice that is neither a user request nor a result, and only to the conversation that delegated", async () => {
   const path = await directory();
   await writeFile(join(path, "models.json"), "{}");

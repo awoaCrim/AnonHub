@@ -86,6 +86,8 @@ export interface EventMap {
   "task.result": { task: { id: string; status: string }; user?: { id: string }; actors?: readonly string[] };
   /** A task still running past its time limit; the main conversation decides what to do, the task is never stopped for it. */
   "task.overtime": { task: { id: string; status: string }; user?: { id: string } };
+  /** A running task whose model failed and which waits for it to recover; the main conversation may switch its model. */
+  "task.outage": { task: { id: string; status: string }; user?: { id: string } };
   /** What came of the work the main bot handed to a group of the console, told by itself there. */
   "group.report": { user?: { id: string } };
   "delivery.failed": {
