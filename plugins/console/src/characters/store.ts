@@ -36,8 +36,8 @@ export class CardError extends Error {
 }
 
 /**
- * The instance's characters, each a 普通 bot: the directories of the library (`@yesimbot/character-cards`). The roleplay
- * config only names the main bot's. A card's etag is the hash of its card.json, which also
+ * The instance's characters, each a 普通 bot: the directories of the library (`@yesimbot/character-cards`). Core's config
+ * (`characterCard`) only names the main bot's. A card's etag is the hash of its card.json, which also
  * names its pictures, so any change to the card changes it.
  */
 export class CharacterCards {
@@ -121,7 +121,7 @@ export class CharacterCards {
 
   private entry(path: string) {
     const entry = this.config.resolve(path);
-    if (pluginBaseName(entry.key) !== "yesimbot-roleplay" || this.config.locked(entry.value, entry.key)) throw new ConfigError(403, "not_permitted");
+    if (pluginBaseName(entry.key) !== "yesimbot" || this.config.locked(entry.value, entry.key)) throw new ConfigError(403, "not_permitted");
     return entry;
   }
 
@@ -167,7 +167,7 @@ export class CharacterCards {
   }
 
   /**
-   * Writes the roleplay config; on failure puts the earlier config back (unless someone else changed it meanwhile),
+   * Writes Core's config; on failure puts the earlier config back (unless someone else changed it meanwhile),
    * undoes `undo` (a card created for it) and reports whether both worked.
    */
   private async apply(path: string, value: Config, undo?: () => Promise<void>) {

@@ -14,7 +14,6 @@ type Link = { path: string; query?: Record<string, string> };
 /** Each built-in feature has one editor; configuration never varies by platform. */
 export const FEATURE_HOMES: Record<string, string> = {
   "reply-triggers": settingsPages.reply.path,
-  "yesimbot-roleplay": pages.home.path,
   "yesimbot-memorizer": settingsPages.extensions.path,
   "yesimbot-message-debounce": settingsPages.reply.path,
   "yesimbot-sticker-manager": settingsPages.extensions.path,
@@ -35,7 +34,6 @@ export const FEATURE_HOMES: Record<string, string> = {
 /** Resolve bookmarks and contextual links to the actual configuration editor. */
 export function featureLink(name: string): Link | undefined {
   const home = FEATURE_HOMES[name];
-  if (name === "yesimbot-roleplay") return { path: pages.home.path, query: { document: "role" } };
   if (name === SCHEDULE) return { path: pages.home.path, query: { panel: "schedules" } };
   if (home) {
     if (name === "yesimbot-usage" || name === "yesimbot-model-provider" || name === "yesimbot-privacy") return { path: home };

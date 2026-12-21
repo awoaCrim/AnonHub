@@ -69,7 +69,7 @@ export function projectSummary(
   return {
     qqOnline: panel ? onebot?.state === "online" : null,
     modelReady: step("model")?.done ?? null,
-    roleReady: step("role")?.done ?? null,
+    roleReady: panel ? panel.config.character : null,
     allowedChannels: panel ? panel.config.allowedChannels : null,
     todayCalls: calls,
     lastActivityAt: history ? (times.length ? Math.max(...times) : null) : null,

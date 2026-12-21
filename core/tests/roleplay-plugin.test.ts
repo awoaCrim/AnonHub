@@ -5,21 +5,20 @@ import { join } from "node:path";
 import { createAgent, createMemoryStorage, createUserMessage } from "@yesimbot/agent-runtime";
 import { readRoleCard, readRoleCardPicture } from "@yesimbot/character-cards";
 import { blankRoleCardText, ROLE_SETTINGS, type RoleCardPictureKey, type RoleCardText } from "@yesimbot/contracts/role-cards";
-import { contentHash, parseConfig } from "@yesimbot/foundation";
+import { configForm, contentHash } from "@yesimbot/foundation";
 import { asSchema } from "ai";
 import type { CharacterBots } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Agents } from "../../../core/src/agents/index.js";
-import { buildCoreSystemPrompt } from "../../../core/src/runtimes/prompt.js";
+import { Agents } from "../src/agents/index.js";
 import { moduleConfig } from "../src/config.js";
-import { extension } from "../src/extension.js";
-import { Roleplay } from "../src/roleplay-service.js";
+import { Roleplay } from "../src/roleplay/roleplay-service.js";
+import { buildCoreSystemPrompt } from "../src/runtimes/prompt.js";
 
-/** The extension's body: Roleplay built from the fake host's Core, parsed config and base directory. */
+/** Roleplay as Core builds it: the fake host's Core, the configured card and the base directory. */
 class RoleplayPlugin extends Roleplay {
-  public constructor(ctx: { yesimbot: ConstructorParameters<typeof Roleplay>[0]; baseDir: string }, config: unknown) {
-    super(ctx.yesimbot, parseConfig(moduleConfig, config ?? {}), ctx.baseDir);
+  public constructor(ctx: { yesimbot: ConstructorParameters<typeof Roleplay>[0]; baseDir: string }, config: { characterCard?: string }) {
+    super(ctx.yesimbot, () => config.characterCard, ctx.baseDir);
   }
 }
 
@@ -112,6 +111,11 @@ afterEach(async () => {
 });
 
 describe("RoleplayPlugin", () => {
+  it("keeps the main bot's card out of the settings form: the role page edits it", () => {
+    const form = configForm(moduleConfig.schema) as { properties: Record<string, { hidden?: boolean }> };
+    expect(form.properties.characterCard?.hidden).toBe(true);
+  });
+
   it("reloads a changed card when the plugin config stays identical", async () => {
     const root = await stateDir();
     await writeCard(root, "athena", { identity: "before edit" });
@@ -127,8 +131,11 @@ describe("RoleplayPlugin", () => {
         },
       },
     };
-    const start = () =>
-      extension.start({ config: extension.parse({ characterCard: "athena" }), core, baseDir: root } as unknown as Parameters<typeof extension.start>[0]);
+    const start = async () => {
+      const roleplay = new Roleplay(core as never, () => "athena", root);
+      await roleplay.start();
+      return () => roleplay.stop();
+    };
     const stop = await start();
     await vi.waitFor(() => expect(registered).toHaveLength(1));
     expect(registered[0]!.resolve()?.characterDefinition).toContain("before edit");

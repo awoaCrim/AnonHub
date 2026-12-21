@@ -1,5 +1,6 @@
 import { ROLE_SETTINGS, type RoleCardText } from "@yesimbot/contracts/role-cards";
-import type { MainAgentRoleProfile } from "koishi-plugin-yesimbot/kernel";
+
+import type { MainAgentRoleProfile } from "../agents/index.js";
 
 /**
  * The card as Core places it: 角色设定 box by box in the leading role section, then 示例对话; 回复前提醒 after the

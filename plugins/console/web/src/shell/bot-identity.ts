@@ -23,7 +23,7 @@ interface ActiveCard {
 }
 
 /**
- * Who the bot is, for the chat: the active role card's name and 参考图 while roleplay is on,
+ * Who the bot is, for the chat: its role card's name and 参考图 (Core's `characterCard`),
  * otherwise a plain 「我的 bot」. It rereads only when the plugin configuration changes (switching
  * the active card is a configuration change), never on a timer.
  */
@@ -36,13 +36,11 @@ export function useBotIdentity(
     const adapters = panel?.data?.adapters ?? [];
     return (adapters.find((adapter) => adapter.avatar && adapter.state === "online") ?? adapters.find((adapter) => adapter.avatar))?.avatar;
   });
-  const roleplay = computed(() =>
-    flattenPlugins(plugins.state.data?.tree ?? []).find((item) => !item.group && item.enabled && item.name === "yesimbot-roleplay"),
-  );
+  const core = computed(() => flattenPlugins(plugins.state.data?.tree ?? []).find((item) => !item.group && item.enabled && item.name === "yesimbot"));
   const card = ref<ActiveCard>();
   let generation = 0;
   watch(
-    () => [roleplay.value?.path, plugins.state.data?.revision] as const,
+    () => [core.value?.path, plugins.state.data?.revision] as const,
     async ([path]) => {
       const token = ++generation;
       if (!path) {

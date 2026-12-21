@@ -183,36 +183,6 @@ export function createRoleEditor(request: typeof api = api) {
   /** Adds a copy of a built-in card and opens it. */
   const addPreset = (preset: string) => mutate("create", { preset });
   const remove = (id: string) => mutate("remove", { id });
-  /** Turns roleplay on or off; true once the switch is saved. */
-  async function setEnabled(enabled: boolean): Promise<boolean> {
-    if (state.busy || state.loading || !state.snapshot) return false;
-    const token = generation;
-    state.busy = true;
-    state.error = "";
-    try {
-      const result = await request<{ path?: string; revision: string }>("/yesimbot/api/v1/plugins/enabled", {
-        path: state.path,
-        revision: state.snapshot.revision,
-        enabled,
-      });
-      if (token !== generation) return false;
-      if (dirty.value && state.revision === state.snapshot.revision && result.revision) {
-        state.revision = result.revision;
-      }
-      if (result.path) relocate(result.path);
-      await load(state.path, state.id);
-      return true;
-    } catch (error) {
-      if (token === generation) state.error = cardError(error);
-      return false;
-    } finally {
-      state.busy = false;
-    }
-  }
-
-  function relocate(path: string) {
-    state.path = path;
-  }
   return {
     state,
     dirty,
@@ -226,8 +196,6 @@ export function createRoleEditor(request: typeof api = api) {
     setPicture,
     switchCard,
     remove,
-    setEnabled,
-    relocate,
     dispose: () => {
       generation++;
     },

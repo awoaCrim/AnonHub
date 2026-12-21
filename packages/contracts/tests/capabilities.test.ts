@@ -35,7 +35,7 @@ it("offers every supported tool in every conversation, whoever speaks", () => {
         ["yesimbot-workspace", "write_file"],
         ["yesimbot-google", "gmail_send"],
         ["yesimbot-xiaoheihe", "xiaoheihe_publish"],
-        ["yesimbot-roleplay", "update_role_card"],
+        ["core", "update_role_card"],
       ]) {
         expect(authorizeToolCapability(scope(platform, kind), builtinToolCapability(plugin, name, platform)).allowed).toBe(true);
       }

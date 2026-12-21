@@ -48,5 +48,4 @@ it("grants nothing when the policy names a plugin that does not exist", async ()
   const allowed = readPluginPolicy(await policy(["yesimbot-memorizer", "yesimbot-global-brain", "yesimbot-roleplay"]), warn);
   expect(warn).toHaveBeenCalledOnce();
   expect(allowed.has("yesimbot-memorizer")).toBe(false);
-  expect(allowed.has("yesimbot-roleplay")).toBe(false);
 });

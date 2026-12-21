@@ -2,9 +2,9 @@ import type { AgentTool } from "@yesimbot/agent-runtime";
 import { roleCardPictureType, type RoleCardPicture } from "@yesimbot/character-cards";
 import { ROLE_CARD_NAME_MAX, ROLE_CARD_TEXT_KEYS, ROLE_CARD_TEXT_MAX, type RoleCardPictureKey, type RoleCardText } from "@yesimbot/contracts/role-cards";
 import { AppError, toToolResult, type ToolFailure } from "@yesimbot/foundation";
-import type { ChannelResources } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
+import type { ChannelResources } from "../resources/index.js";
 import { ROLE_CARD_ERRORS } from "./errors.js";
 
 /** The bot edits its own card: every box and both pictures. A write tool. */

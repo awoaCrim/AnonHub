@@ -19,17 +19,14 @@ describe("projectSummary", () => {
   it("maps panel, usage and history and keeps unknown sources null", () => {
     const panel = {
       adapters: [{ platform: "onebot", state: "online" }],
-      config: { allowedChannels: 3 },
+      config: { allowedChannels: 3, character: false },
       attention: [{ message: "小黑盒需要重新验证" }, { message: "模型额度不足" }],
       onboarding: {
-        steps: [
-          { id: "model", done: true },
-          { id: "role", done: false },
-        ],
+        steps: [{ id: "model", done: true }],
       },
       model: { chatModel: "gemini-3.8-flash" },
       plugins: [
-        { label: "角色扮演", enabled: true },
+        { label: "表情包", enabled: true },
         { label: "记忆", enabled: false },
       ],
       recent: [{}],
@@ -52,7 +49,7 @@ describe("projectSummary", () => {
       attention: 2,
       chatModel: "gemini-3.8-flash",
       todayTokens: 120,
-      plugins: ["角色扮演"],
+      plugins: ["表情包"],
       issues: ["小黑盒需要重新验证", "模型额度不足"],
       failures: 1,
       conversations: 3,
@@ -197,7 +194,7 @@ describe("TenantManagerClient.summary", () => {
             apiKey: "secret",
             config: { a: 1 },
             chatModel: 42,
-            plugins: ["角色扮演", 3],
+            plugins: ["表情包", 3],
             recent: [{ type: "guild", channelId: "100", at: 5 }, { type: "evil", channelId: "x", at: 1 }, null],
           }),
         ),
@@ -210,7 +207,7 @@ describe("TenantManagerClient.summary", () => {
       attention: null,
       chatModel: null,
       todayTokens: null,
-      plugins: ["角色扮演"],
+      plugins: ["表情包"],
       failures: null,
       conversations: null,
       uptimeSeconds: null,

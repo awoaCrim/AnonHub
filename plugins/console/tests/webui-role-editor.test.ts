@@ -150,18 +150,6 @@ it("does not restore unsaved new cards after reload", async () => {
   second.create();
   expect(second.state.value.name).toBe("");
 });
-it("reports whether turning roleplay on or off was saved", async () => {
-  const h = harness(),
-    view = h.open();
-  expect(await view.setEnabled(false)).toBe(false);
-  await view.load("role");
-  expect(await view.setEnabled(false)).toBe(true);
-  expect(view.state.path).toBe("~role");
-  h.fail(new ApiError(409, "config_changed"));
-  expect(await view.setEnabled(true)).toBe(false);
-  expect(view.state.error).toBeTruthy();
-});
-
 it("stores a picture without dropping unsaved text, and the later save uses the new etag", async () => {
   let etag = "a1",
     revision = "r1",

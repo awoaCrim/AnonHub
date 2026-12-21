@@ -81,8 +81,7 @@ import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
 import { api } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
-import { addPluginInstance } from "../lib/plugin-actions";
-import { flattenPlugins, pluginError } from "../lib/plugin-config";
+import { flattenPlugins } from "../lib/plugin-config";
 import { toast, toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { injectBotIdentity } from "../shell/bot-identity";
@@ -110,7 +109,7 @@ const emit = defineEmits<{ close: [] }>();
 const identity = injectBotIdentity();
 const plugins = useTopic<PluginsSnapshot>("plugins");
 const bots = useTopic<BotsSnapshot>("agents");
-const entry = computed(() => flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot-roleplay"));
+const entry = computed(() => flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot"));
 const view = createRoleEditor(),
   state = view.state;
 const tab = ref<CharacterFile>("persona"),
@@ -207,27 +206,15 @@ watch(savedModel, (now, before) => {
   if (model.value === before) model.value = now;
 });
 
-/** Writes SOUL.md and the names into the card; without one it is made, from the chosen template, and roleplay switched on. */
+/** Writes SOUL.md and the names into the card; without one it is made, from the chosen template. */
 async function saveCard(): Promise<boolean> {
   const fields = { ...parseSoul(soul.value), name: name.value.trim(), nickname: nickname.value.trim() };
-  if (!entry.value) {
-    try {
-      const added = await addPluginInstance(plugins.data!.revision, "yesimbot-roleplay");
-      if (!added.path || !(await view.load(added.path))) return false;
-    } catch (cause) {
-      error.value = pluginError(cause);
-      return false;
-    }
-  }
-  if (preset.value) {
-    if (!(await view.addPreset(preset.value))) return false;
-  } else {
-    if (!card.value) view.create();
-    view.edit({ ...state.value, ...fields });
-    if (!(await view.save())) return false;
-    if (!props.create) resetCard();
-  }
-  return !entry.value || entry.value.enabled || (await view.setEnabled(true));
+  if (preset.value) return view.addPreset(preset.value);
+  if (!card.value) view.create();
+  view.edit({ ...state.value, ...fields });
+  if (!(await view.save())) return false;
+  if (!props.create) resetCard();
+  return true;
 }
 
 async function save() {

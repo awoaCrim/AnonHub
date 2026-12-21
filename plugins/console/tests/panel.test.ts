@@ -112,15 +112,12 @@ describe("unified Provider console status", () => {
     const payload = buildPanelPayload(context({ "~yesimbot-model-provider:connection": { connections: [{ type: "openai" }] } }) as never, []);
     expect(payload.onboarding.steps.find((step) => step.id === "model")?.target).toBe("/plugins/connection");
   });
-  it("adds the role step only when roleplay is installed, done once enabled with a card", () => {
-    const steps = (plugins: Record<string, unknown>) => buildPanelPayload(context(plugins) as never, []).onboarding.steps;
-    expect(steps({}).map((step) => step.id)).toEqual(["adapter", "model", "channels"]);
-    const role = (plugins: Record<string, unknown>) => steps(plugins).find((step) => step.id === "role");
-    expect(steps({ "yesimbot-roleplay:r": {} }).map((step) => step.id)).toEqual(["adapter", "model", "role", "channels"]);
-    expect(role({ "yesimbot-roleplay:r": {} })?.done).toBe(false);
-    expect(role({ "yesimbot-roleplay:r": { characterCard: "  " } })?.done).toBe(false);
-    expect(role({ "~yesimbot-roleplay:r": { characterCard: "abc" } })?.done).toBe(false);
-    expect(role({ "yesimbot-roleplay:r": { characterCard: "abc" } })).toMatchObject({ done: true, target: "/plugins/r" });
+  it("onboards without a role step and reports whether Core names a role card", () => {
+    const payload = (plugins: Record<string, unknown>) => buildPanelPayload(context(plugins) as never, []);
+    expect(payload({}).onboarding.steps.map((step) => step.id)).toEqual(["adapter", "model", "channels"]);
+    expect(payload({ yesimbot: {} }).config.character).toBe(false);
+    expect(payload({ yesimbot: { characterCard: "  " } }).config.character).toBe(false);
+    expect(payload({ yesimbot: { characterCard: "abc" } }).config.character).toBe(true);
   });
   it("projects a collection as one row, excluding disabled children and secret options", () => {
     const payload = buildPanelPayload(

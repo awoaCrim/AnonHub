@@ -3627,7 +3627,6 @@ __metadata:
     koishi-plugin-yesimbot-model-provider: "workspace:^"
     koishi-plugin-yesimbot-onebot-utils: "workspace:^"
     koishi-plugin-yesimbot-privacy: "workspace:^"
-    koishi-plugin-yesimbot-roleplay: "workspace:^"
     koishi-plugin-yesimbot-schedule: "workspace:^"
     koishi-plugin-yesimbot-search-service: "workspace:^"
     koishi-plugin-yesimbot-sticker-manager: "workspace:^"
@@ -3705,7 +3704,6 @@ __metadata:
     koishi-plugin-yesimbot-model-provider: "workspace:^"
     koishi-plugin-yesimbot-onebot-utils: "workspace:^"
     koishi-plugin-yesimbot-privacy: "workspace:^"
-    koishi-plugin-yesimbot-roleplay: "workspace:^"
     koishi-plugin-yesimbot-schedule: "workspace:^"
     koishi-plugin-yesimbot-search-service: "workspace:^"
     koishi-plugin-yesimbot-sticker-manager: "workspace:^"
@@ -7350,23 +7348,6 @@ __metadata:
     vitest: "npm:^4.0.18"
     zod: "npm:^3.25.76"
   peerDependencies:
-    koishi-plugin-yesimbot: "workspace:^"
-  languageName: unknown
-  linkType: soft
-
-"koishi-plugin-yesimbot-roleplay@workspace:^, koishi-plugin-yesimbot-roleplay@workspace:plugins/roleplay":
-  version: 0.0.0-use.local
-  resolution: "koishi-plugin-yesimbot-roleplay@workspace:plugins/roleplay"
-  dependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    "@yesimbot/character-cards": "workspace:^"
-    "@yesimbot/contracts": "workspace:^"
-    "@yesimbot/foundation": "workspace:^"
-    koishi-plugin-yesimbot: "workspace:^"
-    vitest: "npm:^4.0.18"
-    zod: "npm:^3.25.76"
-  peerDependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
     koishi-plugin-yesimbot: "workspace:^"
   languageName: unknown
   linkType: soft

@@ -14,7 +14,6 @@ const PLUGIN_LABELS: Record<string, string> = {
   "yesimbot-console": "控制台",
   "yesimbot-mcp-client": "MCP 工具",
   "yesimbot-onebot-utils": "QQ 专属动作",
-  "yesimbot-roleplay": "角色扮演",
   "yesimbot-schedule": "定时任务",
   "yesimbot-search-service": "搜索服务",
   "yesimbot-sticker-manager": "表情包",
@@ -32,7 +31,6 @@ const PLUGIN_ORDER = [
   "yesimbot-schedule",
   "yesimbot-sticker-manager",
   "yesimbot-onebot-utils",
-  "yesimbot-roleplay",
   "yesimbot-usage",
   "yesimbot-console",
 ];
@@ -152,11 +150,6 @@ function buildOnboarding(ctx: Host, coreConfig: ReturnType<typeof readCoreConfig
         : "完成所选聊天账号的登录，等待账号在线。";
   const plugins = flattenPluginConfig(ctx.loader.config.plugins ?? {});
   const providerKeys = Object.keys(plugins).filter((key) => normalizePluginKey(key) === "yesimbot-model-provider");
-  // Only when the roleplay plugin is installed: without it the bot speaks with its default persona.
-  const roleKeys = Object.keys(plugins).filter((key) => normalizePluginKey(key) === "yesimbot-roleplay");
-  const roleKey = roleKeys.find((key) => !key.startsWith("~")) ?? roleKeys[0];
-  const role = (roleKey ? plugins[roleKey] : undefined) as Record<string, unknown> | null | undefined;
-  const roleSet = typeof role?.characterCard === "string" && role.characterCard.trim().length > 0;
   const providerKey = providerKeys.find((key) => !key.startsWith("~")) ?? providerKeys[0];
   const steps: PanelOnboardingStep[] = [
     {
@@ -173,17 +166,6 @@ function buildOnboarding(ctx: Host, coreConfig: ReturnType<typeof readCoreConfig
       target: hasProvider ? `/plugins/${coreConfig.configPath}` : `/plugins/${providerKey ? instancePath(providerKey) : "yesimbot-model-provider"}`,
       done: hasProvider && Boolean(coreConfig.chatModel),
     },
-    ...(roleKey
-      ? [
-          {
-            id: "role" as const,
-            title: "选择角色",
-            description: "填写角色的名字和性格，或导入 PNG 角色卡，机器人会按设定说话。",
-            target: `/plugins/${instancePath(roleKey)}`,
-            done: !roleKey.startsWith("~") && roleSet,
-          },
-        ]
-      : []),
     {
       id: "channels",
       title: "选择回复范围",
@@ -273,6 +255,7 @@ function readCoreConfig(
   const imageBudget = readImageBudget(raw?.imageInput, imageInput);
   const allowedChannels = Array.isArray(raw?.allowedChannels) ? raw.allowedChannels.length : 0;
   const basePath = typeof raw?.basePath === "string" ? raw.basePath : "data/yesimbot";
+  const character = typeof raw?.characterCard === "string" && raw.characterCard.trim().length > 0;
 
   return {
     chatModel,
@@ -281,6 +264,7 @@ function readCoreConfig(
     imageBudget,
     basePath,
     allowedChannels,
+    character,
     configPath: instancePath(coreConfigKey),
   };
 }

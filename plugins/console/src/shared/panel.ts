@@ -14,7 +14,8 @@ export interface PanelPayload {
     imageBudget: { maxCount: number; maxBytesPerImage: number; maxTotalBytes: number } | null;
     describeImage: boolean;
   };
-  config: { basePath: string; allowedChannels: number; configPath: string };
+  /** `character`: the main bot has a role card. */
+  config: { basePath: string; allowedChannels: number; character: boolean; configPath: string };
   plugins: PanelPlugin[];
   adapters: PanelAdapter[];
   onboarding: PanelOnboarding;
@@ -58,7 +59,7 @@ export interface PanelRecent {
 }
 
 export interface PanelOnboardingStep {
-  id: "adapter" | "model" | "role" | "channels";
+  id: "adapter" | "model" | "channels";
   title: string;
   description: string;
   target: string;

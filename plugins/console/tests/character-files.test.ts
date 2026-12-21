@@ -147,7 +147,7 @@ function editor(props: { bot?: object; create?: boolean }, empty = false) {
   const view = createRoleEditor(request as unknown as typeof realApi);
   const api = vi.fn(async () => ({ ok: true }));
   const topics: Record<string, unknown> = {
-    plugins: vue.reactive({ data: { revision: "r", writable: true, tree: [{ name: "yesimbot-roleplay", path: "role", enabled: true }] } }),
+    plugins: vue.reactive({ data: { revision: "r", writable: true, tree: [{ name: "yesimbot", path: "role", enabled: true }] } }),
     agents: vue.reactive({ data: { instructions: empty ? "先查再改" : "", items: empty ? [] : [AINO, AOI, { name: "运维" }] } }),
   };
   const h = setup<EditorBindings>(

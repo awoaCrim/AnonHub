@@ -22,17 +22,21 @@ import {
   type RoleCardPictureKey,
 } from "@yesimbot/contracts/role-cards";
 import { AppError, errorFields, logger, newId } from "@yesimbot/foundation";
-import type { CharacterBot, CharacterBots, CoreService } from "koishi-plugin-yesimbot/kernel";
-import { protectPluginTools, RESOURCE_ERRORS, resourceError } from "koishi-plugin-yesimbot/kernel";
-import type { ChannelContext, MainAgentRoleProfile, MainAgentRoleProvider, ChatAccount, SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
 
-import type { Config } from "./config.js";
+import type { ChatAccount } from "../accounts.js";
+import type { MainAgentRoleProfile, MainAgentRoleProvider } from "../agents/index.js";
+import type { ChannelContext } from "../channels/index.js";
+import type { CoreService } from "../core.js";
+import { RESOURCE_ERRORS, resourceError } from "../resources/index.js";
+import type { SkillfulPlugin } from "../skills/index.js";
+import type { CharacterBot, CharacterBots } from "../tasks/agents.js";
+import { protectPluginTools } from "../tool-policy.js";
 import { ROLE_CARD_ERRORS } from "./errors.js";
 import { createUpdateRoleCardTool, UPDATE_ROLE_CARD, updateRoleCardFailure, type OwnCardUpdate, type UpdateRoleCardResult } from "./own-card.js";
 import { assembleRoleProfile } from "./prompt.js";
 import { ROLE_PICTURE_URIS, ROLE_PICTURES_SCHEME_PROMPT, rolePicturesPrompt } from "./visual-reference.js";
 
-export const ROLEPLAY_PLUGIN_NAME = "yesimbot-roleplay";
+export const ROLEPLAY_PLUGIN_NAME = "core";
 
 const ROLE_CARD_SKILL = {
   name: "role-card",
@@ -68,10 +72,10 @@ export class Roleplay {
   /** The bot's own card edits, one at a time. */
   private edits: Promise<unknown> = Promise.resolve();
 
-  /** Cards live under `baseDir` (the state directory). */
+  /** Cards live under `baseDir` (the state directory); `card` reads Core's `characterCard` as it is now. */
   public constructor(
     private readonly host: RoleplayHost,
-    public readonly config: Config,
+    private readonly card: () => string | undefined,
     private readonly baseDir: string,
   ) {}
 
@@ -82,7 +86,7 @@ export class Roleplay {
     this.disposeReader?.();
     this.disposeReader = undefined;
 
-    const active = this.config.characterCard?.trim();
+    const active = this.card()?.trim();
     let loaded: LoadedCard | undefined;
     if (active) {
       try {

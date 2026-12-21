@@ -117,6 +117,7 @@ const moduleConfig = defineModuleConfig(
       )
       .default([])
       .meta({ title: "技能文件或目录" }),
+    characterCard: z.string().optional().meta({ title: "主 Bot 的角色卡", hidden: true }),
     secrets: z
       .array(
         z.looseObject({

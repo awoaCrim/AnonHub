@@ -27,7 +27,7 @@ const CARDS = "data/yesimbot/characters";
 async function fixture(extra: Record<string, unknown> = {}) {
   const dir = await mkdtemp(join(tmpdir(), "yesimbot-cards-"));
   cleanup.push(dir);
-  const path = "~yesimbot-roleplay:one";
+  const path = "~yesimbot";
   const loader = {
     writable: true,
     config: { plugins: { [path]: { characterCard: "first", ...extra } } },

@@ -1,7 +1,7 @@
 import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
 import { describe, expect, it } from "vitest";
 
-import { assembleRoleProfile } from "../src/prompt.js";
+import { assembleRoleProfile } from "../src/roleplay/prompt.js";
 
 describe("roleplay role profile", () => {
   it("puts 角色设定 box by box in the definition, 示例对话 in the instructions and 回复前提醒 apart for after the history", () => {

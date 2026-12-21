@@ -22,15 +22,15 @@ async function host(plugins: Record<string, unknown>): Promise<Host> {
 }
 
 describe("botName", () => {
-  it("is the active role card's name while roleplay is enabled, also inside a group", async () => {
-    expect(await botName(await host({ "yesimbot-roleplay": { characterCard: "anon" } }))).toBe("千早爱音");
-    expect(await botName(await host({ "group:main": { $collapsed: false, "yesimbot-roleplay:x1": { characterCard: "anon" } } }))).toBe("千早爱音");
+  it("is the main bot's role card name, also inside a group", async () => {
+    expect(await botName(await host({ yesimbot: { characterCard: "anon" } }))).toBe("千早爱音");
+    expect(await botName(await host({ "group:main": { $collapsed: false, "yesimbot:x1": { characterCard: "anon" } } }))).toBe("千早爱音");
   });
 
-  it("is the plain name when roleplay is off, has no card, or the card cannot be read", async () => {
-    expect(await botName(await host({ "~yesimbot-roleplay": { characterCard: "anon" } }))).toBe(DEFAULT_BOT_NAME);
-    expect(await botName(await host({ "~group:main": { "yesimbot-roleplay": { characterCard: "anon" } } }))).toBe(DEFAULT_BOT_NAME);
-    expect(await botName(await host({ "yesimbot-roleplay": {} }))).toBe(DEFAULT_BOT_NAME);
-    expect(await botName(await host({ "yesimbot-roleplay": { characterCard: "missing" } }))).toBe(DEFAULT_BOT_NAME);
+  it("is the plain name when Core is off, has no card, or the card cannot be read", async () => {
+    expect(await botName(await host({ "~yesimbot": { characterCard: "anon" } }))).toBe(DEFAULT_BOT_NAME);
+    expect(await botName(await host({ "~group:main": { yesimbot: { characterCard: "anon" } } }))).toBe(DEFAULT_BOT_NAME);
+    expect(await botName(await host({ yesimbot: {} }))).toBe(DEFAULT_BOT_NAME);
+    expect(await botName(await host({ yesimbot: { characterCard: "missing" } }))).toBe(DEFAULT_BOT_NAME);
   });
 });

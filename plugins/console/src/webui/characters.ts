@@ -88,7 +88,7 @@ export function installCharacters(
         const id = typeof input.id === "string" ? input.id : "";
         const name = action === "remove" ? (await cards.snapshot(input.path, id)).cards.find((card) => card.id === id)?.name : undefined;
         const result = await cards.mutate(input.revision, input.path, action, input);
-        // Choosing the main bot reloads roleplay with its config; anything else it has to be told.
+        // Choosing the main bot reloads Core's role with its config; anything else it has to be told.
         if (action === "remove") await removed(id, name ?? "");
         else if (action !== "switch") await saved(id);
         if (authorizeOwner(http, auth, true)) http.body = result;

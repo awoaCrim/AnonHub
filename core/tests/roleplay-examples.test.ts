@@ -5,19 +5,17 @@ import { join } from "node:path";
 import { createEntry, createUserMessage, EphemeralImageProjectionStore, type AgentPlugin } from "@yesimbot/agent-runtime";
 import { textPart } from "@yesimbot/contracts/parts";
 import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
-import { parseConfig } from "@yesimbot/foundation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
 vi.mock("../src/agents/tools.js", async (original) => ({ ...(await original<object>()), pacedDelay: () => 0 }));
 
-import { moduleConfig as roleplayConfig } from "../../plugins/roleplay/src/config.js";
-import { Roleplay } from "../../plugins/roleplay/src/roleplay-service.js";
 import { createGoogleProvider } from "../../providers/model-provider/src/google.js";
 import { createOpenAIProvider } from "../../providers/model-provider/src/openai.js";
 import { Agents } from "../src/agents/index.js";
 import { Channel, type ChannelContext } from "../src/channels/index.js";
 import { ModelService } from "../src/models/index.js";
+import { Roleplay } from "../src/roleplay/roleplay-service.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import { currentBodies, defaultConfig, defaultMessageRecord, deferred, TestEvents, testScope } from "./helpers/index.js";
 
@@ -234,7 +232,7 @@ async function fixture(
     resource: { get: async () => ({}), use: () => () => {} },
     tasks: { useCharacters: () => () => {} },
   } as unknown as ConstructorParameters<typeof Roleplay>[0];
-  const roleplay = new Roleplay(core, parseConfig(roleplayConfig, { characterCard: "fixture" }), root);
+  const roleplay = new Roleplay(core, () => "fixture", root);
   roleplays.push(roleplay);
   await roleplay.start();
   const roleProfile = await agents.resolveRoleProfile(scope);

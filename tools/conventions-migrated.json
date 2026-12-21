@@ -30,7 +30,6 @@
     "plugins/message-debounce",
     "plugins/onebot-utils",
     "plugins/privacy",
-    "plugins/roleplay",
     "plugins/schedule",
     "plugins/search-service",
     "plugins/sticker-manager",

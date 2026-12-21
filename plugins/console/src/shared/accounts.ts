@@ -53,7 +53,6 @@ export interface RuntimeResponse {
 export interface BotSummary {
   qqOnline: boolean | null;
   modelReady: boolean | null;
-  /** `null` also when the roleplay plugin is not installed. */
   roleReady: boolean | null;
   allowedChannels: number | null;
   todayCalls: number | null;

@@ -98,6 +98,7 @@ export { hasCompletedImageRead } from "./agents/image-read-evidence.js";
 export { RESOURCE_ERRORS, RESOURCE_MAX_BYTES, resourceError, resourceErrorCode, type ResourceReadErrorCode } from "./resources/index.js";
 
 export { fetchPlatformMedia } from "./resources/platform-media.js";
+
 export { isPdf, pdfText } from "./resources/pdf.js";
 
 export { MEDIA_ERRORS, type MediaFetcher } from "./resources/input.js";
@@ -125,7 +126,9 @@ export {
 export type { ChannelOverride } from "./overrides.js";
 
 export { isAssetId, partElement, partsFromElements, partsMarkup, partsPlainText, textPart } from "@yesimbot/contracts/parts";
+
 export { PLATFORMS, type PlatformDefinition } from "@yesimbot/contracts/platforms";
+
 export { writesAllowedByRule, writeToolsOffered } from "./tools/writes.js";
 
 export { COMMAND_DESCRIPTION } from "./tools/command-description.js";
@@ -166,6 +169,7 @@ export { taskDelegation, type TaskRecord, type TaskKind, type TaskStatus } from 
 export type { CharacterBot, CharacterBots, GroupMessage } from "./tasks/agents.js";
 
 export { AGENT_PERSONA_MAX, toolSelected } from "./tasks/agents.js";
+
 export { THREAD_TITLE_MAX, type TaskThread } from "./tasks/threads.js";
 
 export { groupChatBrief, groupLine, MAIN_BOT_NAME, pagedLines, type GroupWord } from "./tasks/groups.js";
@@ -179,7 +183,9 @@ export { taskReceipt } from "./tasks/view.js";
 export type { DiskSkill, ModuleSkill, Skill, SkillfulPlugin } from "./skills/index.js";
 
 export { SKILL_ERRORS } from "./skills/errors.js";
+
 export { APPROVAL_ERRORS, Approvals, approvalChannel } from "./approvals/index.js";
+
 export type { ApprovalRecord, ApprovalRule, ApprovalStatus, ApprovalSubject, ApprovalVia } from "./approvals/index.js";
 
 export type { TaskSource } from "./tasks/source.js";

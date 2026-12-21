@@ -10,7 +10,7 @@ it("counts chat platforms and excludes dedicated pages from capabilities", () =>
   expect(isCapability("yesimbot-memorizer")).toBe(true);
   // Xiaoheihe is an ordinary extension now, listed with the other capabilities.
   expect(isCapability("yesimbot-xiaoheihe")).toBe(true);
-  for (const name of ["yesimbot", "yesimbot-roleplay", "yesimbot-model-provider", "adapter-onebot"]) expect(isCapability(name)).toBe(false);
+  for (const name of ["yesimbot", "yesimbot-model-provider", "adapter-onebot"]) expect(isCapability(name)).toBe(false);
 });
 it("resolves names only within the matching bot and chat type without rewriting source IDs", () => {
   const source = { platform: "onebot", selfId: "bot", type: "direct", channelId: "private:42", userId: "42" } as ConversationChannelSummary;

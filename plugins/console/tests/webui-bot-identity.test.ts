@@ -39,25 +39,25 @@ it("names the bot after the active role card and rereads it only when the config
       return new Response(JSON.stringify(reply), { headers: { "content-type": "application/json" } });
     }),
   );
-  const plugins = reactive({ state: { data: snapshot("1", [entry("yesimbot-roleplay:r1"), entry("yesimbot")]) as PluginsSnapshot | undefined } });
+  const plugins = reactive({ state: { data: snapshot("1", [entry("yesimbot:r1")]) as PluginsSnapshot | undefined } });
   const bot = useBotIdentity(plugins);
   await settle();
   expect(bot.value).toEqual({
     name: "千早爱音",
-    image: "/yesimbot/api/v1/characters/picture?path=yesimbot-roleplay%3Ar1&id=a&key=reference&v=reference-0123456789abcdef.png",
+    image: "/yesimbot/api/v1/characters/picture?path=yesimbot%3Ar1&id=a&key=reference&v=reference-0123456789abcdef.png",
   });
-  expect(calls).toEqual(["/yesimbot/api/v1/characters?path=yesimbot-roleplay%3Ar1"]);
+  expect(calls).toEqual(["/yesimbot/api/v1/characters?path=yesimbot%3Ar1"]);
 
   // Switching the active card is a configuration change: the sidebar follows it.
   // A card with only a 三视图 has no avatar: the avatar is the 参考图.
   reply = cards("b", [{ id: "b", name: "别的角色", pictures: { turnaround: "turnaround-1111111111111111.png" } }]);
-  plugins.state.data = snapshot("2", [entry("yesimbot-roleplay:r1"), entry("yesimbot")]);
+  plugins.state.data = snapshot("2", [entry("yesimbot:r1")]);
   await settle();
   expect(bot.value).toEqual({ name: "别的角色", image: undefined });
   expect(calls).toHaveLength(2);
 
-  // Roleplay off: a plain name, no request.
-  plugins.state.data = snapshot("3", [entry("~yesimbot-roleplay:r1", false), entry("yesimbot")]);
+  // Core off: a plain name, no request.
+  plugins.state.data = snapshot("3", [entry("~yesimbot:r1", false)]);
   await settle();
   expect(bot.value).toEqual({ name: "我的 bot" });
   expect(calls).toHaveLength(2);
@@ -68,7 +68,7 @@ it("keeps the plain name when the card list cannot be read or has no usable acti
     "fetch",
     vi.fn(async () => new Response(JSON.stringify({ message: "apply_failed" }), { status: 503, headers: { "content-type": "application/json" } })),
   );
-  const plugins = reactive({ state: { data: snapshot("1", [entry("yesimbot-roleplay:r1")]) as PluginsSnapshot | undefined } });
+  const plugins = reactive({ state: { data: snapshot("1", [entry("yesimbot:r1")]) as PluginsSnapshot | undefined } });
   const bot = useBotIdentity(plugins);
   await settle();
   expect(bot.value).toEqual({ name: "我的 bot" });
@@ -77,7 +77,7 @@ it("keeps the plain name when the card list cannot be read or has no usable acti
     "fetch",
     vi.fn(async () => new Response(JSON.stringify(cards("x", [{ id: "x", name: "坏卡", error: true }])), { headers: { "content-type": "application/json" } })),
   );
-  plugins.state.data = snapshot("2", [entry("yesimbot-roleplay:r1")]);
+  plugins.state.data = snapshot("2", [entry("yesimbot:r1")]);
   await settle();
   expect(bot.value).toEqual({ name: "我的 bot" });
 });

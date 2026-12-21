@@ -160,8 +160,7 @@ const model = computed(() => {
 });
 const role = computed(() => {
   const value = health.value;
-  if (!value) return "未知";
-  if (value.roleReady === null) return value.modelReady === null ? "未知" : "不用角色卡";
+  if (!value || value.roleReady === null) return "未知";
   return value.roleReady ? "已设置" : "未设置";
 });
 /** Usually everything is granted, so the exceptions say more than the count. */

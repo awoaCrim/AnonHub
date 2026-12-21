@@ -26,6 +26,7 @@ import { ModelService, type ModelServiceHost } from "./models/index.js";
 import { defaultNetworkPolicyFile, startNetworkPolicy } from "./network.js";
 import { ChannelOverrides } from "./overrides.js";
 import type { Resources } from "./resources/index.js";
+import { Roleplay } from "./roleplay/roleplay-service.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
 import type { PromptPreview } from "./runtimes/prompt.js";
@@ -170,6 +171,8 @@ export class YesImBotCore implements CoreService {
   public readonly conversation: ConversationAccess;
   public readonly skills: Skills;
   public readonly approvals: Approvals;
+  /** Role cards: the main bot's character (`characterCard`) and every card as a 普通 bot. */
+  public readonly roleplay: Roleplay;
   /** The model registry loading, once Core is ready; interrupted tasks resume only after it. */
   private modelStart?: Promise<void>;
 
@@ -224,6 +227,7 @@ export class YesImBotCore implements CoreService {
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.approvals = new Approvals(systemClock(), (record) => this.approvalDecided(record));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
+    this.roleplay = new Roleplay(this, () => this.config.characterCard, host.baseDir);
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
@@ -242,6 +246,7 @@ export class YesImBotCore implements CoreService {
     await this.channels.start();
     await this.skills.start();
     await this.tasks.start();
+    await this.roleplay.start();
   }
 
   /** Core has started: the model registry loads its providers. */
@@ -276,6 +281,7 @@ export class YesImBotCore implements CoreService {
   public async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    await this.roleplay.stop();
     await this.tasks.stop();
     await this.messenger.stop();
     this.model.stop();
@@ -291,8 +297,10 @@ export class YesImBotCore implements CoreService {
   public reconfigure(raw: unknown): boolean {
     const next = parseConfig(moduleConfig, raw ?? {});
     if (CONSTRUCTION_FIELDS.some((field) => JSON.stringify(next[field]) !== JSON.stringify(this.config[field]))) return false;
+    const card = this.config.characterCard;
     this.config = next;
     this.tasks.limitsChanged();
+    if (next.characterCard !== card) void this.roleplay.start().catch((error: unknown) => log.warn("core.roleplay_failed", { ...errorFields(error) }));
     void this.runtimes.reconfigure(next).catch((error: unknown) => log.warn("core.reconfigure_failed", { ...errorFields(error) }));
     return true;
   }
