@@ -89,7 +89,6 @@ export function fieldTitle(raw: Schema, key = "", dynamics: Dynamics = {}): stri
 /** Union options without a description are named after their const discriminator (e.g. kind: "local"). */
 export function branchLabel(raw: Schema, index: number, dynamics: Dynamics = {}): string {
   const text = description(raw.meta?.description);
-  if (text === "Custom model (provider:model)") return "自定义模型（连接名:模型名）";
   if (text) return text.split(/\n/)[0]!;
   const node = resolve(raw, dynamics);
   if (node.type === "const") return String(node.value);
@@ -365,7 +364,7 @@ export function recordTitle(value: unknown, index: number): string {
 }
 
 const isConstUnion = (node: Schema, dynamics: Dynamics) =>
-  node.type === "union" && !!node.list?.length && node.list.every((child) => resolve(child, dynamics).type === "const");
+  node.type === "union" && !!node.list && node.list.every((child) => resolve(child, dynamics).type === "const");
 
 const isPrimitive = (node: Schema) => node.type === "string" || node.type === "number";
 

@@ -17,16 +17,16 @@ it("builds one picker per model list from the registry, hiding hidden models", (
   expect(pickers["registry.chatModels"]).toEqual({
     type: "union",
     meta: { default: "" },
-    list: [choice("fake:main"), { type: "string", meta: { description: "Custom model (provider:model)" } }],
+    list: [choice("fake:main")],
   });
   expect(pickers["registry.embeddingModels"]).toEqual({
     type: "union",
     meta: { default: "" },
-    list: [choice("fake:embed"), { type: "string", meta: { description: "Custom model (provider:model)" } }],
+    list: [choice("fake:embed")],
   });
   expect(pickers["registry.imageModels"]).toEqual({
     type: "union",
     meta: {},
-    list: [{ type: "string", meta: { description: "Custom Images model (provider:model)" } }],
+    list: [],
   });
 });

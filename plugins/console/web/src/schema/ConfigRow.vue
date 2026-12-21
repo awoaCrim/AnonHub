@@ -34,8 +34,8 @@
         :id="id"
         field
         :label="label"
-        :model-value="current ?? meta.default"
-        :options="options"
+        :model-value="current ?? (clearable ? undefined : meta.default)"
+        :options="clearable ? [{ value: undefined, label: '未设置' }, ...options] : options"
         :placeholder="placeholder || '未设置'"
         :disabled="store.disabled"
         @update:model-value="change"
@@ -115,6 +115,9 @@ const hasValue = computed(() => current.value !== undefined && current.value !==
 const flag = computed(() => (typeof current.value === "boolean" ? current.value : meta.value.default === true));
 
 const options = computed(() => constOptions(props.row.node, store.dynamics));
+
+/** A choice that may stay empty (a model picker with nothing chosen) can be set back to empty. */
+const clearable = computed(() => props.row.kind === "select" && !required.value && (meta.value.default === undefined || meta.value.default === ""));
 
 /** What the field shows; a secret never comes back to the browser, so its field stays empty. */
 const text = computed(() => {
