@@ -6,11 +6,11 @@
       <h1>登录 AnonHub</h1>
       <label class="field">
         <span>用户名</span>
-        <Input v-model.trim="username" :class="input" autocomplete="username" maxlength="32" :disabled="busy" />
+        <Input v-model.trim="username" :class="input" autocomplete="username" maxlength="32" />
       </label>
       <label class="field">
         <span>密码</span>
-        <Input v-model="password" :class="input" type="password" autocomplete="current-password" required maxlength="4096" :disabled="busy" />
+        <Input id="login-password" v-model="password" :class="input" type="password" autocomplete="current-password" required maxlength="4096" />
       </label>
       <Button variant="default" size="lg" class="submit" :disabled="busy || !password">{{ busy ? "正在登录…" : "登录" }}</Button>
     </form>
@@ -18,7 +18,7 @@
   </main>
 </template>
 <script setup lang="ts">
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import { Button } from "../components/ui/button";
@@ -50,8 +50,11 @@ async function submit() {
     await router.replace(safeReturnPath(route.query.returnTo));
   } catch (cause) {
     shown = toast(loginError(cause), "danger");
+    // What was typed stays, and the cursor goes back into the password to correct it.
+    busy.value = false;
+    await nextTick();
+    document.getElementById("login-password")?.focus();
   } finally {
-    password.value = "";
     busy.value = false;
   }
 }
