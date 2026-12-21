@@ -11,12 +11,20 @@ import type { McpClientTransport, McpHttpServer, McpServer, McpSseServer, McpStd
 
 const log = logger("yesimbot.mcp-client");
 
-export async function connectMcpServer(name: string, server: McpServer): Promise<{ client: Client; transport: McpClientTransport }> {
+/**
+ * Connects one server. A stdio server's stderr comes line by line to `stderr`, from its start on: what it says there is
+ * often the only account of why it failed.
+ */
+export async function connectMcpServer(
+  name: string,
+  server: McpServer,
+  stderr: (line: string) => void = () => {},
+): Promise<{ client: Client; transport: McpClientTransport }> {
   log.info("server.connecting", { server: name, type: server.type });
 
   switch (server.type) {
     case "stdio":
-      return await connectToStdioServer(name, server);
+      return await connectToStdioServer(name, server, stderr);
     case "http":
       return await connectToHttpServer(name, server);
     case "sse":
@@ -122,19 +130,29 @@ export async function readBearerTokenFile(path: string): Promise<string> {
   return token;
 }
 
-async function connectToStdioServer(name: string, server: McpStdioServer): Promise<{ client: Client; transport: StdioClientTransport }> {
+async function connectToStdioServer(
+  name: string,
+  server: McpStdioServer,
+  stderr: (line: string) => void,
+): Promise<{ client: Client; transport: StdioClientTransport }> {
   log.info("server.stdio_starting", { server: name, command: server.command });
   const env = typeof server.env === "string" ? parseKeyValueString(server.env) : server.env;
   // Environment values may carry credentials; log the configured field names only.
   log.debug("server.stdio_env", { server: name, fields: Object.keys(env ?? {}) });
 
   // A tool result arrives as one line; the service bounds what it keeps (text, images), so the transport takes a line of any size.
-  const transport = new StdioClientTransport({ command: server.command, args: server.args, env, maxBufferSize: Number.POSITIVE_INFINITY });
+  const transport = new StdioClientTransport({ command: server.command, args: server.args, env, maxBufferSize: Number.POSITIVE_INFINITY, stderr: "pipe" });
+  const secrets = [...Object.values(env ?? {}), ...(server.args ?? [])];
+  let partial = "";
+  transport.stderr?.on("data", (chunk: Buffer) => {
+    const lines = (partial + chunk.toString("utf8")).split("\n");
+    partial = lines.pop() ?? "";
+    for (const line of lines) if (line.trim()) stderr(redactSecret(line, secrets));
+  });
   const client = new Client({ name, version: "1.0.0" });
   try {
     await client.connect(transport);
   } catch (cause) {
-    const secrets = [...Object.values(env ?? {}), ...(server.args ?? [])];
     throw connectFailure("STDIO", cause, secrets);
   }
   return { client, transport };

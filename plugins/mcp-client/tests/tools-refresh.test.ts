@@ -74,9 +74,18 @@ function createClient(toolBatches: string[][]) {
   };
 }
 
+/** The servers' tools a conversation is offered; `mcp_servers`, the service's own, comes from `serversTool`. */
 async function resolveTools(plugin: AgentPlugin): Promise<AgentTool[]> {
+  return (await allTools(plugin)).filter((tool) => tool.name !== "mcp_servers");
+}
+
+async function allTools(plugin: AgentPlugin): Promise<AgentTool[]> {
   const tools = typeof plugin.tools === "function" ? await plugin.tools({} as never) : plugin.tools;
   return tools ?? [];
+}
+
+async function serversTool(plugin: AgentPlugin): Promise<AgentTool> {
+  return (await allTools(plugin)).find((tool) => tool.name === "mcp_servers")!;
 }
 
 async function resolveToolNames(plugin: AgentPlugin): Promise<string[]> {
@@ -110,7 +119,7 @@ describe("mcp-client tool registry", () => {
     expect(await resolveToolNames(here!)).toEqual(["docs-search", "shop-order"]);
     const elsewhere = await plugins[0]!.setup({ ...privateScope, channelId: "private:guest", userId: "guest" }, {} as never);
     expect(await resolveToolNames(elsewhere!)).toEqual(["docs-search"]);
-    expect((elsewhere as { skills?: Array<{ name: string }> }).skills?.map((skill) => skill.name)).toEqual(["docs"]);
+    expect((elsewhere as { skills?: Array<{ name: string }> }).skills?.map((skill) => skill.name)).toEqual(["docs", "mcp-servers"]);
   });
   it("refreshes stable tools when a server reports tool list changes", async () => {
     const { client, emitToolListChanged } = createClient([["beta", "alpha"], ["gamma"]]);
@@ -178,6 +187,50 @@ describe("mcp-client tool registry", () => {
     const turn = new AbortController();
     await tool!.execute({}, { messages: [], abortSignal: turn.signal } as never);
     expect(client.callTool).toHaveBeenCalledWith({ name: "read", arguments: {} }, undefined, { timeout: 2_147_483_647, signal: turn.signal });
+  });
+
+  // Production, 2026-12: a server that failed or whose process died could only be seen and started again by a human.
+  it("shows each server's state and reason, and starts one anew for every conversation", async () => {
+    const first = createClient([["read"]]);
+    const second = createClient([["read"]]);
+    first.client.callTool.mockResolvedValue({ content: [{ type: "text", text: "old" }] });
+    second.client.callTool.mockResolvedValue({ content: [{ type: "text", text: "new" }] });
+    const { ctx, plugins } = createContext();
+    mocks.connectMcpServer
+      .mockRejectedValueOnce(new Error("spawn node ENOENT"))
+      .mockImplementationOnce(async (_name: unknown, _server: unknown, stderr?: (line: string) => void) => {
+        stderr?.("listening on stdio");
+        return { client: first.client, transport: { close: vi.fn<() => Promise<void>>() } };
+      })
+      .mockResolvedValueOnce({ client: second.client, transport: { close: vi.fn<() => Promise<void>>() } });
+    const plugin = createService(ctx as never, {
+      mcpServers: {
+        broken: { type: "stdio", command: "node", requireConfirmation: false },
+        docs: { type: "stdio", command: "node", requireConfirmation: false },
+        off: { type: "stdio", command: "node", enable: false },
+      },
+    });
+    await plugin.start();
+    const runtime = (await plugins.at(-1)!.setup(privateScope, {} as never))!;
+    const [tool] = await resolveTools(runtime);
+    const servers = await serversTool(runtime);
+
+    expect(await servers.execute({}, {} as never)).toEqual([
+      { name: "broken", type: "stdio", status: "failed", since: expect.any(String), error: "spawn node ENOENT", tools: [] },
+      { name: "docs", type: "stdio", status: "connected", since: expect.any(String), tools: ["docs-read"] },
+      { name: "off", type: "stdio", status: "disabled", tools: [] },
+    ]);
+    expect(await servers.execute({ server: "docs" }, {} as never)).toMatchObject({ status: "connected", stderr: ["listening on stdio"] });
+
+    // Its process exits: the server is down, and a call says so.
+    (first.client as { onclose?: () => void }).onclose?.();
+    expect(await servers.execute({ server: "docs" }, {} as never)).toMatchObject({ status: "exited" });
+    expect(await tool!.execute({}, { messages: [] } as never)).toMatchObject({ ok: false, reason: expect.stringContaining("没有在运行") });
+
+    // Started again, the tool a running conversation already holds uses the new connection.
+    expect(await servers.execute({ server: "docs", restart: true }, {} as never)).toMatchObject({ status: "connected", tools: ["docs-read"] });
+    expect(outputText(await tool!.execute({}, { messages: [] } as never))).toBe("new");
+    expect(await servers.execute({ server: "off", restart: true }, {} as never)).toMatchObject({ ok: false, error: { code: "mcp_server_disabled" } });
   });
 
   it("uses declared platforms in direct chats and groups alike", async () => {
@@ -345,13 +398,14 @@ describe("mcp-client failed tool calls", () => {
     }
   });
 
-  it("returns a call that never completed as a failure with an unknown effect, and keeps the cause in the log", async () => {
+  // Production, 2026-12: the bot read only "the call failed" and could not tell a dead server from a bad call.
+  it("returns a call that never completed as a failure with an unknown effect and its reason, redacted", async () => {
     const { tool } = await readTool(async () => {
       throw new Error("socket hang up at https://internal.example/mcp?token=abc123");
     });
     const output = await tool.execute({}, {} as never);
-    expect(output).toMatchObject({ ok: false, error: { code: "mcp_call_failed" }, effect: "unknown" });
-    expect(JSON.stringify(output)).not.toContain("socket hang up");
+    expect(output).toMatchObject({ ok: false, error: { code: "mcp_call_failed" }, effect: "unknown", reason: expect.stringContaining("socket hang up") });
+    expect(JSON.stringify(output)).not.toContain("abc123");
     const logged = records.find((record) => record.event === "tool.call_failed");
     expect(logged).toMatchObject({ level: "warn", code: "mcp_call_failed" });
     expect(JSON.stringify(logged)).toContain("socket hang up");

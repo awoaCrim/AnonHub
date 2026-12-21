@@ -39,6 +39,9 @@ const LONGEST_TIMER_MS = 2_147_483_647;
 
 const SUPPORTED_IMAGE_MIMES: Record<string, true> = { "image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true };
 
+/** How much of a stdio server's stderr its state keeps for the bot: the latest lines, which tell why it failed. All of it goes to the log. */
+const MCP_STDERR_LINES = 200;
+
 /** Bounds a server's line in the skill catalog, which every prompt carries; its SKILL.md keeps all it says. */
 const MCP_SKILL_DESCRIPTION_CHARS = 200;
 
@@ -46,14 +49,44 @@ const MCP_ARTIFACT_GUIDANCE =
   "MCP 工具可能返回 artifact:// 媒体引用。这些是工具产生的不可变工件，不是内联媒体；" +
   "需要媒体内容时请调用 Core 的 read 工具。媒体不会是 Base64，远端 URL 也不会被自动下载；结果里公开的 https 图片网址可以直接交给 read 查看。";
 
+const MCP_SERVERS_SKILL: ModuleSkill = {
+  name: "mcp-servers",
+  description: "查看和修复 MCP 服务器：某个 MCP 工具调用失败、服务器连不上或退出时读它。",
+  instructions: [
+    "# MCP 服务器",
+    "",
+    "MCP 工具失败时，结果里的 reason 或 serverMessage 写着原因。照下面的顺序查和修，修完自己核实：",
+    "",
+    "1. mcp_servers 不带参数，看哪个服务器不在 connected，以及它的 error。",
+    "2. mcp_servers 带 server，看它最近写到 stderr 的输出，找出原因（脚本报错、依赖缺失、网络不通、配置写错）。",
+    "3. 修：配置（命令、参数、环境变量、启用）用 instance_config_read / instance_config_write 改 yesimbot-mcp-client 模块；Node 脚本在电脑上改好、测过，再用 instance_mcp_script_install 装到宿主。",
+    "4. mcp_servers 带 server 和 restart: true 重启它，确认状态是 connected、工具都在，再实际调用一次。",
+    "",
+    "修不好时如实说明查到的原因和试过的做法。",
+  ].join("\n"),
+  tools: ["mcp_servers"],
+};
+
 const MCP_CONFIRMATION_GUIDANCE =
   "部分 MCP 工具会产生外部副作用。返回 confirmation_required 的调用没有被执行，也不代表操作已完成；" +
   "必须让用户在同一频道回复精确的「确认 <短码>」；若确认绑定已含发送者身份，后续消息必须保留可信原始身份并由同一发送者确认，身份丢失时不会执行。" +
   "不得自行编造或复用短码，也不得自行填写确认字段；参数变化、短码错误或确认过期后必须重新向用户确认。";
 
-/** What a tool call hands back: the server's content blocks, or the registered failure when the call did not succeed. */
 /** Content blocks, or a failure; a failure the server reported carries its own (redacted) text. */
-export type McpToolOutput = Array<McpToolOutputBlock> | (ToolFailure & { serverMessage?: string });
+export type McpToolOutput = Array<McpToolOutputBlock> | (ToolFailure & { serverMessage?: string; reason?: string });
+
+/** A configured server as `mcp_servers` shows it. */
+export interface McpServerState {
+  readonly name: string;
+  readonly type: "stdio" | "http" | "sse";
+  /** `exited`: it was connected and its connection closed (a stdio server's process ended). */
+  readonly status: "connected" | "failed" | "exited" | "disabled";
+  readonly since?: string;
+  readonly error?: string;
+  readonly tools: readonly string[];
+  /** Its latest stderr lines, for a stdio server. */
+  readonly stderr: readonly string[];
+}
 
 export interface McpToolOutputBlock {
   type: string;
@@ -72,6 +105,13 @@ export interface McpHost {
     toolGroups(): readonly ToolGroup[];
     setup(scope: ChannelContext, account: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin>;
   }): () => void;
+}
+
+interface ServerStateRecord {
+  status: "connected" | "failed" | "exited";
+  since: number;
+  error?: string;
+  readonly stderr: string[];
 }
 
 /** What a server says about itself when it connects. */
@@ -96,6 +136,8 @@ export class McpService {
   private transports: Map<string, McpClientTransport> = new Map();
   private clients: Map<string, Client> = new Map();
   private registeredTools: McpToolEntry[] = [];
+  private readonly registry = new Map<string, Record<string, McpToolEntry>>();
+  private readonly states = new Map<string, ServerStateRecord>();
   private servers = new Map<string, McpServerInfo>();
   private disposeAgentPlugin?: () => void;
 
@@ -121,7 +163,12 @@ export class McpService {
           capability: offered.find((entry) => entry.tool.name === name)?.tool.capability,
         })),
       );
-    if (!anyAllowed(offered.map((entry) => entry.tool.name))) return { name: "mcp-client", tools: [] };
+    const admin = this.serversTool();
+    const adminDescriptor: ToolDescriptor = { name: admin.name, pluginId: this.id, contexts: ["direct", "group"], capability: admin.capability };
+    const [adminTool] = guardToolPolicy([admin], conversation, [adminDescriptor]);
+    const adminPart = adminTool ? { tools: [adminTool], skills: [MCP_SERVERS_SKILL] } : { tools: [], skills: [] };
+    if (!anyAllowed(offered.map((entry) => entry.tool.name)))
+      return { name: "mcp-client", ...adminPart, ...createToolPolicyHooks(conversation, [adminDescriptor]) };
 
     const resources = await this.host.resources(accessScope);
     const scopeKey = deriveChannelScopeKey(accessScope);
@@ -137,9 +184,9 @@ export class McpService {
     const tools = guardToolPolicy(channelTools, conversation, descriptors);
     return {
       name: "mcp-client",
-      tools,
-      skills: this.serverSkills(new Set(tools.map((tool) => tool.name))),
-      ...createToolPolicyHooks(conversation, descriptors),
+      tools: [...tools, ...adminPart.tools],
+      skills: [...this.serverSkills(new Set(tools.map((tool) => tool.name))), ...adminPart.skills],
+      ...createToolPolicyHooks(conversation, [...descriptors, adminDescriptor]),
       stop: () => {
         confirmations.clear();
         this.confirmationStores.delete(confirmations);
@@ -157,6 +204,37 @@ export class McpService {
     return !!agent && this.registeredTools.some((entry) => entry.serverName === server && toolSelected(agent.tools, entry.tool.name));
   }
 
+  /** `mcp_servers`: how the bot sees its MCP servers, and starts one anew after it fixed it. */
+  private serversTool(): AgentTool {
+    return {
+      name: "mcp_servers",
+      capability: { platforms: PLATFORMS.map((platform) => platform.id), executionKind: "service" },
+      description:
+        "MCP 服务器的状态：不带参数列出全部服务器（运行状态、起始时间、最近的错误、工具）；带 server 再加上它最近写到 stderr 的输出（最多 " +
+        MCP_STDERR_LINES +
+        " 行）；带 server 和 restart: true 按现在的配置重新启动它，返回启动后的状态。",
+      inputSchema: jsonSchema({
+        type: "object",
+        properties: {
+          server: { type: "string", description: "服务器名" },
+          restart: { type: "boolean", description: "重新启动这个服务器" },
+        },
+        additionalProperties: false,
+      }),
+      execute: async (input: unknown) => {
+        const { server, restart } = (input ?? {}) as { server?: string; restart?: boolean };
+        if (server === undefined) return this.serverStates().map(({ stderr: _stderr, ...state }) => state);
+        try {
+          if (restart) return await this.restart(server);
+        } catch (error) {
+          return toToolResult(error);
+        }
+        const state = this.serverStates().find((item) => item.name === server);
+        return state ?? toToolResult(new AppError(MCP_ERRORS.mcp_server_unknown, { effect: "none", detail: server }));
+      },
+    };
+  }
+
   /** Each enabled server's tools, which a bot is given whole as `<server>-*`; one not connected now is offline. */
   public toolGroups(): ToolGroup[] {
     return Object.entries(this.config.mcpServers)
@@ -164,7 +242,7 @@ export class McpService {
       .map(([name]) => ({
         name,
         tools: this.registeredTools.filter((entry) => entry.serverName === name).map((entry) => entry.tool.name),
-        ...(this.clients.has(name) ? {} : { offline: true as const }),
+        ...(this.states.get(name)?.status === "connected" ? {} : { offline: true as const }),
       }));
   }
 
@@ -197,120 +275,14 @@ export class McpService {
   }
   public async start(): Promise<void> {
     log.info("service.starting", { servers: Object.keys(this.config.mcpServers).length });
-
-    const registry = new Map<string, Record<string, McpToolEntry>>();
-
-    const publishAgentPlugin = () => {
-      // A catalog change invalidates every pre-refresh confirmation. Keep old runtime snapshots fail-closed.
-      for (const confirmations of this.confirmationStores) confirmations.clear();
-      this.registeredTools = [...registry.values()]
-        .flatMap((tools) => Object.values(tools))
-        .sort((left, right) => left.tool.name.localeCompare(right.tool.name));
-
-      for (const entry of this.registeredTools) {
-        log.info("tool.registered", { tool: entry.tool.name, confirmation: entry.requiresConfirmation });
-      }
-
-      this.disposeAgentPlugin?.();
-      this.disposeAgentPlugin = this.host.publish(this);
-    };
-
-    const refreshServerTools = async (name: string, client: Client) => {
-      const version = client.getServerVersion();
-      const instructions = client.getInstructions();
-      this.servers.set(name, {
-        ...(version?.title ? { title: version.title } : {}),
-        ...(version?.description ? { description: version.description } : {}),
-        ...(instructions ? { instructions } : {}),
-      });
-      const resp = await client.listTools();
-      const tools = resp.tools;
-      log.info("server.tools_listed", { server: name, tools: tools.map((t) => t.name) });
-
-      const entries: Record<string, McpToolEntry> = {};
-      const usedExposedNames = new Set<string>();
-      const only = this.config.mcpServers[name]?.tools;
-      const excluded = this.config.mcpServers[name]?.excludeTools ?? [];
-      for (const tool of tools) {
-        if ((only?.length && !only.includes(tool.name)) || excluded.includes(tool.name)) continue;
-        const exposedName = uniqueToolName(safeToolName(`${name}-${tool.name}`), usedExposedNames);
-        entries[tool.name] = {
-          serverName: name,
-          upstreamToolName: tool.name,
-          requiresConfirmation: this.config.mcpServers[name]?.requireConfirmation !== false && classifyToolRisk(tool.name, tool.description) === "side-effect",
-          tool: {
-            name: exposedName,
-            // A tool its server declares read-only reads; any other writes.
-            capability: {
-              platforms: PLATFORMS.map((platform) => platform.id),
-              executionKind: tool.annotations?.readOnlyHint === true ? "read" : "service",
-            },
-            description: tool.description,
-            inputSchema: jsonSchema(tool.inputSchema),
-            execute: async (params: unknown, options?: AgentToolExecuteContext): Promise<McpToolOutput> => {
-              let result: Awaited<ReturnType<Client["callTool"]>>;
-              try {
-                // No time limit of the SDK's own (60 s by default): a call ends when it answers or its turn is cancelled.
-                result = await client.callTool({ name: tool.name, arguments: structuredClone(params as Record<string, unknown>) }, undefined, {
-                  timeout: LONGEST_TIMER_MS,
-                  ...(options?.abortSignal ? { signal: options.abortSignal } : {}),
-                });
-              } catch (cause) {
-                // Whether the server acted is unknown; the model reads the registered sentence, the log keeps the cause.
-                const error = new AppError(tool.annotations?.readOnlyHint === true ? MCP_ERRORS.mcp_call_failed_readonly : MCP_ERRORS.mcp_call_failed, {
-                  effect: "unknown",
-                  cause,
-                });
-                log.warn("tool.call_failed", { tool: exposedName, server: name, ...errorFields(error) });
-                return toToolResult(error);
-              }
-              // The server answered, but with `isError`: the tool itself failed, which is not a success. Its own text is the
-              // tool's answer, as on success, so the model sees it (redacted, bounded) to correct its call (MCP spec).
-              if (result.isError === true) {
-                const serverMessage = describeContent(result.content);
-                log.warn("tool.reported_error", { tool: exposedName, server: name, upstream: serverMessage });
-                return { ...toToolResult(new AppError(MCP_ERRORS.mcp_tool_failed, { effect: "unknown" })), serverMessage: redact(serverMessage) };
-              }
-              return result.content as Array<McpToolOutputBlock>;
-            },
-          } satisfies AgentTool,
-        };
-      }
-
-      registry.set(name, entries);
-    };
-
-    const attach = async (name: string): Promise<Client> => {
-      const { client, transport } = await connectMcpServer(name, this.config.mcpServers[name]!);
-      this.transports.set(name, transport);
-      this.clients.set(name, client);
-      log.info("server.connected", { server: name });
-      client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
-        try {
-          await refreshServerTools(name, client);
-          publishAgentPlugin();
-        } catch (error) {
-          log.warn("server.refresh_failed", { server: name, ...errorFields(error) });
-        }
-      });
-      await refreshServerTools(name, client);
-      return client;
-    };
-
     for (const [name, server] of Object.entries(this.config.mcpServers)) {
       if (server.enable === false) {
         log.info("server.disabled", { server: name });
         continue;
       }
-      try {
-        await attach(name);
-      } catch (error) {
-        log.warn("server.connect_failed", { server: name, ...errorFields(error) });
-      }
+      await this.attach(name);
     }
-
-    publishAgentPlugin();
-
+    this.publishAgentPlugin();
     log.info("service.started", { tools: this.registeredTools.length });
   }
 
@@ -320,28 +292,184 @@ export class McpService {
     this.disposeAgentPlugin = undefined;
     for (const confirmations of this.confirmationStores) confirmations.clear();
     this.confirmationStores.clear();
-
-    for (const [name, client] of this.clients.entries()) {
-      try {
-        await client.close();
-        log.info("server.closed", { server: name });
-      } catch (error) {
-        log.warn("server.close_failed", { server: name, ...errorFields(error) });
-      }
-    }
-
-    for (const [name, transport] of this.transports.entries()) {
-      try {
-        await transport.close();
-        log.info("transport.closed", { server: name });
-      } catch (error) {
-        log.warn("transport.close_failed", { server: name, ...errorFields(error) });
-      }
-    }
-
+    const clients = [...this.clients];
+    const transports = [...this.transports];
     this.clients.clear();
     this.transports.clear();
+    for (const [name, client] of clients) await this.close(name, client, transports.find(([other]) => other === name)?.[1]);
     log.info("service.stopped");
+  }
+
+  /** Each configured server as the bot reads it: whether it runs, since when, its last error and what it wrote to stderr. */
+  public serverStates(): McpServerState[] {
+    return Object.entries(this.config.mcpServers).map(([name, server]) => {
+      const state = this.states.get(name);
+      return {
+        name,
+        type: server.type,
+        status: server.enable === false ? "disabled" : (state?.status ?? "failed"),
+        ...(state ? { since: new Date(state.since).toISOString() } : {}),
+        ...(state?.error ? { error: state.error } : {}),
+        tools: this.registeredTools.filter((entry) => entry.serverName === name).map((entry) => entry.tool.name),
+        stderr: state?.stderr ?? [],
+      };
+    });
+  }
+
+  /**
+   * Starts a server anew from its configuration: the bot does it after it changed the server's script or settings. Its
+   * running process ends first. Conversations that hold its tools use the new connection from their next call.
+   */
+  public async restart(name: string): Promise<McpServerState> {
+    const server = this.config.mcpServers[name];
+    if (!server) throw new AppError(MCP_ERRORS.mcp_server_unknown, { effect: "none", detail: name });
+    if (server.enable === false) throw new AppError(MCP_ERRORS.mcp_server_disabled, { effect: "none", detail: name });
+    const client = this.clients.get(name);
+    const transport = this.transports.get(name);
+    this.clients.delete(name);
+    this.transports.delete(name);
+    if (client) await this.close(name, client, transport);
+    log.info("server.restarting", { server: name });
+    await this.attach(name);
+    this.publishAgentPlugin();
+    return this.serverStates().find((state) => state.name === name)!;
+  }
+
+  /** Connects a server and lists its tools; a failure is the server's state, with its reason, until it is started again. */
+  private async attach(name: string): Promise<void> {
+    const state: ServerStateRecord = { status: "failed", since: this.clock.now(), stderr: [] };
+    this.states.set(name, state);
+    const stderr = (line: string) => {
+      log.info("server.stderr", { server: name, line });
+      state.stderr.push(line);
+      if (state.stderr.length > MCP_STDERR_LINES) state.stderr.splice(0, state.stderr.length - MCP_STDERR_LINES);
+    };
+    try {
+      const { client, transport } = await connectMcpServer(name, this.config.mcpServers[name]!, stderr);
+      this.transports.set(name, transport);
+      this.clients.set(name, client);
+      log.info("server.connected", { server: name });
+      // A server that ends on its own (its process exited) stays down, with what it last wrote, until it is started again.
+      client.onclose = () => {
+        if (this.clients.get(name) !== client) return;
+        this.clients.delete(name);
+        this.transports.delete(name);
+        Object.assign(state, { status: "exited", since: this.clock.now(), error: "连接已断开（stdio 服务器的进程已退出）" });
+        log.warn("server.exited", { server: name });
+      };
+      client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
+        try {
+          await this.refreshServerTools(name, client);
+          this.publishAgentPlugin();
+        } catch (error) {
+          log.warn("server.refresh_failed", { server: name, ...errorFields(error) });
+        }
+      });
+      await this.refreshServerTools(name, client);
+      Object.assign(state, { status: "connected", since: this.clock.now(), error: undefined });
+    } catch (error) {
+      Object.assign(state, { status: "failed", since: this.clock.now(), error: failureReason(error) });
+      log.warn("server.connect_failed", { server: name, ...errorFields(error) });
+    }
+  }
+
+  private async close(name: string, client: Client, transport: McpClientTransport | undefined): Promise<void> {
+    try {
+      await client.close();
+      log.info("server.closed", { server: name });
+    } catch (error) {
+      log.warn("server.close_failed", { server: name, ...errorFields(error) });
+    }
+    try {
+      await transport?.close();
+    } catch (error) {
+      log.warn("transport.close_failed", { server: name, ...errorFields(error) });
+    }
+  }
+
+  private publishAgentPlugin() {
+    // A catalog change invalidates every pre-refresh confirmation. Keep old runtime snapshots fail-closed.
+    for (const confirmations of this.confirmationStores) confirmations.clear();
+    this.registeredTools = [...this.registry.values()]
+      .flatMap((tools) => Object.values(tools))
+      .sort((left, right) => left.tool.name.localeCompare(right.tool.name));
+    for (const entry of this.registeredTools) {
+      log.info("tool.registered", { tool: entry.tool.name, confirmation: entry.requiresConfirmation });
+    }
+    this.disposeAgentPlugin?.();
+    this.disposeAgentPlugin = this.host.publish(this);
+  }
+
+  private async refreshServerTools(name: string, client: Client) {
+    const version = client.getServerVersion();
+    const instructions = client.getInstructions();
+    this.servers.set(name, {
+      ...(version?.title ? { title: version.title } : {}),
+      ...(version?.description ? { description: version.description } : {}),
+      ...(instructions ? { instructions } : {}),
+    });
+    const resp = await client.listTools();
+    const tools = resp.tools;
+    log.info("server.tools_listed", { server: name, tools: tools.map((t) => t.name) });
+
+    const entries: Record<string, McpToolEntry> = {};
+    const usedExposedNames = new Set<string>();
+    const only = this.config.mcpServers[name]?.tools;
+    const excluded = this.config.mcpServers[name]?.excludeTools ?? [];
+    for (const tool of tools) {
+      if ((only?.length && !only.includes(tool.name)) || excluded.includes(tool.name)) continue;
+      const exposedName = uniqueToolName(safeToolName(`${name}-${tool.name}`), usedExposedNames);
+      const readOnly = tool.annotations?.readOnlyHint === true;
+      entries[tool.name] = {
+        serverName: name,
+        upstreamToolName: tool.name,
+        requiresConfirmation: this.config.mcpServers[name]?.requireConfirmation !== false && classifyToolRisk(tool.name, tool.description) === "side-effect",
+        tool: {
+          name: exposedName,
+          // A tool its server declares read-only reads; any other writes.
+          capability: {
+            platforms: PLATFORMS.map((platform) => platform.id),
+            executionKind: readOnly ? "read" : "service",
+          },
+          description: tool.description,
+          inputSchema: jsonSchema(tool.inputSchema),
+          execute: async (params: unknown, options?: AgentToolExecuteContext): Promise<McpToolOutput> => {
+            const failed = readOnly ? MCP_ERRORS.mcp_call_failed_readonly : MCP_ERRORS.mcp_call_failed;
+            // The server's connection now, not the one the tool was listed on: a restarted server serves every conversation.
+            const current = this.clients.get(name);
+            if (!current) {
+              const state = this.states.get(name);
+              return {
+                ...toToolResult(new AppError(failed, { effect: "none" })),
+                reason: `服务器 ${name} 没有在运行（${state?.status ?? "failed"}）：${state?.error ?? "未连接"}`,
+              };
+            }
+            let result: Awaited<ReturnType<Client["callTool"]>>;
+            try {
+              // No time limit of the SDK's own (60 s by default): a call ends when it answers or its turn is cancelled.
+              result = await current.callTool({ name: tool.name, arguments: structuredClone(params as Record<string, unknown>) }, undefined, {
+                timeout: LONGEST_TIMER_MS,
+                ...(options?.abortSignal ? { signal: options.abortSignal } : {}),
+              });
+            } catch (cause) {
+              // Whether the server acted is unknown. The model reads why, to fix the server or its call.
+              const error = new AppError(failed, { effect: "unknown", cause });
+              log.warn("tool.call_failed", { tool: exposedName, server: name, ...errorFields(error) });
+              return { ...toToolResult(error), reason: failureReason(cause) };
+            }
+            // The server answered, but with `isError`: the tool itself failed, which is not a success. Its own text is the
+            // tool's answer, as on success, so the model sees it (redacted) to correct its call (MCP spec).
+            if (result.isError === true) {
+              const serverMessage = describeContent(result.content);
+              log.warn("tool.reported_error", { tool: exposedName, server: name, upstream: serverMessage });
+              return { ...toToolResult(new AppError(MCP_ERRORS.mcp_tool_failed, { effect: "unknown" })), serverMessage: redact(serverMessage) };
+            }
+            return result.content as Array<McpToolOutputBlock>;
+          },
+        } satisfies AgentTool,
+      };
+    }
+    this.registry.set(name, entries);
   }
 
   /** Wraps side-effect tools with the pre-upstream confirmation gate; read-only tools stay untouched. */
@@ -619,6 +747,12 @@ function formatBytes(length: number): string {
 }
 
 /** The text of an `isError` answer, bounded. */
+/** Why a connection or call failed, as the bot reads it: the error's own message, redacted. */
+function failureReason(error: unknown): string {
+  const detail = error instanceof AppError ? error.detail : undefined;
+  return redact(detail ?? (error instanceof Error ? error.message : String(error)));
+}
+
 function describeContent(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content

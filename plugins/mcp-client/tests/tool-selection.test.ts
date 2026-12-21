@@ -42,7 +42,8 @@ async function start(tools: Listed[], server: Record<string, unknown>, runtime?:
   const service = createService(ctx as never, { mcpServers: { docs: { type: "http", url: "https://example.test/mcp", ...server } } } as never);
   await service.start();
   const plugin = await plugins[0]!.setup(scope, {} as never, runtime as never);
-  const offered = (typeof plugin.tools === "function" ? await plugin.tools({} as never) : plugin.tools) ?? [];
+  // The servers' tools; mcp_servers, the service's own, is tested on its own.
+  const offered = ((typeof plugin.tools === "function" ? await plugin.tools({} as never) : plugin.tools) ?? []).filter((tool) => tool.name !== "mcp_servers");
   return offered as AgentTool[];
 }
 
