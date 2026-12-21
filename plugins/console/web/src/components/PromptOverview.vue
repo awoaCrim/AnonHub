@@ -85,7 +85,7 @@ const SOURCE_TONES: Record<PromptSegmentSource, BadgeVariants["variant"]> = {
 const PLUGIN_PARTS: Record<string, { label: string; feature?: string }> = {
   google: { label: "Google 服务", feature: "yesimbot-google" },
   "memory-agent": { label: "记忆" },
-  workspace: { label: "工作区和电脑", feature: "yesimbot-workspace" },
+  workspace: { label: "工作区和电脑" },
   "search-service": { label: "搜索", feature: "yesimbot-search-service" },
   "mcp-client": { label: "MCP 工具", feature: "yesimbot-mcp-client" },
   "sticker-manager": { label: "表情包", feature: "yesimbot-sticker-manager" },

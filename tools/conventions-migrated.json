@@ -33,7 +33,6 @@
     "plugins/sticker-manager",
     "plugins/usage",
     "plugins/wechat-bridge",
-    "plugins/workspace",
     "plugins/xiaoheihe",
     "providers/model-provider"
   ]

@@ -118,7 +118,7 @@
           <RouterLink
             v-if="needsUpdate"
             :class="buttonVariants({ variant: 'outline', size: 'sm' })"
-            :to="{ path: settingsPages.extensions.path, query: { section: 'yesimbot-workspace' } }"
+            :to="{ path: settingsPages.extensions.path, query: { section: 'computer' } }"
             >下载新版客户端</RouterLink
           >
         </div>

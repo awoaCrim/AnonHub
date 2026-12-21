@@ -17,11 +17,6 @@
   ],
   "optional": [
     {
-      "name": "yesimbot-workspace",
-      "label": "电脑控制",
-      "description": "隔离文件工作区，可选连接自己的电脑"
-    },
-    {
       "name": "yesimbot-search-service",
       "label": "网络搜索",
       "description": "联网搜索与网页读取"

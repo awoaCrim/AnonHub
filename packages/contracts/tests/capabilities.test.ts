@@ -31,8 +31,8 @@ it("offers every supported tool in every conversation, whoever speaks", () => {
   for (const platform of ["onebot", "wechat-bridge", "web"]) {
     for (const kind of ["direct", "group"] as const) {
       for (const [plugin, name] of [
-        ["yesimbot-workspace", "computer_exec"],
-        ["yesimbot-workspace", "write_file"],
+        ["core", "computer_exec"],
+        ["core", "write_file"],
         ["yesimbot-google", "gmail_send"],
         ["yesimbot-xiaoheihe", "xiaoheihe_publish"],
         ["core", "update_role_card"],
@@ -46,7 +46,7 @@ it("offers every supported tool in every conversation, whoever speaks", () => {
 it("splits tools into read-only and write by their execution kind", () => {
   for (const [plugin, name] of [
     ["yesimbot-google", "gmail"],
-    ["yesimbot-workspace", "read_file"],
+    ["core", "read_file"],
     ["yesimbot-xiaoheihe", "xiaoheihe"],
     ["core", "send_message"],
     ["core", "task_create"],
@@ -55,12 +55,12 @@ it("splits tools into read-only and write by their execution kind", () => {
   ])
     expect(isReadOnlyTool(builtinToolCapability(plugin, name))).toBe(true);
   for (const [plugin, name] of [
-    ["yesimbot-workspace", "write_file"],
-    ["yesimbot-workspace", "computer_exec"],
-    ["yesimbot-workspace", "render"],
+    ["core", "write_file"],
+    ["core", "computer_exec"],
+    ["core", "render"],
     ["yesimbot-google", "gmail_send"],
     ["yesimbot-xiaoheihe", "xiaoheihe_publish"],
-    ["yesimbot-memorizer", "remember"],
+    ["core", "remember"],
     ["core", "task_agent"],
     ["core", "coding_session_send"],
     ["core", "update_instructions"],

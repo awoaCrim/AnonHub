@@ -43,7 +43,7 @@ await put(join(app, "local-device.json"), {
 await mkdir(join(app, "config"), { recursive: true, mode: 0o700 });
 const modules = {
   app: { server: { host: "127.0.0.1", port: 19440 } },
-  yesimbot: { enabled: true, config: { basePath: "data/yesimbot", allowedChannels: [] } },
+  yesimbot: { enabled: true, config: { basePath: "data/yesimbot", allowedChannels: [], workspace: { computer: { deviceId } } } },
   "yesimbot-console": {
     enabled: true,
     config: {
@@ -54,10 +54,6 @@ const modules = {
     },
   },
   "yesimbot-device-connection": { enabled: true, config: { localConfigFile: "local-device.json" } },
-  "yesimbot-workspace": {
-    enabled: true,
-    config: { computer: { deviceId } },
-  },
 };
 for (const [name, value] of Object.entries(modules)) await put(join(app, "config", `${name}.json`), value);
 const release = JSON.parse(await readFile(join(runtime, "release.json"), "utf8"));

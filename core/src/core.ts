@@ -48,6 +48,7 @@ import type { TaskRecord } from "./tasks/store.js";
 import { runtimeToolBoundary } from "./tasks/tool-execution.js";
 import { declareBuiltinTools } from "./tool-policy.js";
 import { writeToolsOffered } from "./tools/writes.js";
+import { WorkspaceService } from "./workspace/service.js";
 
 const SYSTEM_CLOCK = systemClock();
 
@@ -157,6 +158,7 @@ const CONSTRUCTION_FIELDS = [
   "skillPaths",
   "schedules",
   "memory",
+  "workspace",
 ] as const satisfies readonly (keyof Config)[];
 
 /**
@@ -191,6 +193,8 @@ export class YesImBotCore implements CoreService {
   /** Long-term memory: the table, its evidence files, the recall and remember tools and the resident list. */
   private readonly memorizer: MemorizerService;
   private disposeModelWatch?: () => void;
+  /** The sandboxed bash and files, the bound computer's tools, rendering and the `workspace://` reader. */
+  private readonly workspace: WorkspaceService;
   /** The model registry loading, once Core is ready; interrupted tasks resume only after it. */
   private modelStart?: Promise<void>;
 
@@ -272,6 +276,7 @@ export class YesImBotCore implements CoreService {
       },
       this.config.memory,
     );
+    this.workspace = new WorkspaceService({ host: this, baseDir: host.baseDir, clock: SYSTEM_CLOCK }, this.config.workspace);
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
@@ -293,6 +298,7 @@ export class YesImBotCore implements CoreService {
     await this.roleplay.start();
     await this.schedule.start();
     await this.memorizer.start();
+    await this.workspace.start();
     this.disposeModelWatch = this.host.events.on("yesimbot/model-registry-changed", () => this.memorizer.modelsChanged());
   }
 
@@ -343,6 +349,7 @@ export class YesImBotCore implements CoreService {
   public async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    await this.workspace.stop();
     this.disposeModelWatch?.();
     await this.memorizer.stop();
     this.schedule.stop();

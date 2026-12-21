@@ -5,9 +5,12 @@ import type { PluginConfigEntry } from "../../../src/shared/plugin-config";
 export type AbilityBody = "settings" | "stickers" | "computer" | "google" | "xiaoheihe";
 
 export interface Ability {
+  /** The plugin it belongs to, or the key of a feature of Core's own. */
   readonly plugin: string;
   readonly title: string;
   readonly body: AbilityBody;
+  /** Part of Core: always on, no switch. */
+  readonly builtIn?: true;
 }
 
 export const ABILITIES: readonly Ability[] = [
@@ -17,7 +20,7 @@ export const ABILITIES: readonly Ability[] = [
   { plugin: "yesimbot-sticker-manager", title: "表情包", body: "stickers" },
   { plugin: "yesimbot-onebot-utils", title: "QQ 专属功能", body: "settings" },
   { plugin: "yesimbot-xiaoheihe", title: "小黑盒", body: "xiaoheihe" },
-  { plugin: "yesimbot-workspace", title: "电脑控制", body: "computer" },
+  { plugin: "computer", title: "电脑控制", body: "computer", builtIn: true },
   { plugin: "yesimbot-google", title: "Google 服务", body: "google" },
   { plugin: "yesimbot-mcp-client", title: "MCP 服务", body: "settings" },
 ];

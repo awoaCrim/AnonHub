@@ -14,11 +14,11 @@ it("assigns every capability one settings home without platform permission drawe
     "yesimbot-search-service",
     "yesimbot-mcp-client",
     "yesimbot-google",
-    "yesimbot-workspace",
+    "computer",
     "yesimbot-image-tools",
   ])
     expect(featureLink(name)).toEqual({ path: "/settings/extensions", query: { section: name } });
-  expect(featureLink("yesimbot-device-connection")).toEqual({ path: "/settings/extensions", query: { section: "yesimbot-workspace" } });
+  expect(featureLink("yesimbot-device-connection")).toEqual({ path: "/settings/extensions", query: { section: "computer" } });
 });
 
 it("keeps account settings focused on connections and shared reply preferences", () => {
@@ -53,7 +53,7 @@ it("keeps each settings page to its own kind of setting", () => {
     "yesimbot-sticker-manager",
     "yesimbot-onebot-utils",
     "yesimbot-xiaoheihe",
-    "yesimbot-workspace",
+    "computer",
     "yesimbot-google",
     "yesimbot-mcp-client",
   ]);

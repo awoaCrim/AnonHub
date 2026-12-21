@@ -7,6 +7,7 @@ import { z } from "zod/v4";
 import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
 import { SECRET_NAME } from "./secrets/index.js";
 import { DEFAULT_TASK_LIMITS, MIN_TASK_MINUTES } from "./tasks/limits.js";
+import { DEFAULT_BASH_TIMEOUT_SECONDS } from "./workspace/types.js";
 
 const moduleConfig = defineModuleConfig(
   "yesimbot",
@@ -157,6 +158,38 @@ const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "长期记忆" }),
+    workspace: z
+      .looseObject({
+        computer: z
+          .looseObject({ deviceId: z.string().default("").meta({ title: "默认电脑" }) })
+          .optional()
+          .meta({ title: "绑定电脑" }),
+        rendererUrl: z.string().optional().meta({ title: "渲染服务地址" }),
+        bash: z
+          .looseObject({
+            mounts: z
+              .array(
+                z.looseObject({
+                  source: z.string().min(1).meta({ title: "宿主机目录" }),
+                  target: z.string().min(1).meta({ title: "沙盒内目录" }),
+                  mode: z
+                    .union([z.literal("rw").meta({ title: "读写" }), z.literal("ro").meta({ title: "只读" }), z.literal("overlay").meta({ title: "临时写入" })])
+                    .meta({ title: "访问方式" }),
+                }),
+              )
+              .default([])
+              .meta({ title: "沙箱挂载", widget: "table" }),
+            enableNetwork: z.boolean().default(false).meta({ title: "网络访问" }),
+            // Python/JavaScript run in just-bash's wasm worker, loaded from its ESM bundle (its CJS bundle breaks `import.meta`).
+            enablePython: z.boolean().default(false).meta({ title: "Python 执行" }),
+            enableJavascript: z.boolean().default(false).meta({ title: "JavaScript 执行" }),
+            timeoutSeconds: z.number().min(1).default(DEFAULT_BASH_TIMEOUT_SECONDS).meta({ title: "单条命令时限", unit: "秒" }),
+          })
+          .prefault({})
+          .meta({ title: "Bash 沙箱" }),
+      })
+      .prefault({})
+      .meta({ title: "工作区" }),
     session: z
       .looseObject({
         archive: z

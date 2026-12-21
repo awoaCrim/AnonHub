@@ -15,7 +15,7 @@ const debug = () => `${host.output().slice(-3000)}\nmodel requests: ${model.requ
 
 beforeAll(async () => {
   model = await FakeModel.start();
-  host = await startHost({ model, allowedChannels: [], modules: { "yesimbot-workspace": {} } });
+  host = await startHost({ model, allowedChannels: [] });
   owner = await WebChatClient.login(host.url, host.admin.username, host.admin.password);
 });
 

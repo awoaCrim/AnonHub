@@ -38,10 +38,8 @@ beforeAll(async () => {
         capabilities: { files: true, shell: true },
       },
     },
-    modules: {
-      "yesimbot-device-connection": { localConfigFile: "device/local.json" },
-      "yesimbot-workspace": { computer: { deviceId: DEVICE } },
-    },
+    computer: DEVICE,
+    modules: { "yesimbot-device-connection": { localConfigFile: "device/local.json" } },
   });
   owner = await WebChatClient.login(host.url, host.admin.username, host.admin.password);
 });

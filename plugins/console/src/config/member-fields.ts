@@ -19,12 +19,8 @@ export const MEMBER_INFRASTRUCTURE = new Set([
 
 const fields: Record<string, string[][]> = {
   "managed-context": [["session"]],
-  yesimbot: [["basePath"], ["logLevel"], ["session"]],
-  "self-service:yesimbot": [["basePath"], ["logLevel"], ["session"]],
-  "yesimbot-workspace": [
-    ["bash", "mounts"],
-    ["storage", "path"],
-  ],
+  yesimbot: [["basePath"], ["logLevel"], ["session"], ["workspace", "bash", "mounts"]],
+  "self-service:yesimbot": [["basePath"], ["logLevel"], ["session"], ["workspace", "bash", "mounts"]],
   "self-service:yesimbot-google": [["clientId"], ["clientSecret"], ["redirectUri"]],
 };
 

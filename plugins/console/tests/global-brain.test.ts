@@ -433,6 +433,7 @@ it("shows the prompt a conversation's model receives, in order, each section wit
     "inner-thought",
     "runtime",
     "plugin:memory-agent",
+    "plugin:workspace",
     "plugin:memory-x",
     "plugin:core.skills",
     "plugin:core.tasks",

@@ -12,7 +12,6 @@ const LABELS: Record<string, string> = {
   "yesimbot-web-chat": "网页对话",
   "yesimbot-instance-management": "实例管理",
   provider: "模型自带",
-  "yesimbot-workspace": "工作区与电脑",
   "yesimbot-onebot-utils": "QQ 专属动作",
 };
 

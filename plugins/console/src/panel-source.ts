@@ -18,13 +18,11 @@ const PLUGIN_LABELS: Record<string, string> = {
   "yesimbot-sticker-manager": "表情包",
   "yesimbot-usage": "用量统计",
   "yesimbot-privacy": "隐私保护",
-  "yesimbot-workspace": "工作区",
 };
 
 const PLUGIN_ORDER = [
   "yesimbot",
   "yesimbot-model-provider",
-  "yesimbot-workspace",
   "yesimbot-mcp-client",
   "yesimbot-search-service",
   "yesimbot-sticker-manager",

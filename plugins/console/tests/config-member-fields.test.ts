@@ -16,8 +16,11 @@ function fixture(name: string, value: Record<string, unknown>, member = true) {
       session: z
         .object({ magicContext: z.object({ enabled: z.boolean().optional() }).optional(), compact: z.object({ mode: z.string().optional() }).optional() })
         .optional(),
-      storage: z.object({ kind: z.string().optional(), path: z.string().optional().meta(path) }).optional(),
-      bash: z.object({ mounts: z.array(z.object({ source: z.string().optional() })).optional(), enableNetwork: z.boolean().optional() }).optional(),
+      workspace: z
+        .object({
+          bash: z.object({ mounts: z.array(z.object({ source: z.string().optional() })).optional(), enableNetwork: z.boolean().optional() }).optional(),
+        })
+        .optional(),
       characterCard: z.string().optional().meta(path),
       skillPaths: z.array(z.string().meta(path)).optional(),
       password: z.string().optional().meta({ secret: true }),
@@ -69,22 +72,23 @@ describe("member plugin form boundaries", () => {
     expect(ctx.loader.writeConfig).toHaveBeenCalledOnce();
   });
 
-  it("hides the workspace mounts and storage path from a member and refuses to change them", async () => {
-    const original = {
-      bash: { mounts: [{ source: "/private/mount" }], enableNetwork: true },
-      storage: { kind: "shared", path: "private/shared" },
-      label: "old",
-    };
-    const { store, key, config } = fixture("yesimbot-workspace", original);
+  it("hides the workspace mounts from a member and refuses to change them", async () => {
+    const original = { workspace: { bash: { mounts: [{ source: "/private/mount" }], enableNetwork: true } }, label: "old" };
+    const { store, key, config } = fixture("yesimbot", original);
     const read = await store.read(key);
-    expect(read.config.bash).toEqual({ enableNetwork: true });
-    expect(read.config.storage).toEqual({ kind: "shared" });
-    const schema = await store.catalog.schema("yesimbot-workspace");
-    expect(schema.schema?.dict?.bash.dict?.mounts).toBeUndefined();
+    expect(read.config.workspace).toEqual({ bash: { enableNetwork: true } });
+    const schema = await store.catalog.schema("yesimbot");
+    expect(schema.schema?.dict?.workspace.dict?.bash.dict?.mounts).toBeUndefined();
     await store.update(read.revision, key, read.config);
     expect(config.plugins[key]).toEqual(original);
-    await expect(store.update(store.revision(), key, { ...read.config, bash: { mounts: [] } })).rejects.toMatchObject({ code: "locked", path: "bash.mounts" });
-    await expect(store.update(store.revision(), key, { ...read.config, bash: null })).rejects.toMatchObject({ code: "locked", path: "bash" });
+    await expect(store.update(store.revision(), key, { ...read.config, workspace: { bash: { mounts: [] } } })).rejects.toMatchObject({
+      code: "locked",
+      path: "workspace.bash.mounts",
+    });
+    await expect(store.update(store.revision(), key, { ...read.config, workspace: { bash: null } })).rejects.toMatchObject({
+      code: "locked",
+      path: "workspace.bash",
+    });
   });
 
   it("keeps omitted storage defaults and lets Channels save its core rules", async () => {
@@ -103,7 +107,7 @@ describe("member plugin form boundaries", () => {
     expect(config.plugins[key].admins).toEqual([{ platform: "onebot", userId: "10001" }]);
   });
 
-  it.each(["yesimbot-roleplay", "yesimbot-workspace"])("retains real resource picker fields for %s", async (name) => {
+  it.each(["yesimbot", "yesimbot-search-service"])("retains real resource picker fields for %s", async (name) => {
     const { store, key, config } = fixture(name, { characterCard: "old.png", skillPaths: ["skills/old"] });
     const schema = await store.catalog.schema(name);
     expect(schema.schema?.dict?.characterCard.meta?.role).toBe("path");
@@ -132,11 +136,11 @@ describe("member plugin form boundaries", () => {
   });
 
   it("keeps the owner advanced editor unchanged", async () => {
-    const { store, key, config } = fixture("yesimbot-workspace", { storage: { path: "old" } }, false);
-    const schema = await store.catalog.schema("yesimbot-workspace");
-    expect(schema.schema?.dict?.storage.dict?.path).toBeDefined();
+    const { store, key, config } = fixture("yesimbot", { workspace: { bash: { mounts: [{ source: "old" }] } } }, false);
+    const schema = await store.catalog.schema("yesimbot");
+    expect(schema.schema?.dict?.workspace.dict?.bash.dict?.mounts).toBeDefined();
     const read = await store.read(key);
-    await store.update(read.revision, key, { ...read.config, storage: { path: "new" } });
-    expect(config.plugins[key].storage.path).toBe("new");
+    await store.update(read.revision, key, { ...read.config, workspace: { bash: { mounts: [{ source: "new" }] } } });
+    expect(config.plugins[key].workspace.bash.mounts).toEqual([{ source: "new" }]);
   });
 });

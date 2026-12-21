@@ -149,7 +149,7 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
   });
   const modules: Record<string, unknown> = {
     app: { server: { host: LISTEN_HOST, port: instance.port } },
-    yesimbot: { enabled: true, config: { basePath: "data/yesimbot", allowedChannels: [] } },
+    yesimbot: { enabled: true, config: { basePath: "data/yesimbot", allowedChannels: [], workspace: { computer: { deviceId: instance.deviceId } } } },
     "yesimbot-console": {
       enabled: true,
       config: {
@@ -166,7 +166,6 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     "adapter-wechat-bridge": { enabled: false, config: { mode: "external" } },
     "yesimbot-model-provider": { enabled: true, config: { connections: [] } },
     "yesimbot-device-connection": { enabled: true, config: { localConfigFile: "local-device.json" } },
-    "yesimbot-workspace": { enabled: true, config: { computer: { deviceId: instance.deviceId } } },
   };
   for (const [name, value] of Object.entries(modules)) await writePrivate(join(app, "config", `${name}.json`), value);
   // Written last: an instance file means the instance is complete.

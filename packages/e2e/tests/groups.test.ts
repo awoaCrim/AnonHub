@@ -36,7 +36,6 @@ beforeAll(async () => {
     allowedChannels: [],
     files: { "data/yesimbot/characters/rin/card.json": card("凛") },
     characterCard: "rin",
-    modules: { "yesimbot-workspace": {} },
   });
   owner = await WebChatClient.login(host.url, host.admin.username, host.admin.password);
 });

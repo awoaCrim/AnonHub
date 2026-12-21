@@ -18,7 +18,7 @@
         @toggle="toggle(item.ability, $event)"
         @add="add(item.ability)"
       >
-        <template v-if="item.entry">
+        <template v-if="item.entry || item.ability.builtIn">
           <Computer v-if="item.ability.body === 'computer'" />
           <GoogleConnection v-else-if="item.ability.body === 'google'" class="nested" />
           <XiaoheiheConnection v-if="item.ability.body === 'xiaoheihe' && session.state.role === 'owner'" />
@@ -74,6 +74,7 @@ interface Item {
 }
 const items = computed<Item[]>(() =>
   ABILITIES.flatMap((ability) => {
+    if (ability.builtIn) return [{ ability, addable: false }];
     const entry = entryOf(ability.plugin);
     const addable = !entry && !!plugins.data?.available.some((candidate) => candidate.name === ability.plugin);
     if (!entry && !addable) return [];
@@ -83,8 +84,8 @@ const items = computed<Item[]>(() =>
 const groups = computed(() =>
   [
     { id: "issue", label: "需要处理", items: items.value.filter((item) => item.issue) },
-    { id: "on", label: "已开启", items: items.value.filter((item) => !item.issue && item.entry?.enabled) },
-    { id: "off", label: "已关闭", items: items.value.filter((item) => !item.issue && !item.entry?.enabled) },
+    { id: "on", label: "已开启", items: items.value.filter((item) => !item.issue && (item.ability.builtIn || item.entry?.enabled)) },
+    { id: "off", label: "已关闭", items: items.value.filter((item) => !item.issue && !item.ability.builtIn && !item.entry?.enabled) },
   ].filter((group) => group.items.length),
 );
 

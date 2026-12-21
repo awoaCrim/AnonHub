@@ -325,9 +325,9 @@ it("gives a schedule task what the main conversation could do for it, except spe
   const allowed = (plugin: string, name: string) =>
     executionAllowed({ name, capability: builtinToolCapability(plugin, name), executionKind: undefined }, "schedule");
   for (const [plugin, name] of [
-    ["yesimbot-workspace", "computer_browser"],
-    ["yesimbot-workspace", "bash"],
-    ["yesimbot-workspace", "render"],
+    ["core", "computer_browser"],
+    ["core", "bash"],
+    ["core", "render"],
     ["yesimbot-google", "gmail"],
     ["yesimbot-google", "gmail_send"],
     ["core", "schedule_update"],

@@ -33,7 +33,7 @@ it("keeps catalog names normalized and rejects unknown grants", () => {
   expect(() => normalizeMemberPlugins(["yesimbot-chat-learning"])).toThrow("invalid_plugins");
   expect(() => normalizeMemberPlugins(["yesimbot-command-bridge"])).toThrow("invalid_plugins");
   expect(() => normalizeMemberPlugins("yesimbot-search-service")).toThrow("invalid_plugins");
-  expect(OPTIONAL_MEMBER_PLUGIN_NAMES).toContain("yesimbot-workspace");
+  expect(OPTIONAL_MEMBER_PLUGIN_NAMES).not.toContain("yesimbot-workspace");
 });
 
 it("fails closed to required plugins when the policy is missing or invalid", async () => {

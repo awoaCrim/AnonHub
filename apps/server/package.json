@@ -39,7 +39,6 @@
     "koishi-plugin-yesimbot-search-service": "workspace:^",
     "koishi-plugin-yesimbot-sticker-manager": "workspace:^",
     "koishi-plugin-yesimbot-usage": "workspace:^",
-    "koishi-plugin-yesimbot-workspace": "workspace:^",
     "koishi-plugin-yesimbot-xiaoheihe": "workspace:^",
     "ws": "^8.18.0",
     "zod": "^3.25.76"

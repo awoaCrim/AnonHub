@@ -14,7 +14,7 @@ export const FEATURE_HOMES: Record<string, string> = {
   "yesimbot-message-debounce": settingsPages.reply.path,
   "yesimbot-sticker-manager": settingsPages.extensions.path,
   "yesimbot-onebot-utils": settingsPages.extensions.path,
-  "yesimbot-workspace": settingsPages.extensions.path,
+  computer: settingsPages.extensions.path,
   "yesimbot-device-connection": settingsPages.extensions.path,
   "yesimbot-google": settingsPages.extensions.path,
   "yesimbot-search-service": settingsPages.extensions.path,
@@ -31,8 +31,8 @@ export function featureLink(name: string): Link | undefined {
   const home = FEATURE_HOMES[name];
   if (home) {
     if (name === "yesimbot-usage" || name === "yesimbot-model-provider" || name === "yesimbot-privacy") return { path: home };
-    // The computer is the workspace capability's card.
-    return { path: home, query: { section: name === "yesimbot-device-connection" ? "yesimbot-workspace" : name } };
+    // Device connection is part of the computer card.
+    return { path: home, query: { section: name === "yesimbot-device-connection" ? "computer" : name } };
   }
   const platform = platformOfPackage(name) ?? PLATFORMS.find((item) => item.plugins.includes(name));
   if (platform) return { path: settingsPages.platforms.path, query: { platform: platform.id } };

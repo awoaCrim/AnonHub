@@ -249,10 +249,10 @@ it("stores plugin grants, pushes them to the manager and keeps sessions when gra
 
   const member = `yesimbot_admin=${await auth.login("alice", "alice-password-123")}`;
   const version = store.get(id)!.version;
-  const change = http({ plugins: ["yesimbot-workspace"] }, { id });
+  const change = http({ plugins: ["yesimbot-mcp-client"] }, { id });
   await routes["POST /yesimbot/admin/accounts/:id/plugins"](change);
-  expect(change.body!.account.plugins).toEqual(["yesimbot-workspace"]);
-  expect(calls.filter((call) => call[1] === "register").at(-1)).toEqual([id, "register", undefined, ["yesimbot-workspace"]]);
+  expect(change.body!.account.plugins).toEqual(["yesimbot-mcp-client"]);
+  expect(calls.filter((call) => call[1] === "register").at(-1)).toEqual([id, "register", undefined, ["yesimbot-mcp-client"]]);
   expect(store.get(id)!.version).toBe(version);
   expect(auth.sessionFromCookie(member)).toBeDefined();
 

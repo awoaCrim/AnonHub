@@ -77,6 +77,12 @@ function register(plugin: string, names: readonly string[], executionKind: ToolE
     );
 }
 
+/** Core's features (not its chat mechanics) keep the platforms they declare instead of adapting to the current one. */
+const fixedPlatforms = new Set<string>();
+function fixed(names: readonly string[]) {
+  for (const name of names) fixedPlatforms.add(`core\0${name}`);
+}
+
 /** Narrows which background tasks get already registered tools; see `ToolCapability.workers`. */
 function onlyFor(plugin: string, names: readonly string[], workers: readonly TaskWorkerKind[]) {
   for (const name of names) {
@@ -103,11 +109,11 @@ register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read
 register("core", ["list_conversations", "read_conversation"], "read");
 register("provider", ["web_search"], "read");
 register("yesimbot-search-service", ["search_web", "search_images", "read_webpage", "import_image_reference"], "read");
-register("yesimbot-workspace", ["read_file", "list_files"], "read");
-register("yesimbot-workspace", ["bash", "write_file", "edit_file"], "content");
+register("core", ["read_file", "list_files"], "read");
+register("core", ["bash", "write_file", "edit_file"], "content");
 // Rendering uses an isolated service, without device/filesystem access.
-register("yesimbot-workspace", ["render", "annotate_image"], "content");
-register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer");
+register("core", ["render", "annotate_image"], "content");
+register("core", ["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"], "computer");
 register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read");
 register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service");
 register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");
@@ -129,6 +135,10 @@ register("yesimbot-onebot-utils", ["onebot_set_qq_profile"], "service", ["onebot
 register("adapter-wechat-bridge", ["wechat_group_members"], "read", ["wechat-bridge"], ["group"]);
 register("yesimbot-xiaoheihe", ["xiaoheihe"], "read");
 register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service");
+
+fixed(["update_role_card", "schedule_list", "schedule_create", "schedule_update", "recall", "remember"]);
+fixed(["read_file", "list_files", "bash", "write_file", "edit_file", "render", "annotate_image"]);
+fixed(["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"]);
 
 // Background tasks get every tool but these: configuring bots and chat itself (stickers, long-term memory, the
 // bot's card) stay with the main conversation, and a schedule run speaks only through it.
@@ -154,7 +164,7 @@ export function builtinToolCapability(pluginId: string, name: string, currentPla
   if (!declared) return;
   return {
     ...declared,
-    platforms: pluginId === "core" && currentPlatform ? [currentPlatform] : [...declared.platforms],
+    platforms: pluginId === "core" && currentPlatform && !fixedPlatforms.has(`core\0${name}`) ? [currentPlatform] : [...declared.platforms],
     ...(declared.contexts ? { contexts: [...declared.contexts] } : {}),
     ...(declared.workers ? { workers: [...declared.workers] } : {}),
   };

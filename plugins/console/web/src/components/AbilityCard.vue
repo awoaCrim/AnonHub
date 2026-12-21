@@ -2,7 +2,7 @@
   <GroupRow
     :id="ability.plugin"
     class="ability"
-    :class="{ off: !entry?.enabled }"
+    :class="{ off: !ability.builtIn && !entry?.enabled }"
     :title="ability.title"
     :icon="icon"
     :icon-tone="issue ? 'danger' : undefined"
@@ -31,12 +31,12 @@
     @update:open="emit('update:open', $event)"
   >
     <!-- Its switch and what keeps it from working, first on its page as on a model service's (user, 2026-11-25). -->
-    <SettingsGroup :label="`${ability.title}状态`">
+    <SettingsGroup v-if="entry" :label="`${ability.title}状态`">
       <GroupRow title="启用" :icon="Power">
         <Switch
           :aria-label="`启用${ability.title}`"
-          :model-value="entry!.enabled"
-          :disabled="busy || !writable || entry!.locked"
+          :model-value="entry.enabled"
+          :disabled="busy || !writable || entry.locked"
           @update:model-value="emit('toggle', $event)"
         />
       </GroupRow>
@@ -87,13 +87,13 @@ const ICONS: Record<string, Component> = {
   "yesimbot-sticker-manager": Smile,
   "yesimbot-onebot-utils": MessagesSquare,
   "yesimbot-xiaoheihe": Gamepad2,
-  "yesimbot-workspace": Monitor,
+  computer: Monitor,
   "yesimbot-google": Mail,
   "yesimbot-mcp-client": Plug,
 };
 const icon = computed(() => ICONS[props.ability.plugin] ?? Plug);
 /** Its settings open on their own; a capability with nothing to set has none. */
-const openable = computed(() => !!props.entry);
+const openable = computed(() => !!props.entry || !!props.ability.builtIn);
 const session = useSession();
 /** A start failure is read in the server log. */
 const logs = computed(() => (props.entry?.status === "failed" && session.state.role === "owner" ? "/settings/system?tab=server" : undefined));

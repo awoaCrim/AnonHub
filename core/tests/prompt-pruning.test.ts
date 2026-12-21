@@ -58,13 +58,13 @@ describe("one table decides which tools a conversation has, and prompts follow i
       appendSystemPrompt: () => "用 readFile 读文件。用 render 渲染网页。也可以用 instance_memory_read 看实例记忆。",
     };
     const removed = vi.fn();
-    const protectedPlugin = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "yesimbot-workspace", removed);
+    const protectedPlugin = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "core", removed);
     const tools = (await (typeof protectedPlugin.tools === "function" ? protectedPlugin.tools({} as never) : protectedPlugin.tools)) ?? [];
     expect(tools.map((item) => item.name)).toEqual(["read_file", "render"]);
     expect(await protectedPlugin.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render 渲染网页。");
     expect(removed).toHaveBeenCalledWith(["instance_memory_read"]);
     // A private chat prunes the same unavailable tool; the sensitive readFile stays in both.
-    const direct = protectPluginTools(plugin, { platform: "onebot", kind: "direct" }, "yesimbot-workspace");
+    const direct = protectPluginTools(plugin, { platform: "onebot", kind: "direct" }, "core");
     await (typeof direct.tools === "function" ? direct.tools({} as never) : direct.tools);
     expect(await direct.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render 渲染网页。");
   });
@@ -77,7 +77,7 @@ describe("one table decides which tools a conversation has, and prompts follow i
       tools: [tool("read_file"), tool("instance_memory_read")],
       skills: [skill("files", ["read_file"]), skill("memory", ["instance_memory_read"]), skill("howto")],
     };
-    const group = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "yesimbot-workspace");
+    const group = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "core");
     expect(group.skills?.map((item) => item.name)).toEqual(["files", "howto"]);
   });
 
@@ -132,7 +132,7 @@ describe("a background task gets every working tool, and its prompt follows them
       tools: [tool("read_file"), tool("bash"), tool("render"), tool("computer_exec")],
       appendSystemPrompt: () => "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。用 computer_exec 在电脑上跑命令。",
     };
-    const plugin = protectPluginTools(workspace, direct, "yesimbot-workspace", vi.fn(), "task");
+    const plugin = protectPluginTools(workspace, direct, "core", vi.fn(), "task");
     expect({ tools: await names(plugin), prompt: await plugin.appendSystemPrompt?.({} as never) }).toEqual({
       tools: ["read_file", "bash", "render", "computer_exec"],
       prompt: "用 readFile 读文件。用 bash 跑命令。用 render 渲染网页。用 computer_exec 在电脑上跑命令。",

@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createReadTool } from "../../../core/src/agents/tools.js";
 import { ComputerActivity } from "../../../core/src/computer-activity.js";
 import { ChannelResources } from "../../../core/src/resources/index.js";
+import { createWorkspaceComputerTools } from "../../../core/src/workspace/computer.js";
 import { PNG_BYTES } from "../../../core/tests/helpers/index.js";
-import { createWorkspaceComputerTools } from "../../../plugins/workspace/src/computer.js";
 import { registerWith } from "./register.js";
 
 const roots: string[] = [];

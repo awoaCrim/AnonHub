@@ -68,8 +68,7 @@ function toPlugins(to: RouteLocation) {
     .replace(/^~/, "")
     .split(":")[0]!
     .replace(/^koishi-plugin-/, "");
-  const name = plugin === "computer" ? "yesimbot-workspace" : key;
-  const target = featureLink(name) ?? { path: settingsPages.extensions.path };
+  const target = featureLink(key) ?? { path: settingsPages.extensions.path };
   return { path: target.path, query: { ...query, ...target.query }, hash: to.hash };
 }
 
@@ -114,7 +113,7 @@ export function createRoutes(): RouteRecordRaw[] {
         { path: "system", name: settingsPages.system.name, component: SystemSettings, meta: setting(settingsPages.system, "form") },
         { path: "usage", name: settingsPages.usage.name, component: Usage, meta: setting(settingsPages.usage, "form") },
         // 电脑 and 服务连接 became cards in 能力 (user, 2026-11-21); the Google sign-in still returns here.
-        { path: "computer", redirect: moved(settingsPages.extensions.path, { section: "yesimbot-workspace" }) },
+        { path: "computer", redirect: moved(settingsPages.extensions.path, { section: "computer" }) },
         { path: "connections", redirect: moved(settingsPages.extensions.path, { section: "yesimbot-google" }) },
         { path: "models", name: settingsPages.models.name, component: BotModels, meta: setting(settingsPages.models, "form") },
         { path: "privacy", name: settingsPages.privacy.name, component: PrivacySettings, meta: setting(settingsPages.privacy, "form") },
@@ -127,7 +126,7 @@ export function createRoutes(): RouteRecordRaw[] {
     ...["/platforms", "/connect", "/qq", "/channels", "/bot/scope"].map((path) => ({ path, redirect: moved(settingsPages.platforms.path) })),
     ...["/role", "/bot", "/bot/role"].map((path) => ({ path, redirect: toRole })),
     { path: "/bot/behavior", redirect: moved(settingsPages.reply.path) },
-    ...["/computer", "/devices"].map((path) => ({ path, redirect: moved(settingsPages.extensions.path, { section: "yesimbot-workspace" }) })),
+    ...["/computer", "/devices"].map((path) => ({ path, redirect: moved(settingsPages.extensions.path, { section: "computer" }) })),
     ...["/plugins", "/tools", "/advanced/plugins", "/settings/plugins"].map((path) => ({ path, redirect: toPlugins })),
     { path: "/screen", redirect: moved("/", { panel: "computer" }) },
     ...["/bot/models", "/models"].map((path) => ({ path, redirect: moved(settingsPages.models.path) })),

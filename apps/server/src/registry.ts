@@ -11,7 +11,6 @@ import { extension as privacy } from "koishi-plugin-yesimbot-privacy/extension";
 import { extension as searchService } from "koishi-plugin-yesimbot-search-service/extension";
 import { extension as stickerManager } from "koishi-plugin-yesimbot-sticker-manager/extension";
 import { extension as usage } from "koishi-plugin-yesimbot-usage/extension";
-import { extension as workspace } from "koishi-plugin-yesimbot-workspace/extension";
 import { extension as xiaoheihe } from "koishi-plugin-yesimbot-xiaoheihe/extension";
 
 import type { Module } from "./extensions.js";
@@ -25,7 +24,6 @@ export const EXTENSIONS: readonly Module[] = [
   modelProvider,
   privacy,
   deviceConnection,
-  workspace,
   searchService,
   stickerManager,
   imageTools,

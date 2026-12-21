@@ -14,7 +14,7 @@ const tool = (plugin: string, name: string): AgentTool => ({
 const context = {} as never;
 
 it("lets the main agent use admitted content tools directly and still advertises them for delegation", async () => {
-  const tools = [tool("core", "task_create"), tool("yesimbot-workspace", "render"), tool("yesimbot-search-service", "search_web")];
+  const tools = [tool("core", "task_create"), tool("core", "render"), tool("yesimbot-search-service", "search_web")];
   const boundary = runtimeToolBoundary({ platform: "onebot", kind: "group" }, "main");
   const main = (await boundary.filterTools!(tools, context))!;
   expect(main.map((item) => item.name)).toEqual(["task_create", "render", "search_web"]);
@@ -25,7 +25,7 @@ it("lets the main agent use admitted content tools directly and still advertises
 });
 
 it("offers write tools only in a group that allows them, never unregistered tools, and checks nobody's identity", async () => {
-  const tools = [tool("core", "task_create"), tool("yesimbot-workspace", "bash"), tool("yesimbot-workspace", "computer_exec"), tool("unknown", "foreign")];
+  const tools = [tool("core", "task_create"), tool("core", "bash"), tool("core", "computer_exec"), tool("unknown", "foreign")];
   const group = { platform: "onebot", kind: "group" as const };
   const turn = (...userIds: string[]) =>
     ({ messages: userIds.map((userId) => ({ role: "custom", type: "yesimbot.message", data: { user: { id: userId } } })) }) as never;
@@ -46,7 +46,7 @@ it("offers write tools only in a group that allows them, never unregistered tool
 
 it("updates the delegation summary when the admitted tool catalog changes without accumulating copies", async () => {
   const boundary = runtimeToolBoundary({ platform: "onebot", kind: "group" }, "main");
-  const initial = (await boundary.filterTools!([tool("core", "task_create"), tool("yesimbot-workspace", "render")], context))!;
+  const initial = (await boundary.filterTools!([tool("core", "task_create"), tool("core", "render")], context))!;
   const later = (await boundary.filterTools!(initial, context))!;
   expect(later[0]!.description?.match(/后台 bot 在本会话能用的工具/g)).toHaveLength(1);
   expect(later[0]!.description?.match(/render/g)).toHaveLength(1);
@@ -57,9 +57,9 @@ it("gives a background task every working tool but chat and memory, and tells th
   const tools = [
     tool("core", "task_create"),
     tool("core", "read"),
-    tool("yesimbot-workspace", "read_file"),
-    tool("yesimbot-workspace", "bash"),
-    tool("yesimbot-workspace", "computer_exec"),
+    tool("core", "read_file"),
+    tool("core", "bash"),
+    tool("core", "computer_exec"),
     tool("yesimbot-search-service", "search_web"),
     tool("yesimbot-image-tools", "generate_image"),
     tool("yesimbot-google", "gmail"),

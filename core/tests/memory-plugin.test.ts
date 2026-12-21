@@ -172,7 +172,7 @@ describe("MemoryAgentPlugin", () => {
     await plugin.stop();
   });
 
-  it("keeps a memory library and registers the channel tools for the main bot only", async () => {
+  it("keeps a memory library and registers only public channel tools, for the main bot only", async () => {
     const agentUse = vi.fn(() => vi.fn());
     const ctx = {
       ...context,
@@ -189,10 +189,12 @@ describe("MemoryAgentPlugin", () => {
         (tool: { name: string }) => tool.name,
       ),
     ).toEqual(["remember", "recall"]);
-    // The memories are listed where recall is offered.
+    expect(await (await factory.setup({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, { selfId: "bot" })).tools({})).toEqual([]);
+    // The memories are listed where recall is offered, and only there.
     expect((await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" })).prepareStep).toBeTypeOf(
       "function",
     );
+    expect((await factory.setup({ type: "guild", platform: "test", channelId: "room", guildId: "room" }, { selfId: "bot" })).prepareStep).toBeUndefined();
     // The library is the main bot's alone: a background bot gets neither its prompt nor its tools.
     expect(
       await factory.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" }, { executionRole: "task" }),

@@ -7,14 +7,14 @@
       </section></Card
     >
     <template v-else>
-      <Card v-if="workspace && defaults.state.config" class="gap-4 p-5 max-sm:p-4">
+      <Card v-if="core && defaults.state.config" class="gap-4 p-5 max-sm:p-4">
         <label class="grid gap-2"
           ><span class="text-base font-semibold">默认工作电脑</span>
           <PickerMenu
             field
             :model-value="defaultId"
             :options="defaultOptions"
-            :disabled="available !== true || defaults.state.busy || !plugins.data?.writable || workspace.locked"
+            :disabled="available !== true || defaults.state.busy || !plugins.data?.writable || core.locked"
             @update:model-value="chooseDefault"
           />
         </label>
@@ -27,9 +27,7 @@
             >bot 在 {{ formatTime(botSwitch.switchedAt) }} 自己换到了 <strong>{{ switchedName }}</strong
             >，现在所有对话都用这台。</span
           >
-          <Button variant="outline" size="sm" :disabled="switchBusy || !plugins.data?.writable || workspace.locked" @click="clearSwitch(true)"
-            >改回默认电脑</Button
-          >
+          <Button variant="outline" size="sm" :disabled="switchBusy || !plugins.data?.writable || core.locked" @click="clearSwitch(true)">改回默认电脑</Button>
         </div>
         <Alert v-if="available === true && defaultId && !computers.some((device) => device.deviceId === defaultId)" variant="warn"
           >原选中的电脑当前不可用，请重新选择已接入的电脑。</Alert
@@ -105,14 +103,6 @@
           </ul>
         </section></Card
       >
-      <Card class="gap-0 p-5 max-sm:p-4" as-child v-if="plugins.data && !workspace?.enabled"
-        ><section class="card enable">
-          <div>
-            <h3>电脑控制</h3>
-          </div>
-          <Button variant="default" :disabled="enabling || !plugins.data.writable" @click="enableWorkspace">{{ enabling ? "开启中…" : "开启" }}</Button>
-        </section></Card
-      >
     </template>
     <SettingsSubpage v-model:open="bindingOpen" title="接入新电脑" dialog-class="sm:max-w-3xl">
       <ComputerBinding v-if="bindingOpen" />
@@ -156,15 +146,13 @@ import { loadClientDownloads, releaseLabel, type ClientDownloads } from "../lib/
 import { hasDesktop } from "../lib/computer-screen";
 import { CAPABILITY_NAMES, devicePlatformName, isWorkspaceDevice, loadDevices, type DeviceList } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
-import { setFeatureEnabled } from "../lib/features";
 import { formatBytes, formatTime, onlineLabel } from "../lib/format";
-import { addPluginInstance } from "../lib/plugin-actions";
-import { flattenPlugins, pluginError } from "../lib/plugin-config";
+import { flattenPlugins } from "../lib/plugin-config";
 import { toast, toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { pages } from "../nav";
 import Icon from "../shell/Icon.vue";
-import { createConfigFieldsEditor } from "../state/config-fields";
+import { createConfigFieldsEditor, readPath } from "../state/config-fields";
 
 const session = useSession();
 
@@ -258,16 +246,16 @@ watch(computers, (list) => {
     .catch(() => {});
 });
 const plugins = useTopic<PluginsSnapshot>("plugins");
-const workspace = computed(() => flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot-workspace"));
-/** The default computer (the workspace's `computer.deviceId`), saved the moment one is chosen. */
-const defaults = createConfigFieldsEditor(["computer"], { savedNotice: "" });
+const core = computed(() => flattenPlugins(plugins.data?.tree ?? []).find((item) => !item.group && item.name === "yesimbot"));
+/** The default computer (Core's `workspace.computer.deviceId`), saved the moment one is chosen. */
+const defaults = createConfigFieldsEditor(["workspace"], { savedNotice: "" });
 onBeforeUnmount(defaults.dispose);
 watch(
-  () => workspace.value?.path ?? "",
+  () => core.value?.path ?? "",
   (path) => void defaults.load(path),
   { immediate: true },
 );
-const defaultId = computed(() => ((defaults.state.saved.computer ?? {}) as { deviceId?: string }).deviceId ?? "");
+const defaultId = computed(() => (readPath(defaults.state.saved, ["workspace", "computer", "deviceId"]) as string | undefined) ?? "");
 const defaultOptions = computed(() => [
   { value: "", label: "使用内置沙箱" },
   ...(defaultId.value && !computers.value.some((device) => device.deviceId === defaultId.value)
@@ -298,41 +286,14 @@ async function clearSwitch(notify = false): Promise<void> {
   }
 }
 async function chooseDefault(deviceId: string) {
-  if (
-    (deviceId && !computers.value.some((device) => device.deviceId === deviceId)) ||
-    defaults.state.busy ||
-    !plugins.data?.writable ||
-    workspace.value?.locked
-  )
+  if ((deviceId && !computers.value.some((device) => device.deviceId === deviceId)) || defaults.state.busy || !plugins.data?.writable || core.value?.locked)
     return;
-  defaults.set(["computer"], { ...((defaults.state.value.computer ?? {}) as Record<string, unknown>), deviceId });
+  defaults.set(["workspace", "computer"], { ...((readPath(defaults.state.value, ["workspace", "computer"]) ?? {}) as Record<string, unknown>), deviceId });
   if (await defaults.save()) {
     // Choosing again, even the same computer, overrides a switch the bot made itself.
     await clearSwitch();
     toast("默认电脑已更新，新任务按此设置执行。");
   } else toast(defaults.state.error || "设为默认失败，请重试。", "danger");
-}
-const enabling = ref(false);
-/** Turns the computer feature on; created first if this bot never had it. */
-async function enableWorkspace() {
-  const revision = plugins.data?.revision;
-  if (enabling.value || !revision) return;
-  enabling.value = true;
-  try {
-    let target: { path: string } | undefined = workspace.value;
-    let current = revision;
-    if (!target) {
-      const added = await addPluginInstance(revision, "yesimbot-workspace");
-      target = added.path ? { path: added.path } : undefined;
-      current = added.revision;
-    }
-    if (target) await setFeatureEnabled(current, target, true);
-    toast("已开启电脑和工作区。");
-  } catch (error) {
-    toast(pluginError(error), "danger");
-  } finally {
-    enabling.value = false;
-  }
 }
 async function poll() {
   if (!document.hidden) await refresh();

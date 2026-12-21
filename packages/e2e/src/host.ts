@@ -37,6 +37,8 @@ export interface HostOptions {
   readonly modules?: Readonly<Record<string, Record<string, unknown>>>;
   /** The main bot's role card, a directory under `data/yesimbot/characters` (put there with `files`). */
   readonly characterCard?: string;
+  /** The computer the workspace works on (Core's `workspace.computer.deviceId`); absent: the sandbox. */
+  readonly computer?: string;
   /** WeChat through the agent-wechat daemon. */
   readonly wechat?: {
     readonly endpoint: string;
@@ -107,6 +109,7 @@ async function startServerHost(options: HostOptions): Promise<Host> {
         ...(options.vision ? { visionModel: "fake:main" } : {}),
         ...(options.contextTriggerTokens ? { session: { magicContext: { triggerTokens: options.contextTriggerTokens } } } : {}),
         ...(options.characterCard ? { characterCard: options.characterCard } : {}),
+        ...(options.computer ? { workspace: { computer: { deviceId: options.computer } } } : {}),
         ...(options.secrets
           ? { secrets: Object.keys(options.secrets).map((name, index) => ({ name, note: "", value: { $secret: `/secrets/${index}/value` } })) }
           : {}),
