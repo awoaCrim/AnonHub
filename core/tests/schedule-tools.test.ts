@@ -3,10 +3,10 @@ import { asSchema } from "ai";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { z } from "zod/v4";
 
-import { reject } from "../src/errors.js";
-import type { ScheduleStore, ScheduleScope } from "../src/store.js";
-import { createScheduleTools } from "../src/tools.js";
-import type { Schedule, ScheduleProjection } from "../src/types.js";
+import { reject } from "../src/schedule/errors.js";
+import type { ScheduleStore, ScheduleScope } from "../src/schedule/store.js";
+import { createScheduleTools } from "../src/schedule/tools.js";
+import type { Schedule, ScheduleProjection } from "../src/schedule/types.js";
 
 const TOOL_NAMES = ["schedule_create", "schedule_list", "schedule_update"] as const;
 

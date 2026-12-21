@@ -1,7 +1,7 @@
-import type { ChannelContext, EventMap } from "koishi-plugin-yesimbot";
 import { describe, expect, it } from "vitest";
 
-import type { Schedule, ScheduleCreateInput, ScheduleLastResult, ScheduleState, ScheduleUpdateInput } from "../src/types.js";
+import type { ChannelContext, EventMap } from "../src/kernel.js";
+import type { Schedule, ScheduleCreateInput, ScheduleLastResult, ScheduleState, ScheduleUpdateInput } from "../src/schedule/types.js";
 
 // The due extension must carry exactly one top-level field: schedule metadata.
 type _dueKeys = [keyof EventMap["schedule.due"]] extends ["schedule"] ? (["schedule"] extends [keyof EventMap["schedule.due"]] ? true : never) : never;
@@ -9,7 +9,7 @@ const _dueKeysCheck: _dueKeys = true;
 
 describe("Schedule domain types", () => {
   it("exposes the schedule domain module", async () => {
-    await expect(import("../src/types.js")).resolves.toBeDefined();
+    await expect(import("../src/schedule/types.js")).resolves.toBeDefined();
   });
 
   it("keeps selfId on a direct schedule", () => {

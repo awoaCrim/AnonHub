@@ -97,6 +97,8 @@ register("core", ["task_history", "group_history"], "read");
 // Configuring 子 bots, driving coding sessions and rewriting AGENTS.md change things: writes, kept to the main conversation.
 register("core", ["task_agent", "task_session", "coding_session_send", "update_instructions", "update_role_card"], "service");
 register("core", ["coding_sessions", "coding_session_read"], "read");
+register("core", ["schedule_list"], "read");
+register("core", ["schedule_create", "schedule_update"], "service");
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
 register("core", ["list_conversations", "read_conversation"], "read");
 register("provider", ["web_search"], "read");
@@ -109,8 +111,6 @@ register("yesimbot-workspace", ["computer_exec", "computer_job", "remote_file", 
 register("yesimbot-google", ["gmail", "google_calendar", "google_drive"], "read");
 register("yesimbot-google", ["gmail_draft", "gmail_send", "gmail_modify", "google_calendar_write", "google_drive_write"], "service");
 register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");
-register("yesimbot-schedule", ["schedule_list"], "read");
-register("yesimbot-schedule", ["schedule_create", "schedule_update"], "service");
 register("yesimbot-sticker-manager", ["sticker_preview", "sticker_search"], "read");
 register("yesimbot-sticker-manager", ["sticker_send"], "communication");
 register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "service");

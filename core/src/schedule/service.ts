@@ -1,17 +1,14 @@
-import { AppError, logger, parseConfig, type Clock, type Logger } from "@yesimbot/foundation";
-import {
-  protectPluginTools,
-  type ChannelContext,
-  type ChannelPlugin,
-  type ChannelPluginSetupContext,
-  type ChatAccount,
-  type SkillfulPlugin,
-} from "koishi-plugin-yesimbot/kernel";
+import { AppError, logger, type Clock, type Logger } from "@yesimbot/foundation";
 
-import { moduleConfig, type Config } from "./config.js";
+import type { ChatAccount } from "../accounts.js";
+import type { ChannelPlugin, ChannelPluginSetupContext } from "../agents/index.js";
+import type { ChannelContext } from "../channels/index.js";
+import type { SkillfulPlugin } from "../skills/index.js";
+import { protectPluginTools } from "../tool-policy.js";
 import { isRejection } from "./errors.js";
 import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
+import type { ScheduleLimits } from "./time.js";
 import { createScheduleTools } from "./tools.js";
 import type { ManagedScheduleUpdate, Schedule, ScheduleCreateInput, ScheduleRunsSnapshot } from "./types.js";
 
@@ -27,7 +24,7 @@ const SCHEDULE_EDIT_SKILL = {
   tools: ["schedule_update"],
 };
 
-/** What the console's schedule pages call; the glue publishes it as the `yesimbotSchedule` service. */
+/** What the console's schedule pages call, as Core's `schedules`. */
 export interface ScheduleManager {
   list(): Promise<Array<Schedule & { revision: string }>>;
   /** Trusted hosts only: a schedule of the conversation `scope` names. */
@@ -52,8 +49,6 @@ export interface ScheduleServiceDeps {
   readonly clock: Clock;
   /** Outlives plugin reloads (the shared SQLite handle): finishing turns of an older plugin share its write queue. */
   readonly stateHost?: object;
-  /** Publishes the manager for the console and returns its disposer. */
-  readonly publish: (manager: ScheduleManager) => () => void;
   readonly logger?: Logger;
 }
 
@@ -63,28 +58,21 @@ export interface ScheduleServiceDeps {
  * the timer while leaving persisted rows intact.
  */
 export class ScheduleService implements ChannelPlugin {
-  public readonly id = "yesimbot-schedule";
+  public readonly id = "core";
   public readonly store: ScheduleStore;
 
   private readonly log: Logger;
   private scheduler?: ScheduleScheduler;
   private disposeAgentPlugin?: () => void;
-  private disposeManagement?: () => void;
   private started = false;
   private generation = 0;
 
   public constructor(
     private readonly deps: ScheduleServiceDeps,
-    private readonly config: Partial<Config> = {},
+    limits: ScheduleLimits,
   ) {
     this.log = deps.logger ?? logger("yesimbot.schedule");
-    const settings = parseConfig(moduleConfig, config);
-    this.store = new ScheduleStore(
-      deps.table,
-      deps.clock,
-      { minCronIntervalMinutes: settings.minCronIntervalMinutes, maxEnabledSchedules: settings.maxEnabledSchedules },
-      deps.stateHost ?? deps.table,
-    );
+    this.store = new ScheduleStore(deps.table, deps.clock, limits, deps.stateHost ?? deps.table);
   }
 
   public async start(): Promise<void> {
@@ -107,7 +95,6 @@ export class ScheduleService implements ChannelPlugin {
         return;
       }
       this.disposeAgentPlugin = this.deps.host.agent.use(this);
-      this.disposeManagement = this.deps.publish(this.manager());
       this.log.info("service.started");
     } catch (cause) {
       scheduler?.stop();
@@ -144,8 +131,6 @@ export class ScheduleService implements ChannelPlugin {
   public stop(): void {
     this.started = false;
     this.generation++;
-    this.disposeManagement?.();
-    this.disposeManagement = undefined;
     this.disposeAgentPlugin?.();
     this.disposeAgentPlugin = undefined;
     this.scheduler?.stop();
@@ -153,7 +138,8 @@ export class ScheduleService implements ChannelPlugin {
     this.log.info("service.stopped");
   }
 
-  private manager(): ScheduleManager {
+  /** The console's view; every call but `list` is refused while the service is stopped. */
+  public manager(): ScheduleManager {
     const available = () => {
       if (!this.started) throw new AppError("schedules_unavailable", { effect: "none" });
     };

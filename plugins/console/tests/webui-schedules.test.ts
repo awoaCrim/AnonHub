@@ -18,7 +18,6 @@ function setup() {
   const reads = new Map<string, ScheduleRoute>();
   const get = vi.fn(async () => [] as unknown[]);
   const session = { value: { role: "owner" } as { role: string } | undefined };
-  const allowed = { value: true };
   const model = {
     available: true,
     list: get,
@@ -29,7 +28,7 @@ function setup() {
   const origin = { value: false };
   installSchedules(
     {
-      get: () => (model.available ? model : undefined),
+      get: (name: string) => (name === "yesimbot" && model.available ? { schedules: model } : undefined),
       server: {
         post: (path: string, fn: ScheduleRoute) => routes.set(path, fn),
         get: (path: string, fn: ScheduleRoute) => {
@@ -39,13 +38,11 @@ function setup() {
       },
     } as never,
     { sessionFromCookie: () => session.value, sameOrigin: () => origin.value } as never,
-    () => allowed.value,
     { list: async () => [{ id: "g1", title: "运维群", members: ["运维"], createdAt: 1 }] } as never,
   );
   return {
     get,
     session,
-    allowed,
     model,
     origin,
     history: async (id = "task", query: Record<string, unknown> = {}, headers: Record<string, string> = {}) => {
@@ -100,16 +97,13 @@ it("lists all states and conversations, orders upcoming tasks and projects only 
   expect(response.set).toHaveBeenCalledWith("Cache-Control", "private, no-store");
 });
 
-it("blocks anonymous, parent member, forbidden plugin and cross-site reads before querying", async () => {
+it("blocks anonymous, parent member and cross-site reads before querying", async () => {
   const h = setup();
   h.session.value = undefined;
   expect((await h.request()).status).toBe(401);
   h.session.value = { role: "member" };
   expect((await h.request()).status).toBe(403);
   h.session.value = { role: "owner" };
-  h.allowed.value = false;
-  expect((await h.request()).status).toBe(403);
-  h.allowed.value = true;
   expect((await h.request({ origin: "https://foreign.test" })).status).toBe(403);
   expect(h.get).not.toHaveBeenCalled();
 });
@@ -152,18 +146,15 @@ it("distinguishes unavailable service, empty tasks and failed reads", async () =
   expect(failed.body).toEqual({ message: "schedules_unavailable" });
 });
 
-it("rechecks identity and plugin access after asynchronous reads", async () => {
-  for (const mode of ["session", "permission"]) {
-    const h = setup();
-    h.get.mockImplementationOnce(async () => {
-      if (mode === "session") h.session.value = undefined;
-      else h.allowed.value = false;
-      return [{ id: "private" }];
-    });
-    const response = await h.request();
-    expect(response.status).toBe(mode === "session" ? 401 : 403);
-    expect(JSON.stringify(response.body)).not.toContain("private");
-  }
+it("rechecks identity after asynchronous reads", async () => {
+  const h = setup();
+  h.get.mockImplementationOnce(async () => {
+    h.session.value = undefined;
+    return [{ id: "private" }];
+  });
+  const response = await h.request();
+  expect(response.status).toBe(401);
+  expect(JSON.stringify(response.body)).not.toContain("private");
 });
 
 const mutation = { id: "task", revision: "a".repeat(64), patch: { title: "新标题", kind: "cron", cron: "0 10 * * *" } };
@@ -174,10 +165,7 @@ it("routes validated writes through the local scheduler service and protects wri
   h.session.value = { role: "member" };
   expect((await h.write("update", mutation)).status).toBe(403);
   h.session.value = { role: "owner" };
-  h.allowed.value = false;
-  expect((await h.write("delete", { id: mutation.id, revision: mutation.revision })).status).toBe(403);
   expect(h.model.update).not.toHaveBeenCalled();
-  h.allowed.value = true;
   expect((await h.write("update", mutation)).body).toEqual({ ok: true });
   expect(h.model.update).toHaveBeenCalledExactlyOnceWith(mutation.id, mutation.revision, mutation.patch);
   expect((await h.write("delete", { id: mutation.id, revision: mutation.revision })).body).toEqual({ ok: true, id: mutation.id });
@@ -295,30 +283,22 @@ it("reads paged execution metadata and projects safe failures without provider d
   expect(response.set).toHaveBeenCalledWith("Cache-Control", "private, no-store");
 });
 
-it("protects history before querying and rechecks permission after asynchronous reads", async () => {
+it("protects history before querying and rechecks identity after asynchronous reads", async () => {
   const h = setup();
   h.session.value = undefined;
   expect((await h.history()).status).toBe(401);
   h.session.value = { role: "member" };
   expect((await h.history()).status).toBe(403);
   h.session.value = { role: "owner" };
-  h.allowed.value = false;
-  expect((await h.history()).status).toBe(403);
-  h.allowed.value = true;
   expect((await h.history("task", {}, { origin: "https://foreign.test" })).status).toBe(403);
   expect(h.model.runs).not.toHaveBeenCalled();
-  for (const mode of ["session", "permission"]) {
-    h.session.value = { role: "owner" };
-    h.allowed.value = true;
-    h.model.runs.mockImplementationOnce(async () => {
-      if (mode === "session") h.session.value = undefined;
-      else h.allowed.value = false;
-      return { runs: [{ scheduleId: "private" }] as never, nextCursor: null, retainedLimit: 100 };
-    });
-    const response = await h.history();
-    expect(response.status).toBe(mode === "session" ? 401 : 403);
-    expect(JSON.stringify(response.body)).not.toContain("private");
-  }
+  h.model.runs.mockImplementationOnce(async () => {
+    h.session.value = undefined;
+    return { runs: [{ scheduleId: "private" }] as never, nextCursor: null, retainedLimit: 100 };
+  });
+  const response = await h.history();
+  expect(response.status).toBe(401);
+  expect(JSON.stringify(response.body)).not.toContain("private");
 });
 
 it("validates history cursors and distinguishes absent, unavailable and empty histories", async () => {

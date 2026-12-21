@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { closeStateDb, configureStorage } from "@yesimbot/foundation";
 
-import type { ScheduleQuery, ScheduleTable } from "../src/store.js";
-import { sqliteScheduleTable } from "../src/table.js";
-import type { ScheduleRow } from "../src/types.js";
+import type { ScheduleQuery, ScheduleTable } from "../../src/schedule/store.js";
+import { sqliteScheduleTable } from "../../src/schedule/table.js";
+import type { ScheduleRow } from "../../src/schedule/types.js";
 
 /**
  * The table as a plain object whose methods tests can spy on or wrap (the table itself is only an interface).

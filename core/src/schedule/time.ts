@@ -10,16 +10,11 @@ export const MAX_TITLE_LENGTH = 120;
 export const MAX_PROMPT_LENGTH = 16_000;
 
 export const MAX_NOTES_LENGTH = 16_000;
+
 export const MAX_AGENT_LENGTH = 40;
 
 /** An occurrence that came due while the bot was down still runs once if it is at most this late. */
 export const REPLAY_GRACE_MS = 10 * 60_000;
-
-/** The configured limits a schedule is checked against. */
-export interface ScheduleLimits {
-  readonly minCronIntervalMinutes: number;
-  readonly maxEnabledSchedules: number;
-}
 
 const RFC_3339_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -28,6 +23,12 @@ export type ScheduleRuleShape = { kind: "once" | "cron"; at?: string; cron?: str
 
 /** A validated rule: exactly one of `at` or `cron` is defined. */
 export type ScheduleRule = { kind: "once"; at: string } | { kind: "cron"; cron: string };
+
+/** The configured limits a schedule is checked against. */
+export interface ScheduleLimits {
+  readonly minCronIntervalMinutes: number;
+  readonly maxEnabledSchedules: number;
+}
 
 /**
  * Computes the next occurrence strictly after `after` for a five-field cron.

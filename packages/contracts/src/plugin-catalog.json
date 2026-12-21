@@ -42,11 +42,6 @@
       "description": "收集并发送表情包"
     },
     {
-      "name": "yesimbot-schedule",
-      "label": "定时任务",
-      "description": "让机器人按计划主动执行任务"
-    },
-    {
       "name": "yesimbot-message-debounce",
       "label": "消息合并",
       "description": "合并短时间内的连续消息"

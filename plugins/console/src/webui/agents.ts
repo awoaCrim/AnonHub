@@ -18,7 +18,7 @@ import { readRaw } from "./chat-uploads.js";
 import type { installChat } from "./chat.js";
 import { groupChannel, groupStorage, installGroupChat } from "./group-chat.js";
 import { authorizeOwner } from "./plugins.js";
-import type { ScheduleManager } from "./schedules.js";
+import { scheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 /** `said`: what the account holder writes in a group, as long as a web chat message (the two share the composer). */
@@ -187,7 +187,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       await main.forget(id);
       await tasks().groupLog.remove(id);
       // A group's schedules are its own, like what was said in it.
-      const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
+      const manager = scheduleManager(ctx);
       for (const schedule of (await manager?.list()) ?? [])
         if (schedule.groupId === id || schedule.channelId === groupChannel(id)) await manager!.delete(schedule.id, schedule.revision);
     },

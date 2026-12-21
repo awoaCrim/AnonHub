@@ -48,7 +48,6 @@
 <script setup lang="ts">
 import {
   Bulb as Brain,
-  Calendar as CalendarClock,
   Gamepad as Gamepad2,
   GalleryAdd as ImagePlus,
   Envelope as Mail,
@@ -86,7 +85,6 @@ const emit = defineEmits<{ toggle: [boolean]; add: []; "update:open": [boolean] 
 const ICONS: Record<string, Component> = {
   "yesimbot-memorizer": Brain,
   "yesimbot-search-service": Search,
-  "yesimbot-schedule": CalendarClock,
   "yesimbot-image-tools": ImagePlus,
   "yesimbot-sticker-manager": Smile,
   "yesimbot-onebot-utils": MessagesSquare,

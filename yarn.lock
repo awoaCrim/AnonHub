@@ -3627,7 +3627,6 @@ __metadata:
     koishi-plugin-yesimbot-model-provider: "workspace:^"
     koishi-plugin-yesimbot-onebot-utils: "workspace:^"
     koishi-plugin-yesimbot-privacy: "workspace:^"
-    koishi-plugin-yesimbot-schedule: "workspace:^"
     koishi-plugin-yesimbot-search-service: "workspace:^"
     koishi-plugin-yesimbot-sticker-manager: "workspace:^"
     koishi-plugin-yesimbot-usage: "workspace:^"
@@ -3704,7 +3703,6 @@ __metadata:
     koishi-plugin-yesimbot-model-provider: "workspace:^"
     koishi-plugin-yesimbot-onebot-utils: "workspace:^"
     koishi-plugin-yesimbot-privacy: "workspace:^"
-    koishi-plugin-yesimbot-schedule: "workspace:^"
     koishi-plugin-yesimbot-search-service: "workspace:^"
     koishi-plugin-yesimbot-sticker-manager: "workspace:^"
     koishi-plugin-yesimbot-usage: "workspace:^"
@@ -7352,23 +7350,6 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"koishi-plugin-yesimbot-schedule@workspace:^, koishi-plugin-yesimbot-schedule@workspace:plugins/schedule":
-  version: 0.0.0-use.local
-  resolution: "koishi-plugin-yesimbot-schedule@workspace:plugins/schedule"
-  dependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    "@yesimbot/contracts": "workspace:^"
-    "@yesimbot/foundation": "workspace:^"
-    cron-parser: "npm:^5.6.2"
-    koishi-plugin-yesimbot: "workspace:^"
-    vitest: "npm:^4.0.18"
-    zod: "npm:^3.25.76"
-  peerDependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    koishi-plugin-yesimbot: "workspace:^"
-  languageName: unknown
-  linkType: soft
-
 "koishi-plugin-yesimbot-search-service@workspace:^, koishi-plugin-yesimbot-search-service@workspace:plugins/search-service":
   version: 0.0.0-use.local
   resolution: "koishi-plugin-yesimbot-search-service@workspace:plugins/search-service"
@@ -7474,6 +7455,7 @@ __metadata:
     "@yesimbot/contracts": "workspace:^"
     "@yesimbot/foundation": "workspace:^"
     ai: "npm:^6.0.0"
+    cron-parser: "npm:^5.6.2"
     gray-matter: "npm:^4.0.3"
     undici: "npm:^6.28.0"
     unpdf: "npm:2.2.1"

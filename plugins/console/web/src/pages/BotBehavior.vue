@@ -74,6 +74,7 @@ const PART_FIELDS: Record<Part, readonly string[]> = {
   runtime: [
     "session",
     "tasks",
+    "schedules",
     "imageInput",
     "videoInput",
     "inboundImages",
@@ -150,6 +151,8 @@ const sections: Section[] = [
       { path: ["tasks", "maxRunning"], label: "同时运行任务", unit: "个", min: 1 },
       { path: ["tasks", "maxSubagents"], label: "每个任务同时运行子代理", unit: "个", min: 1 },
       { path: ["tasks", "handoffHours"], label: "人工交接有效期", unit: "小时", min: 1 },
+      { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", unit: "分钟", min: 1 },
+      { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", unit: "个", min: 1 },
     ],
   },
   {

@@ -1,6 +1,6 @@
 import type { Part } from "@yesimbot/contracts/parts";
 import { WEB_CHAT, webChatUser, type WebChatClient } from "@yesimbot/contracts/platforms";
-import type { ChannelContext, CoreService } from "koishi-plugin-yesimbot/kernel";
+import type { ChannelContext, CoreService, ScheduleScope } from "koishi-plugin-yesimbot/kernel";
 
 import type { ChatAttachment } from "../shared/chat.js";
 
@@ -66,7 +66,7 @@ export function isWebChatTransport(value: unknown): value is WebChatTransport {
 }
 
 /** The private chat of one web conversation ("" is the first). */
-export function webConversationContext(conversation: string): ChannelContext {
+export function webConversationContext(conversation: string): ScheduleScope {
   const userId = webChatUser(conversation);
   return { type: "direct", platform: WEB_CHAT.platform, selfId: WEB_CHAT.selfId, userId, channelId: userId };
 }

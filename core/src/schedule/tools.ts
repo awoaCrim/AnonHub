@@ -17,9 +17,12 @@ const LIST_SCHEMA = z.strictObject({
 
 const AGENT_DESCRIPTION = "交给哪个 bot：写它的名字，到期时由它在后台执行（即 silent）。不填由你自己做。";
 
-type AgentLookup = NonNullable<BackgroundRunner["bot"]>;
-
 const DELIVERY_DESCRIPTION = "channel（默认）到期唤醒你，结果发到当前频道；silent 交给后台执行，不打扰任何人，有值得告诉对方的事才转给你。";
+
+/** What a group's schedule never chooses: its bot does it in the background and the group gets the result. */
+const CONVERSATION_FIELDS = ["purpose", "delivery", "agent"];
+
+type AgentLookup = NonNullable<BackgroundRunner["bot"]>;
 
 type CreateToolInput = z.infer<ReturnType<typeof createSchema>>;
 
@@ -61,9 +64,6 @@ export function createScheduleTools(
 async function knownAgent(agents: AgentLookup | undefined, name: string | undefined): Promise<void> {
   if (name?.trim() && !(await agents?.(name.trim()))) throw reject("schedule_agent_invalid", "unknown agent");
 }
-
-/** What a group's schedule never chooses: its bot does it in the background and the group gets the result. */
-const CONVERSATION_FIELDS = ["purpose", "delivery", "agent"];
 
 /** Leaves the conversation's own choices out of a group's schema. */
 function forScope<T extends z.ZodRawShape>(scope: ScheduleScope, shape: T): T {

@@ -1,7 +1,8 @@
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
 import { errorFields, logger, type Clock, type Logger } from "@yesimbot/foundation";
-import { CHANNEL_TYPE, type EventRecord, type ScheduledRun, type ScheduledRunResult } from "koishi-plugin-yesimbot/kernel";
 
+import { CHANNEL_TYPE, type EventRecord } from "../messages/index.js";
+import type { ScheduledRun, ScheduledRunResult } from "../tasks/manager.js";
 import { scheduleHostState } from "./host-state.js";
 import type { ScheduleRunReason } from "./run-history.js";
 import { directUserId, ScheduleStore } from "./store.js";

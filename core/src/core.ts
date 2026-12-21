@@ -30,6 +30,8 @@ import { Roleplay } from "./roleplay/roleplay-service.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
 import type { PromptPreview } from "./runtimes/prompt.js";
+import { ScheduleService, type ScheduleManager } from "./schedule/service.js";
+import { sqliteScheduleTable } from "./schedule/table.js";
 import { createSecretsPlugin } from "./secrets/index.js";
 import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { compactionSettings } from "./tasks/compaction.js";
@@ -115,6 +117,8 @@ export interface CoreService {
   readonly identity: RuntimeIdentity;
   readonly devices: Devices;
   readonly tasks: Tasks;
+  /** Every conversation's schedules and heartbeats, for the console. */
+  readonly schedules: ScheduleManager;
   /** A conversation as the origin of a task made for it outside a turn of its own. */
   taskOrigin(scope: ChannelContext): Promise<TaskOrigin>;
   /** The bots' AGENTS.md; without a character, the main bot's. */
@@ -144,6 +148,7 @@ const CONSTRUCTION_FIELDS = [
   "inboundImages",
   "inboundMediaMiB",
   "skillPaths",
+  "schedules",
 ] as const satisfies readonly (keyof Config)[];
 
 /**
@@ -173,6 +178,8 @@ export class YesImBotCore implements CoreService {
   public readonly approvals: Approvals;
   /** Role cards: the main bot's character (`characterCard`) and every card as a 普通 bot. */
   public readonly roleplay: Roleplay;
+  /** Schedules and heartbeats: the table, the timer and the schedule tools. */
+  private readonly schedule: ScheduleService;
   /** The model registry loading, once Core is ready; interrupted tasks resume only after it. */
   private modelStart?: Promise<void>;
 
@@ -228,6 +235,18 @@ export class YesImBotCore implements CoreService {
     this.approvals = new Approvals(systemClock(), (record) => this.approvalDecided(record));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
     this.roleplay = new Roleplay(this, () => this.config.characterCard, host.baseDir);
+    this.schedule = new ScheduleService(
+      {
+        table: sqliteScheduleTable(),
+        host: this,
+        timer: (callback, milliseconds) => {
+          const timer = setTimeout(callback, milliseconds);
+          return () => clearTimeout(timer);
+        },
+        clock: SYSTEM_CLOCK,
+      },
+      this.config.schedules,
+    );
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
@@ -247,6 +266,11 @@ export class YesImBotCore implements CoreService {
     await this.skills.start();
     await this.tasks.start();
     await this.roleplay.start();
+    await this.schedule.start();
+  }
+
+  public get schedules(): ScheduleManager {
+    return this.schedule.manager();
   }
 
   /** Core has started: the model registry loads its providers. */
@@ -281,6 +305,7 @@ export class YesImBotCore implements CoreService {
   public async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    this.schedule.stop();
     await this.roleplay.stop();
     await this.tasks.stop();
     await this.messenger.stop();

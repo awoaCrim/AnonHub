@@ -178,6 +178,10 @@ export type { TaskGroup, TaskGroups } from "./tasks/groups.js";
 
 export type { ScheduledRun, ScheduledRunResult } from "./tasks/manager.js";
 
+export type { ScheduleManager } from "./schedule/service.js";
+
+export type { ScheduleScope } from "./schedule/store.js";
+
 export { taskReceipt } from "./tasks/view.js";
 
 export type { DiskSkill, ModuleSkill, Skill, SkillfulPlugin } from "./skills/index.js";

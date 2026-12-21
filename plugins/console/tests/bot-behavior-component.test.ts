@@ -249,6 +249,8 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
     "tasks.maxRunning",
     "tasks.maxSubagents",
     "tasks.handoffHours",
+    "schedules.minCronIntervalMinutes",
+    "schedules.maxEnabledSchedules",
   ]);
   // Two sections in one card both render.
   const view = (await runtime.render()).list;

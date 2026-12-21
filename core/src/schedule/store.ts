@@ -1,7 +1,7 @@
 import { platformDefinition, supportsHeartbeat } from "@yesimbot/contracts/platforms";
 import { AppError, contentHash, newId, type Clock } from "@yesimbot/foundation";
-import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
+import type { ChannelContext } from "../channels/index.js";
 import { reject } from "./errors.js";
 import { scheduleHostState } from "./host-state.js";
 import { activeRun, failuresInARow, newRun, retainRuns, runError, runSnapshot, type ScheduleRunReason } from "./run-history.js";

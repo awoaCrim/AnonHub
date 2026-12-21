@@ -87,6 +87,7 @@ async function fixture() {
   cleanup.push(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
   const { core, events, accounts } = kernelCore(root, { basePath: root, chatModel: "test:model", allowedChannels: [] });
   await core.start();
+  cleanup.push(() => core.stop());
   const ctx = Object.assign(fakeHost({ baseDir: root, yesimbot: core, events, loader: { config: { plugins: { yesimbot: { basePath: root } } } } }), {
     emit: events.emit.bind(events),
   });
@@ -196,8 +197,7 @@ it("updates its own configuration through a real web-origin service task, and of
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
-  cleanup.push(() => f.core.stop());
-  const path = "yesimbot-schedule:local";
+  const path = "yesimbot-usage:local";
   const loader = f.ctx.loader;
   Object.assign(loader.config.plugins, { [path]: { title: "before", apiKey: "saved-secret", future: { retained: true } } });
   const writeConfig = vi.fn(async () => {});
@@ -304,7 +304,6 @@ it("runs the real Core agent with its registered role, memory plugin and retaine
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
-  cleanup.push(() => f.core.stop());
   const prompts: string[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (request) => {
@@ -360,7 +359,6 @@ it("delegates from web chat and returns the worker result", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
-  cleanup.push(() => f.core.stop());
   const execute = vi.fn(async () => ({ verified: "WEB_WORKER_PROOF" }));
   f.core.agent.use({
     setup: () => ({
@@ -508,7 +506,6 @@ it("shows transient tool activity without persisting it in web messages", async 
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
-  cleanup.push(() => f.core.stop());
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -592,7 +589,6 @@ it("keeps web chat fixed while allowing its own model to change", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
-  cleanup.push(() => f.core.stop());
   const used: string[] = [];
   const reply = (name: string) => {
     return new MockLanguageModelV3({
@@ -654,7 +650,6 @@ it("keeps the running Core request on a follow-up and answers it in the same tur
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
-  cleanup.push(() => f.core.stop());
   let releaseFirst!: () => void;
   let firstSignal: AbortSignal | undefined;
   const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));

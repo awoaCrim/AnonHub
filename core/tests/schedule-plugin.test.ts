@@ -4,17 +4,17 @@ import { join } from "node:path";
 
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import { closeStateDb, configureLogging, configureStorage, systemClock, type LogRecord } from "@yesimbot/foundation";
-import type { ChannelPlugin } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { identity } from "../../../tests/tool-policy.js";
+import { identity } from "../../tests/tool-policy.js";
+import type { ChannelPlugin } from "../src/kernel.js";
 
 /** The plugin's table writes go through this spy, so a test can count them or fail one after it ran. */
 const spies = vi.hoisted(() => ({
   set: undefined as undefined | ((table: ScheduleTable, query: ScheduleQuery, patch: Partial<ScheduleRow>) => Promise<void>),
 }));
-vi.mock("../src/table.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/table.js")>();
+vi.mock("../src/schedule/table.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/schedule/table.js")>();
   return {
     ...actual,
     sqliteScheduleTable: () => {
@@ -24,12 +24,12 @@ vi.mock("../src/table.js", async (importOriginal) => {
   };
 });
 
-import { reject } from "../src/errors.js";
-import { extension } from "../src/extension.js";
-import { ScheduleScheduler } from "../src/scheduler.js";
-import type { ScheduleQuery, ScheduleTable } from "../src/store.js";
-import { sqliteScheduleTable } from "../src/table.js";
-import type { Schedule, ScheduleRow, ScheduleUpdateInput } from "../src/types.js";
+import { reject } from "../src/schedule/errors.js";
+import { ScheduleScheduler } from "../src/schedule/scheduler.js";
+import { ScheduleService } from "../src/schedule/service.js";
+import type { ScheduleQuery, ScheduleTable } from "../src/schedule/store.js";
+import { sqliteScheduleTable } from "../src/schedule/table.js";
+import type { Schedule, ScheduleRow, ScheduleUpdateInput } from "../src/schedule/types.js";
 
 type Plugin = ChannelPlugin;
 
@@ -72,30 +72,25 @@ function createContext() {
 type FakeContext = ReturnType<typeof createContext>["ctx"];
 
 /**
- * Runs the extension the way a host does: the config is parsed when loaded, `start` runs on `ready`, and `dispose` runs
- * its undo (also when the start finished only afterwards).
+ * Runs the service the way Core does: `start` on `ready`, then the console's manager is read from it, and `stop` on
+ * `dispose` (also when the start finished only afterwards).
  */
-function applySchedule(ctx: FakeContext, raw?: unknown): void {
-  const config = extension.parse(raw ?? {});
+function applySchedule(ctx: FakeContext): void {
+  const service = new ScheduleService(
+    { table: sqliteScheduleTable(), host: ctx.yesimbot as never, timer: ctx.setTimeout, clock: systemClock() },
+    { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 },
+  );
   let disposed = false;
-  let undo: (() => unknown) | undefined;
+  let started = false;
   ctx.on("ready", async () => {
-    undo = ((await extension.start({
-      config,
-      core: ctx.yesimbot,
-      baseDir: "/tmp",
-      clock: systemClock(),
-      setTimeout: ctx.setTimeout,
-      setInterval: () => () => {},
-      on: () => () => {},
-      provide: (name: string, service: object) => ctx.set(name, service),
-      isOwnerContext: () => false,
-    } as never)) ?? undefined) as typeof undo;
-    if (disposed) await undo?.();
+    await service.start();
+    started = true;
+    ctx.set("schedules", service.manager());
+    if (disposed) service.stop();
   });
   ctx.on("dispose", async () => {
     disposed = true;
-    await undo?.();
+    if (started) service.stop();
   });
 }
 
@@ -139,7 +134,7 @@ async function rowOf(id: string): Promise<ScheduleRow> {
   return (await sqliteScheduleTable().get({ id }))[0]!;
 }
 
-describe("schedule extension", () => {
+describe("schedule service", () => {
   beforeEach(async () => {
     dataRoot = await mkdtemp(join(tmpdir(), "schedule-plugin-"));
     configureStorage({ dataRoot });
@@ -158,7 +153,7 @@ describe("schedule extension", () => {
 
   it("registers the AgentPlugin factory on ready, with no chat commands", async () => {
     const { ctx, ready, plugins, agentUse } = createContext();
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
 
     expect(agentUse).not.toHaveBeenCalled();
     expect("command" in ctx).toBe(false);
@@ -197,7 +192,7 @@ describe("schedule extension", () => {
     await seed(missed, upcoming);
 
     const { ctx, ready, trigger } = createContext();
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
     await ready[0]?.();
 
     expect(await rowOf("missed")).toMatchObject({ state: "completed", nextRunAt: null });
@@ -221,9 +216,9 @@ describe("schedule extension", () => {
   ])("maps a managed pre-write rejection to invalid_schedule: $label", async ({ row, patch }) => {
     await seed(futureRow(row));
     const { ctx, ready } = createContext();
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
     await ready[0]?.();
-    const manager = ctx.set.mock.calls.find(([name]) => name === "yesimbotSchedule")![1] as ScheduleManager;
+    const manager = ctx.set.mock.calls.find(([name]) => name === "schedules")![1] as ScheduleManager;
     const rearm = vi.spyOn(ScheduleScheduler.prototype, "rearm");
     const before = await manager.list();
     await expect(manager.update(before[0].id, before[0].revision, patch)).rejects.toMatchObject({ code: "invalid_schedule", message: "invalid_schedule" });
@@ -237,9 +232,9 @@ describe("schedule extension", () => {
     async (cause) => {
       await seed(futureRow());
       const { ctx, ready } = createContext();
-      applySchedule(ctx as never, {});
+      applySchedule(ctx as never);
       await ready[0]?.();
-      const manager = ctx.set.mock.calls.find(([name]) => name === "yesimbotSchedule")![1] as ScheduleManager;
+      const manager = ctx.set.mock.calls.find(([name]) => name === "schedules")![1] as ScheduleManager;
       const rearm = vi.spyOn(ScheduleScheduler.prototype, "rearm").mockRejectedValueOnce(cause);
       const [before] = await manager.list();
       await expect(manager.update(before.id, before.revision, { title: "已保存" })).rejects.toBe(cause);
@@ -252,9 +247,9 @@ describe("schedule extension", () => {
   it("preserves a managed database acknowledgement failure after a possible write", async () => {
     await seed(futureRow());
     const { ctx, ready } = createContext();
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
     await ready[0]?.();
-    const manager = ctx.set.mock.calls.find(([name]) => name === "yesimbotSchedule")![1] as ScheduleManager;
+    const manager = ctx.set.mock.calls.find(([name]) => name === "schedules")![1] as ScheduleManager;
     const rearm = vi.spyOn(ScheduleScheduler.prototype, "rearm");
     const [before] = await manager.list();
     const cause = new Error("database write acknowledgement lost");
@@ -275,7 +270,7 @@ describe("schedule extension", () => {
     await seed(upcoming);
 
     const { ctx, ready, dispose, trigger, disposeAgentPlugin } = createContext();
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
     await ready[0]?.();
     expect(vi.getTimerCount()).toBe(1);
 
@@ -297,7 +292,7 @@ describe("schedule extension", () => {
     vi.setSystemTime(new Date("2026-08-01T00:00:00.000Z"));
     await seed(futureRow({ at: "2026-08-01T03:00:00.000Z", nextRunAt: "2026-08-01T03:00:00.000Z" }));
     const { ctx, ready, plugins, trigger } = createContext();
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
     await ready[0]?.();
     const agent = await plugins[0]!.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" } as never);
     const create = (await agent.tools!({} as never))!.find((tool) => tool.name === "schedule_create")!;
@@ -312,7 +307,7 @@ describe("schedule extension", () => {
   it("rearms after every Agent management mutation", async () => {
     const { ctx, ready, plugins } = createContext();
     const rearm = vi.spyOn(ScheduleScheduler.prototype, "rearm");
-    applySchedule(ctx as never, {});
+    applySchedule(ctx as never);
     await ready[0]?.();
     const agent = await plugins[0]!.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" } as never);
     const tools = (await agent.tools!({} as never))!;

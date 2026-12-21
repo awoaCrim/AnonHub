@@ -13,7 +13,6 @@ export interface Ability {
 export const ABILITIES: readonly Ability[] = [
   { plugin: "yesimbot-memorizer", title: "长期记忆", body: "memory" },
   { plugin: "yesimbot-search-service", title: "网络搜索", body: "settings" },
-  { plugin: "yesimbot-schedule", title: "定时任务", body: "settings" },
   // Its models are chosen on 模型 › 模型用途, only there.
   { plugin: "yesimbot-image-tools", title: "图像生成", body: "settings" },
   { plugin: "yesimbot-sticker-manager", title: "表情包", body: "stickers" },

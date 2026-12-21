@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { configureLogging, systemClock, type LogRecord } from "@yesimbot/foundation";
-import { CHANNEL_TYPE } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-import type { EventRecord } from "../../../core/src/messages.js";
-import { ScheduleService } from "../src/service.js";
-import { ScheduleStore } from "../src/store.js";
-import { disposeScheduleModels, scheduleModel, tableOf } from "./support.js";
+import { CHANNEL_TYPE } from "../src/kernel.js";
+import type { EventRecord } from "../src/messages/index.js";
+import { ScheduleService } from "../src/schedule/service.js";
+import { ScheduleStore } from "../src/schedule/store.js";
+import { disposeScheduleModels, scheduleModel, tableOf } from "./helpers/schedule-support.js";
 
 const SCOPE = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" } as const;
 
@@ -31,17 +31,19 @@ async function createFixture(): Promise<Fixture> {
   };
 
   const table = tableOf(model);
-  const plugin = new ScheduleService({
-    table,
-    host: yesimbot as never,
-    timer: (callback, milliseconds) => {
-      const handle = setTimeout(callback, milliseconds);
-      return () => clearTimeout(handle);
+  const plugin = new ScheduleService(
+    {
+      table,
+      host: yesimbot as never,
+      timer: (callback, milliseconds) => {
+        const handle = setTimeout(callback, milliseconds);
+        return () => clearTimeout(handle);
+      },
+      clock: systemClock(),
+      stateHost: model,
     },
-    clock: systemClock(),
-    stateHost: model,
-    publish: () => () => undefined,
-  });
+    { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 },
+  );
   const store = plugin.store;
 
   return { plugin, store, trigger, basePath };

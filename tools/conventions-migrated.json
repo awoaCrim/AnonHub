@@ -30,7 +30,6 @@
     "plugins/message-debounce",
     "plugins/onebot-utils",
     "plugins/privacy",
-    "plugins/schedule",
     "plugins/search-service",
     "plugins/sticker-manager",
     "plugins/usage",

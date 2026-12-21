@@ -17,7 +17,7 @@ async function instance(rows: { purpose: string; platform: string }[] = [], chat
   const baseDir = await mkdtemp(join(tmpdir(), "yib-heartbeat-"));
   dirs.push(baseDir);
   const manager = { list: vi.fn(async () => rows), create: vi.fn(async (_scope: unknown, _input: unknown) => {}) };
-  const scope = { yesimbot: { config: { chatModel } }, get: () => manager };
+  const scope = { yesimbot: { config: { chatModel }, schedules: manager } };
   const ctx = { baseDir, clock: { now: () => 1000 }, inject: (_deps: unknown, callback: (scope: unknown) => void) => callback(scope) };
   return { manager, start: () => installDefaultHeartbeat(ctx as never, async () => web) };
 }

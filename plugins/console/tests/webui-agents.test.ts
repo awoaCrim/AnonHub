@@ -47,7 +47,7 @@ async function fixture() {
   const ctx = {
     baseDir: path,
     clock: { now: () => 1000 },
-    get: (name: string) => (name === "yesimbotSchedule" ? schedules : undefined),
+    get: (name: string) => (name === "yesimbot" ? { schedules } : undefined),
     on: vi.fn(),
     inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) =>
       callback({

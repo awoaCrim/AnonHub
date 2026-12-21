@@ -1,5 +1,5 @@
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
-import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
+import type { CoreService, ScheduleManager } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { BotGroups } from "../bot-groups.js";
@@ -24,25 +24,14 @@ const runErrors: Record<string, string> = {
   task_unconfirmed: "后台执行有操作结果未确认，需要核实；未自动重新执行。",
 };
 
-/** The optional plugin serializes changes with scheduler claims and rearms its timer. */
-export interface ScheduleManager {
-  list(): Promise<ScheduledTask[]>;
-  create(scope: ChannelContext, input: Record<string, unknown>): Promise<void>;
-  runs?(id: string, before?: string): Promise<ScheduleRunsSnapshot>;
-  update(id: string, revision: string, input: Record<string, unknown>): Promise<void>;
-  delete(id: string, revision: string): Promise<void>;
+/** Core's schedules while it runs. */
+export function scheduleManager(ctx: Host): ScheduleManager | undefined {
+  return (ctx.get("yesimbot") as CoreService | undefined)?.schedules;
 }
 
-export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => boolean, groups: BotGroups) {
+export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) {
   ctx.server.get(`${SCHEDULES_PATH}/:id/runs`, async (http) => {
     if (!authorizeOwner(http, auth)) return;
-    const allowed = () => {
-      if (permitted()) return true;
-      http.status = 403;
-      http.body = { message: "not_permitted" };
-      return false;
-    };
-    if (!allowed()) return;
     try {
       const id = http.params.id;
       const before = http.query.before;
@@ -54,17 +43,17 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
         Object.keys(http.query).some((key) => key !== "before")
       )
         throw new Error("invalid_schedule_cursor");
-      const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
-      if (!manager?.runs) throw new Error("schedules_unavailable");
+      const manager = scheduleManager(ctx);
+      if (!manager) throw new Error("schedules_unavailable");
       const snapshot = await manager.runs(id, before as string | undefined);
-      if (!authorizeOwner(http, auth) || !allowed()) return;
+      if (!authorizeOwner(http, auth)) return;
       http.body = {
         runs: snapshot.runs.filter((run) => run.scheduleId === id).map(projectRun),
         nextCursor: snapshot.nextCursor,
         retainedLimit: snapshot.retainedLimit,
       } satisfies ScheduleRunsSnapshot;
     } catch (cause) {
-      if (!authorizeOwner(http, auth) || !allowed()) return;
+      if (!authorizeOwner(http, auth)) return;
       const code = cause instanceof Error ? cause.message : "";
       const message = code === "schedule_not_found" ? code : code === "invalid_schedule_cursor" ? code : "schedules_unavailable";
       http.status = message === "schedule_not_found" ? 404 : message === "invalid_schedule_cursor" ? 400 : 503;
@@ -75,21 +64,14 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
   ctx.server.get(SCHEDULES_PATH, async (http) => {
     // Members are relayed to their own isolated runtime before this route. Never expose parent tasks.
     if (!authorizeOwner(http, auth)) return;
-    const allowed = () => {
-      if (permitted()) return true;
-      http.status = 403;
-      http.body = { message: "not_permitted" };
-      return false;
-    };
-    if (!allowed()) return;
     try {
-      const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
+      const manager = scheduleManager(ctx);
       if (!manager) {
         http.body = { available: false, tasks: [] } satisfies SchedulesSnapshot;
         return;
       }
       const rows = await manager.list();
-      if (!authorizeOwner(http, auth) || !allowed()) return;
+      if (!authorizeOwner(http, auth)) return;
       http.body = {
         available: true,
         tasks: rows.map(projectTask).sort((a, b) => {
@@ -99,7 +81,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
         }),
       } satisfies SchedulesSnapshot;
     } catch {
-      if (!authorizeOwner(http, auth) || !allowed()) return;
+      if (!authorizeOwner(http, auth)) return;
       http.status = 503;
       http.body = { message: "schedules_unavailable" };
     }
@@ -108,14 +90,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
   for (const operation of ["update", "delete"] as const) {
     ctx.server.post(`${SCHEDULES_PATH}/${operation}`, async (http) => {
       if (!authorizeOwner(http, auth, true)) return;
-      const authorized = () => {
-        if (!authorizeOwner(http, auth, true)) return false;
-        if (permitted()) return true;
-        http.status = 403;
-        http.body = { message: "not_permitted" };
-        return false;
-      };
-      if (!authorized()) return;
+      const authorized = () => authorizeOwner(http, auth, true);
       let mutating = false;
       try {
         const input = (await readAdminLoginBody(http, 16 * 1024)) as Record<string, unknown>;
@@ -132,7 +107,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, permitted: () => bo
         if (Object.keys(input).some((key) => !keys.includes(key))) throw new Error("invalid_schedule");
         const patch = operation === "update" ? validatePatch(input.patch, true) : undefined;
         if (!authorized()) return;
-        const manager = ctx.get("yesimbotSchedule") as ScheduleManager | undefined;
+        const manager = scheduleManager(ctx);
         if (!manager) throw new Error("schedules_unavailable");
         mutating = true;
         if (operation === "update") {
@@ -242,7 +217,8 @@ export async function checkScheduleGroup(manager: ScheduleManager, groups: BotGr
   if (!isOwnerChat(row.platform, row.type) || !group || !group.members.some((name) => name === agent)) throw new Error("invalid_schedule");
 }
 
-export function projectTask(row: ScheduledTask): ScheduledTask {
+/** A row as Core keeps it, in the shape the console shows. */
+export function projectTask(row: Awaited<ReturnType<ScheduleManager["list"]>>[number]): ScheduledTask {
   return {
     id: row.id,
     revision: row.revision,

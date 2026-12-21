@@ -31,7 +31,7 @@ async function fixture() {
         password: "saved-secret",
         future: { retained: true },
       },
-      "yesimbot-schedule:local": { password: "saved-secret", future: { retained: true } },
+      "yesimbot-usage:local": { password: "saved-secret", future: { retained: true } },
       "yesimbot-google:google": { clientId: "shared-app", clientSecret: "shared-secret", redirectUri: "https://console.test/callback", password: "own-secret" },
       "yesimbot-mcp-client:mcp": { mcpServers: { native: { command: "/host/bin/tool", env: { SECRET: "native-secret" } } } },
       "yesimbot-model-provider:models": { apiKey: "host-model-key" },
@@ -421,15 +421,15 @@ it("lists the instance's MCP scripts and copies one to the conversation's comput
 it("restores the previous configuration when an apply fails and never reads unschematized secrets", async () => {
   const f = await fixture();
   const before = structuredClone(f.config);
-  const read = await f.call("instance_config_read", { action: "read", path: "yesimbot-schedule:local" });
+  const read = await f.call("instance_config_read", { action: "read", path: "yesimbot-usage:local" });
   f.loader.reload.mockResolvedValueOnce({ isActive: false });
   expect(
-    await f.call("instance_config_write", { action: "update", path: "yesimbot-schedule:local", revision: read.revision, config: { password: "new-password" } }),
+    await f.call("instance_config_write", { action: "update", path: "yesimbot-usage:local", revision: read.revision, config: { password: "new-password" } }),
   ).toMatchObject({ error: "apply_failed", restored: true });
   expect(f.config).toEqual(before);
   f.loader.resolve.mockResolvedValue({} as never);
   f.store.catalog.invalidate();
-  expect(await f.call("instance_config_read", { action: "read", path: "yesimbot-schedule:local" })).toEqual({ error: "schema_unavailable" });
+  expect(await f.call("instance_config_read", { action: "read", path: "yesimbot-usage:local" })).toEqual({ error: "schema_unavailable" });
 });
 
 it("reads connections without touching the chat: public account fields and the settings page, never an OAuth URL or credentials", async () => {

@@ -9,7 +9,6 @@ import { extension as messageDebounce } from "koishi-plugin-yesimbot-message-deb
 import { extension as modelProvider } from "koishi-plugin-yesimbot-model-provider/extension";
 import { extension as onebotUtils } from "koishi-plugin-yesimbot-onebot-utils/extension";
 import { extension as privacy } from "koishi-plugin-yesimbot-privacy/extension";
-import { extension as schedule } from "koishi-plugin-yesimbot-schedule/extension";
 import { extension as searchService } from "koishi-plugin-yesimbot-search-service/extension";
 import { extension as stickerManager } from "koishi-plugin-yesimbot-sticker-manager/extension";
 import { extension as usage } from "koishi-plugin-yesimbot-usage/extension";
@@ -29,7 +28,6 @@ export const EXTENSIONS: readonly Module[] = [
   deviceConnection,
   workspace,
   memorizer,
-  schedule,
   searchService,
   stickerManager,
   imageTools,

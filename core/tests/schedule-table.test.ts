@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { closeStateDb, configureStorage } from "@yesimbot/foundation";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { sqliteScheduleTable } from "../src/table.js";
-import type { ScheduleRow } from "../src/types.js";
+import { sqliteScheduleTable } from "../src/schedule/table.js";
+import type { ScheduleRow } from "../src/schedule/types.js";
 
 let root: string;
 

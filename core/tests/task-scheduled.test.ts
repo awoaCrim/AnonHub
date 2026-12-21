@@ -330,7 +330,7 @@ it("gives a schedule task what the main conversation could do for it, except spe
     ["yesimbot-workspace", "render"],
     ["yesimbot-google", "gmail"],
     ["yesimbot-google", "gmail_send"],
-    ["yesimbot-schedule", "schedule_update"],
+    ["core", "schedule_update"],
     ["yesimbot-memorizer", "recall"],
     ["yesimbot-memorizer", "query_memories"],
     ["core", "read_conversation"],

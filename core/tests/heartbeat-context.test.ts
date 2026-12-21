@@ -9,13 +9,13 @@ import { systemClock } from "@yesimbot/foundation";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { ScheduleScheduler } from "../../plugins/schedule/src/scheduler.js";
-import type { ScheduleStore } from "../../plugins/schedule/src/store.js";
-import type { Schedule } from "../../plugins/schedule/src/types.js";
 import { Channels, type ChannelContext } from "../src/channels/index.js";
 import { createMessage, type EventRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import type { PostOptions } from "../src/runtimes/types.js";
+import { ScheduleScheduler } from "../src/schedule/scheduler.js";
+import type { ScheduleStore } from "../src/schedule/store.js";
+import type { Schedule } from "../src/schedule/types.js";
 import { TestEvents, defaultConfig, h } from "./helpers/index.js";
 
 const cleanup: (() => Promise<void>)[] = [];

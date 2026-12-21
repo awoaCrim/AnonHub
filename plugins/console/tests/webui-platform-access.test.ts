@@ -50,7 +50,6 @@ it("keeps each settings page to its own kind of setting", () => {
   expect(ABILITIES.map((ability) => ability.plugin)).toEqual([
     "yesimbot-memorizer",
     "yesimbot-search-service",
-    "yesimbot-schedule",
     "yesimbot-image-tools",
     "yesimbot-sticker-manager",
     "yesimbot-onebot-utils",

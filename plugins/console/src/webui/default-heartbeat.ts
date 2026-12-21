@@ -3,10 +3,9 @@ import { dirname, resolve } from "node:path";
 
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { errorFields, logger, readJson, writeJsonAtomic } from "@yesimbot/foundation";
-import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
+import type { ScheduleScope } from "koishi-plugin-yesimbot/kernel";
 
 import type { Host } from "../host.js";
-import type { ScheduleManager } from "./schedules.js";
 
 const log = logger("yesimbot.console.heartbeat");
 
@@ -23,12 +22,12 @@ const HEARTBEAT = {
  * Every instance comes with a heartbeat in its owner's web chat (user, 2026-12-02). It is made once, unless the web
  * chat already has one: pausing, changing or deleting it is the owner's choice and stays so.
  */
-export function installDefaultHeartbeat(ctx: Host, conversation: () => Promise<ChannelContext>) {
+export function installDefaultHeartbeat(ctx: Host, conversation: () => Promise<ScheduleScope>) {
   const made = resolve(ctx.baseDir, "data/console-admin/default-heartbeat.json");
-  ctx.inject(["yesimbot", "yesimbotSchedule"], (scope) => {
+  ctx.inject(["yesimbot"], (scope) => {
     // A new instance gets it once it has a model to run on: Core starts again with that setting.
     if (!scope.yesimbot.config.chatModel) return;
-    const manager = scope.get("yesimbotSchedule") as ScheduleManager;
+    const manager = scope.yesimbot.schedules;
     void (async () => {
       if (await readJson(made, { parse: (value) => value })) return;
       const existing = (await manager.list()).some((row) => row.purpose === "heartbeat" && row.platform === WEB_CHAT.platform);

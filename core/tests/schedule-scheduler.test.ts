@@ -1,11 +1,11 @@
 import { configureLogging, systemClock, type LogRecord } from "@yesimbot/foundation";
-import { CHANNEL_TYPE, type EventRecord } from "koishi-plugin-yesimbot";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-import { MAX_CONCURRENT_TRIGGERS, ScheduleScheduler, type BackgroundRunner, type DuePoster } from "../src/scheduler.js";
-import { ScheduleStore, type ScheduleScope } from "../src/store.js";
-import type { Schedule } from "../src/types.js";
-import { disposeScheduleModels, scheduleModel, tableOf, type ScheduleModel } from "./support.js";
+import { CHANNEL_TYPE, type EventRecord } from "../src/kernel.js";
+import { MAX_CONCURRENT_TRIGGERS, ScheduleScheduler, type BackgroundRunner, type DuePoster } from "../src/schedule/scheduler.js";
+import { ScheduleStore, type ScheduleScope } from "../src/schedule/store.js";
+import type { Schedule } from "../src/schedule/types.js";
+import { disposeScheduleModels, scheduleModel, tableOf, type ScheduleModel } from "./helpers/schedule-support.js";
 
 const sharedScope = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" } satisfies ScheduleScope;
 

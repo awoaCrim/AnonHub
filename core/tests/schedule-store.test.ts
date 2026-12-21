@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { systemClock } from "@yesimbot/foundation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createFileToolJournal, type ToolJournalCall } from "../../../packages/agent-runtime/src/tool-journal.js";
-import { reject } from "../src/errors.js";
-import { ScheduleStore, type ScheduleScope } from "../src/store.js";
-import { createScheduleTools } from "../src/tools.js";
-import type { ScheduleCreateInput, ScheduleUpdateInput } from "../src/types.js";
-import { disposeScheduleModels, scheduleModel, tableOf, type ScheduleModel } from "./support.js";
+import { createFileToolJournal, type ToolJournalCall } from "../../packages/agent-runtime/src/tool-journal.js";
+import { reject } from "../src/schedule/errors.js";
+import { ScheduleStore, type ScheduleScope } from "../src/schedule/store.js";
+import { createScheduleTools } from "../src/schedule/tools.js";
+import type { ScheduleCreateInput, ScheduleUpdateInput } from "../src/schedule/types.js";
+import { disposeScheduleModels, scheduleModel, tableOf, type ScheduleModel } from "./helpers/schedule-support.js";
 
 const sharedScope = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" } satisfies ScheduleScope;
 
@@ -847,7 +847,7 @@ describe("ScheduleStore", () => {
 });
 
 // User, 2026-12-20: schedule_list shows how many runs in a row failed.
-import { failuresInARow } from "../src/run-history.js";
+import { failuresInARow } from "../src/schedule/run-history.js";
 describe("failuresInARow", () => {
   it("counts the latest finished runs that failed one after another", () => {
     const run = (sequence: number, status: string) => ({ sequence, status }) as never;
