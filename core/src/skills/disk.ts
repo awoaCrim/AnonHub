@@ -9,6 +9,12 @@ import type { DiskSkill } from "./index.js";
 const MAX_NAME_LENGTH = 64;
 const MAX_DESCRIPTION_LENGTH = 1024;
 
+/** A configured skill file or directory, and the conversations its skills are limited to (none: every conversation). */
+export interface SkillPath {
+  readonly path: string;
+  readonly conversations?: readonly string[];
+}
+
 export interface SkillDiagnostic {
   readonly message: string;
   readonly path?: string;
@@ -19,7 +25,7 @@ export interface SkillDiagnostic {
  * skill, any other directory is searched below; a Markdown file is a skill on its own. The first of a name wins.
  * Nothing outside a configured root is followed, and a skill only the user may invoke is skipped.
  */
-export async function loadDiskSkills(paths: readonly string[], baseDir: string): Promise<{ skills: DiskSkill[]; diagnostics: SkillDiagnostic[] }> {
+export async function loadDiskSkills(paths: readonly SkillPath[], baseDir: string): Promise<{ skills: DiskSkill[]; diagnostics: SkillDiagnostic[] }> {
   const skills = new Map<string, DiskSkill>();
   const files = new Set<string>();
   const diagnostics: SkillDiagnostic[] = [];
@@ -35,14 +41,18 @@ export async function loadDiskSkills(paths: readonly string[], baseDir: string):
     }
   };
 
-  for (const raw of paths) {
-    const path = isAbsolute(raw.trim()) ? raw.trim() : resolve(baseDir, raw.trim());
+  for (const entry of paths) {
+    const raw = entry.path.trim();
+    const path = isAbsolute(raw) ? raw : resolve(baseDir, raw);
+    // A path limited to some conversations limits every skill found under it.
+    const scoped = (found: readonly DiskSkill[]) =>
+      entry.conversations?.length ? found.map((skill) => ({ ...skill, conversations: entry.conversations })) : found;
     try {
       const stats = await stat(path);
-      if (stats.isDirectory()) add(await fromDirectory(path, true, await realPath(path), new Set(), diagnostics));
+      if (stats.isDirectory()) add(scoped(await fromDirectory(path, true, await realPath(path), new Set(), diagnostics)));
       else if (stats.isFile() && path.endsWith(".md")) {
         const skill = await fromFile(path, await realPath(dirname(path)), diagnostics);
-        if (skill) add([skill]);
+        if (skill) add(scoped([skill]));
       } else diagnostics.push({ message: "skill path is not a markdown file", path });
     } catch (error) {
       const message = error instanceof Error ? error.message : "failed to read skill path";

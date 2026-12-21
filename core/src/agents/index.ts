@@ -3,7 +3,7 @@ import type { ReplyTriggerConfig } from "@yesimbot/contracts/reply-triggers";
 import { AppError, logger, type Logger } from "@yesimbot/foundation";
 
 import type { ChatAccount } from "../accounts.js";
-import type { ChannelContext } from "../channels/index.js";
+import { channelDirectoryName, type ChannelContext } from "../channels/index.js";
 import { mergeSkills, type Skill, type SkillfulPlugin } from "../skills/index.js";
 import type { TaskSource } from "../tasks/source.js";
 import type { ExecutionRole } from "../tasks/tool-execution.js";
@@ -153,7 +153,11 @@ export class Agents {
 
   public async setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<ChannelSetup> {
     const initialized: AgentPlugin[] = [];
-    const skills: Skill[] = [...this.diskSkills()];
+    const here = conversationKey(context);
+    // A skill limited to some conversations is offered only there, to the conversation and to the work it hands over.
+    const skills: Skill[] = this.diskSkills().filter(
+      (skill) => !("conversations" in skill) || !skill.conversations?.length || (here !== undefined && skill.conversations.includes(here)),
+    );
     try {
       for (const plugin of [...this.plugins]) {
         if (runtime?.executionRole && runtime.executionRole !== "main" && plugin.roleProfile) continue;
@@ -254,3 +258,12 @@ export {
 } from "./reply.js";
 
 export { createReplyTools, type ReplyToolSet, type ReplyToolsOptions } from "./reply-tools.js";
+
+/** The conversation's key as the conversation pickers keep it; a scope without one matches no limited skill. */
+function conversationKey(context: ChannelContext): string | undefined {
+  try {
+    return channelDirectoryName(context);
+  } catch {
+    return undefined;
+  }
+}

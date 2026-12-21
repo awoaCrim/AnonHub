@@ -5,7 +5,10 @@ import { join } from "node:path";
 import type { ModelMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import type { ChatAccount } from "../src/accounts.js";
+import { Agents } from "../src/agents/index.js";
 import { createReadTool } from "../src/agents/tools.js";
+import { channelDirectoryName, type ChannelContext } from "../src/channels/index.js";
 import { ChannelResources } from "../src/resources/index.js";
 import { loadDiskSkills } from "../src/skills/disk.js";
 import {
@@ -53,7 +56,7 @@ describe("skills on disk", () => {
     await skillDir("csv", "name: csv\ndescription: 处理表格");
     await skillDir("nested/deep", "name: deep\ndescription: 深处的技能");
     await skillDir("other/csv", "name: csv\ndescription: 重名");
-    const { skills, diagnostics } = await loadDiskSkills([root], root);
+    const { skills, diagnostics } = await loadDiskSkills([{ path: root }], root);
     expect(skills.map((skill) => skill.name).sort()).toEqual(["csv", "deep"]);
     expect(skills.find((skill) => skill.name === "csv")).toMatchObject({ description: "处理表格", directory: join(root, "csv") });
     expect(diagnostics.some((item) => item.message.includes("collision"))).toBe(true);
@@ -64,7 +67,7 @@ describe("skills on disk", () => {
     await skillDir("quiet", "name: quiet\ndescription: 只给人用\ndisable-model-invocation: true");
     await skillDir("empty", "name: empty");
     await skillDir("good", "name: good\ndescription: 好的");
-    const { skills, diagnostics } = await loadDiskSkills([join(root, "missing"), root], root);
+    const { skills, diagnostics } = await loadDiskSkills([{ path: join(root, "missing") }, { path: root }], root);
     expect(skills.map((skill) => skill.name)).toEqual(["good"]);
     expect(diagnostics.some((item) => item.message === "skill path does not exist")).toBe(true);
     expect(diagnostics.some((item) => item.message === "description is required")).toBe(true);
@@ -78,11 +81,27 @@ describe("skills on disk", () => {
       await mkdir(join(root, "skills"), { recursive: true });
       await symlink(join(outside, "leak"), join(root, "skills", "leak"));
       await skillDir("skills/inside", "name: inside\ndescription: 里面的");
-      const { skills } = await loadDiskSkills(["skills"], root);
+      const { skills } = await loadDiskSkills([{ path: "skills" }], root);
       expect(skills.map((skill) => skill.name)).toEqual(["inside"]);
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+});
+
+describe("skills limited to some conversations", () => {
+  it("offers a skill under a limited path only in the conversations picked for it", async () => {
+    await skillDir("open/csv", "name: csv\ndescription: 处理表格");
+    await skillDir("game/build", "name: build\ndescription: 配一套 BD");
+    const here: ChannelContext = { type: "guild", platform: "onebot", channelId: "1001", guildId: "1001", selfId: "2002" };
+    const elsewhere: ChannelContext = { ...here, channelId: "1002", guildId: "1002" };
+    const { skills } = await loadDiskSkills([{ path: "open" }, { path: "game", conversations: [channelDirectoryName(here)] }], root);
+    expect(skills.find((skill) => skill.name === "build")?.conversations).toEqual([channelDirectoryName(here)]);
+    expect(skills.find((skill) => skill.name === "csv")?.conversations).toBeUndefined();
+    const agents = new Agents({}, () => skills);
+    const bot = { platform: "onebot", selfId: "2002" } as unknown as ChatAccount;
+    expect((await agents.setup(here, bot)).skills.map((skill) => skill.name).sort()).toEqual(["build", "csv"]);
+    expect((await agents.setup(elsewhere, bot)).skills.map((skill) => skill.name)).toEqual(["csv"]);
   });
 });
 

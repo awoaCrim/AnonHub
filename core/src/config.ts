@@ -108,7 +108,12 @@ const moduleConfig = defineModuleConfig(
       .default(false)
       .meta({ title: "为 send_message 和 finish 提供 inner_thought 字段，记录不发送的简短行为判断（包括为什么不说话）；默认关闭" }),
     skillPaths: z
-      .array(z.string().meta({ widget: "path" }))
+      .array(
+        z.looseObject({
+          path: z.string().meta({ title: "路径", widget: "path" }),
+          conversations: z.array(z.string()).optional().meta({ title: "只在这些会话可用（留空为全部会话）", widget: "conversations" }),
+        }),
+      )
       .default([])
       .meta({ title: "技能文件或目录" }),
     tasks: z

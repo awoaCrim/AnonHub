@@ -7,7 +7,7 @@ import type { ModelMessage } from "ai";
 
 import { RESOURCE_ERRORS, resourceError, resourceErrorCode } from "../resources/errors.js";
 import { RESOURCE_MAX_BYTES, type ResourceOpenResult } from "../resources/index.js";
-import { loadDiskSkills } from "./disk.js";
+import { loadDiskSkills, type SkillPath } from "./disk.js";
 
 const log = logger("yesimbot.skills");
 
@@ -37,6 +37,8 @@ export interface DiskSkill {
   readonly description: string;
   readonly file: string;
   readonly directory: string;
+  /** The conversations (storage keys) it is offered in; absent, every conversation. */
+  readonly conversations?: readonly string[];
 }
 
 /** A channel plugin that brings skills along with its tools and prompt. */
@@ -49,7 +51,7 @@ export class Skills {
   private loaded: readonly DiskSkill[] = [];
 
   public constructor(
-    private readonly paths: readonly string[],
+    private readonly paths: readonly SkillPath[],
     private readonly baseDir: string,
   ) {}
 
