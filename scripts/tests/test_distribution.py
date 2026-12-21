@@ -547,7 +547,8 @@ esac
         config.read(ROOT / 'docker/supervisord.conf')
         for name in ['koishi', 'napcat']:
             service = config[f'program:{name}']
-            self.assertEqual(service['stopasgroup'], 'true')
+            # The host stops its own children in order; only what outlives stopwaitsecs is killed with the group.
+            self.assertEqual(service['stopasgroup'], 'false' if name == 'koishi' else 'true')
             self.assertEqual(service['killasgroup'], 'true')
             self.assertEqual(service['autorestart'], 'false')
             self.assertEqual(service['startretries'], '3')
