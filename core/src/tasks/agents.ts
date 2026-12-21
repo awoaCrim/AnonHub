@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
+import { mergeLessons } from "../agents/instructions.js";
 import { splitLists, type ResultList } from "./changes.js";
 import type { CodingCli } from "./executor.js";
 
@@ -213,8 +214,8 @@ export class AgentMemory {
     }
   }
   /**
-   * Replaces the lessons with `text`. When another task of the same 子 bot rewrote them after this one read `seen`,
-   * both are kept: the next task reads the two and rewrites them as one. Without `seen` the text simply replaces them.
+   * Replaces the lessons with `text`, a task's rewrite of the lessons it read as `seen`; another task of the same 子 bot
+   * that rewrote them in between keeps its changes (`mergeLessons`). Without `seen` the text simply replaces them.
    */
   async write(name: string, text: string, seen?: string): Promise<void> {
     const path = this.path(name);
@@ -222,7 +223,7 @@ export class AgentMemory {
     await withPathLock(`${path}#lessons`, async () => {
       await mkdir(dirname(path), { recursive: true });
       const current = await this.read(name);
-      await writeFileAtomic(path, seen === undefined || current === seen ? `${text.trim()}\n` : `${current}\n\n${text.trim()}\n`);
+      await writeFileAtomic(path, `${seen === undefined ? text.trim() : mergeLessons(current, seen, text)}\n`);
     });
   }
   async remove(name: string): Promise<void> {

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Instructions, joinInstructions, splitInstructions } from "../src/agents/instructions.js";
+import { Instructions, joinInstructions, mergeLessons, splitInstructions } from "../src/agents/instructions.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -94,4 +94,17 @@ it("keeps the conventions and the 经验 section apart: each writer changes only
   expect(await instructions.lessons()).toBe("面板在 8080。\n\n面板在 9090。");
   await instructions.writeLessons("面板在 9090。", undefined, "面板在 8080。\n\n面板在 9090。");
   expect(await instructions.read()).toBe("话少\n\n## 经验\n\n面板在 9090。");
+});
+
+// Production, 2026-12: two tasks rewrote the lessons at once and every paragraph stood there twice.
+it("a task's rewrite of older lessons applies its own changes to the current ones", () => {
+  const seen = "面板在 8080。\n\n日志在 /var/log。\n\n备份在周日。";
+  // Another task changed the panel's port and dropped the backup line meanwhile.
+  const current = "面板在 9090。\n\n日志在 /var/log。";
+  // This one rewrote what it read: kept the panel line, changed the log line, added a line after it.
+  const text = "面板在 8080。\n\n日志在 /srv/log。\n\n证书在 /etc/ssl。\n\n备份在周日。";
+  expect(mergeLessons(current, seen, text)).toBe("面板在 9090。\n\n日志在 /srv/log。\n\n证书在 /etc/ssl。");
+  expect(mergeLessons(seen, seen, text)).toBe(text);
+  // Rewriting what is already there adds nothing twice.
+  expect(mergeLessons(current, seen, `${current}\n\n备份在周日。`)).toBe(current);
 });

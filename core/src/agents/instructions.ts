@@ -64,14 +64,14 @@ export class Instructions implements ChannelPlugin {
     return splitInstructions(await this.read(character)).lessons;
   }
   /**
-   * Replaces the 经验 section with `text`, keeping the conventions. When another task rewrote the section after this one
-   * read `seen`, both are kept: the next task reads the two and rewrites them as one. Without `seen` the text simply
-   * replaces it. No conversation is rebuilt for it: that would cut short a turn running there.
+   * Replaces the 经验 section with `text`, a task's rewrite of the section it read as `seen`, keeping the conventions;
+   * another task's rewrite in between keeps its changes (`mergeLessons`). Without `seen` the text simply replaces it.
+   * No conversation is rebuilt for it: that would cut short a turn running there.
    */
   async writeLessons(text: string, character?: string, seen?: string): Promise<void> {
     await this.change(this.files.path(character), (current) => {
       const { conventions, lessons } = splitInstructions(current);
-      return joinInstructions(conventions, seen === undefined || lessons === seen ? text : `${lessons}\n\n${text.trim()}`);
+      return joinInstructions(conventions, seen === undefined ? text : mergeLessons(lessons, seen, text));
     });
   }
   subscribe(listener: () => void): () => void {
@@ -137,6 +137,35 @@ export function splitInstructions(text: string): { conventions: string; lessons:
   const match = /^## 经验[ \t]*$/m.exec(text);
   if (!match) return { conventions: text.trim(), lessons: "" };
   return { conventions: text.slice(0, match.index).trim(), lessons: text.slice(match.index + match[0].length).trim() };
+}
+
+/**
+ * A task's rewrite (`text`) of lessons it read as `seen`, applied to the lessons as they are now (`current`): the
+ * paragraphs it dropped leave, the ones it added come in beside the paragraphs they follow in its text, and what another
+ * task changed in between stays. Production, 2026-12: two tasks rewriting at once left every paragraph twice, as each
+ * rewrite was kept whole beside the other.
+ */
+export function mergeLessons(current: string, seen: string, text: string): string {
+  if (current.trim() === seen.trim()) return text.trim();
+  const paragraphs = (lessons: string) =>
+    lessons
+      .split(/\n[ \t]*\n/)
+      .map((paragraph) => paragraph.trim())
+      .filter(Boolean);
+  const before = new Set(paragraphs(seen));
+  const next = paragraphs(text);
+  const dropped = new Set([...before].filter((paragraph) => !next.includes(paragraph)));
+  const result = paragraphs(current).filter((paragraph) => !dropped.has(paragraph));
+  for (const [index, paragraph] of next.entries()) {
+    if (before.has(paragraph) || result.includes(paragraph)) continue;
+    const previous = next
+      .slice(0, index)
+      .reverse()
+      .find((other) => result.includes(other));
+    const following = next.slice(index + 1).find((other) => result.includes(other));
+    result.splice(previous !== undefined ? result.indexOf(previous) + 1 : following !== undefined ? result.indexOf(following) : result.length, 0, paragraph);
+  }
+  return result.join("\n\n");
 }
 
 export function joinInstructions(conventions: string, lessons: string): string {
