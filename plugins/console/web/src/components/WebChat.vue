@@ -504,4 +504,10 @@ onBeforeUnmount(() => {
     margin: 4px 0;
   }
 }
+/* On a phone the reply model is not shown. */
+@media (max-width: 640px) {
+  .model {
+    display: none;
+  }
+}
 </style>
