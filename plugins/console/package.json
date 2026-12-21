@@ -6,17 +6,16 @@
     "lib",
     "dist"
   ],
+  "type": "module",
   "main": "./lib/server.js",
   "types": "./lib/server.d.ts",
   "exports": {
     ".": {
       "types": "./lib/server.d.ts",
-      "require": "./lib/server.js",
       "default": "./lib/server.js"
     },
     "./server": {
       "types": "./lib/server.d.ts",
-      "require": "./lib/server.js",
       "default": "./lib/server.js"
     },
     "./package.json": "./package.json"

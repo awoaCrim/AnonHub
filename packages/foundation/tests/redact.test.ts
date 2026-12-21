@@ -39,12 +39,8 @@ describe("redact", () => {
   });
 
   // Production, 2026-12: nothing registered config secrets, and each package masked its own list, digits included.
-  it("masks what a secret reference resolves to, in every copy of the package, and no value too short to be a credential", async () => {
+  it("masks what a secret reference resolves to, and no value too short to be a credential", () => {
     resolveSecretRefs({ token: { $secret: "/token" }, verbose: { $secret: "/verbose" } }, { "/token": "tok-resolved-123", "/verbose": "1" });
-    vi.resetModules();
-    const copy = (await import("../src/redact.js?copy")) as typeof import("../src/redact.js");
-    expect(copy.redact("sent tok-resolved-123 at 10:01")).toBe("sent [redacted] at 10:01");
-    copy.registerSecret("copy-only-secret");
-    expect(redact("copy-only-secret")).toBe("[redacted]");
+    expect(redact("sent tok-resolved-123 at 10:01")).toBe("sent [redacted] at 10:01");
   });
 });

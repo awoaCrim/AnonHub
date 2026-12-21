@@ -16,10 +16,11 @@
     "url": "git+https://github.com/YesWeAreBot/YesImBot.git",
     "directory": "core"
   },
+  "type": "module",
   "files": [
     "dist"
   ],
-  "main": "./dist/index.cjs",
+  "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -31,13 +32,11 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "default": "./dist/index.js"
     },
     "./kernel": {
       "types": "./dist/kernel.d.ts",
-      "import": "./dist/kernel.js",
-      "require": "./dist/kernel.cjs"
+      "default": "./dist/kernel.js"
     },
     "./package.json": "./package.json"
   },

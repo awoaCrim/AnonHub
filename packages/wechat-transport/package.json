@@ -4,13 +4,11 @@
   "private": true,
   "description": "HTTP client for the agent-wechat daemon (wx serve), shared by the WeChat adapter and the console.",
   "type": "module",
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.js",
+  "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
       "default": "./dist/index.js"
     }
   },

@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { AppError, defineErrors, type Clock } from "@yesimbot/foundation";
 
@@ -94,7 +95,7 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
       qqPresence,
       desktopRelay,
       // The built SPA, next to this package's `lib/`.
-      assetsDir: resolve(__dirname, "../dist/app"),
+      assetsDir: fileURLToPath(new URL("../dist/app", import.meta.url)),
       contactEmail: config.webui.contactEmail,
       features: {
         napcat: napcat.enabled,

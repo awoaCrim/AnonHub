@@ -6,17 +6,16 @@
     "dist"
   ],
   "type": "module",
-  "main": "./dist/index.cjs",
+  "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs"
+      "default": "./dist/index.js"
     },
     "./connector": {
       "types": "./dist/connector.d.ts",
-      "require": "./dist/connector.cjs",
-      "default": "./dist/connector.cjs"
+      "default": "./dist/connector.js"
     },
     "./package.json": "./package.json"
   },

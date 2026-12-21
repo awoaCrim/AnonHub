@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { AppError, configureLogging, logger, withLogContext, type LogRecord } from "../src/index.js";
 
@@ -48,22 +48,5 @@ describe("logger", () => {
     expect(records.map((record) => record.event)).toEqual(["detail.shown", "log.malformed_event"]);
     expect(records[1]).toMatchObject({ malformedEvent: "没有点的中文句子" });
     expect(() => logger("Bad Scope")).toThrow();
-  });
-
-  // Production, 2026-12: the host loads this package as ESM and the CommonJS packages their own copy; the host's level,
-  // its log file and the console's log page saw only the host's own records.
-  it("is one logging state for every copy of the package in the process", async () => {
-    vi.resetModules();
-    const copy = (await import("../src/log.js?copy")) as typeof import("../src/log.js");
-    const seen: string[] = [];
-    const stop = copy.observeLogs((record) => seen.push(record.event));
-    copy.configureLogging({ level: "warn" });
-    logger("core.channel").info("turn.hidden");
-    logger("core.channel").warn("turn.shown");
-    await withLogContext({ channel: "c1" }, async () => copy.logger("mcp.client").warn("call.failed"));
-    stop();
-    expect(seen).toEqual(["turn.shown", "call.failed"]);
-    expect(records.map((record) => record.event)).toEqual(["turn.shown", "call.failed"]);
-    expect(records[1]).toMatchObject({ channel: "c1" });
   });
 });

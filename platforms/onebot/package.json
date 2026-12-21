@@ -4,8 +4,7 @@
   "private": true,
   "description": "The QQ connector: OneBot 11 over the reverse WebSocket NapCat dials, for apps/server.",
   "type": "module",
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.js",
+  "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
@@ -17,12 +16,10 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs",
       "default": "./dist/index.js"
     },
     "./napcat": {
       "types": "./dist/napcat.d.ts",
-      "require": "./dist/napcat.cjs",
       "default": "./dist/napcat.js"
     }
   },

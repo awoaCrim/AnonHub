@@ -5,22 +5,20 @@
     "dist"
   ],
   "type": "module",
-  "main": "./dist/index.cjs",
+  "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.cjs"
+      "default": "./dist/index.js"
     },
     "./extension": {
       "types": "./dist/extension.d.ts",
-      "require": "./dist/extension.cjs",
-      "default": "./dist/extension.cjs"
+      "default": "./dist/extension.js"
     },
     "./transports": {
       "types": "./dist/transports.d.ts",
-      "import": "./dist/transports.js",
-      "require": "./dist/transports.cjs"
+      "default": "./dist/transports.js"
     },
     "./package.json": "./package.json"
   },

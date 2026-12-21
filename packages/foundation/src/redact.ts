@@ -8,14 +8,8 @@ const AUTH_SCHEME = /\b(Bearer|Basic)\s+[^\s,;"']+/gi;
 const URL_TEXT = /https?:\/\/[^\s<>"']+/gi;
 /** A value shorter than this is no credential; replacing it literally would mask every word or number it occurs in. */
 const MIN_SECRET_LENGTH = 6;
-/**
- * The process's registered secrets. Every copy of this package (the host loads it as ESM, the CommonJS packages require
- * their own) registers into and redacts from the same set.
- */
-const state = ((globalThis as Record<symbol, unknown>)[Symbol.for("yesimbot.redact")] ??= { registered: new Set<string>() }) as {
-  readonly registered: Set<string>;
-  cached?: { key: string; pattern?: RegExp };
-};
+const registered = new Set<string>();
+let cached: { key: string; pattern?: RegExp } | undefined;
 
 /**
  * Removes credentials from text before a model, a user or a log sees it.
@@ -36,7 +30,7 @@ export function redact(text: string): string {
 
 /** Secrets loaded from config, so `redact` removes them even when they look like ordinary text. */
 export function registerSecret(value: string): void {
-  if (value.length >= MIN_SECRET_LENGTH) state.registered.add(value);
+  if (value.length >= MIN_SECRET_LENGTH) registered.add(value);
 }
 
 /** A URL without credentials, query or fragment; empty when the text is not a URL. */
@@ -54,10 +48,10 @@ export function safeURL(value: string): string {
 }
 
 function knownSecrets(): RegExp | undefined {
-  const values = new Set(state.registered);
+  const values = new Set(registered);
   for (const [name, value] of Object.entries(process.env)) if (value && value.length >= MIN_SECRET_LENGTH && SECRET_NAME.test(name)) values.add(value);
   const key = [...values].sort().join("\0");
-  if (state.cached?.key === key) return state.cached.pattern;
+  if (cached?.key === key) return cached.pattern;
   const variants = new Set<string>();
   for (const value of values) {
     variants.add(value);
@@ -73,6 +67,6 @@ function knownSecrets(): RegExp | undefined {
     .sort((a, b) => b.length - a.length)
     .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("|");
-  state.cached = { key, pattern: source ? new RegExp(source, "g") : undefined };
-  return state.cached.pattern;
+  cached = { key, pattern: source ? new RegExp(source, "g") : undefined };
+  return cached.pattern;
 }

@@ -8,22 +8,10 @@ const SCOPE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 const EVENT = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+$/;
 const RESERVED = new Set(["time", "level", "scope", "event", "account", "channel", "turnId", "taskId", "requestId"]);
 const MAX_STRING = 2000;
-/**
- * The process's one logging state. The host loads this package as ESM and the CommonJS packages require their own copy;
- * logging is the process's, so every copy shares one level, sink, set of readers and context (production, 2026-12: the
- * host's level, its log file and the console's log page saw only the host's own records).
- */
-const state = ((globalThis as Record<symbol, unknown>)[Symbol.for("yesimbot.log")] ??= {
-  context: new AsyncLocalStorage<LogContext>(),
-  minimum: LEVELS.info,
-  sink: writeLine,
-  observers: new Set<(record: LogRecord) => void>(),
-}) as {
-  readonly context: AsyncLocalStorage<LogContext>;
-  minimum: number;
-  sink: (record: LogRecord) => void;
-  readonly observers: Set<(record: LogRecord) => void>;
-};
+const context = new AsyncLocalStorage<LogContext>();
+let minimum: number = LEVELS.info;
+let sink: (record: LogRecord) => void = writeLine;
+const observers = new Set<(record: LogRecord) => void>();
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -59,7 +47,7 @@ export interface LogRecord {
 export function logger(scope: string): Logger {
   if (!SCOPE.test(scope)) throw new Error(`log scope must be dotted lowercase: ${scope}`);
   const emit = (level: LogLevel) => (event: string, fields?: LogFields) => {
-    if (LEVELS[level] < state.minimum) return;
+    if (LEVELS[level] < minimum) return;
     // A malformed name is still logged rather than thrown: log calls sit on error paths.
     const valid = EVENT.test(event);
     const record: Record<string, unknown> = {
@@ -67,12 +55,12 @@ export function logger(scope: string): Logger {
       level,
       scope,
       event: valid ? event : "log.malformed_event",
-      ...state.context.getStore(),
+      ...context.getStore(),
     };
     if (!valid) record.malformedEvent = clean(event, 0);
     for (const [key, value] of Object.entries(fields ?? {})) record[RESERVED.has(key) ? `field_${key}` : key] = clean(value, 0);
-    state.sink(record as LogRecord);
-    for (const observer of state.observers) {
+    sink(record as LogRecord);
+    for (const observer of observers) {
       try {
         observer(record as LogRecord);
       } catch {
@@ -85,19 +73,19 @@ export function logger(scope: string): Logger {
 
 /** Adds channel, turn and request IDs to every log line written inside `fn`, across awaits. */
 export function withLogContext<T>(fields: LogContext, fn: () => T): T {
-  return state.context.run({ ...state.context.getStore(), ...definedOnly(fields) }, fn);
+  return context.run({ ...context.getStore(), ...definedOnly(fields) }, fn);
 }
 
 /** Level and destination; the host sets them once at startup. Debug is off unless asked for. */
 export function configureLogging(options: { level?: LogLevel; sink?: (record: LogRecord) => void }): void {
-  if (options.level) state.minimum = LEVELS[options.level];
-  if (options.sink) state.sink = options.sink;
+  if (options.level) minimum = LEVELS[options.level];
+  if (options.sink) sink = options.sink;
 }
 
 /** Every record from now on, besides the sink (the console's live log page); the returned function stops it. */
 export function observeLogs(observer: (record: LogRecord) => void): () => void {
-  state.observers.add(observer);
-  return () => state.observers.delete(observer);
+  observers.add(observer);
+  return () => observers.delete(observer);
 }
 
 function clean(value: unknown, depth: number): unknown {

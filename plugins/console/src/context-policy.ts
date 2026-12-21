@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isObject } from "./config/secrets.js";
-import definition from "./shared/context-policy.json";
+import definition from "./shared/context-policy.json" with { type: "json" };
 
 export const CONTEXT_POLICY_FILE = process.env.YESIMBOT_CONTEXT_POLICY_FILE || "/run/yesimbot/policy/context.json";
 
