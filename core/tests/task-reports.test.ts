@@ -441,6 +441,8 @@ it("waits out a passing outage of the model service, longer each time, and carri
     expect(outage.mock.calls[0]?.[0]).toMatchObject({ id: task.id, status: "running" });
     expect(outage.mock.calls[0]?.[1]).toBe("模型服务暂时不可用。 [unavailable:503] 模型服务的说明：down");
     expect(outage.mock.calls[0]?.[2]).toBe(DEFAULT_TASK_LIMITS.outageMinutes);
+    // The row carries the failure while the run waits, for the main bot choosing a model.
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.modelFailure).toMatchObject({ kind: "unavailable", status: 503 }));
     // The first wait is 30 s, the next twice that.
     await vi.advanceTimersByTimeAsync(30_000);
     await waitForTask(() => expect(requests).toHaveLength(2));

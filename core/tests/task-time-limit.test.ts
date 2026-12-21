@@ -229,6 +229,7 @@ it("tells the conversation that delegated a task whose model failed and waits, s
       "最多等 30 分钟",
       "配置每日自动更新",
       "不是新的用户请求，也不是任务结果",
+      "task_status",
       "task_agent",
       "cancel",
       "update",

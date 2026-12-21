@@ -384,3 +384,29 @@ it("counts a model's failures since it last worked and when it last came back fr
   expect((state as { quotaRecovered: string }).quotaRecovered).toMatch(/起额度不足，.+恢复$/);
   expect(modelStates([run(0), run(1)], ["p:a"], clock)[0]).not.toHaveProperty("failuresInARow");
 });
+
+// Production 2026-12-21: the main bot switched back and forth between two models answering 503, whose runs it cancelled.
+it("counts a run the model failed while it waits for the model or after it was cancelled, but not a cancelled run without a failure", () => {
+  const minute = 60_000;
+  const base = Date.UTC(2026, 11, 21, 6);
+  const clock = { now: () => base + 60 * minute };
+  const down = { kind: "unavailable" as const, status: 503 };
+  const row = (id: string, status: TaskRecord["status"], at: number, failure?: typeof down, ended = status !== "running") =>
+    ({
+      id,
+      modelRef: "p:a",
+      status,
+      updatedAt: base + at * minute,
+      ...(ended ? { ranAt: base + at * minute } : {}),
+      ...(failure ? { modelFailure: failure } : {}),
+    }) as TaskRecord;
+  const [state] = modelStates(
+    [row("ok", "succeeded", 0), row("cancelled", "cancelled", 10, down), row("waiting", "running", 20, down), row("quiet", "cancelled", 30)],
+    ["p:a"],
+    clock,
+  );
+  expect(state).toMatchObject({ model: "p:a", failuresInARow: 2, failure: expect.stringContaining("[unavailable:503]") });
+  expect(state).toHaveProperty("workedAt");
+  // A run still going without a failure tells nothing yet.
+  expect(modelStates([row("ok", "succeeded", 0), row("busy", "running", 5)], ["p:a"], clock)[0]).not.toHaveProperty("failedAt");
+});

@@ -80,7 +80,7 @@ import {
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
-import { outageReason, rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
+import { outageFailure, rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { botModel, selectTaskModel } from "./models.js";
@@ -2371,17 +2371,37 @@ export class Tasks {
       let outageWaited = 0;
       let outageWait = OUTAGE_FIRST_WAIT_MS;
       let outageTold = false;
+      // Whether the row carries the model failure the run waits out: what the main bot reads when it picks a model, even
+      // once the run is cancelled (production 2026-12-21: it switched back and forth between two models answering 503,
+      // whose cancelled runs left no trace).
+      let failureKept = false;
+      const answeredAgain = () => {
+        outageWaited = 0;
+        outageWait = OUTAGE_FIRST_WAIT_MS;
+        if (!failureKept) return;
+        failureKept = false;
+        void this.store.update(id, (row) => void delete row.modelFailure).catch((error) => this.host.diagnostic(error));
+      };
       // Waits out a passing failure of the model service, or ends the run once the waits since its last answer would pass
       // `outageMinutes`.
       const waitOut = async (diagnostic: Parameters<typeof workerTurnFailed>[0]) => {
         if (outageWaited + outageWait > this.limits.outageMinutes * 60_000) throw workerTurnFailed(diagnostic, newId());
         activity.outageUntil = this.clock.now() + outageWait;
+        const failure = outageFailure(diagnostic);
+        if (!failureKept) {
+          failureKept = true;
+          void this.store
+            .update(id, (row) => {
+              row.modelFailure = { kind: failure.kind, ...(failure.status ? { status: failure.status } : {}), ...(failure.said ? { said: failure.said } : {}) };
+            })
+            .catch((error) => this.host.diagnostic(error));
+        }
         // The main conversation hears of the first wait at once instead of after the whole outage limit (production
         // 2026-12-21: two 子 bots waited on a model answering 503 while the main conversation knew nothing). Nobody steers
         // a schedule's run.
         if (!outageTold && record.kind !== "schedule") {
           outageTold = true;
-          const reason = outageReason(diagnostic);
+          const reason = modelFailureMessage(failure);
           void this.store
             .get(id)
             .then((row) => row?.status === "running" && this.host.outage?.(row, reason, this.limits.outageMinutes))
@@ -2411,8 +2431,7 @@ export class Tasks {
             // dropped every other turn, each wait doubled the last though the model answered in between, and a step took
             // four minutes until the task was cancelled as stuck.
             if (answered > answers) {
-              outageWaited = 0;
-              outageWait = OUTAGE_FIRST_WAIT_MS;
+              answeredAgain();
               input = OUTAGE_RESUMED;
               continue;
             }
@@ -2420,8 +2439,7 @@ export class Tasks {
             if (controller.signal.aborted) break;
             continue;
           }
-          outageWaited = 0;
-          outageWait = OUTAGE_FIRST_WAIT_MS;
+          answeredAgain();
           quietStops = activity.calls > calls ? 1 : quietStops + 1;
           if (quietStops >= QUIET_STOPS) break;
           input = REPORT_MISSING;
@@ -2644,10 +2662,18 @@ export class Tasks {
  */
 export function modelStates(rows: readonly TaskRecord[], models: readonly string[], clock: Clock) {
   return models.map((model) => {
-    // Runs that ended (`ranAt`) and were not cancelled, the latest first: the model answered each, unless it failed it.
-    const runs = rows.filter((row) => row.modelRef === model && row.ranAt !== undefined && row.status !== "cancelled").sort((a, b) => b.ranAt! - a.ranAt!);
+    // Runs that ended (`ranAt`) and were not cancelled, the latest first: the model answered each, unless it failed it. A
+    // run the model failed counts as well while it waits for the model, and once it was cancelled.
+    const time = (row: TaskRecord) => row.ranAt ?? row.updatedAt;
+    const runs = rows
+      .filter(
+        (row) =>
+          row.modelRef === model &&
+          (row.modelFailure ? row.ranAt !== undefined || row.status === "running" : row.ranAt !== undefined && row.status !== "cancelled"),
+      )
+      .sort((a, b) => time(b) - time(a));
     if (!runs.length) return { model };
-    const at = (row: TaskRecord) => formatForModel(row.ranAt!, clock);
+    const at = (row: TaskRecord) => formatForModel(time(row), clock);
     const worked = runs.find((row) => !row.modelFailure);
     // The failures since it last worked.
     const failing = worked ? runs.indexOf(worked) : runs.length;

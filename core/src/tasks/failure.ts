@@ -43,9 +43,9 @@ export function taskModelFailure(error: unknown): ModelFailureInfo | undefined {
   return diagnosticFailure(diagnostic);
 }
 
-/** What a passing failure of the model service that a worker now waits out was, as the service put it (redacted). */
-export function outageReason(diagnostic: AgentDiagnostic): string {
-  return modelFailureMessage(diagnostic.modelFailure ? diagnosticFailure(diagnostic) : { kind: "unavailable" });
+/** A passing failure of the model service that a worker now waits out, as the service put it (redacted). */
+export function outageFailure(diagnostic: AgentDiagnostic): ModelFailureInfo {
+  return diagnostic.modelFailure ? diagnosticFailure(diagnostic) : { kind: "unavailable" };
 }
 
 /**

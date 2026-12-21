@@ -54,7 +54,7 @@ const HANDOFF_CHECK =
 // Preview, 2026-12-20: background work failed for a day on a used-up model while the main bot let it be; a model picked
 // for one run alone fails again on the next.
 const MODEL_SWITCH =
-  "失败出在模型本身（额度用完、拒绝某类输入、服务一直不可用、已不在可选模型里）时，换一个能用的模型并一直用下去：交给某个 bot 做的，用 task_agent 改它的模型；没交给 bot 的定时任务用本实例后台模型列表的第一个，用 instance_config_write 把能用的排到最前。改完让它接着做（task_control 的 update），不要只给这一次指定模型。";
+  "失败出在模型本身（额度用完、拒绝某类输入、服务一直不可用、已不在可选模型里）时，换一个能用的模型并一直用下去（task_status 列出各模型最近的状态，不换回最近出错的）：交给某个 bot 做的，用 task_agent 改它的模型；没交给 bot 的定时任务用本实例后台模型列表的第一个，用 instance_config_write 把能用的排到最前。改完让它接着做（task_control 的 update），不要只给这一次指定模型。";
 
 export interface ConversationArchiveRequest {
   readonly channel: string;
@@ -536,7 +536,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.outage",
             task: { id: record.id, status: record.status },
-            text: `后台任务 ${record.id}（${record.kind}：${about}）用的模型 ${record.modelRef ?? "默认模型"} 出错了：${reason}\n它在等模型恢复后接着做，最多等 ${minutes} 分钟，还不行就以失败结束。这是提醒，不是新的用户请求，也不是任务结果。\n看情况决定：像是一时的就等它；一直不可用就换模型。运行中的任务换不了模型：先换好模型（交给某个 bot 做的，用 task_agent 改它的模型；没交给 bot 的，用 instance_config_write 把能用的模型排到本实例后台模型列表最前），再用 task_control 的 cancel 停下它，接着用 update 让它在原来的会话里换新模型接着做。不需要告诉用户；没有要做的就直接结束这一轮。`,
+            text: `后台任务 ${record.id}（${record.kind}：${about}）用的模型 ${record.modelRef ?? "默认模型"} 出错了：${reason}\n它在等模型恢复后接着做，最多等 ${minutes} 分钟，还不行就以失败结束。这是提醒，不是新的用户请求，也不是任务结果。\n看情况决定：像是一时的就等它；一直不可用就换模型，换之前用 task_status 看各模型最近的状态，只换到最近能用的，不换回最近出错的。运行中的任务换不了模型：先换好模型（交给某个 bot 做的，用 task_agent 改它的模型；没交给 bot 的，用 instance_config_write 把能用的模型排到本实例后台模型列表最前），再用 task_control 的 cancel 停下它，接着用 update 让它在原来的会话里换新模型接着做。不需要告诉用户；没有要做的就直接结束这一轮。`,
             historyNote: `后台任务 ${record.id} 的模型 ${record.modelRef ?? "默认模型"} 出错，当时它在等模型恢复。`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
