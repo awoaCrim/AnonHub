@@ -16,7 +16,7 @@ const CONSOLIDATION_MAX_STEPS = 20;
 const MERGE_SCHEMA = z.strictObject({
   canonicalId: z.string(),
   mergedId: z.string(),
-  content: z.string().min(1).describe("合并后的完整内容；只能用两条原有内容里的信息").optional(),
+  content: z.string().min(1).describe("合并后的完整内容；只能用两条原有内容里的信息，两条各自的前提、范围和例外都保留").optional(),
 });
 
 const FORGET_SCHEMA = z.strictObject({ id: z.string() });
@@ -71,7 +71,7 @@ export async function runConsolidation(input: {
     },
     {
       name: "forget_memory",
-      description: "两条说法冲突时，忘掉已经过时的那条（以较新的为准）。",
+      description: "忘掉一条已被后来的说法取代的记忆。",
       inputSchema: FORGET_SCHEMA,
       execute: guarded(async (value: z.infer<typeof FORGET_SCHEMA>) => {
         const memory = known(value.id);
@@ -86,9 +86,9 @@ export async function runConsolidation(input: {
     tools,
     maxSteps: CONSOLIDATION_MAX_STEPS,
     systemPrompt: `你是后台记忆整理助手。每组是同一范围内内容相近的长期记忆，不决定新记什么，只做去重：
-- 说的是同一件事：用 merge_memories 合并，保留信息更全或更新的那条；需要时写出合并后的内容，只能用原有两条里的信息。
-- 同一件事前后说法冲突（改期、取消、换了工作）：以较新的为准，用 forget_memory 忘掉过时的那条。
-- 只是相似、其实是不同的事：不动。
+- 说的是同一件事：用 merge_memories 合并，保留信息更全或更新的那条；需要时写出合并后的内容，只能用原有两条里的信息，前提、范围和例外不丢。
+- 同一件事前后说法冲突（改期、取消、换了工作），且较新的那条明确取代了旧的：用 forget_memory 忘掉旧的。
+- 只是相似、其实是不同的事，或前提、范围不同：不动。
 - 拿不准就不动。只用工具，不输出对话性回复；全部处理完就结束。`,
   });
   const lines = groups.map(

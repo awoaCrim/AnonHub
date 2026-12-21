@@ -213,7 +213,7 @@ export function createReadTool(
   }
   lines.push("", "文本在 text 里，过长会截断。");
   if (policy.mode === "native") lines.push("图片字节将随结果返回，看图必须用本工具读取。");
-  else if (policy.mode === "vision") lines.push("图片会自动调用视觉模型，描述在 text 里。");
+  else if (policy.mode === "vision") lines.push("图片由视觉模型转述，描述在 text 里；转述可能看错，依赖其中的具体数字和文字时说明出自转述。");
   else lines.push("当前无法查看图片内容，不要根据文件名或上下文猜测画面。");
   if (videoPolicy?.mode === "native" && videoProjection && resources.videoInput)
     lines.push(

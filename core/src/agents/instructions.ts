@@ -97,7 +97,7 @@ export class Instructions implements ChannelPlugin {
           name: "update_instructions",
           executionKind: "communication",
           description:
-            "整份重写你的 AGENTS.md 里的做事约定（怎么分工、哪类事怎么做、哪些不做），所有会话共用，从下一条消息起生效。主人定了或改了做法时更新，保留仍然适用的部分。「经验」一节由后台任务维护，原样保留，不用写进来。关于人和事的了解用 remember，人设用 update_role_card，不写在这里。",
+            "整份重写你的 AGENTS.md 里的做事约定（怎么分工、哪类事怎么做、哪些不做），所有会话共用，从下一条消息起生效。只写主人定下或改了的做法，带上原话的范围和例外，不把自己的推测或一次性的安排写成约定；主人没说要改的部分原样保留。「经验」一节由后台任务维护，原样保留，不用写进来。关于人和事的了解用 remember，人设用 update_role_card，不写在这里。",
           inputSchema: z.strictObject({ text: z.string().describe("完整的新约定（Markdown），不含「经验」一节") }),
           execute: async ({ text }: { text: string }) => {
             await this.change(path, (current) => joinInstructions(text, splitInstructions(current).lessons));

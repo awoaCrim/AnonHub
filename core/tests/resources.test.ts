@@ -867,7 +867,7 @@ describe("read tool model projection", () => {
     expect(native.description).toContain("图片字节将随结果返回");
 
     const { tool: vision } = await createTool({ mode: "vision", imageInput: false, visionModel: {} });
-    expect(vision.description).toContain("自动调用视觉模型");
+    expect(vision.description).toContain("图片由视觉模型转述");
 
     const { tool: blind } = await createTool({ mode: "unavailable", imageInput: false });
     expect(blind.description).toContain("无法查看图片内容");
