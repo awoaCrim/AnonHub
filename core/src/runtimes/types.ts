@@ -19,7 +19,7 @@ export type RuntimeResult =
   | { readonly kind: "join"; readonly eventId: string; readonly turnId: string }
   /** `done` settles when the turn finishes; delivery already happened inside `send_message`. `outcome`
    * settles at the same time with how it ended. */
-  | { readonly kind: "run"; readonly eventId: string; readonly done: Promise<void>; readonly outcome?: Promise<TurnOutcome> };
+  | { readonly kind: "run"; readonly eventId: string; readonly turnId: string; readonly done: Promise<void>; readonly outcome?: Promise<TurnOutcome> };
 
 export type PostOptions = {
   readonly trigger?: boolean;

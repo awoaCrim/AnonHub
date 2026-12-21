@@ -27,6 +27,7 @@ it("retries a background task's model requests like the chat does", async () => 
     config: { basePath: path, chatModel: "test:model", modelRetries: 4 },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
+    accounts: () => [],
   });
   await service.model.start();
   service.model.register({

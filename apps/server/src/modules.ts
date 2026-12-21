@@ -66,6 +66,7 @@ export class Modules implements ModuleControl {
       [...options.extensions, ...(options.installs?.modules ?? [])],
     );
     this.runner.onChange(() => this.changed());
+    options.accounts.onOnline((account) => this.current?.accountOnline(account));
     for (const module of options.installs?.modules ?? []) this.installed.add(module.moduleConfig.id);
     this.loader = new ConsoleLoader(options.stateDir, this, this.entries, options.server);
   }
@@ -305,6 +306,7 @@ export class Modules implements ModuleControl {
       config: this.coreConfig(entry),
       events,
       account: (platform, selfId) => accounts.find(platform, selfId),
+      accounts: () => accounts.online(),
       assignee: async (context) => accounts.sole(context.platform)?.selfId,
       tenantId,
     });

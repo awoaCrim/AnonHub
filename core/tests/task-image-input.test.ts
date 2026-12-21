@@ -53,6 +53,7 @@ describe("background-task image input", () => {
       },
       events: new TestEvents(),
       account: () => testAccount(scope.platform, scope.selfId),
+      accounts: () => [],
     });
     await service.model.start();
     service.model.register({

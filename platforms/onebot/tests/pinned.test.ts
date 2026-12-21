@@ -77,7 +77,7 @@ function resources() {
 
 async function connectorInput(event: OneBotEvent, messages?: Record<string, unknown>) {
   const socket = new NapCatSocket(napcat(messages));
-  const account = new OneBotAccount(SELF_ID, { clock: { now: () => Date.now() }, onEvent: () => {} });
+  const account = new OneBotAccount(SELF_ID, { clock: { now: () => Date.now() }, onEvent: () => {}, onPresence: () => {} });
   account.attach(socket as never);
   const inbound = inboundFromEvent(event, account, () => Date.now());
   if (!inbound) return { input: undefined, calls: socket.calls };
@@ -721,7 +721,7 @@ describe("QQ input: what Core is handed for NapCat's events (adapter-onebot 6.9.
 /** What the connector sent to NapCat for `parts`, and the message IDs it resolved with. */
 async function sendOut(channelId: string, parts: readonly Part[]) {
   const socket = new NapCatSocket(napcat());
-  const account = new OneBotAccount(SELF_ID, { clock: { now: () => Date.now() }, onEvent: () => {} });
+  const account = new OneBotAccount(SELF_ID, { clock: { now: () => Date.now() }, onEvent: () => {}, onPresence: () => {} });
   account.attach(socket as never);
   await vi.waitFor(() => expect(account.status).toBe(1));
   const ids = await account.sendMessage(channelId, parts);
@@ -1112,7 +1112,7 @@ describe("QQ actions: what the connector declares for plugins (spec 09 rule 6)",
 
   it("the actions, the frames sent to NapCat, the answers and the refusals", async () => {
     const socket = new NapCatSocket(answer);
-    const account = new OneBotAccount(SELF_ID, { clock: { now: () => Date.now() }, onEvent: () => {} });
+    const account = new OneBotAccount(SELF_ID, { clock: { now: () => Date.now() }, onEvent: () => {}, onPresence: () => {} });
     account.attach(socket as never);
     expect(Object.keys(inputs).map((name) => `onebot.${name}`)).toEqual(Object.keys(account.actions));
     const results = await outcomes(account.actions);

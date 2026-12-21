@@ -157,6 +157,7 @@ it("tells the main conversation to check an unknown result itself rather than as
     config: { basePath: path, chatModel: "test:model" },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
+    accounts: () => [],
   });
   const internal = service as unknown as { channels: { storedContext: unknown; resolve: unknown }; messenger: { postAndReport: unknown } };
   internal.channels.storedContext = vi.fn(async () => scope);

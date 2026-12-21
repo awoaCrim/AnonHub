@@ -52,6 +52,8 @@ export interface Host {
   readonly admin: { readonly username: string; readonly password: string };
   /** Process output so far, for failure messages. */
   output(): string;
+  /** Stops the host as its container does (SIGTERM to the host alone) and starts it again on the same state directory. */
+  restart(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -152,37 +154,47 @@ async function startServerHost(options: HostOptions): Promise<Host> {
     ...Object.fromEntries(Object.entries(options.modules ?? {}).map(([id, config]) => [`${id}.json`, { enabled: true, config }])),
   };
   for (const [name, value] of Object.entries(files)) await writeFile(join(config, name), JSON.stringify(value, null, 2), { mode: 0o600 });
-  const child = spawn(process.execPath, [join(REPO, "apps/server/dist/main.js"), "--state", stateDir], {
-    cwd: stateDir,
-    env: { ...process.env, YESIMBOT_NETWORK_FILE: join(stateDir, "data/network.json") },
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true,
-  });
-  return boot(child, stateDir, `http://127.0.0.1:${port}`, options.qq ? `ws://127.0.0.1:${port}${onebotPath}` : undefined);
+  const launch = () =>
+    spawn(process.execPath, [join(REPO, "apps/server/dist/main.js"), "--state", stateDir], {
+      cwd: stateDir,
+      env: { ...process.env, YESIMBOT_NETWORK_FILE: join(stateDir, "data/network.json") },
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
+    });
+  return boot(launch, stateDir, `http://127.0.0.1:${port}`, options.qq ? `ws://127.0.0.1:${port}${onebotPath}` : undefined);
 }
 
 /** Waits until the console answers; a host that never does is stopped and its output reported. */
-async function boot(child: ChildProcess, stateDir: string, url: string, onebotUrl?: string): Promise<Host> {
+async function boot(launch: () => ChildProcess, stateDir: string, url: string, onebotUrl?: string): Promise<Host> {
   let output = "";
-  child.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  child.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  let child!: ChildProcess;
+  const start = async () => {
+    child = launch();
+    child.stdout!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    child.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    await waitUntil(
+      async () => (await fetch(`${url}/yesimbot/admin/session`).catch(() => undefined))?.ok === true,
+      BOOT_TIMEOUT_MS,
+      () => output,
+    );
+  };
   const host: Host = {
     url,
     stateDir,
     ...(onebotUrl ? { onebotUrl } : {}),
     admin: ADMIN,
     output: () => output,
+    restart: async () => {
+      await stopProcess(child, false);
+      await start();
+    },
     stop: async () => {
       await stopProcess(child);
       await rm(stateDir, { recursive: true, force: true });
     },
   };
   try {
-    await waitUntil(
-      async () => (await fetch(`${url}/yesimbot/admin/session`).catch(() => undefined))?.ok === true,
-      BOOT_TIMEOUT_MS,
-      () => output,
-    );
+    await start();
   } catch (error) {
     await host.stop();
     throw error;
@@ -207,12 +219,14 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function stopProcess(child: ChildProcess): Promise<void> {
+/** `group`: SIGTERM to everything the host started, at once; otherwise to the host alone, as its container stops it. */
+async function stopProcess(child: ChildProcess, group = true): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   try {
     // Signal the whole group, so nothing the host started outlives it.
-    process.kill(-child.pid!, "SIGTERM");
+    if (group) process.kill(-child.pid!, "SIGTERM");
+    else child.kill("SIGTERM");
   } catch {
     child.kill("SIGTERM");
   }

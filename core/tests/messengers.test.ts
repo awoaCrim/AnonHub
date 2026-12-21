@@ -41,6 +41,50 @@ function inbound(context: Inbound["context"], selfId: string, translate: Inbound
 }
 
 describe("Messenger", () => {
+  // Production, 2026-12: a restart left the turn of a message unanswered until someone in that conversation spoke again.
+  it("starts, for an account that comes online, the runtimes of its conversations whose inputs a restart left unanswered", async () => {
+    const input = (id: string) => ({
+      id: `entry-${id}`,
+      type: "message",
+      timestamp: 1,
+      data: { role: "custom", type: "yesimbot.message", id, timestamp: 1, data: {} },
+    });
+    const received = (id: string) => ({
+      id: `received-${id}`,
+      type: "event",
+      timestamp: 1,
+      data: { type: "input.received", inputId: id, id: `e-${id}`, timestamp: 1 },
+    });
+    const settled = { id: "settled", type: "event", timestamp: 1, data: { type: "turn.settled", turnId: "turn-1", id: "s", timestamp: 1 } };
+    const admitted = {
+      id: "admitted",
+      type: "event",
+      timestamp: 1,
+      data: { type: "turn.admitted", turnId: "turn-1", inputIds: ["m-done"], id: "a", timestamp: 1 },
+    };
+    const stored: Record<string, unknown[]> = {
+      pending: [input("m-pending"), received("m-pending")],
+      done: [input("m-done"), received("m-done"), admitted, settled],
+      other: [input("m-other"), received("m-other")],
+      direct: [input("m-direct"), received("m-direct")],
+    };
+    const contexts = [
+      { type: "guild", platform: "test", channelId: "pending", guildId: "pending" },
+      { type: "guild", platform: "test", channelId: "done", guildId: "done" },
+      { type: "guild", platform: "test", channelId: "other", guildId: "other" },
+      { type: "direct", platform: "test", channelId: "direct", userId: "peer", selfId: "bot-2" },
+    ];
+    const channels = {
+      contexts: async () => contexts,
+      resolve: async (context: { channelId: string }) => ({ context, conversation: { storage: { read: async () => stored[context.channelId] } } }),
+    };
+    const get = vi.fn(async () => ({}));
+    const account = testAccount();
+    const messenger = messengerOf([account], wildcard, channels, { get }, (_platform, channelId) => (channelId === "other" ? "bot-2" : "bot-1"));
+    await messenger.resume(account);
+    expect(get.mock.calls.map(([channel]) => (channel as { context: { channelId: string } }).context.channelId)).toEqual(["pending"]);
+  });
+
   it("implicitly admits only the account holder's web conversations, even with a wildcard reply rule", async () => {
     const context = { type: "direct", platform: "web", channelId: "owner", userId: "owner", selfId: "bot" } as const;
     expect(matchesAllowedChannel(context, [])).toBe(true);

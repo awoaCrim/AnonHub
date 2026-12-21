@@ -27,6 +27,8 @@ export interface OneBotAccountOptions {
   readonly clock: Clock;
   /** Every event NapCat posts on the current connection. */
   onEvent(event: OneBotEvent): void;
+  /** The account came online (logged in on a connection) or went offline. */
+  onPresence(online: boolean): void;
 }
 
 /**
@@ -35,12 +37,12 @@ export interface OneBotAccountOptions {
  */
 export class OneBotAccount implements ChatAccount {
   public readonly platform = "onebot";
-  public status: number = ACCOUNT_STATUS.connect;
   public error?: { readonly message: string };
   public user: OneBotUser;
   /** The OneBot actions plugins use (`ONEBOT_ACTIONS`): each one's `data`, a refusal thrown. */
   public readonly actions: ConnectorActions;
   private connection?: OneBotSocket;
+  private statusValue: number = ACCOUNT_STATUS.connect;
 
   public constructor(
     public readonly selfId: string,
@@ -50,6 +52,17 @@ export class OneBotAccount implements ChatAccount {
     this.actions = Object.freeze(
       Object.fromEntries(ONEBOT_ACTIONS.map((action) => [oneBotActionName(action), (input: Readonly<Record<string, unknown>>) => this.call(action, input)])),
     );
+  }
+
+  /** The status the console shows; a change between online and not is told through `onPresence`. */
+  public get status(): number {
+    return this.statusValue;
+  }
+
+  public set status(next: number) {
+    const was = this.statusValue === ACCOUNT_STATUS.online;
+    this.statusValue = next;
+    if (was !== (next === ACCOUNT_STATUS.online)) this.options.onPresence(next === ACCOUNT_STATUS.online);
   }
 
   /** Takes NapCat's new connection and logs the account in on it. */

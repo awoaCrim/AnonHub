@@ -74,6 +74,8 @@ export interface CoreHost {
   readonly events: CoreEventBus & Pick<ModelServiceHost, "emit">;
   /** The live account for a platform and account ID, from the host's adapters or connectors. */
   account(platform: string, selfId: string): ChatAccount | undefined;
+  /** Every account online now; one that comes online later is told to Core through `accountOnline`. */
+  accounts(): readonly ChatAccount[];
   /** Whether two handles are one account; identity when absent. */
   readonly sameAccount?: SameAccount;
   /** The account a shared conversation is assigned to; none when absent. */
@@ -168,6 +170,8 @@ export class YesImBotCore implements CoreService {
 
   private readonly network: Promise<() => void>;
   private stopped = false;
+  /** Every extension has started: an account coming online takes up its conversations' unfinished inputs. */
+  private resuming = false;
 
   public constructor(private readonly host: CoreHost) {
     const config = parseConfig(moduleConfig, host.config ?? {});
@@ -245,7 +249,22 @@ export class YesImBotCore implements CoreService {
    * skills (production 2026-12-21: a task resumed before the MCP servers connected ran without their tools).
    */
   public extensionsStarted(): void {
-    void (this.modelStart ?? Promise.resolve()).then(() => this.tasks.resumeInterrupted()).catch(() => {});
+    void (this.modelStart ?? Promise.resolve())
+      .then(() => {
+        this.tasks.resumeInterrupted();
+        this.resuming = true;
+        for (const account of this.host.accounts()) this.accountOnline(account);
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * An account came online: its conversations take up the inputs the last process left without their turn. Before every
+   * extension has started this waits for `extensionsStarted`, which takes up every account online by then.
+   */
+  public accountOnline(account: ChatAccount): void {
+    if (!this.resuming || this.stopped) return;
+    this.messenger.resume(account).catch((error: unknown) => log.warn("core.resume_failed", { platform: account.platform, ...errorFields(error) }));
   }
 
   public async stop(): Promise<void> {

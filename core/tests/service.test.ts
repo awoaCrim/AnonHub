@@ -29,7 +29,7 @@ const config: Config = {
 };
 
 function createCore(raw: unknown) {
-  return new YesImBotCore({ baseDir: tmpdir(), config: raw, events: new TestEvents(), account: () => undefined });
+  return new YesImBotCore({ baseDir: tmpdir(), config: raw, events: new TestEvents(), account: () => undefined, accounts: () => [] });
 }
 
 describe("YesImBotCore facade", () => {

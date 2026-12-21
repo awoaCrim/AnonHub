@@ -129,6 +129,8 @@ export class ConsoleHost implements Host {
     if (!core) throw new Error("web chat needs Core");
     const chat = new WebChat(core, changed, this.deps.clock, () => !this.disposed);
     this.track(this.deps.accounts.register(chat));
+    // The web chat sends through this process itself: it is online as soon as it is listed.
+    this.deps.accounts.presence(chat, true);
     return chat;
   }
 

@@ -211,6 +211,7 @@ export class ExtensionRunner {
     return {
       ...context,
       account: (account) => scope.track(accounts.register(account)),
+      presence: (account, online) => accounts.presence(account, online),
       ws: (path, handler, accept) => scope.track(http.ws(path, handler as unknown as SocketHandler, accept)),
     };
   }

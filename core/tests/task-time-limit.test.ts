@@ -199,6 +199,7 @@ it("tells the conversation that delegated a task whose model failed and waits, s
     config: { basePath: path, chatModel: "test:model" },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
+    accounts: () => [],
   });
   const internal = service as unknown as { channels: { storedContext: unknown; resolve: unknown }; messenger: { postAndReport: unknown } };
   internal.channels.storedContext = vi.fn(async () => scope);
@@ -251,6 +252,7 @@ it("posts an overtime notice that is neither a user request nor a result, and on
     config: { basePath: path, chatModel: "test:model" },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
+    accounts: () => [],
   });
   const internal = service as unknown as { channels: { storedContext: unknown; resolve: unknown }; messenger: { postAndReport: unknown } };
   let session = "session";

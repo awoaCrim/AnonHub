@@ -4,7 +4,9 @@ import {
   AgentBusyError,
   AgentRequestProjection,
   createAgent,
+  createEventEntry,
   createFileToolJournal,
+  createInternalEvent,
   type Agent,
   type AgentDiagnostic,
   type AgentEntry,
@@ -13,6 +15,9 @@ import {
   type AgentTool,
   type AgentToolSet,
   type AgentTurnStream,
+  type InputReceivedEvent,
+  type TurnAdmittedEvent,
+  type TurnSettledEvent,
 } from "@yesimbot/agent-runtime";
 import { builtinToolCapability, channelStorageDirectory } from "@yesimbot/contracts";
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
@@ -53,6 +58,7 @@ import { createLongTurnPlugin, type LongTurnPlugin } from "./long-turn.js";
 import { MediaProjections } from "./media-projection.js";
 import { createModelInputPlugin, findQuotedHistory, mergeAdjacentUserMessages } from "./model-input.js";
 import { buildCoreSystemPrompt, buildPromptPreview, createPostHistoryPlugin, type PromptPreview } from "./prompt.js";
+import { unfinishedInputs } from "./recovery.js";
 import { reviewBeforeRegion } from "./region-review.js";
 import { ReplyDelivery } from "./reply-delivery.js";
 import { TurnAnnouncer } from "./turn-announcer.js";
@@ -299,48 +305,78 @@ export class ChannelRuntime {
     if (this.stopped) return;
 
     await this.admission.setup();
+    await this.schedule(() => this.recover());
+  }
+
+  /**
+   * Takes up what the last process left undone here (a restart, a deploy): inputs a turn was answering when it was cut
+   * off get a turn again, and inputs never decided on go through admission again. Nothing is appended twice.
+   */
+  private async recover(): Promise<void> {
+    if (this.stopped) return;
+    const { unanswered, undecided } = unfinishedInputs(await this.options.channel.conversation.storage.read());
+    if (!unanswered.length && !undecided.length) return;
+    this.logger.info("runtime.recovered", { unanswered: unanswered.length, undecided: undecided.length });
+    const inputs = unanswered.map((entry) => this.agent.adopt(entry) as Message | Event);
+    if (inputs.length) await this.startAdmitted(inputs.at(-1)!, undefined, inputs);
+    for (const entry of undecided) await this.admit(this.agent.adopt(entry) as Message | Event);
+  }
+
+  /** One entry of the conversation's admission journal (`recovery.ts` reads it); a failed write is logged, never fatal. */
+  private async journal(event: InputReceivedEvent | TurnAdmittedEvent | TurnSettledEvent): Promise<void> {
+    try {
+      await this.options.channel.conversation.storage.append(createEventEntry(createInternalEvent(event)));
+    } catch (cause) {
+      this.logger.warn("runtime.journal_write_failed", { type: event.type, cause });
+    }
   }
 
   public handle(record: MessageRecord | EventRecord): Promise<RuntimeResult> {
     return this.schedule(async () => {
       this.assertOpen();
       const input = await this.commit(record);
-      if (this.admission.batching && this.admission.enqueue(input)) {
-        this.logger.debug("runtime.handle", {
-          eventId: input.id,
-          eventType: isMessage(input) ? "message" : "event",
-          decision: "batched",
-          result: "wait",
-          activeTurnId: this.state().activeTurnId,
-        });
-        return { kind: "wait" as const, eventId: input.id };
-      }
-      if (this.options.will.decideBatch) {
-        const batchDecision = await this.admission.decideBatch([input]);
-        if (batchDecision.decision === "wait") this.agent.observe(input);
-        const result =
-          batchDecision.decision === "wait" ? { kind: "wait" as const, eventId: input.id } : await this.admission.startBatchDecision([input], batchDecision);
-        this.logger.debug("runtime.handle", {
-          eventId: input.id,
-          eventType: isMessage(input) ? "message" : "event",
-          decision: batchDecision.decision,
-          result: result.kind,
-          activeTurnId: this.state().activeTurnId,
-        });
-        return result;
-      }
-      const decision = await this.admission.decide(input);
-      if (decision === "wait") this.agent.observe(input);
-      const result = decision === "wait" ? { kind: "wait" as const, eventId: input.id } : await this.startAdmitted(input);
+      await this.journal({ type: "input.received", inputId: input.id });
+      return this.admit(input);
+    });
+  }
+
+  /** Holds the input for the message batch, or asks Will whether it starts a turn. Runs inside the runtime's queue. */
+  private async admit(input: Message | Event): Promise<RuntimeResult> {
+    if (this.admission.batching && this.admission.enqueue(input)) {
       this.logger.debug("runtime.handle", {
         eventId: input.id,
         eventType: isMessage(input) ? "message" : "event",
-        decision,
+        decision: "batched",
+        result: "wait",
+        activeTurnId: this.state().activeTurnId,
+      });
+      return { kind: "wait" as const, eventId: input.id };
+    }
+    if (this.options.will.decideBatch) {
+      const batchDecision = await this.admission.decideBatch([input]);
+      if (batchDecision.decision === "wait") this.agent.observe(input);
+      const result =
+        batchDecision.decision === "wait" ? { kind: "wait" as const, eventId: input.id } : await this.admission.startBatchDecision([input], batchDecision);
+      this.logger.debug("runtime.handle", {
+        eventId: input.id,
+        eventType: isMessage(input) ? "message" : "event",
+        decision: batchDecision.decision,
         result: result.kind,
         activeTurnId: this.state().activeTurnId,
       });
       return result;
+    }
+    const decision = await this.admission.decide(input);
+    if (decision === "wait") this.agent.observe(input);
+    const result = decision === "wait" ? { kind: "wait" as const, eventId: input.id } : await this.startAdmitted(input);
+    this.logger.debug("runtime.handle", {
+      eventId: input.id,
+      eventType: isMessage(input) ? "message" : "event",
+      decision,
+      result: result.kind,
+      activeTurnId: this.state().activeTurnId,
     });
+    return result;
   }
 
   /** Posts an event, or the account holder's private word, and starts a turn on it without asking Will. */
@@ -444,11 +480,16 @@ export class ChannelRuntime {
    */
   private async startAdmitted(input: MessageBatchInput, reservationId?: string, batchInputs: readonly MessageBatchInput[] = []): Promise<RuntimeResult> {
     const message = isMessage(input);
+    const inputIds = [...new Set([...batchInputs, input].map((candidate) => candidate.id))];
     const coalesced = message ? await this.ledger.joinPending(input, batchInputs, reservationId) : undefined;
-    if (coalesced) return coalesced;
+    if (coalesced) {
+      if (coalesced.kind !== "wait") await this.journal({ type: "turn.admitted", turnId: coalesced.turnId, inputIds });
+      return coalesced;
+    }
     // An event alone keeps its policy: it joins a private chat's turn and waits for its own turn in a group.
     const ifBusy = message || this.context.type === "direct" ? "join" : "defer";
     const result = this.start(input, true, ifBusy, false, reservationId, message ? "conversation" : undefined, batchInputs, undefined, message);
+    if (result.kind !== "wait") await this.journal({ type: "turn.admitted", turnId: result.turnId, inputIds });
     if (result.kind === "join" && reservationId) {
       await this.ledger.settleReservation(reservationId, { kind: "release", turnId: result.turnId, reason: "joined-active-turn" });
     }
@@ -567,7 +608,7 @@ export class ChannelRuntime {
     const task = outcome.then(() => undefined);
     this.streams.add(task);
     void task.finally(() => this.streams.delete(task));
-    return { kind: "run", eventId: input.id, done: task, outcome };
+    return { kind: "run", eventId: input.id, turnId: stream.turnId, done: task, outcome };
   }
 
   private async consume(
@@ -694,6 +735,8 @@ export class ChannelRuntime {
         });
       }
       this.ledger.release(tracker);
+      // A turn the process stop cut off stays unsettled: the next runtime of this conversation takes its inputs up again.
+      if (turnId && !this.stopped) await this.journal({ type: "turn.settled", turnId });
       this.scheduleArchiveCheck();
     }
     return { status: consumeFailed ? "failed" : (terminal ?? "done"), delivered: tracker.delivered, sendAttempted: tracker.sendAttempted ?? false };

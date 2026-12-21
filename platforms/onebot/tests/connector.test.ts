@@ -47,8 +47,9 @@ const napcat = { "x-self-id": "10001", "x-client-role": "Universal" };
 
 function account() {
   const events: OneBotEvent[] = [];
-  const qq = new OneBotAccount("10001", { clock: { now: () => 0 }, onEvent: (event) => events.push(event) });
-  return { qq, events };
+  const presence: boolean[] = [];
+  const qq = new OneBotAccount("10001", { clock: { now: () => 0 }, onEvent: (event) => events.push(event), onPresence: (online) => presence.push(online) });
+  return { qq, events, presence };
 }
 
 describe("the QQ connector's endpoint", () => {
@@ -88,6 +89,7 @@ describe("the QQ connector's endpoint", () => {
 
   it("puts the QQ NapCat dials in as online, and a different QQ in its place", async () => {
     const online = new Map<string, ChatAccount>();
+    const presence: [string, boolean][] = [];
     let endpoint: ((socket: ConnectorSocket, request: IncomingMessage) => void) | undefined;
     const ctx = {
       config: { protocol: "ws-reverse", path: "/onebot/secret" },
@@ -96,6 +98,7 @@ describe("the QQ connector's endpoint", () => {
         online.set(qq.selfId, qq);
         return () => online.delete(qq.selfId);
       },
+      presence: (qq: ChatAccount, value: boolean) => presence.push([qq.selfId, value]),
       ws: (_path: string, handler: typeof endpoint) => {
         endpoint = handler;
         return () => {};
@@ -112,13 +115,18 @@ describe("the QQ connector's endpoint", () => {
     endpoint!(new NapCatSocket() as unknown as ConnectorSocket, request({ ...napcat, "x-self-id": "10002" }));
     expect([...online.keys()]).toEqual(["10002"]);
     expect(first.closed).toBe(1001);
+    // Core hears when an account can send, so it takes up what a restart left (2026-12-21).
+    expect(presence).toEqual([
+      ["10001", true],
+      ["10001", false],
+    ]);
     if (typeof stop === "function") await stop();
   });
 });
 
 describe("the QQ account", () => {
-  it("is connecting until NapCat logs in, online after, offline once the connection closes", async () => {
-    const { qq } = account();
+  it("is connecting until NapCat logs in, online after, offline once the connection closes, and says each change", async () => {
+    const { qq, presence } = account();
     expect(qq.status).toBe(ACCOUNT_STATUS.connect);
     await expect(qq.sendMessage("300", [{ type: "text", text: "hi" }])).rejects.toMatchObject({ code: "onebot_disconnected" });
     const socket = new NapCatSocket();
@@ -127,6 +135,7 @@ describe("the QQ account", () => {
     expect(qq.user).toMatchObject({ id: "10001", name: "Athena" });
     socket.close();
     expect(qq.status).toBe(ACCOUNT_STATUS.offline);
+    expect(presence).toEqual([true, false]);
   });
 
   it("takes a new connection in place of the old one: the old one is closed and no longer heard", async () => {

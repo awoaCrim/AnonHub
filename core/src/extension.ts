@@ -52,8 +52,13 @@ export interface ConnectorSocket {
  * What a connector (convention 09) gets beyond an extension: its chat accounts and the host's HTTP.
  */
 export interface ConnectorContext<C> extends ExtensionContext<C> {
-  /** Puts a chat account online for Core to send through and the console to list; the returned function takes it off. */
+  /** Lists a chat account for Core to send through and the console to show; the returned function takes it off. */
   account(account: ChatAccount): () => void;
+  /**
+   * Whether a listed account can send now (its platform connection logged in). Each time one comes online, Core takes
+   * up in its conversations what the last process left unanswered.
+   */
+  presence(account: ChatAccount, online: boolean): void;
   /** A WebSocket endpoint at exactly `path`. `accept` runs before the upgrade: false refuses it with 401. */
   ws(path: string, handler: (socket: ConnectorSocket, request: IncomingMessage) => void, accept?: (request: IncomingMessage) => boolean): () => void;
 }

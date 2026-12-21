@@ -49,6 +49,7 @@ describe("the WeChat account on the new host", () => {
         accounts.set(key, account);
         return () => void accounts.delete(key);
       },
+      presence: vi.fn(),
     };
     const stop = (await connector.start(ctx as never)) as () => Promise<void>;
     const account = accounts.get("wechat-bridge:") as WechatAccount;

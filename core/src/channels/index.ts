@@ -99,6 +99,12 @@ export class Channels implements Resources {
     return (await this.resolve(context)).conversation.read(options);
   }
 
+  /** Every conversation kept on disk. */
+  public async contexts(): Promise<ChannelContext[]> {
+    await this.started;
+    return [...this.manifests.values()].map(({ createdAt: _createdAt, ...context }) => context as ChannelContext);
+  }
+
   /** Resolve an existing local history entry without creating a caller-selected channel. */
   public async storedContext(directory: string): Promise<ChannelContext | undefined> {
     await this.started;

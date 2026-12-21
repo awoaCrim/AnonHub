@@ -286,6 +286,7 @@ async function serviceFixture(taskModels?: string[]) {
     config: { basePath: path, chatModel: "test:main", ...(taskModels ? { taskModels } : {}) },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
+    accounts: () => [],
   });
   const models = ["main", "alternate", "worker"].map((id) => ({ id, toolCall: true }));
   const unregister = service.model.register({

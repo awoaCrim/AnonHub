@@ -9,6 +9,7 @@ import type { ChannelAllowRule } from "../config.js";
 import { CHANNEL_TYPE, type EventRecord, type MessageRecord } from "../messages/index.js";
 import type { ChannelResources, ResourceOpenResult } from "../resources/index.js";
 import type { PostOptions, Runtimes } from "../runtimes/index.js";
+import { unfinishedInputs } from "../runtimes/recovery.js";
 import type { TurnOutcome } from "../runtimes/types.js";
 import { MESSENGER_ERRORS } from "./errors.js";
 
@@ -169,6 +170,25 @@ export class Messenger {
     };
     const result = await runtime.post(record, { trigger: wake, ifBusy: "defer", historyMode: "conversation" });
     if (result.kind === "run") void this.track(result.done.catch((cause: unknown) => log.warn("messenger.turn_failed", { cause })));
+  }
+
+  /**
+   * In each conversation of an account that is online, takes up the inputs the last process left without their turn
+   * (`ChannelRuntime.recover`). Only conversations with such inputs get a runtime.
+   */
+  public async resume(account: ChatAccount): Promise<void> {
+    for (const context of await this.options.channels.contexts()) {
+      if (this.stopped) return;
+      if (context.platform !== account.platform || !matchesAllowedChannel(context, this.options.allowedChannels())) continue;
+      try {
+        if (context.type === "direct" ? context.selfId !== account.selfId : (await this.options.assignee(context)) !== account.selfId) continue;
+        const channel = await this.options.channels.resolve(context);
+        const { unanswered, undecided } = unfinishedInputs(await channel.conversation.storage.read());
+        if (unanswered.length || undecided.length) await this.options.runtimes.get(channel, account);
+      } catch (cause) {
+        log.warn("messenger.resume_failed", { platform: context.platform, channelId: context.channelId, cause });
+      }
+    }
   }
 
   public async stop(): Promise<void> {

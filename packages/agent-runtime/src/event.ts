@@ -29,7 +29,10 @@ export type AgentInternalEventInit =
   | ToolBlockedEvent
   | PluginErrorEvent
   | PluginDisabledEvent
-  | WillDecisionEvent;
+  | WillDecisionEvent
+  | InputReceivedEvent
+  | TurnAdmittedEvent
+  | TurnSettledEvent;
 
 export type AgentInternalEvent<T extends AgentInternalEventInit = AgentInternalEventInit> = T & AgentInternalEventMeta;
 
@@ -147,8 +150,29 @@ export interface PluginDisabledEvent {
 export interface WillDecisionEvent {
   type: "will.decision";
   eventId: string;
+  /** Every input the decision covers: the one input, or the whole batch. */
+  inputIds: string[];
   decision: "wait" | "trigger";
   debug?: unknown;
+}
+
+/** An input arrived that waits for a decision whether to answer it. */
+export interface InputReceivedEvent {
+  type: "input.received";
+  inputId: string;
+}
+
+/** Inputs a turn took on: it answers them, or they joined it. */
+export interface TurnAdmittedEvent {
+  type: "turn.admitted";
+  turnId: string;
+  inputIds: string[];
+}
+
+/** A turn ended on its own (done, failed, or stopped by its user), not cut off by the process stopping. */
+export interface TurnSettledEvent {
+  type: "turn.settled";
+  turnId: string;
 }
 
 export interface AgentInternalEventMeta {

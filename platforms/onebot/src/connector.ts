@@ -29,6 +29,7 @@ export const connector = defineConnector({
           if (!inbound) return;
           ctx.core.messenger.accept(inbound).catch((error: unknown) => log.warn("event.failed", { routeId: inbound.routeId, ...errorFields(error) }));
         },
+        onPresence: (online) => ctx.presence(account, online),
       });
       current = { account, off: ctx.account(account) };
       return account;

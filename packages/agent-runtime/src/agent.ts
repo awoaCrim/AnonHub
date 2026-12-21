@@ -212,6 +212,11 @@ export interface Agent {
   promptSnapshot(): Promise<AgentPromptSnapshot>;
   stop(): Promise<void>;
   append(message: AgentMessage, options?: AgentAppendOptions): Promise<void>;
+  /**
+   * An input persisted before this agent existed (a restart cut its turn off), taken as a deferred input: `send`,
+   * `run` and `observe` use the stored entry instead of appending it again.
+   */
+  adopt(entry: AgentEntry<"message">): AgentMessage;
   /** Release a persisted deferred input as an observation without triggering a turn. */
   observe(message: AgentMessage): void;
   send(message: AgentMessage, options?: AgentSendOptions): string;
@@ -1128,6 +1133,11 @@ export function createAgent(config: AgentConfig): Agent {
       const entries = await appendEntries([createMessageEntry(message)], options);
       const messageEntries = entries.filter((entry): entry is Extract<AgentEntry, { type: "message" }> => entry.type === "message");
       rememberSubmittedEntries([message], messageEntries);
+    },
+    adopt(entry) {
+      deferredEntryIds.add(entry.id);
+      submittedMessageEntries.set(entry.data, [entry]);
+      return entry.data;
     },
     observe(message) {
       const entries = submittedMessageEntries.get(message) ?? [];

@@ -34,6 +34,7 @@ export function kernelCore(baseDir: string, config: unknown) {
     config,
     events,
     account: (platform, selfId) => accounts.find((account) => account.platform === platform && account.selfId === selfId),
+    accounts: () => accounts,
     assignee: async () => assigned.selfId,
   } as never);
   return { core, events, accounts, assigned };

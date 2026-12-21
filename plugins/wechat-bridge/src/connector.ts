@@ -35,6 +35,7 @@ export const connector = defineConnector({
             withdraw = ctx.account(account);
           }
           account.report(next);
+          ctx.presence(account, account.status === ACCOUNT_STATUS.online);
         },
         receive: async (message) => {
           const inbound = inboundFromMessage(message, account.selfId);

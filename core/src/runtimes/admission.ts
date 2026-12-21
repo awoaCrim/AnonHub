@@ -89,7 +89,7 @@ export class AdmissionGate {
       this.deps.observe(input);
       throw cause;
     }
-    await this.persistWillDecision(input.id, decision);
+    await this.persistWillDecision([input.id], decision);
     return decision;
   }
 
@@ -101,18 +101,23 @@ export class AdmissionGate {
       for (const input of inputs) this.deps.observe(input);
       throw cause;
     }
-    await this.persistWillDecision(inputs.at(-1)!.id, decision.decision, {
-      candidate: decision.candidate,
-      reservationId: decision.reservationId,
-    });
+    await this.persistWillDecision(
+      inputs.map((input) => input.id),
+      decision.decision,
+      {
+        candidate: decision.candidate,
+        reservationId: decision.reservationId,
+      },
+    );
     return decision;
   }
 
-  private async persistWillDecision(eventId: string, decision: "wait" | "trigger", batch?: Record<string, unknown>): Promise<void> {
+  private async persistWillDecision(inputIds: string[], decision: "wait" | "trigger", batch?: Record<string, unknown>): Promise<void> {
+    const eventId = inputIds.at(-1)!;
     try {
       const debug = this.deps.options.will.debug?.();
       await this.deps.options.channel.conversation.storage.append(
-        createEventEntry(createInternalEvent({ type: "will.decision", eventId, decision, debug: batch ? { ...debug, batch } : debug })),
+        createEventEntry(createInternalEvent({ type: "will.decision", eventId, inputIds, decision, debug: batch ? { ...debug, batch } : debug })),
       );
     } catch (cause) {
       this.deps.logger.warn("runtime.will_decision_persist_failed", { eventId, cause });
