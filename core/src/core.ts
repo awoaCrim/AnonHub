@@ -120,7 +120,7 @@ export interface CoreService {
   readonly overrides: Pick<ChannelOverrides, "get" | "set">;
   readonly conversation: ConversationAccess;
   /** The operator's skills on disk (`skillPaths`); a module's own skills come with its channel plugin. */
-  readonly skills: Pick<Skills, "list">;
+  readonly skills: Pick<Skills, "list" | "write" | "remove">;
 }
 
 /** Config fields Core builds its parts from once: changing one needs a new Core. */
@@ -206,7 +206,7 @@ export class YesImBotCore implements CoreService {
       mediaLimits: { images: config.inboundImages, totalBytes: config.inboundMediaMiB * 1024 * 1024 },
     });
     this.resource = this.channels;
-    this.skills = new Skills(config.skillPaths, host.baseDir);
+    this.skills = new Skills(config.skillPaths, host.baseDir, () => this.agent.skillsChanged());
     this.agent = new Agents(
       {
         get replyTriggers() {

@@ -62,6 +62,19 @@ export async function loadDiskSkills(paths: readonly SkillPath[], baseDir: strin
   return { skills: [...skills.values()], diagnostics };
 }
 
+/** What makes a name and description unusable for a skill; empty when both are fine. */
+export function skillProblems(name: string, description: string): string[] {
+  return [
+    ...(!description
+      ? ["description is required"]
+      : description.length > MAX_DESCRIPTION_LENGTH
+        ? [`description exceeds ${MAX_DESCRIPTION_LENGTH} characters`]
+        : []),
+    ...(name.length > MAX_NAME_LENGTH ? [`name exceeds ${MAX_NAME_LENGTH} characters`] : []),
+    ...(!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) ? ["name must be lowercase a-z, 0-9 and single hyphens"] : []),
+  ];
+}
+
 async function fromDirectory(dir: string, rootFiles: boolean, root: string, visited: Set<string>, diagnostics: SkillDiagnostic[]): Promise<DiskSkill[]> {
   let real: string;
   try {
@@ -114,15 +127,7 @@ async function fromFile(path: string, root: string, diagnostics: SkillDiagnostic
     const name = typeof frontmatter.name === "string" && frontmatter.name ? frontmatter.name : basename(directory);
     // A name that differs from its directory is only reported: a Markdown file directly under a root is named by itself.
     if (name !== basename(directory)) diagnostics.push({ message: `name "${name}" does not match parent directory "${basename(directory)}"`, path });
-    const problems = [
-      ...(!description
-        ? ["description is required"]
-        : description.length > MAX_DESCRIPTION_LENGTH
-          ? [`description exceeds ${MAX_DESCRIPTION_LENGTH} characters`]
-          : []),
-      ...(name.length > MAX_NAME_LENGTH ? [`name exceeds ${MAX_NAME_LENGTH} characters`] : []),
-      ...(!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) ? ["name must be lowercase a-z, 0-9 and single hyphens"] : []),
-    ];
+    const problems = skillProblems(name, description);
     for (const message of problems) diagnostics.push({ message, path });
     return problems.length ? undefined : { name, description, file, directory };
   } catch (error) {

@@ -1,13 +1,15 @@
-import { readFile, stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
-import { logger, resolveInside } from "@yesimbot/foundation";
+import { AppError, logger, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
+import matter from "gray-matter";
 
 import { RESOURCE_ERRORS, resourceError, resourceErrorCode } from "../resources/errors.js";
 import { RESOURCE_MAX_BYTES, type ResourceOpenResult } from "../resources/index.js";
-import { loadDiskSkills, type SkillPath } from "./disk.js";
+import { loadDiskSkills, skillProblems, type SkillPath } from "./disk.js";
+import { SKILL_ERRORS } from "./errors.js";
 
 const log = logger("yesimbot.skills");
 
@@ -46,24 +48,83 @@ export interface SkillfulPlugin extends AgentPlugin {
   readonly skills?: readonly ModuleSkill[];
 }
 
-/** The operator's skills on disk, loaded once when Core starts. */
+/**
+ * The operator's skills on disk (`skillPaths`), loaded when Core starts and again after the bot writes or removes one;
+ * `changed` then lets every conversation take the new list once its runtime is replaced.
+ */
 export class Skills {
   private loaded: readonly DiskSkill[] = [];
 
   public constructor(
     private readonly paths: readonly SkillPath[],
     private readonly baseDir: string,
+    private readonly changed: () => void = () => {},
   ) {}
 
   public async start(): Promise<void> {
-    const { skills, diagnostics } = await loadDiskSkills(this.paths, this.baseDir);
-    for (const diagnostic of diagnostics) log.warn("skills.diagnostic", { message: diagnostic.message, path: diagnostic.path });
-    for (const skill of skills) log.info("skills.loaded", { name: skill.name, path: skill.file });
-    this.loaded = skills;
+    await this.load();
   }
 
   public list(): readonly DiskSkill[] {
     return this.loaded;
+  }
+
+  /**
+   * Writes a skill: over the file of the skill of that name already on disk (keeping where it is offered), or as
+   * `<name>/SKILL.md` in the first configured directory offered in every conversation. `content` is the body; a
+   * frontmatter it carries is replaced by `name` and `description`.
+   */
+  public async write(skill: { readonly name: string; readonly description: string; readonly content: string }): Promise<{ file: string; replaced: boolean }> {
+    const description = skill.description.trim();
+    const problems = skillProblems(skill.name, description);
+    const body = matter(skill.content).content.trim();
+    if (!body) problems.push("content is required");
+    if (problems.length) throw new AppError(SKILL_ERRORS.skill_invalid, { effect: "none", detail: problems.join("; ") });
+    const existing = this.loaded.find((candidate) => candidate.name === skill.name);
+    const file = existing?.file ?? join(await this.writableRoot(), skill.name, "SKILL.md");
+    await mkdir(dirname(file), { recursive: true });
+    await writeFileAtomic(file, matter.stringify(`${body}\n`, { name: skill.name, description }));
+    const diagnostics = await this.load();
+    if (!this.loaded.some((candidate) => candidate.file === file))
+      throw new AppError(SKILL_ERRORS.skill_invalid, {
+        effect: "none",
+        detail:
+          diagnostics
+            .filter((diagnostic) => diagnostic.path === file)
+            .map((diagnostic) => diagnostic.message)
+            .join("; ") || "not loaded",
+      });
+    return { file, replaced: !!existing };
+  }
+
+  /** Removes a skill from disk: its directory when it is a `SKILL.md`, otherwise its file. */
+  public async remove(name: string): Promise<void> {
+    const existing = this.loaded.find((candidate) => candidate.name === name);
+    if (!existing) throw new AppError(SKILL_ERRORS.skill_unknown, { effect: "none", detail: name });
+    await rm(basename(existing.file) === "SKILL.md" ? existing.directory : existing.file, { recursive: true, force: true });
+    await this.load();
+  }
+
+  private async load() {
+    const { skills, diagnostics } = await loadDiskSkills(this.paths, this.baseDir);
+    for (const diagnostic of diagnostics) log.warn("skills.diagnostic", { message: diagnostic.message, path: diagnostic.path });
+    for (const skill of skills) log.info("skills.loaded", { name: skill.name, path: skill.file });
+    this.loaded = skills;
+    this.changed();
+    return diagnostics;
+  }
+
+  /** The first configured directory offered in every conversation, made when it does not exist yet. */
+  private async writableRoot(): Promise<string> {
+    for (const entry of this.paths) {
+      if (entry.conversations?.length || entry.path.trim().endsWith(".md")) continue;
+      const path = isAbsolute(entry.path.trim()) ? entry.path.trim() : resolve(this.baseDir, entry.path.trim());
+      const stats = await stat(path).catch(() => undefined);
+      if (stats && !stats.isDirectory()) continue;
+      await mkdir(path, { recursive: true });
+      return path;
+    }
+    throw new AppError(SKILL_ERRORS.skill_not_writable, { effect: "none" });
   }
 }
 

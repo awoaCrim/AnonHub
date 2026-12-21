@@ -178,6 +178,8 @@ export { taskReceipt } from "./tasks/view.js";
 
 export type { DiskSkill, ModuleSkill, Skill, SkillfulPlugin } from "./skills/index.js";
 
+export { SKILL_ERRORS } from "./skills/errors.js";
+
 export type { TaskSource } from "./tasks/source.js";
 
 export { taskSourceMatchesScope } from "./tasks/source.js";

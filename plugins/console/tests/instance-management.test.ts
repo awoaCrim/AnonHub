@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { AppError, defineModuleConfig } from "@yesimbot/foundation";
+import { SKILL_ERRORS } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
@@ -302,6 +303,51 @@ it("copies an MCP script from the conversation's computer into this instance and
   Object.assign(f.core, { devices: { workspaceDevice: () => undefined, invoke } });
   expect(await install({ path: "fxtwitter-mcp.mjs" })).toEqual({ error: "mcp_computer_unavailable" });
   expect(f.tools("task").map((tool) => tool.name)).toContain("instance_mcp_script_install");
+});
+
+// Production, 2026-12: skills were the owner's to write on the server; the bot could not keep a way of working.
+it("lets the bot write, list and delete the instance's skills, saying why a skill was refused", async () => {
+  const f = await fixture();
+  const base = await mkdtemp(join(tmpdir(), "yesimbot-skills-"));
+  cleanup.push(() => rm(base, { recursive: true, force: true }));
+  f.ctx.baseDir = base;
+  // Core's own Skills is tested in core; here, what the tools make of its answers.
+  const kept = new Map<string, { name: string; description: string; file: string; directory: string }>();
+  const skills = {
+    list: () => [...kept.values()],
+    write: async (skill: { name: string; description: string }) => {
+      if (!/^[a-z-]+$/.test(skill.name))
+        throw new AppError(SKILL_ERRORS.skill_invalid, { effect: "none", detail: "name must be lowercase a-z, 0-9 and single hyphens" });
+      const file = join(base, "skills", skill.name, "SKILL.md");
+      kept.set(skill.name, { name: skill.name, description: skill.description, file, directory: join(base, "skills", skill.name) });
+      return { file, replaced: false };
+    },
+    remove: async (name: string) => {
+      if (!kept.delete(name)) throw new AppError(SKILL_ERRORS.skill_unknown, { effect: "none" });
+    },
+  };
+  Object.assign(f.core, { skills });
+  const call = (name: string, value: unknown) =>
+    f
+      .tools("main")
+      .find((tool) => tool.name === name)!
+      .execute(value, { messages: [], abortSignal: new AbortController().signal } as never);
+
+  expect(await call("instance_skill_write", { name: "daily-brief", description: "早报怎么做", content: "# 早报" })).toEqual({
+    name: "daily-brief",
+    path: join("skills", "daily-brief", "SKILL.md"),
+    replaced: false,
+  });
+  expect(await call("instance_skills", {})).toEqual({
+    skills: [{ name: "daily-brief", description: "早报怎么做", path: join("skills", "daily-brief", "SKILL.md") }],
+  });
+  expect(await call("instance_skill_write", { name: "Daily", description: "早报", content: "x" })).toEqual({
+    error: "skill_invalid",
+    reason: "name must be lowercase a-z, 0-9 and single hyphens",
+  });
+  expect(await call("instance_skill_delete", { name: "daily-brief" })).toEqual({ name: "daily-brief", deleted: true });
+  expect(await call("instance_skill_delete", { name: "daily-brief" })).toEqual({ error: "skill_unknown" });
+  expect(f.tools("task").map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_skills", "instance_skill_write", "instance_skill_delete"]));
 });
 
 // Production, 2026-12: the bot could install a script but not take back one already there, so it could not fix it.

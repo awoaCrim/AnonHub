@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { ModelMessage } from "ai";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatAccount } from "../src/accounts.js";
 import { Agents } from "../src/agents/index.js";
@@ -16,6 +16,7 @@ import {
   openSkill,
   readSkillInstead,
   readSkillNames,
+  Skills,
   SkillsRead,
   unreadSkillTools,
   type DiskSkill,
@@ -86,6 +87,47 @@ describe("skills on disk", () => {
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
+  });
+});
+
+// Production, 2026-12: skills were the owner's to write on the server and took effect only at a restart; the bot could
+// not keep a way of working it had worked out.
+describe("skills the bot writes", () => {
+  it("writes a new skill into the first directory every conversation has, rewrites one in place, and removes one", async () => {
+    await skillDir("scoped/poe2-build", "name: poe2-build\ndescription: BD 推荐");
+    const changed = vi.fn();
+    const skills = new Skills([{ path: "scoped", conversations: ["guild-onebot-1-bot-2"] }, { path: "skills" }], root, changed);
+    await skills.start();
+
+    const written = await skills.write({ name: "daily-brief", description: "早报怎么做", content: "---\nname: other\n---\n# 早报\n先查天气。" });
+    expect(written).toEqual({ file: join(root, "skills", "daily-brief", "SKILL.md"), replaced: false });
+    expect(await readFile(written.file, "utf8")).toBe("---\nname: daily-brief\ndescription: 早报怎么做\n---\n# 早报\n先查天气。\n");
+    expect(skills.list().map((skill) => skill.name)).toEqual(["poe2-build", "daily-brief"]);
+
+    const rewritten = await skills.write({ name: "poe2-build", description: "BD 推荐与核对", content: "新做法" });
+    expect(rewritten).toEqual({ file: join(root, "scoped", "poe2-build", "SKILL.md"), replaced: true });
+    expect(skills.list().find((skill) => skill.name === "poe2-build")).toMatchObject({ description: "BD 推荐与核对", conversations: ["guild-onebot-1-bot-2"] });
+
+    await skills.remove("daily-brief");
+    await expect(stat(join(root, "skills", "daily-brief"))).rejects.toThrow();
+    expect(skills.list().map((skill) => skill.name)).toEqual(["poe2-build"]);
+    expect(changed).toHaveBeenCalledTimes(4);
+  });
+
+  it("refuses a name or description no skill can have, an unknown skill, and a setup with no directory to write to", async () => {
+    const skills = new Skills([{ path: "skills" }], root);
+    await skills.start();
+    await expect(skills.write({ name: "Daily Brief", description: "早报", content: "x" })).rejects.toMatchObject({
+      code: "skill_invalid",
+      detail: "name must be lowercase a-z, 0-9 and single hyphens",
+    });
+    await expect(skills.write({ name: "brief", description: " ", content: "" })).rejects.toMatchObject({
+      detail: "description is required; content is required",
+    });
+    await expect(skills.remove("missing")).rejects.toMatchObject({ code: "skill_unknown" });
+    const scopedOnly = new Skills([{ path: "scoped", conversations: ["c"] }], root);
+    await scopedOnly.start();
+    await expect(scopedOnly.write({ name: "brief", description: "早报", content: "x" })).rejects.toMatchObject({ code: "skill_not_writable" });
   });
 });
 

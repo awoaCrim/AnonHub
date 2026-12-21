@@ -123,6 +123,11 @@ export class Agents {
     };
   }
 
+  /** The operator's skills on disk changed: conversations take them once their runtime is replaced. */
+  public skillsChanged(): void {
+    this.revisionValue += 1;
+  }
+
   /** The tool groups the plugins offer bots, by name. */
   public toolGroups(): ToolGroup[] {
     return [...this.plugins].flatMap((plugin) => plugin.toolGroups?.() ?? []).sort((a, b) => a.name.localeCompare(b.name));

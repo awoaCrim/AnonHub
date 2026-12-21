@@ -1,3 +1,5 @@
+import { relative } from "node:path";
+
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory, type GoogleConnector } from "@yesimbot/contracts";
 import { AppError, errorEntry, newId } from "@yesimbot/foundation";
@@ -61,7 +63,10 @@ MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加�
 - conversations 不填时本实例所有会话都能用它的工具；填了就只有列出的会话能用。只给当前会话用时，填 instance_config_read 返回的 conversation。
 - 已有的 env、headers 读回时是隐藏标记，原样传回即保留；整体替换时要给出完整的新值。
 - 加完读一次配置，并看工具是否出现，以此核实。
-- 服务器连不上、退出或工具调用失败：读 mcp-servers 技能，用 mcp_servers 看状态和输出、改好后单独重启它；更早的经过用 instance_logs 查。`,
+- 服务器连不上、退出或工具调用失败：读 mcp-servers 技能，用 mcp_servers 看状态和输出、改好后单独重启它；更早的经过用 instance_logs 查。
+
+## 技能
+同一类事反复要讲清做法时，把做法写成技能（instance_skill_write），以后遇到这类事先读它再做；做法变了就改写，过时了就删（instance_skill_delete）。instance_skills 列出全部技能。`,
 };
 
 interface InstanceToolContext {
@@ -247,6 +252,22 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       },
     ),
   ];
+  reads.push(
+    tool(
+      "instance_skills",
+      "本实例磁盘上的全部技能：名称、说明、文件位置，以及只在哪些会话可用（不填即所有会话）。当前会话能用的技能已列在提示里；这里还包括只给别的会话的。",
+      false,
+      {},
+      () => ({
+        skills: ctx.yesimbot.skills.list().map((skill) => ({
+          name: skill.name,
+          description: skill.description,
+          path: relative(ctx.baseDir, skill.file),
+          ...(skill.conversations?.length ? { conversations: skill.conversations } : {}),
+        })),
+      }),
+    ),
+  );
   const work = createWorkTools(ctx, tool);
   reads.push(...work.reads);
   return [
@@ -379,6 +400,37 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
         const bytes = deviceFileBytes(result.output);
         authorize();
         return installMcpScript(ctx.baseDir, name, bytes);
+      },
+    ),
+    tool(
+      "instance_skill_write",
+      "写一个本实例的技能，或改写已有的（同名即改写，原来只在某些会话可用的仍只在那些会话）。name 用小写字母、数字和连字符；description 一句话写清是做什么的、什么时候读，模型只凭这句决定读不读；content 是 SKILL.md 的正文（Markdown，不含开头的 name/description 段）。写好后新开始的会话和后台任务就能看到，正在进行的会话空闲后换上。",
+      true,
+      { name: z.string().max(64), description: z.string().max(1024), content: z.string() },
+      async (value, authorize) => {
+        authorize();
+        try {
+          const { file, replaced } = await ctx.yesimbot.skills.write({
+            name: string(value.name),
+            description: string(value.description),
+            content: string(value.content),
+          });
+          return { name: value.name, path: relative(ctx.baseDir, file), replaced };
+        } catch (error) {
+          if (error instanceof AppError && error.code === "skill_invalid") return { error: error.code, reason: error.detail };
+          throw error;
+        }
+      },
+    ),
+    tool(
+      "instance_skill_delete",
+      "删除本实例的一个技能（instance_skills 列出的），连同它目录里的其他文件。",
+      true,
+      { name: z.string().max(64) },
+      async (value, authorize) => {
+        authorize();
+        await ctx.yesimbot.skills.remove(string(value.name));
+        return { name: value.name, deleted: true };
       },
     ),
   ];
