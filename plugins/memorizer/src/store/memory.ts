@@ -328,9 +328,7 @@ export class MemoryStore {
     const tenantId = await this.tenantId();
     const owner = await this.ownerContext(context, userIds);
     if (!isVisible(current, context, userIds, tenantId, owner)) return [];
-    return messages.filter(
-      (message) => !message.whisper && ((current.tenantId === tenantId && current.visibility === "owner" && owner) || messageInConversation(message, context)),
-    );
+    return messages.filter((message) => (current.tenantId === tenantId && current.visibility === "owner" && owner) || messageInConversation(message, context));
   }
 
   private async tenantId(): Promise<string> {

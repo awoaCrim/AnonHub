@@ -122,9 +122,9 @@ describe("remember writes directly", () => {
     expect(await store.queryVisible(room, ["alice"])).toHaveLength(1);
   });
 
-  it("rejects missing, foreign, whispered or duplicated evidence and writes nothing", async () => {
+  it("rejects missing, foreign or duplicated evidence and writes nothing", async () => {
     const valid = message(room, "m1", "alice", "长期偏好简洁回答");
-    for (const records of [[], [{ ...valid, platform: "onebot" }], [{ ...valid, whisper: true }], [valid, valid]]) {
+    for (const records of [[], [{ ...valid, platform: "onebot" }], [valid, valid]]) {
       const { store, tool, turn } = await setup(room, records as MessageRecord[]);
       await expect(
         tool("remember").execute({ action: "create", content: "alice 偏好简洁回答", sources: ["m1"], type: "preference" }, turn("alice")),
@@ -134,6 +134,19 @@ describe("remember writes directly", () => {
       });
       expect(await store.queryVisible(room, ["alice"])).toEqual([]);
     }
+  });
+
+  // Production 2026-12-21: the account holder's whispered rule for a group could not be remembered there.
+  it("takes the account holder's whisper in this conversation as evidence", async () => {
+    const whisper = { ...message(room, "w1", "owner", "PoE2 的活只交给 poe2 子 bot"), whisper: true } as MessageRecord;
+    const { store, tool, turn } = await setup(room, [whisper]);
+    await expect(
+      tool("remember").execute(
+        { action: "create", content: "PoE2 的活只交给 poe2 子 bot", sources: ["w1"], type: "experience", scope: "channel" },
+        turn("alice"),
+      ),
+    ).resolves.toMatchObject({ saved: true });
+    expect((await store.queryVisible(room, ["alice"])).map((memory) => memory.content)).toEqual(["PoE2 的活只交给 poe2 子 bot"]);
   });
 
   it("keeps the hard rules: credentials, weak facts and identifying shared knowledge", async () => {

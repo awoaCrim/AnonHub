@@ -13,10 +13,11 @@ export function sameConversation(left: ChannelContext, right: ChannelContext): b
 
 export function messageInConversation(message: MessageRecord, context: ChannelContext): boolean {
   if (!message.messageId || !message.user?.id || !Array.isArray(message.parts) || !Number.isFinite(message.timestamp)) return false;
-  if (message.whisper || message.platform !== context.platform || message.selfId !== context.selfId || message.channel?.id !== context.channelId) return false;
+  if (message.platform !== context.platform || message.selfId !== context.selfId || message.channel?.id !== context.channelId) return false;
   if ((message.channel.type === 1) !== (context.type === "direct")) return false;
-  // A direct conversation's input may include the bot's actual delivered messages.
-  return context.type !== "direct" || message.user?.id === context.userId || message.user?.id === context.selfId;
+  // A direct conversation's input may include the bot's actual delivered messages, and the account holder's whispers:
+  // a whisper belongs to the conversation it was said in, where only the bot hears it.
+  return context.type !== "direct" || message.whisper === true || message.user?.id === context.userId || message.user?.id === context.selfId;
 }
 
 export function normalizedContent(content: string): string {

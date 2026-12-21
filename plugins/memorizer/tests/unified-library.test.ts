@@ -96,7 +96,8 @@ describe("instance library and independent visibility", () => {
     const { store } = setup();
     const shared = await store.create({ ...fact, content: "通用测试流程", scope: "shared", platform: "onebot" });
     const raw = [message(room, "public"), message(qq, "private"), { ...message(room, "whisper"), whisper: true as const }];
-    expect((await store.visibleEvidence(shared, room, ["123"], raw)).map((entry) => entry.messageId)).toEqual(["public"]);
+    // The account holder's whisper is evidence in the conversation it was said in.
+    expect((await store.visibleEvidence(shared, room, ["123"], raw)).map((entry) => entry.messageId)).toEqual(["public", "whisper"]);
     expect(await store.visibleEvidence(shared, otherRoom, ["123"], raw)).toEqual([]);
     await store.editManaged({ id: shared.id, revision: shared.revision!, content: shared.content, visibility: "owner" });
     expect(await store.visibleEvidence(shared, room, ["123"], raw)).toEqual([]);
