@@ -11,7 +11,7 @@ import { ConfigError, ConfigStore } from "./config/store.js";
 import type { Host } from "./host.js";
 import { createGroupTools, GROUP_ERRORS } from "./instance-groups.js";
 import { createWorkTools, WORK_ERRORS } from "./instance-work.js";
-import { deviceFileBytes, installMcpScript, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName } from "./mcp-scripts.js";
+import { deviceFileBytes, installMcpScript, listMcpScripts, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName, readMcpScript } from "./mcp-scripts.js";
 import type { MemoryService } from "./memory-service.js";
 import { pluginBaseName } from "./shared/plugin-catalog.js";
 import type { PluginConfigEntry, PluginsSnapshot } from "./shared/plugin-config.js";
@@ -56,7 +56,7 @@ recall 只检索当前会话获授权的相关记忆，空结果不代表全库�
 ## MCP 服务器
 MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加、修改、停用。
 - http/sse 填地址。
-- stdio 是在宿主程序所在的服务器上运行的命令，不在用户电脑上，电脑上的文件路径服务器看不到。自己写的 Node 脚本先在电脑上测好，再用 instance_mcp_script_install 复制到服务器，按它返回的 stdio（command 为 node，args 为返回的路径）配置；现成的包也可以用 npx 等方式获取。
+- stdio 是在宿主程序所在的服务器上运行的命令，不在用户电脑上，电脑上的文件路径服务器看不到。自己写的 Node 脚本先在电脑上测好，再用 instance_mcp_script_install 复制到服务器，按它返回的 stdio（command 为 node，args 为返回的路径）配置；现成的包也可以用 npx 等方式获取。已在服务器上的脚本用 instance_mcp_script_export 取到电脑上改。
 - 返回结果必须清洗：只留模型要用的字段，去掉空值、内部 ID、跟踪链接和重复内容，小数保留够用的位数，文本原样返回，不要把 JSON 再编码成字符串。自己写的脚本直接这样返回；现成的服务返回冗余时，写一层 Node 脚本清洗后再接。
 - conversations 不填时本实例所有会话都能用它的工具；填了就只有列出的会话能用。只给当前会话用时，填 instance_config_read 返回的 conversation。
 - 已有的 env、headers 读回时是隐藏标记，原样传回即保留；整体替换时要给出完整的新值。
@@ -321,8 +321,38 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       },
     ),
     tool(
+      "instance_mcp_script_export",
+      "本实例 MCP 目录里的 Node.js 脚本（stdio 服务器运行的那些）。不带参数列出脚本：名称、大小、修改时间。带 name 把这个脚本复制到当前会话所用电脑的工作目录（path 是那里的相对路径，默认用脚本名，同名会覆盖），在电脑上改好、测过，再用 instance_mcp_script_install 装回。",
+      false,
+      { name: z.string().max(64).optional(), path: z.string().max(4096).optional() },
+      async (value, _authorize, execution) => {
+        if (value.name === undefined) return { scripts: await listMcpScripts(ctx.baseDir) };
+        const name = string(value.name);
+        const bytes = await readMcpScript(ctx.baseDir, name);
+        const path = value.path === undefined ? name : string(value.path);
+        const devices = ctx.yesimbot.devices;
+        const deviceId = devices.workspaceDevice(scope);
+        if (!deviceId) throw Error("mcp_computer_unavailable");
+        const result = await devices.invoke(
+          deviceId,
+          {
+            scope,
+            operationId: newId(),
+            capability: "workspace.files",
+            method: "write",
+            input: { path, data: bytes.toString("base64") },
+            expiresAt: ctx.clock.now() + 30_000,
+          },
+          execution.abortSignal,
+        );
+        if (result.status !== "succeeded")
+          return { error: "mcp_script_write_failed", computer: { status: result.status, ...("code" in result && result.code ? { code: result.code } : {}) } };
+        return { name, path, bytes: bytes.length };
+      },
+    ),
+    tool(
       "instance_mcp_script_install",
-      `把当前会话所用电脑上的一个 MCP 脚本复制到本实例 Koishi 主程序所在服务器的 MCP 目录，返回它在服务器上的绝对路径和可直接用的 stdio 配置（command 为 node，args 为该路径）。path 是电脑上当前会话工作目录里的相对路径；name 可选，默认用原文件名，同名会覆盖。只支持 Node.js 脚本（.mjs/.cjs/.js，最大 ${MCP_SCRIPT_MAX_BYTES / 1024} KB），服务器不会替它安装依赖，只能用 Node 自带模块。覆盖已在用的脚本后，要重新保存对应的 mcpServers 配置才会换成新脚本。`,
+      `把当前会话所用电脑上的一个 MCP 脚本复制到本实例 Koishi 主程序所在服务器的 MCP 目录，返回它在服务器上的绝对路径和可直接用的 stdio 配置（command 为 node，args 为该路径）。path 是电脑上当前会话工作目录里的相对路径；name 可选，默认用原文件名，同名会覆盖。只支持 Node.js 脚本（.mjs/.cjs/.js，最大 ${MCP_SCRIPT_MAX_BYTES / 1024} KB），服务器不会替它安装依赖，只能用 Node 自带模块。覆盖已在用的脚本后，用 mcp_servers 重启对应的服务器换成新脚本。`,
       true,
       { path: z.string().max(4096), name: z.string().max(64).optional() },
       async (value, authorize, execution) => {

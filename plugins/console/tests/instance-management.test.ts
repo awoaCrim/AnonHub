@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -302,6 +302,45 @@ it("copies an MCP script from the conversation's computer into this instance and
   Object.assign(f.core, { devices: { workspaceDevice: () => undefined, invoke } });
   expect(await install({ path: "fxtwitter-mcp.mjs" })).toEqual({ error: "mcp_computer_unavailable" });
   expect(f.tools("task").map((tool) => tool.name)).toContain("instance_mcp_script_install");
+});
+
+// Production, 2026-12: the bot could install a script but not take back one already there, so it could not fix it.
+it("lists the instance's MCP scripts and copies one to the conversation's computer to be fixed there", async () => {
+  const f = await fixture();
+  const base = await mkdtemp(join(tmpdir(), "yesimbot-mcp-"));
+  cleanup.push(() => rm(base, { recursive: true, force: true }));
+  f.ctx.baseDir = base;
+  const script = "#!/usr/bin/env node\nconsole.log('qqdocs');\n";
+  await mkdir(join(base, "mcp", "poe2brain"), { recursive: true });
+  await writeFile(join(base, "mcp", "qqdocs-mcp.mjs"), script);
+  await writeFile(join(base, "mcp", "telegram.env"), "SECRET=1");
+  const invoke = vi.fn(async () => ({ status: "succeeded", output: {} }));
+  Object.assign(f.core, { devices: { workspaceDevice: () => "computer-1", invoke } });
+  const exported = (value: unknown) =>
+    f
+      .tools("task")
+      .find((tool) => tool.name === "instance_mcp_script_export")!
+      .execute(value, { messages: [], abortSignal: new AbortController().signal } as never);
+
+  expect(await exported({})).toEqual({ scripts: [{ name: "qqdocs-mcp.mjs", bytes: script.length, modified: expect.any(String) }] });
+  expect(await exported({ name: "qqdocs-mcp.mjs", path: "work/qqdocs-mcp.mjs" })).toEqual({
+    name: "qqdocs-mcp.mjs",
+    path: "work/qqdocs-mcp.mjs",
+    bytes: script.length,
+  });
+  expect(invoke).toHaveBeenCalledWith(
+    "computer-1",
+    expect.objectContaining({
+      capability: "workspace.files",
+      method: "write",
+      input: { path: "work/qqdocs-mcp.mjs", data: Buffer.from(script).toString("base64") },
+    }),
+    expect.anything(),
+  );
+  // Only the directory's Node scripts: nothing else there, nothing outside it.
+  expect(await exported({ name: "telegram.env" })).toEqual({ error: "invalid_mcp_script_name" });
+  expect(await exported({ name: "../config.mjs" })).toEqual({ error: "invalid_mcp_script_name" });
+  expect(await exported({ name: "missing.mjs" })).toEqual({ error: "mcp_script_missing" });
 });
 
 it("restores the previous configuration when an apply fails and never reads unschematized secrets", async () => {

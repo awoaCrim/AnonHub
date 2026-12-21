@@ -1,4 +1,4 @@
-import { lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { contentHash, decodeBase64, writeFileAtomic } from "@yesimbot/foundation";
@@ -20,6 +20,8 @@ export const MCP_SCRIPT_ERRORS = [
   "mcp_script_target_invalid",
   "mcp_computer_unavailable",
   "mcp_script_read_failed",
+  "mcp_script_missing",
+  "mcp_script_write_failed",
 ] as const;
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -56,6 +58,27 @@ export async function installMcpScript(baseDir: string, name: string, bytes: Uin
     replaced: !!existing,
     stdio: { type: "stdio", command: "node", args: [target] },
   };
+}
+
+/** The scripts in the instance's MCP directory: what `instance_mcp_script_export` can hand to the bot's computer. */
+export async function listMcpScripts(baseDir: string): Promise<{ name: string; bytes: number; modified: string }[]> {
+  const directory = join(baseDir, MCP_SCRIPT_DIR);
+  const names = await readdir(directory).catch(() => [] as string[]);
+  const scripts = [];
+  for (const name of names.sort()) {
+    if (!NAME.test(name) || !EXTENSIONS.some((extension) => name.endsWith(extension))) continue;
+    const info = await stat(join(directory, name));
+    if (info.isFile()) scripts.push({ name, bytes: info.size, modified: info.mtime.toISOString() });
+  }
+  return scripts;
+}
+
+/** A script of the MCP directory, by its name there. */
+export async function readMcpScript(baseDir: string, name: string): Promise<Buffer> {
+  const target = join(baseDir, MCP_SCRIPT_DIR, mcpScriptName(name, name));
+  const info = await lstat(target).catch(() => undefined);
+  if (!info?.isFile()) throw Error("mcp_script_missing");
+  return readFile(target);
 }
 
 /** The device's file read answer, `{ data: base64 }`. */
