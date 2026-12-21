@@ -499,7 +499,8 @@ it("delegates from a real channel runtime, executes once, and reports back throu
       ],
     }),
   });
-  await f.core.tasks.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer" });
+  // A 子 bot of this group's own: a group hands work only to the ones made there.
+  await f.core.tasks.agents.save("电脑", { duty: "测试", tools: ["computer_exec"], computer: "test-computer", conversation: f.key });
   await receive(f.core, { context: f.context, text: "bot-1 执行隔离测试操作", messageId: "e2e-task", userName: "测试用户", mention: true });
   await vi.waitFor(() => expect(f.bot.sent.join("")).toContain("后台操作已完成"), { timeout: 10000 });
   await vi.waitFor(async () => expect((await f.core.tasks.store.list(f.key))[0]?.notification).toBe("delivered"));

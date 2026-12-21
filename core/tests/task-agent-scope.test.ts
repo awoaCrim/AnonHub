@@ -1,0 +1,70 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { type AgentTool } from "@yesimbot/agent-runtime";
+import { afterEach, expect, it, vi } from "vitest";
+
+import type { ChannelContext } from "../src/channels/index.js";
+import { Tasks } from "../src/tasks/manager.js";
+import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+
+// User, 2026-12-21: a conversation's bot sees and hands work only to the 子 bots made there; the account holder's own
+// chat sees every one of them.
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+const owner: ChannelContext = { type: "direct", platform: "web", selfId: "bot", channelId: "owner", userId: "owner" };
+const group: ChannelContext = { type: "guild", platform: "onebot", selfId: "qqbot", channelId: "room", guildId: "room" };
+const other: ChannelContext = { ...group, channelId: "hall", guildId: "hall" };
+const origins = {
+  owner: { scope: owner, channel: "direct-web-owner", session: "a.jsonl" },
+  group: { scope: group, channel: "guild-room", session: "b.jsonl" },
+  other: { scope: other, channel: "guild-hall", session: "c.jsonl" },
+};
+const execution = (id: string) => ({ turnId: `turn-${id}`, toolCallId: id, messages: [] }) as never;
+
+async function harness() {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-agent-scope-"));
+  dirs.push(path);
+  const model = new MockLanguageModelV3({ doStream: async () => new Promise(() => {}) });
+  const manager = new Tasks(path, {
+    prepare: async () => ({ config: { model, tools: [] } }),
+    holderChat: (channel) => channel === origins.owner.channel,
+    notify: vi.fn(async () => "delivered" as const),
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+  });
+  await manager.start();
+  const tool = (where: keyof typeof origins, name: string) => (manager.plugin(origins[where]).tools as AgentTool[]).find((item) => item.name === name)!;
+  const call = (where: keyof typeof origins, name: string, input: Record<string, unknown>) => tool(where, name).execute(input as never, execution(name));
+  const names = async (where: keyof typeof origins) =>
+    ((await call(where, "task_status", {})) as { agents?: { name: string }[] }).agents?.map((bot) => bot.name).sort() ?? [];
+  return { manager, call, names };
+}
+
+it("gives a 子 bot to the conversation that made it, and lets the account holder's chat see every one", async () => {
+  const { manager, call, names } = await harness();
+  await call("owner", "task_agent", { name: "ops", duty: "运维" });
+  await call("group", "task_agent", { name: "poe2", duty: "PoE2 造车" });
+  expect(await manager.agents.get("ops")).not.toHaveProperty("conversation");
+  expect(await manager.agents.get("poe2")).toMatchObject({ conversation: "guild-room" });
+
+  expect(await names("owner")).toEqual(["ops", "poe2"]);
+  expect(await names("group")).toEqual(["poe2"]);
+  expect(await names("other")).toEqual([]);
+
+  const task = { title: "试试", instruction: "做点事", timeLimitMinutes: 5, sessionTitle: "一件事" };
+  await expect(call("group", "task_create", { ...task, agent: "ops" })).resolves.toMatchObject({ ok: false, error: { code: "task_agent_unknown" } });
+  await expect(call("other", "task_create", { ...task, agent: "poe2" })).resolves.toMatchObject({ ok: false, error: { code: "task_agent_unknown" } });
+  await expect(call("other", "task_agent", { name: "poe2", duty: "别的" })).resolves.toMatchObject({ ok: false, error: { code: "task_agent_name_taken" } });
+  await expect(call("other", "task_agent", { name: "poe2", remove: true })).resolves.toMatchObject({ ok: false, error: { code: "task_agent_name_taken" } });
+  expect(await manager.agents.get("poe2")).toMatchObject({ duty: "PoE2 造车", conversation: "guild-room" });
+
+  // The account holder changes any of them; the conversation it belongs to stays.
+  await call("owner", "task_agent", { name: "poe2", duty: "PoE2 造车与交易" });
+  expect(await manager.agents.get("poe2")).toMatchObject({ duty: "PoE2 造车与交易", conversation: "guild-room" });
+  await manager.stop();
+});
