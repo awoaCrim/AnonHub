@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AppError, defineModuleConfig } from "@yesimbot/foundation";
+import { AppError, defineModuleConfig, registerSecret } from "@yesimbot/foundation";
 import { SKILL_ERRORS } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
@@ -211,6 +211,8 @@ it("reads the host's kept log for the bot with the instance's secrets masked, ex
     tenant: true,
   });
   expect(member.some((tool) => tool.name === "instance_logs")).toBe(false);
+  // The server is the owner's: a hosted member instance has no shell on it.
+  expect(member.some((tool) => tool.name === "instance_shell")).toBe(false);
 });
 
 it("keeps infrastructure and shared Google app settings outside self-service edits", async () => {
@@ -348,6 +350,33 @@ it("lets the bot write, list and delete the instance's skills, saying why a skil
   expect(await call("instance_skill_delete", { name: "daily-brief" })).toEqual({ name: "daily-brief", deleted: true });
   expect(await call("instance_skill_delete", { name: "daily-brief" })).toEqual({ error: "skill_unknown" });
   expect(f.tools("task").map((tool) => tool.name)).toEqual(expect.arrayContaining(["instance_skills", "instance_skill_write", "instance_skill_delete"]));
+});
+
+// The bot keeps its MCP servers going itself: dependencies, scripts and processes on the server.
+it("runs a shell command on the server for the bot, masking secrets and ending it with the turn", async () => {
+  const f = await fixture();
+  const base = await mkdtemp(join(tmpdir(), "yesimbot-shell-"));
+  cleanup.push(() => rm(base, { recursive: true, force: true }));
+  f.ctx.baseDir = base;
+  await mkdir(join(base, "mcp", "bin"), { recursive: true });
+  await writeFile(join(base, "mcp", "bin", "own-tool"), "#!/bin/sh\necho own tool\n", { mode: 0o755 });
+  registerSecret("shell-secret-value");
+  const shell = (value: unknown, signal = new AbortController().signal) =>
+    f
+      .tools("main")
+      .find((tool) => tool.name === "instance_shell")!
+      .execute(value, { messages: [], abortSignal: signal } as never);
+
+  expect(await shell({ command: "pwd; echo out; echo err >&2; echo shell-secret-value; own-tool; exit 3", cwd: "mcp" })).toEqual({
+    exitCode: 3,
+    output: `${await realpath(join(base, "mcp"))}\nout\nerr\n[redacted]\nown tool\n`,
+  });
+  const turn = new AbortController();
+  const running = shell({ command: "sleep 30 & wait" }, turn.signal);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  turn.abort();
+  expect(await running).toMatchObject({ exitCode: null, signal: "SIGTERM" });
+  expect(f.tools("task").map((tool) => tool.name)).toContain("instance_shell");
 });
 
 // Production, 2026-12: the bot could install a script but not take back one already there, so it could not fix it.

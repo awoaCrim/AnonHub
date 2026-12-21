@@ -59,7 +59,7 @@ const MCP_SERVERS_SKILL: ModuleSkill = {
     "",
     "1. mcp_servers 不带参数，看哪个服务器不在 connected，以及它的 error。",
     "2. mcp_servers 带 server，看它最近写到 stderr 的输出，找出原因（脚本报错、依赖缺失、网络不通、配置写错）。",
-    "3. 修：配置（命令、参数、环境变量、启用）用 instance_config_read / instance_config_write 改 yesimbot-mcp-client 模块；Node 脚本在电脑上改好、测过，再用 instance_mcp_script_install 装到宿主。",
+    "3. 修：配置（命令、参数、环境变量、启用）用 instance_config_read / instance_config_write 改 yesimbot-mcp-client 模块；脚本的错误有 instance_shell 时直接在服务器上用它试运行这条命令、装缺的依赖、改脚本，没有时在电脑上改好、测过，再用 instance_mcp_script_install 装到宿主。",
     "4. mcp_servers 带 server 和 restart: true 重启它，确认状态是 connected、工具都在，再实际调用一次。",
     "",
     "修不好时如实说明查到的原因和试过的做法。",

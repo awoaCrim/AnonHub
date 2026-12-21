@@ -1,4 +1,4 @@
-import type { AgentTool } from "@yesimbot/agent-runtime";
+import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { taskReceipt, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -19,7 +19,7 @@ export type InstanceToolFactory = (
   description: string,
   write: boolean,
   shape: z.ZodRawShape,
-  action: (value: Record<string, unknown>, authorize: () => void) => Promise<unknown> | unknown,
+  action: (value: Record<string, unknown>, authorize: () => void, execution: AgentToolExecuteContext) => Promise<unknown> | unknown,
 ) => AgentTool;
 
 /**

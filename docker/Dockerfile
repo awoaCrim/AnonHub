@@ -85,8 +85,12 @@ HEALTHCHECK --interval=30s --timeout=12s --start-period=180s --retries=3 CMD ["n
 ENTRYPOINT ["/opt/yesimbot/docker/entrypoint.sh"]
 
 # The host, NapCat and agent-wechat in one container: what production runs. The default target.
+# npm comes along: the bot installs its MCP servers' dependencies through instance_shell.
 FROM runtime-base
 COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=build /usr/local/lib/node_modules/npm/ /usr/local/lib/node_modules/npm/
+RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=build /opt/yesimbot/runtime/ /opt/yesimbot/
 COPY --from=agent-wechat /opt/agent-wechat/ /opt/agent-wechat/
 COPY docker/ /opt/yesimbot/docker/
