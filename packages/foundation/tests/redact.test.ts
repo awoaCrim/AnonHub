@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { redact, registerSecret, safeURL } from "../src/index.js";
+import { redact, registerSecret, resolveSecretRefs, safeURL } from "../src/index.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -36,5 +36,15 @@ describe("redact", () => {
   it("safeURL drops credentials, query and fragment", () => {
     expect(safeURL("https://a:b@host.example:8443/x/y?q=1#h")).toBe("https://host.example:8443/x/y");
     expect(safeURL("not a url")).toBe("");
+  });
+
+  // Production, 2026-12: nothing registered config secrets, and each package masked its own list, digits included.
+  it("masks what a secret reference resolves to, in every copy of the package, and no value too short to be a credential", async () => {
+    resolveSecretRefs({ token: { $secret: "/token" }, verbose: { $secret: "/verbose" } }, { "/token": "tok-resolved-123", "/verbose": "1" });
+    vi.resetModules();
+    const copy = (await import("../src/redact.js?copy")) as typeof import("../src/redact.js");
+    expect(copy.redact("sent tok-resolved-123 at 10:01")).toBe("sent [redacted] at 10:01");
+    copy.registerSecret("copy-only-secret");
+    expect(redact("copy-only-secret")).toBe("[redacted]");
   });
 });

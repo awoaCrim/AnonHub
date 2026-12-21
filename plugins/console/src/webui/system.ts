@@ -1,3 +1,5 @@
+import { redact, registerSecret } from "@yesimbot/foundation";
+
 import type { AdminAuth } from "../admin-auth.js";
 import type { PluginCatalog } from "../config/catalog.js";
 import { collectSecretValues, isObject } from "../config/secrets.js";
@@ -9,32 +11,10 @@ import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 const secretKey = /(?:password|passwd|secret|token|api[-_]?key|credential|authorization|cookie|private[-_]?key)/i;
 
-/** No metadata, raw errors or credentials are passed through to the browser. */
+/** No metadata, raw errors or credentials are passed through to the browser: the instance's secrets join the process's, which `redact` masks. */
 export function redactLog(text: string, secrets: Iterable<string>): string {
-  const variants = new Set<string>();
-  for (const value of secrets) {
-    if (!value) continue;
-    variants.add(value);
-    variants.add(JSON.stringify(value).slice(1, -1));
-    try {
-      variants.add(encodeURIComponent(value));
-    } catch {
-      /* Lone surrogate values still match literally. */
-    }
-  }
-  // Replace in one pass so short secrets cannot expand previously inserted markers.
-  const pattern = [...variants]
-    .sort((a, b) => b.length - a.length)
-    .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
-  const result = pattern ? text.replace(new RegExp(pattern, "g"), "[redacted]") : text;
-  return result
-    .replace(/\b(Bearer|Basic)\s+[^\s,;"']+/gi, "$1 [redacted]")
-    .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, "$1[redacted]@")
-    .replace(
-      /((?:["']?(?:password|passwd|secret|token|api[-_]?key|credential|authorization|cookie|private[-_]?key)["']?)\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&}\]]+)/gi,
-      "$1[redacted]",
-    );
+  for (const value of secrets) registerSecret(value);
+  return redact(text);
 }
 
 export function installSystem(ctx: Host, auth: AdminAuth, topics: TopicRegistry, catalog: PluginCatalog, secrets = new Set<string>(), tenant = false) {

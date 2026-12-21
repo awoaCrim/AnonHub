@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
 
 import { AppError, defineErrors } from "./errors.js";
+import { registerSecret } from "./redact.js";
 
 export const CONFIG_ERRORS = defineErrors({
   config_invalid: {
@@ -188,7 +189,10 @@ export function resolveSecretRefs(config: unknown, secrets: Readonly<Record<stri
   if (isSecretRef(config)) {
     if (!Object.hasOwn(secrets, config.$secret))
       throw new AppError(CONFIG_ERRORS.config_secret_missing, { effect: "none", detail: `${module ? module + ": " : ""}${config.$secret}` });
-    return structuredClone(secrets[config.$secret]);
+    const value = structuredClone(secrets[config.$secret]);
+    // Every value a secret reference resolves to is masked wherever `redact` runs: logs, tool results, the console.
+    registerStrings(value);
+    return value;
   }
   if (Array.isArray(config)) return config.map((item) => resolveSecretRefs(item, secrets, module));
   if (config && typeof config === "object")
@@ -219,4 +223,10 @@ function checkFormKeys(node: unknown, path: string): void {
       for (const [name, child] of Object.entries(value as Record<string, unknown>)) checkFormKeys(child, `${path}/${key}/${name}`);
     } else if (!["default", "examples", "const", "enum", "required", "visibleTo"].includes(key)) checkFormKeys(value, `${path}/${key}`);
   }
+}
+
+function registerStrings(value: unknown): void {
+  if (typeof value === "string") registerSecret(value);
+  else if (Array.isArray(value)) value.forEach(registerStrings);
+  else if (value && typeof value === "object") Object.values(value).forEach(registerStrings);
 }

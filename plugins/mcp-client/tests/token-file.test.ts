@@ -72,7 +72,7 @@ vi.mock("@modelcontextprotocol/sdk/client/stdio.js", () => ({
   },
 }));
 
-import { connectMcpServer, loggableUrl, readBearerTokenFile, redactSecret } from "../src/transports";
+import { connectMcpServer, loggableUrl, readBearerTokenFile } from "../src/transports";
 
 const TOKEN = "luckin-test-token-0123456789abcdef";
 
@@ -237,10 +237,14 @@ describe("connectMcpServer bearer token handling", () => {
   });
 });
 
-describe("redactSecret", () => {
-  it("replaces every occurrence of a secret", () => {
-    expect(redactSecret("failed with abc123 and abc123", ["abc123"])).toBe("failed with [redacted] and [redacted]");
-    expect(redactSecret("failed", ["", "missing"])).toBe("failed");
+describe("stdio connection errors", () => {
+  // Production, 2026-12: a server's environment held "1" and "0", and every digit of its messages came out masked.
+  it("mask its environment's credentials, not every short value it holds", async () => {
+    mocks.connect.mockRejectedValueOnce(new Error("exited at 10:05 with super-secret-value"));
+    const failure = await connectMcpServer("local", { command: "node", env: { API_KEY: "super-secret-value", VERBOSE: "1" }, type: "stdio" }).catch(
+      (reason: unknown) => reason,
+    );
+    expect(failure).toMatchObject({ code: "mcp_connect_failed", detail: "STDIO: exited at 10:05 with [redacted]" });
   });
 });
 

@@ -294,7 +294,7 @@ it("exposes only read-only system fields and bounded redacted logs, then removes
 
 it("redacts authorization headers, URL credentials, and quoted secrets", () => {
   expect(redactLog('https://user:pass@host.test Authorization: Bearer abcd {"password":"hello world"}', [])).toBe(
-    'https://[redacted]@host.test Authorization: [redacted] [redacted] {"password":[redacted]}',
+    'https://host.test/ Authorization: Bearer [redacted] {"password":[redacted]}',
   );
 });
 
@@ -320,9 +320,9 @@ it("rechecks the session after asynchronous configuration reads", async () => {
   expect([response.status, response.body]).toEqual([401, { message: "login_required" }]);
 });
 
-it("does not recursively expand redaction markers for short configured secrets", () => {
-  expect(redactLog("abc", ["a", "b", "c", "d", "e"])).toBe("[redacted][redacted][redacted]");
-  expect(redactLog("literal .+ secret", [".+"])).toBe("literal [redacted] secret");
+// Production, 2026-12: an MCP server's environment held "1" and "0", and every digit in the log came out masked.
+it("masks configured secrets literally, but no value too short to be a credential", () => {
+  expect(redactLog("exited at 10:05 with abcdef and a.+b-secret", ["1", "0", "abcdef", "a.+b-secret"])).toBe("exited at 10:05 with [redacted] and [redacted]");
 });
 
 it("reports the actual server listener when address settings live in the server plugin", async () => {

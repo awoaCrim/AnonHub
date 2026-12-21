@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { AppError, logger } from "@yesimbot/foundation";
+import { AppError, logger, redact, registerSecret } from "@yesimbot/foundation";
 
 import { MCP_ERRORS } from "./errors.js";
 import type { McpClientTransport, McpHttpServer, McpServer, McpSseServer, McpStdioServer } from "./types.js";
@@ -71,16 +71,6 @@ export function loggableUrl(value: string): string {
   }
 }
 
-/** Removes every literal occurrence of a secret from a message before it can reach a logger. */
-export function redactSecret(text: string, secrets: readonly string[]): string {
-  let result = text;
-  for (const secret of secrets) {
-    if (secret.length === 0) continue;
-    result = result.split(secret).join("[redacted]");
-  }
-  return result;
-}
-
 /**
  * Reads a Bearer token from an owner-only file. Every failure mode is fail-closed and reports only the
  * category, never the file content.
@@ -142,18 +132,19 @@ async function connectToStdioServer(
 
   // A tool result arrives as one line; the service bounds what it keeps (text, images), so the transport takes a line of any size.
   const transport = new StdioClientTransport({ command: server.command, args: server.args, env, maxBufferSize: Number.POSITIVE_INFINITY, stderr: "pipe" });
-  const secrets = [...Object.values(env ?? {}), ...(server.args ?? [])];
+  // Environment values may carry credentials: they are masked wherever `redact` runs.
+  for (const value of Object.values(env ?? {})) registerSecret(value);
   let partial = "";
   transport.stderr?.on("data", (chunk: Buffer) => {
     const lines = (partial + chunk.toString("utf8")).split("\n");
     partial = lines.pop() ?? "";
-    for (const line of lines) if (line.trim()) stderr(redactSecret(line, secrets));
+    for (const line of lines) if (line.trim()) stderr(redact(line));
   });
   const client = new Client({ name, version: "1.0.0" });
   try {
     await client.connect(transport);
   } catch (cause) {
-    throw connectFailure("STDIO", cause, secrets);
+    throw connectFailure("STDIO", cause);
   }
   return { client, transport };
 }
@@ -184,8 +175,9 @@ async function connectToRemoteServer<TTransport extends StreamableHTTPClientTran
 
   const token = tokenFile === undefined ? undefined : await readBearerTokenFile(tokenFile);
   const requestHeaders = token === undefined ? headers : { ...headers, Authorization: `Bearer ${token}` };
-  // Header values may carry credentials; log the configured field names only.
+  // Header values may carry credentials: log the configured field names only, and mask the values wherever `redact` runs.
   log.debug("server.remote_headers", { server: name, protocol, fields: Object.keys(requestHeaders) });
+  for (const secret of collectSecretValues(requestHeaders)) registerSecret(secret);
 
   const transport = new Transport(new URL(server.url), { requestInit: { headers: requestHeaders } });
   const client = new Client({ name, version: "1.0.0" });
@@ -194,7 +186,7 @@ async function connectToRemoteServer<TTransport extends StreamableHTTPClientTran
     await client.connect(transport);
   } catch (cause) {
     // Upstream errors are re-emitted through a redactor so a secret cannot leak through a stack message.
-    throw connectFailure(protocol, cause, collectSecretValues(requestHeaders));
+    throw connectFailure(protocol, cause);
   }
 
   return { client, transport };
@@ -204,8 +196,8 @@ async function connectToRemoteServer<TTransport extends StreamableHTTPClientTran
  * The failure of a connection. The transport's own message can echo a credential, so it is redacted before it becomes
  * the cause (the stack of the original is dropped with it); `errorFields` then writes only the redacted text.
  */
-function connectFailure(protocol: "STDIO" | "HTTP" | "SSE", cause: unknown, secrets: readonly string[]): AppError {
-  const reason = redactSecret(cause instanceof Error ? cause.message : String(cause), secrets);
+function connectFailure(protocol: "STDIO" | "HTTP" | "SSE", cause: unknown): AppError {
+  const reason = redact(cause instanceof Error ? cause.message : String(cause));
   return new AppError(MCP_ERRORS.mcp_connect_failed, { effect: "none", detail: `${protocol}: ${reason}`, cause: new Error(reason) });
 }
 
