@@ -44,8 +44,6 @@ export interface SubagentRun {
   readonly hidden: readonly string[];
   readonly compaction: { reserveTokens: number; keepRecentTokens: number };
   readonly signal: AbortSignal;
-  /** The rules the worker keeps to (`rulesBlock`), first in the subagent's prompt too. */
-  readonly rules?: string;
 }
 
 /**
@@ -68,7 +66,7 @@ export async function runSubagent(run: SubagentRun, instruction: string): Promis
         compaction: { enabled: true, ...run.compaction, backgroundTokens: 0 },
         tools: { remove: tools.tools.filter((tool) => run.hidden.includes(tool.name)) },
         modelTools: [pi.codemodeTool, ...tools.direct.filter((tool) => !run.hidden.includes(tool.name))],
-        instructions: [run.rules?.trim(), SUBAGENT_BRIEF, tools.prompt].filter(Boolean).join("\n\n"),
+        instructions: [SUBAGENT_BRIEF, tools.prompt].filter(Boolean).join("\n\n"),
       },
       context,
     );

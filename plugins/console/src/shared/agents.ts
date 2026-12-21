@@ -30,8 +30,6 @@ export interface BotView {
   avatar?: string;
   /** What a 子 bot's tasks learned, which it rewrites itself. A 普通 bot keeps it in its AGENTS.md. */
   lessons?: string;
-  /** A 子 bot's own rules (its RULES.md), after the instance's; only the account holder and the main bot set them. */
-  rules?: string;
   /** Its sessions, newest first. */
   sessions?: BotSession[];
   updatedAt: number;
@@ -69,8 +67,6 @@ export interface BotsSnapshot {
   groups: (BotGroup & { channel: string })[];
   /** AGENTS.md of a main bot without a character. */
   instructions: string;
-  /** The instance's rules (RULES.md), which every bot keeps to. */
-  rules: string;
 }
 
 /** A group of bots, where the account holder and they talk. */
@@ -106,7 +102,6 @@ export type SubBotRequest =
       engine?: "pi" | "claude" | "codex";
       model?: string;
       lessons?: string;
-      rules?: string;
     }
   | { name: string; remove: true };
 
@@ -117,8 +112,6 @@ export interface BotFilesRequest {
   agents?: string;
   /** Its default model; only with `character`. */
   model?: string;
-  /** The instance's RULES.md, whole; only for the main bot. */
-  rules?: string;
 }
 
 /** Where a bot's picture is read (same-origin, owner only); `POST` there with the raw image sets a 子 bot's, `remove=1` removes it. */

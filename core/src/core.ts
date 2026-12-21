@@ -10,7 +10,6 @@ import { closeStateDb, configureStorage, errorFields, formatForModel, logger, pa
 import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
 import { Instructions } from "./agents/instructions.js";
-import { Rules } from "./agents/rules.js";
 import { createReadTool } from "./agents/tools.js";
 import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
 import { moduleConfig, type Config } from "./config.js";
@@ -115,8 +114,6 @@ export interface CoreService {
   taskOrigin(scope: ChannelContext): Promise<TaskOrigin>;
   /** The bots' AGENTS.md; without a character, the main bot's. */
   readonly instructions: Pick<Instructions, "read" | "write" | "subscribe" | "lessons">;
-  /** The instance's rules (RULES.md), which every bot keeps to. */
-  readonly rules: Pick<Rules, "read" | "write" | "subscribe">;
   /** One conversation's own reply model (the web chat's choice). */
   readonly overrides: Pick<ChannelOverrides, "get" | "set">;
   readonly conversation: ConversationAccess;
@@ -162,7 +159,6 @@ export class YesImBotCore implements CoreService {
   public readonly devices: Devices;
   public readonly tasks: Tasks;
   public readonly instructions: Instructions;
-  public readonly rules: Rules;
   /** One conversation's own reply model (the web chat's choice). */
   public readonly overrides: ChannelOverrides;
   public readonly conversation: ConversationAccess;
@@ -217,11 +213,6 @@ export class YesImBotCore implements CoreService {
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
-    // Before AGENTS.md: the rules come first in a conversation's prompt.
-    this.rules = new Rules(join(dataRoot, "RULES.md"), (plugin) => this.agent.use(plugin), {
-      names: async () => (await this.tasks.agents.list()).map((agent) => agent.name),
-      write: async (name, rules) => void (await this.tasks.saveAgent(name, { rules })),
-    });
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
     this.messenger = new Messenger({
@@ -368,7 +359,6 @@ export class YesImBotCore implements CoreService {
       },
       handoffInProgress: (record) => !!record.handoff?.deviceId && this.devices.isUserControlled(record.handoff.deviceId),
       diagnostic: (error) => log.warn("task.failed", { ...errorFields(error) }),
-      rules: () => this.rules.read(),
       toolCatalog: () => ({ names: builtinToolDeclarations().map((item) => item.name), groups: this.agent.toolGroups() }),
       readsAllWork: async (record) => {
         const scope = await this.channels.storedContext(record.channel);

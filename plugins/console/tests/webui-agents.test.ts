@@ -9,7 +9,6 @@ import { blankRoleCardText } from "@yesimbot/contracts/role-cards";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Instructions } from "../../../core/src/agents/instructions.js";
-import { Rules } from "../../../core/src/agents/rules.js";
 import { Tasks } from "../../../core/src/tasks/manager.js";
 import { answering, installAgents } from "../src/webui/agents.js";
 import { TopicRegistry } from "../src/webui/topics.js";
@@ -40,7 +39,6 @@ async function fixture() {
     },
   });
   const instructions = new Instructions({ path: (character = "") => join(path, character, "AGENTS.md") }, () => () => {});
-  const rules = new Rules(join(path, "RULES.md"), () => () => {}, { names: async () => [], write: async () => {} });
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
   const topics = new TopicRegistry();
@@ -56,7 +54,6 @@ async function fixture() {
         yesimbot: {
           tasks,
           instructions,
-          rules,
           agent: { use: vi.fn(() => () => {}), toolGroups: () => [{ name: "poe2brain", tools: ["poe2brain-poe2_status"] }] },
           taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }),
         },
@@ -285,20 +282,6 @@ it("offers each MCP server whole among the tools a 子 bot can be given", async 
   const { tools } = (await f.topics.get("agents")!.get({ role: "owner" } as never)) as { tools: string[] };
   expect(tools.at(-1)).toBe("poe2brain-*");
   expect(tools).not.toContain("poe2brain-poe2_status");
-});
-
-// User, 2026-12-20: the rules every bot keeps to, which the account holder writes, the instance's and a 子 bot's own.
-it("keeps the instance's RULES.md and a 子 bot's own rules", async () => {
-  const f = await fixture();
-  const snapshot = async () => (await f.topics.get("agents")!.get({ role: "owner" } as never)) as { rules: string; items: { name: string; rules?: string }[] };
-  expect((await snapshot()).rules).toBe("");
-  expect((await f.post({ rules: "不绑卡、不付款" }, "/yesimbot/api/v1/agents/files")).status).toBe(200);
-  expect((await snapshot()).rules).toBe("不绑卡、不付款");
-  expect((await f.post({ rules: 1 }, "/yesimbot/api/v1/agents/files")).status).toBe(400);
-  expect((await f.post({ name: "运维", duty: "服务器上的运维", rules: "改前先备份" })).status).toBe(200);
-  expect((await snapshot()).items.find((item) => item.name === "运维")?.rules).toBe("改前先备份");
-  expect((await f.post({ name: "运维", rules: "" })).status).toBe(200);
-  expect((await snapshot()).items.find((item) => item.name === "运维")?.rules).toBeUndefined();
 });
 
 // User, 2026-12-02: 普通 bots have the main bot's files; the console shows both kinds and writes a 普通 bot's AGENTS.md.

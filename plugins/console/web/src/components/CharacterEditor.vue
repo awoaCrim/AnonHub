@@ -4,7 +4,7 @@
     :open="open"
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
-    :text="{ persona: soul, memory: memory.text, agents, rules, config: undefined, sessions: undefined }[tab]"
+    :text="{ persona: soul, memory: memory.text, agents, config: undefined, sessions: undefined }[tab]"
     :busy="busy || state.busy || state.loading"
     :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
@@ -33,7 +33,6 @@
     <textarea v-show="tab === 'persona'" v-model="soul" class="bot-file-text" spellcheck="false" aria-label="SOUL.md" :disabled="locked"></textarea>
     <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" @state="memory = $event" />
     <textarea v-show="tab === 'agents'" v-model="agents" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
-    <textarea v-if="main" v-show="tab === 'rules'" v-model="rules" class="bot-file-text" spellcheck="false" aria-label="RULES.md"></textarea>
     <BotSessions v-if="bot && !main" v-show="tab === 'sessions'" :sessions="bot.sessions ?? []" />
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <div v-if="create && state.snapshot?.presets.length" class="field">
@@ -97,12 +96,12 @@ import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-export type CharacterFile = "persona" | "memory" | "agents" | "rules" | "config" | "sessions";
+export type CharacterFile = "persona" | "memory" | "agents" | "config" | "sessions";
 
 /**
  * A 普通 bot as its files, the main one and the others alike (user, 2026-12-02; the roles follow Muse): SOUL.md is its
  * role card's text, AGENTS.md how it works and what its tasks learned (its 经验 section), and the main bot alone has
- * MEMORY.md, the instance's memories, and RULES.md, the rules every bot keeps to (user, 2026-12-20).
+ * MEMORY.md, the instance's memories.
  * 配置 holds the card's names and pictures. Pictures apply at once, the rest with 保存. Without `bot` it is the main bot
  * that has no card yet, which 保存 makes; with `create` a new bot, blank or a copy of a built-in card.
  */
@@ -119,7 +118,6 @@ const tab = ref<CharacterFile>("persona"),
   name = ref(""),
   nickname = ref(""),
   agents = ref(""),
-  rules = ref(""),
   preset = ref(""),
   model = ref(""),
   memory = ref({ dirty: false, text: "" }),
@@ -143,7 +141,6 @@ const savedName = computed(() => (card.value ? state.saved.name : props.create ?
 const savedNickname = computed(() => (card.value ? state.saved.nickname : ""));
 const namesDirty = computed(() => name.value !== savedName.value || nickname.value !== savedNickname.value);
 const cardDirty = computed(() => soul.value !== savedSoul.value || namesDirty.value);
-const savedRules = computed(() => (main.value ? (bots.data?.rules ?? "") : ""));
 const savedAgents = computed(() => (props.create ? "" : props.bot ? (props.bot.instructions ?? "") : (bots.data?.instructions ?? "")));
 /** The main bot speaks with the conversation's model; another one's work runs on its own choice or the first, and a new one has to choose. */
 const models = computed(() => bots.data?.models ?? []);
@@ -156,7 +153,6 @@ const tabs = computed(() => {
     { id: "persona" as const, label: "SOUL.md", note: "人设", dirty: soul.value !== savedSoul.value },
     ...(main.value ? [{ id: "memory" as const, label: "MEMORY.md", note: "记忆", dirty: memory.value.dirty }] : []),
     { id: "agents" as const, label: "AGENTS.md", note: "约定和经验", dirty: agents.value !== savedAgents.value },
-    ...(main.value ? [{ id: "rules" as const, label: "RULES.md", note: "规矩", dirty: rules.value !== savedRules.value }] : []),
     config,
     ...(props.bot && !main.value ? [{ id: "sessions" as const, label: "会话", dirty: false }] : []),
   ];
@@ -183,7 +179,6 @@ function reset() {
   preset.value = "";
   resetCard();
   agents.value = savedAgents.value;
-  rules.value = savedRules.value;
   model.value = savedModel.value;
   memoryFile.value?.reset();
 }
@@ -207,10 +202,6 @@ watch(savedName, (now, before) => {
 // AGENTS.md follows the bot's own rewrites until it is being edited here.
 watch(savedAgents, (now, before) => {
   if (agents.value === before) agents.value = now;
-});
-// RULES.md, which the main bot writes too on the account holder's word, likewise.
-watch(savedRules, (now, before) => {
-  if (rules.value === before) rules.value = now;
 });
 watch(savedModel, (now, before) => {
   if (model.value === before) model.value = now;
@@ -259,7 +250,6 @@ async function save() {
       ...(character ? { character } : {}),
       ...(agents.value !== savedAgents.value || (made && agents.value) ? { agents: agents.value } : {}),
       ...(character && model.value !== savedModel.value ? { model: model.value } : {}),
-      ...(rules.value !== savedRules.value ? { rules: rules.value } : {}),
     };
     if (Object.keys(files).some((key) => key !== "character")) await api("/yesimbot/api/v1/agents/files", files);
     if (main.value && memory.value.dirty && !(await memoryFile.value?.save())) {
