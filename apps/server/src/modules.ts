@@ -112,8 +112,10 @@ export class Modules implements ModuleControl {
     return core;
   }
 
-  public startExtensions(): Promise<void> {
-    return this.runner.start(this.current, this.gated());
+  /** The extensions start beside `listen`; once they have, the tasks a restart cut off carry on. */
+  public async startExtensions(): Promise<void> {
+    await this.runner.start(this.current, this.gated());
+    this.current?.extensionsStarted();
   }
 
   /**
@@ -293,6 +295,7 @@ export class Modules implements ModuleControl {
         }
     }
     await this.runner.start(this.current, this.gated());
+    this.current?.extensionsStarted();
   }
 
   private createCore(entry: ModuleEntry): YesImBotCore {

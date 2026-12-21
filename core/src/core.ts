@@ -163,6 +163,8 @@ export class YesImBotCore implements CoreService {
   public readonly overrides: ChannelOverrides;
   public readonly conversation: ConversationAccess;
   public readonly skills: Skills;
+  /** The model registry loading, once Core is ready; interrupted tasks resume only after it. */
+  private modelStart?: Promise<void>;
 
   private readonly network: Promise<() => void>;
   private stopped = false;
@@ -232,12 +234,18 @@ export class YesImBotCore implements CoreService {
     await this.tasks.start();
   }
 
-  /** Every module has registered: the model registry loads its providers, then the tasks a restart cut off carry on. */
+  /** Core has started: the model registry loads its providers. */
   public ready(): void {
-    void this.model
-      .start()
-      .then(() => this.tasks.resumeInterrupted())
-      .catch((error: unknown) => log.warn("core.ready_failed", { ...errorFields(error) }));
+    this.modelStart = this.model.start();
+    this.modelStart.catch((error: unknown) => log.warn("core.ready_failed", { ...errorFields(error) }));
+  }
+
+  /**
+   * Every extension has started: the tasks a restart cut off carry on, each run set up with every module's tools and
+   * skills (production 2026-12-21: a task resumed before the MCP servers connected ran without their tools).
+   */
+  public extensionsStarted(): void {
+    void (this.modelStart ?? Promise.resolve()).then(() => this.tasks.resumeInterrupted()).catch(() => {});
   }
 
   public async stop(): Promise<void> {

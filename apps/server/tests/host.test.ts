@@ -6,8 +6,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { configureLogging, type LogRecord } from "@yesimbot/foundation";
-import { afterEach, describe, expect, it } from "vitest";
+import { configureLogging, defineModuleConfig, type LogRecord } from "@yesimbot/foundation";
+import { defineExtension, YesImBotCore } from "koishi-plugin-yesimbot/kernel";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod/v4";
 
 import { startServer, type RunningServer } from "../src/host.js";
 
@@ -59,6 +61,26 @@ describe("the host after Koishi (leave-koishi 6.2)", () => {
     await server.stop();
     await expect(fetch(`${base}/ping`)).rejects.toThrow();
     expect(records.filter((record) => record.event === "host.stopped")).toHaveLength(1);
+  });
+
+  // Production 2026-12-21: a task resumed before the MCP servers connected ran without their tools.
+  it("carries on the tasks a restart cut off only after every extension has started", async () => {
+    const calls: string[] = [];
+    const resumed = vi.spyOn(YesImBotCore.prototype, "extensionsStarted").mockImplementation(() => void calls.push("resume"));
+    const late = defineExtension({
+      moduleConfig: defineModuleConfig("yesimbot-probe-late", z.looseObject({})),
+      async start() {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        calls.push("extension");
+      },
+    });
+    try {
+      const root = await state({ "app.json": app, "yesimbot.json": core, "yesimbot-probe-late.json": { enabled: true, config: {} } });
+      running.push(await startServer({ stateDir: root, extensions: [late] }));
+      expect(calls).toEqual(["extension", "resume"]);
+    } finally {
+      resumed.mockRestore();
+    }
   });
 
   it("does not start without an enabled Core, or with a Core config that does not fit", async () => {
