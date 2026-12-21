@@ -241,11 +241,11 @@ it("stores plugin grants, pushes them to the manager and keeps sessions when gra
   expect(bad.status).toBe(400);
   expect(store.list()).toEqual([]);
 
-  const create = http({ username: "alice", password: "alice-password-123", plugins: ["yesimbot-xiaoheihe", "yesimbot-memorizer"] });
+  const create = http({ username: "alice", password: "alice-password-123", plugins: ["yesimbot-xiaoheihe", "yesimbot-search-service"] });
   await routes["POST /yesimbot/admin/accounts"](create);
   const id = create.body!.account.id;
-  expect(create.body!.account.plugins).toEqual(["yesimbot-memorizer", "yesimbot-xiaoheihe"]);
-  expect(calls.filter((call) => call[1] === "register").at(-1)).toEqual([id, "register", undefined, ["yesimbot-memorizer", "yesimbot-xiaoheihe"]]);
+  expect(create.body!.account.plugins).toEqual(["yesimbot-search-service", "yesimbot-xiaoheihe"]);
+  expect(calls.filter((call) => call[1] === "register").at(-1)).toEqual([id, "register", undefined, ["yesimbot-search-service", "yesimbot-xiaoheihe"]]);
 
   const member = `yesimbot_admin=${await auth.login("alice", "alice-password-123")}`;
   const version = store.get(id)!.version;

@@ -3622,7 +3622,6 @@ __metadata:
     koishi-plugin-yesimbot-google: "workspace:^"
     koishi-plugin-yesimbot-image-tools: "workspace:^"
     koishi-plugin-yesimbot-mcp-client: "workspace:^"
-    koishi-plugin-yesimbot-memorizer: "workspace:^"
     koishi-plugin-yesimbot-message-debounce: "workspace:^"
     koishi-plugin-yesimbot-model-provider: "workspace:^"
     koishi-plugin-yesimbot-onebot-utils: "workspace:^"
@@ -3698,7 +3697,6 @@ __metadata:
     koishi-plugin-yesimbot-google: "workspace:^"
     koishi-plugin-yesimbot-image-tools: "workspace:^"
     koishi-plugin-yesimbot-mcp-client: "workspace:^"
-    koishi-plugin-yesimbot-memorizer: "workspace:^"
     koishi-plugin-yesimbot-message-debounce: "workspace:^"
     koishi-plugin-yesimbot-model-provider: "workspace:^"
     koishi-plugin-yesimbot-onebot-utils: "workspace:^"
@@ -7257,23 +7255,6 @@ __metadata:
     "@yesimbot/agent-runtime": "workspace:^"
     "@yesimbot/contracts": "workspace:^"
     "@yesimbot/foundation": "workspace:^"
-    koishi-plugin-yesimbot: "workspace:^"
-    vitest: "npm:^4.0.18"
-    zod: "npm:^3.25.76"
-  peerDependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    koishi-plugin-yesimbot: "workspace:^"
-  languageName: unknown
-  linkType: soft
-
-"koishi-plugin-yesimbot-memorizer@workspace:^, koishi-plugin-yesimbot-memorizer@workspace:plugins/memorizer":
-  version: 0.0.0-use.local
-  resolution: "koishi-plugin-yesimbot-memorizer@workspace:plugins/memorizer"
-  dependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    "@yesimbot/contracts": "workspace:^"
-    "@yesimbot/foundation": "workspace:^"
-    ai: "npm:^6.0.0"
     koishi-plugin-yesimbot: "workspace:^"
     vitest: "npm:^4.0.18"
     zod: "npm:^3.25.76"

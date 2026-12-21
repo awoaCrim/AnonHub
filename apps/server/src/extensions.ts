@@ -1,5 +1,5 @@
 import { AppError, defineErrors, errorFields, logger, type Clock, type ErrorFields } from "@yesimbot/foundation";
-import type { ChannelContext, Connector, ConnectorContext, CoreEvents, CoreService, Extension, ExtensionContext, Undo } from "koishi-plugin-yesimbot/kernel";
+import type { Connector, ConnectorContext, CoreEvents, CoreService, Extension, ExtensionContext, Undo } from "koishi-plugin-yesimbot/kernel";
 
 import type { Accounts } from "./accounts.js";
 import type { ModuleEntry } from "./config.js";
@@ -190,7 +190,7 @@ export class ExtensionRunner {
   }
 
   private context<C>(scope: Scope, core: CoreService, config: C): ExtensionContext<C> {
-    const { baseDir, clock, events, accounts } = this.host;
+    const { baseDir, clock, events } = this.host;
     return {
       config,
       core,
@@ -202,7 +202,7 @@ export class ExtensionRunner {
       provide: (name, service) => {
         scope.track(this.services.provide(scope.id, name, service));
       },
-      isOwnerContext: (context) => isOwnerContext(accounts, core, context),
+      isOwnerContext: (context) => core.isOwnerContext(context),
     };
   }
 
@@ -289,12 +289,4 @@ class Scope {
 
 function isConnector(module: Module): module is Connector {
   return (module as { kind?: unknown }).kind === "connector";
-}
-
-/** Trusted ingress only: a live account of this instance that authenticated the very context (the web chat's). */
-function isOwnerContext(accounts: Accounts, core: CoreService, context: ChannelContext): boolean {
-  const account = accounts.find(context.platform, context.selfId ?? "") as
-    | { isAuthenticatedContext?: (context: ChannelContext) => boolean; belongsToRuntime?: (core: CoreService) => boolean }
-    | undefined;
-  return account?.belongsToRuntime?.(core) === true && account.isAuthenticatedContext?.(context) === true;
 }

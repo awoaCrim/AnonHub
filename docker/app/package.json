@@ -13,7 +13,6 @@
     "koishi-plugin-yesimbot-google": "workspace:^",
     "koishi-plugin-yesimbot-image-tools": "workspace:^",
     "koishi-plugin-yesimbot-mcp-client": "workspace:^",
-    "koishi-plugin-yesimbot-memorizer": "workspace:^",
     "koishi-plugin-yesimbot-message-debounce": "workspace:^",
     "koishi-plugin-yesimbot-model-provider": "workspace:^",
     "koishi-plugin-yesimbot-onebot-utils": "workspace:^",

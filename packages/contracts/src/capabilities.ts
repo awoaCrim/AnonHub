@@ -97,8 +97,8 @@ register("core", ["task_history", "group_history"], "read");
 // Configuring 子 bots, driving coding sessions and rewriting AGENTS.md change things: writes, kept to the main conversation.
 register("core", ["task_agent", "task_session", "coding_session_send", "update_instructions", "update_role_card"], "service");
 register("core", ["coding_sessions", "coding_session_read"], "read");
-register("core", ["schedule_list"], "read");
-register("core", ["schedule_create", "schedule_update"], "service");
+register("core", ["schedule_list", "recall"], "read");
+register("core", ["schedule_create", "schedule_update", "remember"], "service");
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
 register("core", ["list_conversations", "read_conversation"], "read");
 register("provider", ["web_search"], "read");
@@ -114,8 +114,6 @@ register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");
 register("yesimbot-sticker-manager", ["sticker_preview", "sticker_search"], "read");
 register("yesimbot-sticker-manager", ["sticker_send"], "communication");
 register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "service");
-register("yesimbot-memorizer", ["recall"], "read");
-register("yesimbot-memorizer", ["remember"], "service");
 register("yesimbot-console", ["list_conversations", "read_conversation"], "read", ["web"], ["direct"]);
 register("yesimbot-console", ["relay_to_conversation"], "service", ["web"], ["direct"]);
 register("yesimbot-console", ["reply_owner"], "communication");
@@ -138,8 +136,8 @@ onlyFor("core", ["task_agent", "task_session", "coding_session_send", "update_in
 onlyFor("yesimbot-console", ["relay_to_conversation"], ["task"]);
 onlyFor("yesimbot-sticker-manager", ["sticker_preview", "sticker_search", "sticker_steal", "sticker_manage"], []);
 // A silent schedule (a heartbeat above all) looks for what the person cares about in memory; writing it stays with the chat.
-onlyFor("yesimbot-memorizer", ["recall"], ["schedule"]);
-onlyFor("yesimbot-memorizer", ["remember"], []);
+onlyFor("core", ["recall"], ["schedule"]);
+onlyFor("core", ["remember"], []);
 onlyFor("adapter-wechat-bridge", ["wechat_group_members"], []);
 
 /** Every built-in tool declaration (fresh copies): the one table of which tool runs where. */

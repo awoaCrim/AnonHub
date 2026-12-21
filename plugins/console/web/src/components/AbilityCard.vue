@@ -47,7 +47,6 @@
 </template>
 <script setup lang="ts">
 import {
-  Bulb as Brain,
   Gamepad as Gamepad2,
   GalleryAdd as ImagePlus,
   Envelope as Mail,
@@ -83,7 +82,6 @@ const props = defineProps<{
 const emit = defineEmits<{ toggle: [boolean]; add: []; "update:open": [boolean] }>();
 
 const ICONS: Record<string, Component> = {
-  "yesimbot-memorizer": Brain,
   "yesimbot-search-service": Search,
   "yesimbot-image-tools": ImagePlus,
   "yesimbot-sticker-manager": Smile,

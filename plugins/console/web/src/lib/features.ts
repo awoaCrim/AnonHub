@@ -11,7 +11,6 @@ type Link = { path: string; query?: Record<string, string> };
 /** Each built-in feature has one editor; configuration never varies by platform. */
 export const FEATURE_HOMES: Record<string, string> = {
   "reply-triggers": settingsPages.reply.path,
-  "yesimbot-memorizer": settingsPages.extensions.path,
   "yesimbot-message-debounce": settingsPages.reply.path,
   "yesimbot-sticker-manager": settingsPages.extensions.path,
   "yesimbot-onebot-utils": settingsPages.extensions.path,

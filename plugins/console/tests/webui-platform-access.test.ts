@@ -48,7 +48,6 @@ it("keeps each settings page to its own kind of setting", () => {
   expect(system).toContain("<PromptOverview />");
   expect(abilities).not.toContain("FeatureSettings");
   expect(ABILITIES.map((ability) => ability.plugin)).toEqual([
-    "yesimbot-memorizer",
     "yesimbot-search-service",
     "yesimbot-image-tools",
     "yesimbot-sticker-manager",

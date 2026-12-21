@@ -2,7 +2,7 @@ import type { GoogleSnapshot } from "../../../src/shared/google";
 import type { PluginConfigEntry } from "../../../src/shared/plugin-config";
 
 /** What an opened 能力 card shows besides its switch. */
-export type AbilityBody = "settings" | "stickers" | "memory" | "computer" | "google" | "xiaoheihe";
+export type AbilityBody = "settings" | "stickers" | "computer" | "google" | "xiaoheihe";
 
 export interface Ability {
   readonly plugin: string;
@@ -11,7 +11,6 @@ export interface Ability {
 }
 
 export const ABILITIES: readonly Ability[] = [
-  { plugin: "yesimbot-memorizer", title: "长期记忆", body: "memory" },
   { plugin: "yesimbot-search-service", title: "网络搜索", body: "settings" },
   // Its models are chosen on 模型 › 模型用途, only there.
   { plugin: "yesimbot-image-tools", title: "图像生成", body: "settings" },

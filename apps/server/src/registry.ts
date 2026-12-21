@@ -4,7 +4,6 @@ import { extension as deviceConnection } from "koishi-plugin-yesimbot-device-con
 import { extension as google } from "koishi-plugin-yesimbot-google/extension";
 import { extension as imageTools } from "koishi-plugin-yesimbot-image-tools/extension";
 import { extension as mcpClient } from "koishi-plugin-yesimbot-mcp-client/extension";
-import { extension as memorizer } from "koishi-plugin-yesimbot-memorizer/extension";
 import { extension as messageDebounce } from "koishi-plugin-yesimbot-message-debounce/extension";
 import { extension as modelProvider } from "koishi-plugin-yesimbot-model-provider/extension";
 import { extension as onebotUtils } from "koishi-plugin-yesimbot-onebot-utils/extension";
@@ -27,7 +26,6 @@ export const EXTENSIONS: readonly Module[] = [
   privacy,
   deviceConnection,
   workspace,
-  memorizer,
   searchService,
   stickerManager,
   imageTools,

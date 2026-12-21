@@ -70,8 +70,8 @@ it("gives a background task every working tool but chat and memory, and tells th
     tool("yesimbot-onebot-utils", "onebot_ocr_image"),
     tool("yesimbot-sticker-manager", "sticker_search"),
     tool("yesimbot-sticker-manager", "sticker_steal"),
-    tool("yesimbot-memorizer", "recall"),
-    tool("yesimbot-memorizer", "remember"),
+    tool("core", "recall"),
+    tool("core", "remember"),
   ];
   const scope = { platform: "onebot", kind: "direct" as const };
   const names = async (role: "task" | "schedule") =>

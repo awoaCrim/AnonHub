@@ -7,11 +7,10 @@ import { partsFromElements } from "@yesimbot/contracts/parts";
 import { closeStateDb, configureStorage, systemClock } from "@yesimbot/foundation";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { memoryLibraryService } from "../../memorizer/src/library-service.js";
-import { MemoryLibrary } from "../../memorizer/src/library.js";
-import { EvidenceStore } from "../../memorizer/src/store/evidence.js";
-import { MemoryStore } from "../../memorizer/src/store/memory.js";
-import { sqliteMemoryTable } from "../../memorizer/src/store/sqlite.js";
+import { MemoryLibrary } from "../../../core/src/memory/library.js";
+import { EvidenceStore } from "../../../core/src/memory/store/evidence.js";
+import { MemoryStore } from "../../../core/src/memory/store/memory.js";
+import { sqliteMemoryTable } from "../../../core/src/memory/store/sqlite.js";
 import { AccountStore } from "../src/accounts.js";
 import { AdminAuth } from "../src/admin-auth.js";
 import { BotGroups } from "../src/bot-groups.js";
@@ -86,7 +85,7 @@ async function fixture() {
     },
   });
   const evidence = new EvidenceStore(root);
-  ctx.services.set("yesimbotMemory", memoryLibraryService(new MemoryLibrary({ store, evidence })));
+  ctx.services.set("yesimbot", { ...(ctx.services.get("yesimbot") as object), memory: new MemoryLibrary({ store, evidence }) });
   ingress();
   const fact = { type: "preference" as const, content: "长期事实".repeat(100), importance: 0.8, confidence: 0.9, tags: [] };
   const memory = await store.create({ ...fact, scope: "channel", context: webChatContext }, "a");

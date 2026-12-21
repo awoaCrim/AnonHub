@@ -331,19 +331,18 @@ it("gives a schedule task what the main conversation could do for it, except spe
     ["yesimbot-google", "gmail"],
     ["yesimbot-google", "gmail_send"],
     ["core", "schedule_update"],
-    ["yesimbot-memorizer", "recall"],
-    ["yesimbot-memorizer", "query_memories"],
+    ["core", "recall"],
     ["core", "read_conversation"],
   ])
     expect([name, allowed(plugin!, name!)]).toEqual([name, true]);
   for (const [plugin, name] of [
     ["core", "send_message"],
     ["core", "task_create"],
-    ["yesimbot-memorizer", "remember"],
+    ["core", "remember"],
     ["yesimbot-sticker-manager", "sticker_send"],
     ["yesimbot-console", "relay_to_conversation"],
   ])
     expect([name, allowed(plugin!, name!)]).toEqual([name, false]);
   // Other workers keep their own kind of work: no memory for a service task.
-  expect(executionAllowed({ name: "recall", capability: builtinToolCapability("yesimbot-memorizer", "recall") }, "service")).toBe(false);
+  expect(executionAllowed({ name: "recall", capability: builtinToolCapability("core", "recall") }, "service")).toBe(false);
 });

@@ -105,11 +105,11 @@ it("gives owners friends, and keeps every previous path working", async () => {
     ["/bot/models?connection=a", "/settings/models?connection=a"],
     // There is no plugin page: a plugin link opens where that feature is set, a tool under 平台.
     ["/plugins?plugin=yesimbot-usage&view=settings", "/settings/usage"],
-    ["/settings/plugins?plugin=yesimbot-memorizer", "/settings/extensions?section=yesimbot-memorizer"],
+    ["/settings/plugins?plugin=yesimbot-search-service", "/settings/extensions?section=yesimbot-search-service"],
     ["/settings/plugins?plugin=~yesimbot-workspace:a", "/settings/extensions?section=yesimbot-workspace"],
     ["/settings/plugins?plugin=group%2F~yesimbot-workspace:a", "/settings/extensions?section=yesimbot-workspace"],
     ["/advanced/plugins?plugin=x%3Ay&q=role", "/settings/extensions?q=role"],
-    ["/plugins?plugin=yesimbot-memorizer&view=access&platform=onebot", "/settings/extensions?platform=onebot&section=yesimbot-memorizer"],
+    ["/plugins?plugin=yesimbot-search-service&view=access&platform=onebot", "/settings/extensions?platform=onebot&section=yesimbot-search-service"],
     ["/tools?toolPlugin=yesimbot-usage", "/settings/usage"],
     ["/tools?toolPlugin=yesimbot-usage&view=settings", "/settings/usage"],
     ["/settings/features?tool=computer", "/settings/extensions?section=yesimbot-workspace"],

@@ -18,6 +18,9 @@ import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.j
 import type { ConversationReadOptions } from "./conversations/index.js";
 import { Devices, RuntimeIdentity, type OperationResult } from "./devices.js";
 import type { CoreEventBus } from "./events.js";
+import type { MemoryLibrary } from "./memory/library.js";
+import { MemorizerService } from "./memory/service.js";
+import { sqliteMemoryTable } from "./memory/store/sqlite.js";
 import { MessageBatchRegistry } from "./message-batches/index.js";
 import { CHANNEL_TYPE, type MessageRecord } from "./messages/index.js";
 import { formatParts } from "./messages/parts.js";
@@ -119,6 +122,10 @@ export interface CoreService {
   readonly tasks: Tasks;
   /** Every conversation's schedules and heartbeats, for the console. */
   readonly schedules: ScheduleManager;
+  /** The long-term memory library, for the console. */
+  readonly memory: MemoryLibrary;
+  /** Whether this is the verified owner's own chat: a live account of this instance authenticated the very context. */
+  isOwnerContext(context: ChannelContext): boolean;
   /** A conversation as the origin of a task made for it outside a turn of its own. */
   taskOrigin(scope: ChannelContext): Promise<TaskOrigin>;
   /** The bots' AGENTS.md; without a character, the main bot's. */
@@ -149,6 +156,7 @@ const CONSTRUCTION_FIELDS = [
   "inboundMediaMiB",
   "skillPaths",
   "schedules",
+  "memory",
 ] as const satisfies readonly (keyof Config)[];
 
 /**
@@ -180,6 +188,9 @@ export class YesImBotCore implements CoreService {
   public readonly roleplay: Roleplay;
   /** Schedules and heartbeats: the table, the timer and the schedule tools. */
   private readonly schedule: ScheduleService;
+  /** Long-term memory: the table, its evidence files, the recall and remember tools and the resident list. */
+  private readonly memorizer: MemorizerService;
+  private disposeModelWatch?: () => void;
   /** The model registry loading, once Core is ready; interrupted tasks resume only after it. */
   private modelStart?: Promise<void>;
 
@@ -247,6 +258,20 @@ export class YesImBotCore implements CoreService {
       },
       this.config.schedules,
     );
+    this.memorizer = new MemorizerService(
+      {
+        host: this,
+        table: sqliteMemoryTable(),
+        root: resolve(dataRoot, "memorizer"),
+        clock: SYSTEM_CLOCK,
+        interval: (callback, milliseconds) => {
+          const timer = setInterval(callback, milliseconds);
+          return () => clearInterval(timer);
+        },
+        isOwner: (context) => this.isOwnerContext(context),
+      },
+      this.config.memory,
+    );
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
     this.runtimes = new Runtimes(host.events, this.channels, this.model, config, this.agent, this.message, this.overrides, this.tasks, host.sameAccount);
@@ -267,10 +292,23 @@ export class YesImBotCore implements CoreService {
     await this.tasks.start();
     await this.roleplay.start();
     await this.schedule.start();
+    await this.memorizer.start();
+    this.disposeModelWatch = this.host.events.on("yesimbot/model-registry-changed", () => this.memorizer.modelsChanged());
   }
 
   public get schedules(): ScheduleManager {
     return this.schedule.manager();
+  }
+
+  public get memory(): MemoryLibrary {
+    return this.memorizer.library;
+  }
+
+  public isOwnerContext(context: ChannelContext): boolean {
+    const account = this.host.account(context.platform, context.selfId ?? "") as
+      | (ChatAccount & { isAuthenticatedContext?(context: ChannelContext): boolean; belongsToRuntime?(core: CoreService): boolean })
+      | undefined;
+    return account?.belongsToRuntime?.(this) === true && account.isAuthenticatedContext?.(context) === true;
   }
 
   /** Core has started: the model registry loads its providers. */
@@ -305,6 +343,8 @@ export class YesImBotCore implements CoreService {
   public async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    this.disposeModelWatch?.();
+    await this.memorizer.stop();
     this.schedule.stop();
     await this.roleplay.stop();
     await this.tasks.stop();

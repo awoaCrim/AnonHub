@@ -224,7 +224,7 @@ it("does not load administrator settings or expose long-conversation controls to
   const h = await harness("member", "runtime");
   expect(h.request.mock.calls.some((call) => call[0].includes("/admin/"))).toBe(false);
   expect(h.state.visibleSections.value.filter((section) => section.requires === "session")).toEqual([]);
-  expect(h.state.blocks.value.map((block) => block.title)).toEqual(["后台 bot", "输入和网络", "Bot 群聊"]);
+  expect(h.state.blocks.value.map((block) => block.title)).toEqual(["后台 bot", "长期记忆", "输入和网络", "Bot 群聊"]);
 });
 
 it("shows each part where it belongs: 对话 how replies go out, 系统 › 运行 how it runs", async () => {
@@ -234,7 +234,7 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
   expect(speaking.request.mock.calls.some(([path]) => path === "/yesimbot/admin/context-policy")).toBe(false);
   speaking.dispose();
   const runtime = await harness("owner", "runtime");
-  expect(runtime.state.blocks.value.map((block) => block.title)).toEqual(["上下文", "后台 bot", "输入和网络", "Bot 群聊"]);
+  expect(runtime.state.blocks.value.map((block) => block.title)).toEqual(["上下文", "后台 bot", "长期记忆", "输入和网络", "Bot 群聊"]);
   const rows = (title: string) =>
     runtime.state.blocks.value.find((block) => block.title === title)!.sections.flatMap((section) => section.rows.map((row) => row.path.join(".")));
   expect(rows("后台 bot")).toEqual([

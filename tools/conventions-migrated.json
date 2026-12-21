@@ -26,7 +26,6 @@
     "plugins/google",
     "plugins/image-tools",
     "plugins/mcp-client",
-    "plugins/memorizer",
     "plugins/message-debounce",
     "plugins/onebot-utils",
     "plugins/privacy",

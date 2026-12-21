@@ -1,3 +1,7 @@
+import type { CoreService } from "koishi-plugin-yesimbot/kernel";
+
+import type { Host } from "./host.js";
+
 /** Instance-local owner management DTOs. Raw evidence, embeddings and storage paths never cross this boundary. */
 export interface ManagedMemory {
   id: string;
@@ -7,7 +11,7 @@ export interface ManagedMemory {
   revision: number;
   updatedAt: number;
   source: { platform?: string; channelId?: string };
-  attachments?: { index: number; name?: string; mediaType: string; byteLength: number }[];
+  attachments?: readonly { index: number; name?: string; mediaType: string; byteLength: number }[];
 }
 
 export interface MemoryService {
@@ -18,6 +22,10 @@ export interface MemoryService {
     authorize: () => void,
   ): Promise<ManagedMemory>;
   delete(input: { id: string; revision: number }, authorize: () => void): Promise<{ deleted: true }>;
-  /** Absent on a memorizer older than attachments. */
-  attachment?(id: string, index: number): Promise<{ bytes: Uint8Array; mediaType: string; filename?: string }>;
+  attachment(id: string, index: number): Promise<{ bytes: Uint8Array; mediaType: string; filename?: string }>;
+}
+
+/** Core's memory library while Core runs. */
+export function memoryService(ctx: Host): MemoryService | undefined {
+  return (ctx.get("yesimbot") as CoreService | undefined)?.memory;
 }

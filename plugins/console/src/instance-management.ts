@@ -15,7 +15,7 @@ import { createGroupTools, GROUP_ERRORS } from "./instance-groups.js";
 import { createShellTool } from "./instance-shell.js";
 import { createWorkTools, WORK_ERRORS } from "./instance-work.js";
 import { deviceFileBytes, installMcpScript, listMcpScripts, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName, readMcpScript } from "./mcp-scripts.js";
-import type { MemoryService } from "./memory-service.js";
+import { memoryService } from "./memory-service.js";
 import { pluginBaseName } from "./shared/plugin-catalog.js";
 import type { PluginConfigEntry, PluginsSnapshot } from "./shared/plugin-config.js";
 import { extensionItems } from "./webui/extensions.js";
@@ -85,10 +85,10 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   const { scope, role, logSecrets, groups, tenant } = context;
   // Nobody is checked: actions still take a no-op `authorize` where the stores ask for one.
   const authorize = () => {};
-  const memoryService = () => {
-    const memory = ctx.get("yesimbotMemory") as MemoryService | undefined;
-    if (!memory) throw Error("memory_unavailable");
-    return memory;
+  const memory = () => {
+    const library = memoryService(ctx);
+    if (!library) throw Error("memory_unavailable");
+    return library;
   };
   const editable = async (path: string) => {
     const entry = store.resolve(path);
@@ -142,7 +142,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
         cursor: z.string().max(512).optional(),
       },
       async (value) => {
-        if (value.action === "read") return need(value, "id") ?? memoryService().read(memoryId(value.id));
+        if (value.action === "read") return need(value, "id") ?? memory().read(memoryId(value.id));
         const limit = value.limit ?? 50;
         if (
           !Number.isInteger(limit) ||
@@ -151,7 +151,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
           (value.cursor !== undefined && (typeof value.cursor !== "string" || value.cursor.length > 512))
         )
           throw Error("invalid_instance_request");
-        const page = await memoryService().list({ limit: limit as number, ...(value.cursor !== undefined ? { cursor: value.cursor as string } : {}) });
+        const page = await memory().list({ limit: limit as number, ...(value.cursor !== undefined ? { cursor: value.cursor as string } : {}) });
         return {
           memories: page.memories.map(({ id, content, type, visibility, revision, updatedAt, source }) => ({
             id,
@@ -292,10 +292,10 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       (value, authorize) => {
         const missing = need(value, "revision", ...(value.action === "update" ? ["content"] : []));
         if (missing) return missing;
-        if (value.action === "delete") return memoryService().delete({ id: memoryId(value.id), revision: memoryRevision(value.revision) }, authorize);
+        if (value.action === "delete") return memory().delete({ id: memoryId(value.id), revision: memoryRevision(value.revision) }, authorize);
         if (typeof value.content !== "string" || (value.visibility !== undefined && !["owner", "conversation", "shared"].includes(String(value.visibility))))
           throw Error("invalid_instance_request");
-        return memoryService().update(
+        return memory().update(
           {
             id: memoryId(value.id),
             revision: memoryRevision(value.revision),

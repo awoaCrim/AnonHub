@@ -19,10 +19,7 @@
         @add="add(item.ability)"
       >
         <template v-if="item.entry">
-          <SettingsGroup v-if="item.ability.body === 'memory'" :label="item.ability.title">
-            <GroupRow title="记忆库" :icon="BookOpen" :to="{ path: pages.home.path, query: { document: 'memory' } }" />
-          </SettingsGroup>
-          <Computer v-else-if="item.ability.body === 'computer'" />
+          <Computer v-if="item.ability.body === 'computer'" />
           <GoogleConnection v-else-if="item.ability.body === 'google'" class="nested" />
           <XiaoheiheConnection v-if="item.ability.body === 'xiaoheihe' && session.state.role === 'owner'" />
           <PluginSettings v-if="['settings', 'xiaoheihe', 'stickers'].includes(item.ability.body)" :path="item.entry.path" />
@@ -35,7 +32,6 @@
   </div>
 </template>
 <script setup lang="ts">
-import { BookOpen } from "reicon-vue";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
@@ -43,7 +39,6 @@ import type { PluginConfigEntry } from "../../../src/shared/plugin-config";
 import AbilityCard from "../components/AbilityCard.vue";
 import ExtensionsPanel from "../components/ExtensionsPanel.vue";
 import GoogleConnection from "../components/GoogleConnection.vue";
-import GroupRow from "../components/group/GroupRow.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
 import PluginSettings from "../components/PluginSettings.vue";
 import StickerTrash from "../components/StickerTrash.vue";
@@ -55,7 +50,6 @@ import { setFeatureEnabled } from "../lib/features";
 import { addPluginInstance } from "../lib/plugin-actions";
 import { pluginError } from "../lib/plugin-config";
 import { toast } from "../lib/toast";
-import { pages } from "../nav";
 import TopicFeedback from "../shell/TopicFeedback.vue";
 import { useAbilityIssues } from "../state/ability-issues";
 import Computer from "./Computer.vue";

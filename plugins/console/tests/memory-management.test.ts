@@ -21,7 +21,7 @@ function harness() {
   const session = { role: "owner" } as const;
   const auth = { sessionFromCookie: vi.fn((): Pick<AdminSession, "role"> | null => session), sameOrigin: vi.fn(() => true) };
   const ctx = {
-    get: vi.fn(() => service),
+    get: vi.fn((name: string) => (name === "yesimbot" ? { memory: service } : undefined)),
     server: { get: (path: string, f: MemoryRoute) => routes.set("get" + path, f), post: (path: string, f: MemoryRoute) => routes.set("post" + path, f) },
   };
   installMemory(ctx as never, auth as never);
@@ -35,7 +35,7 @@ function harness() {
 it("uses only the current runtime memory service and rejects member access", async () => {
   const h = harness();
   expect(((await h.call("get")).body as { memories: unknown[] }).memories).toHaveLength(1);
-  expect(h.ctx.get).toHaveBeenCalledWith("yesimbotMemory");
+  expect(h.ctx.get).toHaveBeenCalledWith("yesimbot");
   h.auth.sessionFromCookie.mockReturnValue({ role: "member" });
   expect((await h.call("post", { action: "delete", id: "a", revision: 1 })).status).toBe(403);
   expect(h.service.delete).not.toHaveBeenCalled();

@@ -17,11 +17,6 @@
   ],
   "optional": [
     {
-      "name": "yesimbot-memorizer",
-      "label": "长期记忆",
-      "description": "记住用户和群聊的长期信息"
-    },
-    {
       "name": "yesimbot-workspace",
       "label": "电脑控制",
       "description": "隔离文件工作区，可选连接自己的电脑"

@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 
 import { conversationSchema, workspaceOwnerKey, channelStorageDirectory, uuid, opaqueId } from "@yesimbot/contracts";
 
-// The memorizer's table in the state database (plugins/memorizer/src/store/sqlite.ts).
+// The memorizer's table in the state database (core/src/memory/store/sqlite.ts).
 const MEMORY_TABLE = "memorizer_items";
 const memoryDigest = (row) => hash(JSON.stringify(Object.fromEntries(Object.entries(row).sort(([a], [b]) => a.localeCompare(b)))));
 const hash = (value) => createHash("sha256").update(value).digest("hex");

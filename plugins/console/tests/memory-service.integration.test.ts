@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { closeStateDb, configureStorage, systemClock } from "@yesimbot/foundation";
 import { expect, it } from "vitest";
 
-import { extension as memorizer } from "../../memorizer/src/index.js";
-import { sqliteMemoryTable } from "../../memorizer/src/store/sqlite.js";
+import { MemorizerService } from "../../../core/src/memory/service.js";
+import { sqliteMemoryTable } from "../../../core/src/memory/store/sqlite.js";
 import type { AdminHttpContext } from "../src/admin-auth.js";
 import { installMemory } from "../src/webui/memory.js";
 import { fakeHost } from "./fixtures/fake-host.js";
@@ -19,7 +19,7 @@ type MemoryRoute = (http: MemoryHttp) => Promise<void>;
 
 type MemoryList = { memories: unknown[] };
 
-it("publishes the real memory extension service to sibling Console routes and removes it on stop", async () => {
+it("reads Core's real memory library while Core runs, and refuses once it stops", async () => {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-memory-service-"));
   // The memory table lives in the shared SQLite under the data root (convention 08).
   configureStorage({ dataRoot: root });
@@ -32,22 +32,24 @@ it("publishes the real memory extension service to sibling Console routes and re
     conversation: {},
   };
   const ctx = fakeHost({ baseDir: root, yesimbot: core });
-  // What a host does with an extension: `provide` publishes a service by name, stopping the extension takes it away.
+  // Core is the `yesimbot` service while it runs, its memory library with it.
   const startMemorizer = async () => {
-    const undo = (await memorizer.start({
-      config: memorizer.parse({}),
-      core,
-      baseDir: root,
-      clock: systemClock(),
-      setTimeout: () => () => {},
-      setInterval: () => () => {},
-      on: () => () => {},
-      provide: (name: string, service: object) => ctx.services.set(name, service),
-      isOwnerContext: () => false,
-    } as never)) as () => Promise<void>;
+    const memorizer = new MemorizerService(
+      {
+        host: core as never,
+        table: sqliteMemoryTable(),
+        root: join(root, "data/yesimbot/memorizer"),
+        clock: systemClock(),
+        interval: () => () => {},
+        isOwner: () => false,
+      },
+      { maxActivePerScope: 1000, residentMaxChars: 8000, residentPeople: 5, residentIdleMinutes: 15 },
+    );
+    await memorizer.start();
+    ctx.services.set("yesimbot", { ...core, memory: memorizer.library });
     return async () => {
-      await undo();
-      ctx.services.delete("yesimbotMemory");
+      await memorizer.stop();
+      ctx.services.delete("yesimbot");
     };
   };
   const routes = new Map<string, MemoryRoute>();
@@ -67,7 +69,7 @@ it("publishes the real memory extension service to sibling Console routes and re
   try {
     expect((await call()).status).toBe(503);
     const stop = await startMemorizer();
-    expect(ctx.get("yesimbotMemory")).toBeDefined();
+    expect(ctx.get("yesimbot")).toHaveProperty("memory");
     const now = Date.now();
     await sqliteMemoryTable().create({
       id: "retained-memory",
@@ -101,10 +103,10 @@ it("publishes the real memory extension service to sibling Console routes and re
       expect.objectContaining({ id: "retained-memory", content: "prefers concise answers", visibility: "owner", revision: 1 }),
     ]);
     await stop();
-    expect(ctx.get("yesimbotMemory")).toBeUndefined();
+    expect(ctx.get("yesimbot")).toBeUndefined();
     expect((await call()).status).toBe(503);
     stopAgain = await startMemorizer();
-    expect(ctx.get("yesimbotMemory")).toBeDefined();
+    expect(ctx.get("yesimbot")).toHaveProperty("memory");
     expect(((await call()).body as MemoryList).memories).toEqual((listed.body as MemoryList).memories);
   } finally {
     await stopAgain?.();

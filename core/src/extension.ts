@@ -30,7 +30,7 @@ export interface ExtensionContext<C> {
   setTimeout(callback: () => void, ms: number): () => void;
   setInterval(callback: () => void, ms: number): () => void;
   on<K extends keyof CoreEvents>(name: K, listener: CoreEvents[K]): () => void;
-  /** A service other modules read by name (the console's pages: `yesimbotMemory`, …). */
+  /** A service other modules read by name. */
   provide(name: string, service: object): void;
   /** Trusted ingress only: a live account of this instance authenticated this very context (the web chat's owner). */
   isOwnerContext(context: ChannelContext): boolean;

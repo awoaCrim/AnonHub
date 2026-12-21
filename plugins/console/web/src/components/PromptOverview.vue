@@ -82,9 +82,9 @@ const SOURCE_TONES: Record<PromptSegmentSource, BadgeVariants["variant"]> = {
 };
 
 /** Each plugin's prompt part by its agent name: what to call it and which feature switches it. */
-const PLUGIN_PARTS: Record<string, { label: string; feature: string }> = {
+const PLUGIN_PARTS: Record<string, { label: string; feature?: string }> = {
   google: { label: "Google 服务", feature: "yesimbot-google" },
-  "memory-agent": { label: "记忆", feature: "yesimbot-memorizer" },
+  "memory-agent": { label: "记忆" },
   workspace: { label: "工作区和电脑", feature: "yesimbot-workspace" },
   "search-service": { label: "搜索", feature: "yesimbot-search-service" },
   "mcp-client": { label: "MCP 工具", feature: "yesimbot-mcp-client" },

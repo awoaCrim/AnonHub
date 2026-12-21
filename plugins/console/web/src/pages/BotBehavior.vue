@@ -67,7 +67,7 @@ import { createContextPolicyEditor } from "../state/context-policy";
 type Part = "speaking" | "runtime";
 const props = defineProps<{ part: Part }>();
 /** The cards of each part, in order. */
-const CARDS: Record<Part, readonly string[]> = { speaking: ["发送节奏"], runtime: ["上下文", "后台 bot", "输入和网络", "Bot 群聊"] };
+const CARDS: Record<Part, readonly string[]> = { speaking: ["发送节奏"], runtime: ["上下文", "后台 bot", "长期记忆", "输入和网络", "Bot 群聊"] };
 /** Core fields each part owns; everything else in the core config is left exactly as read. */
 const PART_FIELDS: Record<Part, readonly string[]> = {
   speaking: ["pacing", "customInnerThought"],
@@ -75,6 +75,7 @@ const PART_FIELDS: Record<Part, readonly string[]> = {
     "session",
     "tasks",
     "schedules",
+    "memory",
     "imageInput",
     "videoInput",
     "inboundImages",
@@ -153,6 +154,16 @@ const sections: Section[] = [
       { path: ["tasks", "handoffHours"], label: "人工交接有效期", unit: "小时", min: 1 },
       { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", unit: "分钟", min: 1 },
       { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", unit: "个", min: 1 },
+    ],
+  },
+  {
+    part: "runtime",
+    card: "长期记忆",
+    rows: [
+      { path: ["memory", "maxActivePerScope"], label: "每范围记忆上限", unit: "条", min: 1 },
+      { path: ["memory", "residentMaxChars"], label: "常驻记忆上限", unit: "字", min: 0 },
+      { path: ["memory", "residentPeople"], label: "群聊常驻记忆人数", unit: "人", min: 0 },
+      { path: ["memory", "residentIdleMinutes"], label: "闲置后刷新常驻记忆", unit: "分钟", min: 1 },
     ],
   },
   {

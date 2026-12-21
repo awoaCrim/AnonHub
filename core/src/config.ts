@@ -148,6 +148,15 @@ const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "定时任务" }),
+    memory: z
+      .looseObject({
+        maxActivePerScope: z.number().int().min(1).default(1000).meta({ title: "每范围记忆上限", unit: "条" }),
+        residentMaxChars: z.number().int().min(0).default(8000).meta({ title: "常驻记忆上限", unit: "字" }),
+        residentPeople: z.number().int().min(0).default(5).meta({ title: "群聊常驻记忆人数", unit: "人" }),
+        residentIdleMinutes: z.number().int().min(1).default(15).meta({ title: "闲置后刷新常驻记忆", unit: "分钟" }),
+      })
+      .prefault({})
+      .meta({ title: "长期记忆" }),
     session: z
       .looseObject({
         archive: z

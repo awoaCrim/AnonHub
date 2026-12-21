@@ -1,6 +1,6 @@
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
-import type { MemoryService } from "../memory-service.js";
+import { memoryService } from "../memory-service.js";
 import { sendStoredFile } from "./chat-attachments.js";
 import { authorizeOwner } from "./plugins.js";
 
@@ -9,7 +9,7 @@ export const MEMORY_ATTACHMENT_PATH = "/yesimbot/api/v1/memory/attachment";
 /** The service is resolved in this runtime; callers cannot select another tenant. */
 export function installMemory(ctx: Host, auth: AdminAuth) {
   const path = "/yesimbot/api/v1/memory";
-  const service = () => ctx.get("yesimbotMemory") as MemoryService | undefined;
+  const service = () => memoryService(ctx);
   ctx.server.get(path, async (http) => {
     if (!authorizeOwner(http, auth)) return;
     const memory = service();
@@ -32,7 +32,7 @@ export function installMemory(ctx: Host, auth: AdminAuth) {
     if (!authorizeOwner(http, auth)) return;
     const memory = service();
     const { id, index } = http.query;
-    if (!memory?.attachment || typeof id !== "string" || id.length > 256 || typeof index !== "string" || !/^[1-9]\d{0,5}$/.test(index)) {
+    if (!memory || typeof id !== "string" || id.length > 256 || typeof index !== "string" || !/^[1-9]\d{0,5}$/.test(index)) {
       http.status = 404;
       http.body = { message: "attachment_not_found" };
       return;
