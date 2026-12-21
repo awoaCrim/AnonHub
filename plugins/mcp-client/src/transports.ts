@@ -128,7 +128,8 @@ async function connectToStdioServer(name: string, server: McpStdioServer): Promi
   // Environment values may carry credentials; log the configured field names only.
   log.debug("server.stdio_env", { server: name, fields: Object.keys(env ?? {}) });
 
-  const transport = new StdioClientTransport({ command: server.command, args: server.args, env });
+  // A tool result arrives as one line; the service bounds what it keeps (text, images), so the transport takes a line of any size.
+  const transport = new StdioClientTransport({ command: server.command, args: server.args, env, maxBufferSize: Number.POSITIVE_INFINITY });
   const client = new Client({ name, version: "1.0.0" });
   try {
     await client.connect(transport);

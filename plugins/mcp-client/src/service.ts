@@ -34,22 +34,13 @@ export const MCP_CLIENT_ID = "yesimbot-mcp-client";
 
 const log = logger("yesimbot.mcp-client");
 
-const MCP_IMAGE_MAX_COUNT = 10;
-
-const MCP_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
-
-const MCP_IMAGE_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
-
-const MCP_MAX_OUTPUT_CHARS = 30_000;
-
-const MCP_MAX_BLOCK_TYPE_CHARS = 64;
+/** The longest delay a Node timer takes; a longer one fires at once. */
+const LONGEST_TIMER_MS = 2_147_483_647;
 
 const SUPPORTED_IMAGE_MIMES: Record<string, true> = { "image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true };
 
-/** Bounds what a server says about itself in the skill catalog and in its SKILL.md. */
+/** Bounds a server's line in the skill catalog, which every prompt carries; its SKILL.md keeps all it says. */
 const MCP_SKILL_DESCRIPTION_CHARS = 200;
-
-const MCP_SKILL_INSTRUCTIONS_CHARS = 16_000;
 
 const MCP_ARTIFACT_GUIDANCE =
   "MCP 工具可能返回 artifact:// 媒体引用。这些是工具产生的不可变工件，不是内联媒体；" +
@@ -195,7 +186,7 @@ export class McpService {
         ),
         instructions: [
           `# ${label}`,
-          ...(info.instructions?.trim() ? [bounded(info.instructions.trim(), MCP_SKILL_INSTRUCTIONS_CHARS)] : []),
+          ...(info.instructions?.trim() ? [info.instructions.trim()] : []),
           `工具：${entries.map((entry) => entry.tool.name).join("、")}`,
           MCP_ARTIFACT_GUIDANCE,
           ...(entries.some((entry) => entry.requiresConfirmation) ? [MCP_CONFIRMATION_GUIDANCE] : []),
@@ -207,29 +198,13 @@ export class McpService {
   public async start(): Promise<void> {
     log.info("service.starting", { servers: Object.keys(this.config.mcpServers).length });
 
-    for (const [name, server] of Object.entries(this.config.mcpServers)) {
-      if (server.enable === false) {
-        log.info("server.disabled", { server: name });
-        continue;
-      }
-
-      try {
-        const { client, transport } = await connectMcpServer(name, server);
-        this.transports.set(name, transport);
-        this.clients.set(name, client);
-        log.info("server.connected", { server: name });
-      } catch (error) {
-        log.warn("server.connect_failed", { server: name, ...errorFields(error) });
-      }
-    }
-
-    const registry = new Map<string, { client: Client; tools: Record<string, McpToolEntry> }>();
+    const registry = new Map<string, Record<string, McpToolEntry>>();
 
     const publishAgentPlugin = () => {
       // A catalog change invalidates every pre-refresh confirmation. Keep old runtime snapshots fail-closed.
       for (const confirmations of this.confirmationStores) confirmations.clear();
       this.registeredTools = [...registry.values()]
-        .flatMap(({ tools }) => Object.values(tools))
+        .flatMap((tools) => Object.values(tools))
         .sort((left, right) => left.tool.name.localeCompare(right.tool.name));
 
       for (const entry of this.registeredTools) {
@@ -272,10 +247,14 @@ export class McpService {
             },
             description: tool.description,
             inputSchema: jsonSchema(tool.inputSchema),
-            execute: async (params: unknown): Promise<McpToolOutput> => {
+            execute: async (params: unknown, options?: AgentToolExecuteContext): Promise<McpToolOutput> => {
               let result: Awaited<ReturnType<Client["callTool"]>>;
               try {
-                result = await client.callTool({ name: tool.name, arguments: structuredClone(params as Record<string, unknown>) });
+                // No time limit of the SDK's own (60 s by default): a call ends when it answers or its turn is cancelled.
+                result = await client.callTool({ name: tool.name, arguments: structuredClone(params as Record<string, unknown>) }, undefined, {
+                  timeout: LONGEST_TIMER_MS,
+                  ...(options?.abortSignal ? { signal: options.abortSignal } : {}),
+                });
               } catch (cause) {
                 // Whether the server acted is unknown; the model reads the registered sentence, the log keeps the cause.
                 const error = new AppError(tool.annotations?.readOnlyHint === true ? MCP_ERRORS.mcp_call_failed_readonly : MCP_ERRORS.mcp_call_failed, {
@@ -298,10 +277,14 @@ export class McpService {
         };
       }
 
-      registry.set(name, { client, tools: entries });
+      registry.set(name, entries);
     };
 
-    for (const [name, client] of this.clients.entries()) {
+    const attach = async (name: string): Promise<Client> => {
+      const { client, transport } = await connectMcpServer(name, this.config.mcpServers[name]!);
+      this.transports.set(name, transport);
+      this.clients.set(name, client);
+      log.info("server.connected", { server: name });
       client.setNotificationHandler(ToolListChangedNotificationSchema, async () => {
         try {
           await refreshServerTools(name, client);
@@ -311,6 +294,19 @@ export class McpService {
         }
       });
       await refreshServerTools(name, client);
+      return client;
+    };
+
+    for (const [name, server] of Object.entries(this.config.mcpServers)) {
+      if (server.enable === false) {
+        log.info("server.disabled", { server: name });
+        continue;
+      }
+      try {
+        await attach(name);
+      } catch (error) {
+        log.warn("server.connect_failed", { server: name, ...errorFields(error) });
+      }
     }
 
     publishAgentPlugin();
@@ -472,7 +468,7 @@ function confirmationRequiredOutput(
     `请让用户在同一频道回复精确的「确认 ${pending.code}」；若该确认已绑定发送者，后续消息必须保留可信原始身份并由同一发送者确认，身份丢失时不会执行。`,
     "在收到有效确认前，不得声称已下单、已支付、已取消或已完成。",
   ];
-  return [{ type: "text", text: lines.join("\n").slice(0, MCP_MAX_OUTPUT_CHARS) }];
+  return [{ type: "text", text: lines.join("\n") }];
 }
 
 function confirmationUnavailableOutput(toolName: string, reason: ConfirmationBlockReason, detail: string): Array<McpToolOutputBlock> {
@@ -481,7 +477,7 @@ function confirmationUnavailableOutput(toolName: string, reason: ConfirmationBlo
     `工具 ${toolName} 无法建立确认绑定（reason: ${reason}）：${detail}。`,
     "本次调用没有执行，上游未被请求；不要重复尝试该调用。",
   ];
-  return [{ type: "text", text: lines.join("\n").slice(0, MCP_MAX_OUTPUT_CHARS) }];
+  return [{ type: "text", text: lines.join("\n") }];
 }
 
 /** The conversation's key as the instance tools show it; a scope without one matches no limited server. */
@@ -543,8 +539,6 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
       }
 
       const lines: string[] = [];
-      let imageCount = 0;
-      let imageBytes = 0;
       for (const block of output) {
         if (!block || typeof block !== "object") {
           lines.push("[不支持的内容块：unknown]");
@@ -559,17 +553,11 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
         if (block.type === "image" && typeof block.data === "string" && mediaType !== undefined && SUPPORTED_IMAGE_MIMES[mediaType]) {
           const bytes = decodeInlineImage(block.data);
           if (!bytes) {
-            lines.push("[图片资源：数据无效或大小超出限制]");
-            continue;
-          }
-          if (imageCount >= MCP_IMAGE_MAX_COUNT || imageBytes + bytes.byteLength > MCP_IMAGE_MAX_TOTAL_BYTES) {
-            lines.push("[图片资源：超出图片限制]");
+            lines.push("[图片资源：数据无效]");
             continue;
           }
           try {
             const uri = await writer.put(bytes, { mediaType, filename: "mcp-image" });
-            imageCount += 1;
-            imageBytes += bytes.byteLength;
             lines.push(`[图片：${uri}（${mediaType}，${formatBytes(bytes.byteLength)}）]`);
           } catch (cause) {
             log.warn("artifact.write_failed", { tool: tool.name, ...errorFields(cause) });
@@ -578,10 +566,11 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
           continue;
         }
         // Unknown or unsupported blocks become bounded descriptions, never opaque JSON.
-        lines.push(`[不支持的内容块：${describeBlockType(block.type)}]`);
+        lines.push(`[不支持的内容块：${block.type}]`);
       }
 
-      const value = lines.join("\n").trim().slice(0, MCP_MAX_OUTPUT_CHARS);
+      // Whole: Core's output budget shows the model a marked preview of a long result and keeps all of it for read_tool_output.
+      const value = lines.join("\n").trim();
       return { type: "text" as const, value };
     },
   };
@@ -618,13 +607,9 @@ function withoutEmpty(value: unknown): unknown {
 }
 
 function decodeInlineImage(data: string): Uint8Array | null {
-  if (data.length === 0 || data.length > Math.ceil(MCP_IMAGE_MAX_BYTES / 3) * 4) return null;
+  if (data.length === 0) return null;
   const bytes = decodeBase64(data);
-  return bytes && bytes.byteLength > 0 && bytes.byteLength <= MCP_IMAGE_MAX_BYTES ? bytes : null;
-}
-
-function describeBlockType(type: string): string {
-  return type.length > MCP_MAX_BLOCK_TYPE_CHARS ? `${type.slice(0, MCP_MAX_BLOCK_TYPE_CHARS)}…` : type;
+  return bytes && bytes.byteLength > 0 ? bytes : null;
 }
 
 function formatBytes(length: number): string {
@@ -640,6 +625,5 @@ function describeContent(content: unknown): string {
     .flatMap((block) =>
       block && typeof block === "object" && (block as { type?: unknown }).type === "text" ? [String((block as { text?: unknown }).text ?? "")] : [],
     )
-    .join("\n")
-    .slice(0, 500);
+    .join("\n");
 }

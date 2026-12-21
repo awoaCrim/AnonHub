@@ -129,20 +129,42 @@ describe("mcp-client media outputs", () => {
     await tool.toModelOutput({ output, toolCallId: "call-1" });
 
     expect(artifactForTool).toHaveBeenCalledWith("mcp_hub-search_tool");
-    expect(client.callTool).toHaveBeenCalledWith({ name: "search/tool", arguments: {} });
+    expect(client.callTool).toHaveBeenCalledWith({ name: "search/tool", arguments: {} }, undefined, { timeout: 2_147_483_647 });
   });
-  it("keeps at most ten inline images from one result", async () => {
+  // Production, 2026-12: a document's pictures were dropped past ten; each is a file the model reads when it wants it.
+  it("keeps every inline image of a result", async () => {
     const { client, agentPlugin, artifactPut } = await buildPlugin();
     const image = { type: "image", data: PNG_BASE64, mimeType: "image/png" };
-    client.callTool.mockResolvedValueOnce({ content: Array.from({ length: 11 }, () => image) });
+    client.callTool.mockResolvedValueOnce({ content: Array.from({ length: 12 }, () => image) });
 
     const tool = agentPlugin.tools![0]!;
     const output = await tool.execute({}, {} as never);
     if (typeof tool.toModelOutput !== "function") throw new Error("toModelOutput unavailable");
-    const modelOutput = await tool.toModelOutput({ output, toolCallId: "call-1" });
+    await tool.toModelOutput({ output, toolCallId: "call-1" });
 
-    expect(artifactPut).toHaveBeenCalledTimes(10);
-    expect(modelOutput).toMatchObject({ type: "text", value: expect.stringContaining("超出图片限制") });
+    expect(artifactPut).toHaveBeenCalledTimes(12);
+  });
+
+  // Production, 2026-12: PoB codes and character pages were cut at 30 000 characters without a word; Core's output
+  // budget marks a long result as a preview and keeps all of it for read_tool_output.
+  it("hands a long text result to Core whole", async () => {
+    const { client, agentPlugin } = await buildPlugin();
+    const code = "x".repeat(80_000);
+    client.callTool.mockResolvedValueOnce({ content: [{ type: "text", text: code }] });
+
+    const tool = agentPlugin.tools![0]!;
+    const output = await tool.execute({}, {} as never);
+    if (typeof tool.toModelOutput !== "function") throw new Error("toModelOutput unavailable");
+    expect(await tool.toModelOutput({ output, toolCallId: "call-1" })).toEqual({ type: "text", value: code });
+  });
+
+  it("hands a server's whole error text to the model", async () => {
+    const { client, agentPlugin } = await buildPlugin();
+    const message = `BROWSER_CONNECT ${"hint ".repeat(200)}end`;
+    client.callTool.mockResolvedValueOnce({ isError: true, content: [{ type: "text", text: message }] });
+
+    const output = await agentPlugin.tools![0]!.execute({}, {} as never);
+    expect(output).toMatchObject({ serverMessage: message });
   });
 
   it("returns bounded descriptions for unknown blocks without JSON.stringify", async () => {

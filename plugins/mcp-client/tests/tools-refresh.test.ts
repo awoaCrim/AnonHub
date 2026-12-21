@@ -166,6 +166,20 @@ describe("mcp-client tool registry", () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 
+  // Production, 2026-12: the SDK cut every call at 60 s, though a tool may run longer.
+  it("sets no time limit of its own: a call ends when it answers or its turn is cancelled", async () => {
+    const { client } = createClient([["read"]]);
+    client.callTool.mockResolvedValue({ content: [{ type: "text", text: "doc" }] });
+    const { ctx, plugins } = createContext();
+    mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn<() => Promise<void>>() } });
+    const plugin = createService(ctx as never, { mcpServers: { docs: { type: "http", url: "https://example.test/docs", requireConfirmation: false } } });
+    await plugin.start();
+    const [tool] = await resolveTools((await plugins[0]!.setup(privateScope, {} as never))!);
+    const turn = new AbortController();
+    await tool!.execute({}, { messages: [], abortSignal: turn.signal } as never);
+    expect(client.callTool).toHaveBeenCalledWith({ name: "read", arguments: {} }, undefined, { timeout: 2_147_483_647, signal: turn.signal });
+  });
+
   it("uses declared platforms in direct chats and groups alike", async () => {
     const { client } = createClient([["search"]]);
     const { ctx, plugins } = createContext();

@@ -361,7 +361,7 @@ describe("mcp-client confirmation gate", () => {
     expect(outputText(await tool("luckin-createOrder").execute(argumentsValue, { messages: [] } as never))).toBe("upstream-ok");
     expect(outputText(await tool("luckin-frobnicate").execute({}, { messages: [] } as never))).toBe("upstream-ok");
     expect(client.callTool).toHaveBeenCalledTimes(2);
-    expect(client.callTool).toHaveBeenNthCalledWith(1, { arguments: argumentsValue, name: "createOrder" });
+    expect(client.callTool).toHaveBeenNthCalledWith(1, { arguments: argumentsValue, name: "createOrder" }, undefined, { timeout: 2_147_483_647 });
     const prompt = skillText(agentPlugin);
     expect(prompt).toContain("artifact://");
     expect(prompt).not.toContain("confirmation_required");
@@ -414,7 +414,7 @@ describe("mcp-client confirmation gate", () => {
     const allowed = await createOrder.execute({ item: "coffee" }, { messages: confirmed } as never);
     expect(outputText(allowed)).toBe("upstream-ok");
     expect(client.callTool).toHaveBeenCalledTimes(1);
-    expect(client.callTool).toHaveBeenCalledWith({ arguments: { item: "coffee" }, name: "createOrder" });
+    expect(client.callTool).toHaveBeenCalledWith({ arguments: { item: "coffee" }, name: "createOrder" }, undefined, { timeout: 2_147_483_647 });
 
     const replayed = await createOrder.execute({ item: "coffee" }, { messages: confirmed } as never);
     expect(outputText(replayed)).toContain("confirmation_required");
