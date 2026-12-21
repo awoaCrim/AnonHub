@@ -88,6 +88,8 @@ export interface EventMap {
   "task.overtime": { task: { id: string; status: string }; user?: { id: string } };
   /** A running task whose model failed and which waits for it to recover; the main conversation may switch its model. */
   "task.outage": { task: { id: string; status: string }; user?: { id: string } };
+  /** The owner decided in the console on a call the conversation asked approval for. */
+  "approval.decided": { approval: { id: string; status: string }; user?: { id: string } };
   /** What came of the work the main bot handed to a group of the console, told by itself there. */
   "group.report": { user?: { id: string } };
   "delivery.failed": {

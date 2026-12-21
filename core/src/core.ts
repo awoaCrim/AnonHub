@@ -11,6 +11,7 @@ import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
 import { Instructions } from "./agents/instructions.js";
 import { createReadTool } from "./agents/tools.js";
+import { Approvals, type ApprovalRecord } from "./approvals/index.js";
 import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
 import { moduleConfig, type Config } from "./config.js";
 import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.js";
@@ -121,6 +122,8 @@ export interface CoreService {
   readonly conversation: ConversationAccess;
   /** The operator's skills on disk (`skillPaths`); a module's own skills come with its channel plugin. */
   readonly skills: Pick<Skills, "list" | "write" | "remove">;
+  /** What the bot may do only once someone approves it, in the chat or on the console's card. */
+  readonly approvals: Approvals;
 }
 
 /** Config fields Core builds its parts from once: changing one needs a new Core. */
@@ -165,6 +168,7 @@ export class YesImBotCore implements CoreService {
   public readonly overrides: ChannelOverrides;
   public readonly conversation: ConversationAccess;
   public readonly skills: Skills;
+  public readonly approvals: Approvals;
   /** The model registry loading, once Core is ready; interrupted tasks resume only after it. */
   private modelStart?: Promise<void>;
 
@@ -217,6 +221,7 @@ export class YesImBotCore implements CoreService {
     );
     this.message = new MessageBatchRegistry();
     this.overrides = new ChannelOverrides((context) => this.runtimes.release(context));
+    this.approvals = new Approvals(systemClock(), (record) => this.approvalDecided(record));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
     const folder = (character = this.tasks.characters?.main) => (character && this.tasks.characters?.folder(character)) || dataRoot;
     this.instructions = new Instructions({ path: (character) => join(folder(character), "AGENTS.md") }, (plugin) => this.agent.use(plugin));
@@ -346,6 +351,7 @@ export class YesImBotCore implements CoreService {
   private taskHost(): ConstructorParameters<typeof Tasks>[1] {
     const core = this;
     return {
+      approvals: this.approvals,
       get limits() {
         return core.config.tasks;
       },
@@ -632,6 +638,42 @@ export class YesImBotCore implements CoreService {
       },
     };
     return access;
+  }
+
+  /**
+   * Tells whoever waits on an approval decided in the console: the task whose command it was, or the conversation the
+   * call was asked in, which then makes the call again (or tells the person it was refused). The conversation's turn
+   * runs on its own; the console does not wait for it.
+   */
+  private async approvalDecided(record: ApprovalRecord): Promise<void> {
+    const approved = record.status === "approved";
+    const subject = record.subject;
+    if (subject.kind === "task-command") {
+      await this.tasks.update(
+        subject.taskId,
+        approved
+          ? `主人批准了这条命令，现在可以执行它一次（命令要和提交审批时一字不差）：${subject.command}`
+          : `主人拒绝执行这条命令：${subject.command}。不要执行它，也不要换个写法绕过；换不需要它的做法，做不到就报告。`,
+        record.channel,
+      );
+      return;
+    }
+    if (!record.context) return;
+    const what = `${subject.name}（MCP 服务器 ${subject.server}）的这次调用（审批 ${record.code}，这不是新的用户请求）`;
+    void this.messenger
+      .postAndReport(
+        {
+          ...taskEventBase(record.context),
+          eventType: "approval.decided",
+          approval: { id: record.id, status: record.status },
+          text: approved
+            ? `主人在控制台批准了${what}。用和之前完全相同的参数再调用一次就会执行，参数变了要重新审批；执行后把结果告诉提出请求的人。`
+            : `主人在控制台拒绝了${what}。不要执行，也不要换个说法再申请；告诉提出请求的人没有获准。`,
+          historyNote: `主人在控制台${approved ? "批准" : "拒绝"}了${what}。`,
+        },
+        { trigger: true, ifBusy: "defer", historyMode: "event" },
+      )
+      .catch((error: unknown) => log.warn("approval.notify_failed", { approval: record.id, ...errorFields(error) }));
   }
 
   /** The chat a task belongs to, while the conversation that created it is still the current one. */

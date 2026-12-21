@@ -29,6 +29,7 @@ import { streamText, type ModelMessage } from "ai";
 import { z } from "zod/v4";
 
 import { splitInstructions } from "../agents/instructions.js";
+import type { Approvals } from "../approvals/index.js";
 import type { ChannelContext } from "../channels/index.js";
 import { formatCompactTimestamp } from "../conversations/compact.js";
 import { createEvent, type EventRecord } from "../messages/index.js";
@@ -255,6 +256,8 @@ export interface WorkerSetup {
 }
 
 export interface TaskHost {
+  /** Where a command too hard to undo waits for the owner's approval; without it such a command is refused. */
+  readonly approvals?: Pick<Approvals, "current" | "request" | "use">;
   /** The configured bounds (`tasks` in the config); the defaults without one. */
   readonly limits?: TaskLimits;
   /** Retries of a failed model request before a worker's run ends (Core's `modelRetries`); 2 without it. */
@@ -2142,6 +2145,7 @@ export class Tasks {
       // (steered by task_control, a handoff done) carries on the task's own work, for the request that created it.
       const requested = requestCarriers(context);
       const carriers = requested.length || !record.source ? requested : taskSourceCarriers(record.source);
+      const approvals = this.host.approvals;
       const recoveryGuard: AgentPlugin = {
         name: "core.task-recovery-guard",
         enforce: "post",
@@ -2150,12 +2154,22 @@ export class Tasks {
             ...tool,
             async execute(input, context) {
               const observation = computerObservationAllowed(tool.name, input);
-              const danger = tool.name === "computer_exec" ? dangerousCommand((input as { command?: unknown } | undefined)?.command) : undefined;
-              if (danger)
-                return {
-                  error: "dangerous_command",
-                  message: `这条命令${danger}，后台任务不直接执行。确实需要就调用 task_report（status 用 waiting），在 result 里写清要执行的命令和理由，由主对话决定。`,
-                };
+              const command = (input as { command?: unknown } | undefined)?.command;
+              const danger = tool.name === "computer_exec" ? dangerousCommand(command) : undefined;
+              if (danger) {
+                // The owner approves it once, on the console's card; the task hears the decision and goes on.
+                const request = { channel: record.channel, subject: { kind: "task-command" as const, taskId: id, command: String(command), reason: danger } };
+                const live = approvals?.current(request);
+                if (!(live?.status === "approved" && approvals!.use(live.id))) {
+                  const asked = approvals?.request(request);
+                  return {
+                    error: "dangerous_command",
+                    message: asked
+                      ? `这条命令${danger}，要主人批准才能执行，已提交审批（${asked.code}）。主人在控制台批准或拒绝后你会收到通知，批准了再原样执行。等待期间先做不依赖它的部分；没有别的可做就调用 task_report（status 用 waiting），在 result 里写清要执行的命令和理由。`
+                      : `这条命令${danger}，后台任务不直接执行。确实需要就调用 task_report（status 用 waiting），在 result 里写清要执行的命令和理由，由主对话决定。`,
+                  };
+                }
+              }
               await work(tool.name, input);
               const identified = context.messages.some((message) => message.role === "custom" && message.type === "yesimbot.message");
               let output: unknown;

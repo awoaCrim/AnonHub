@@ -5,6 +5,8 @@ import { channelStorageDirectory } from "@yesimbot/contracts";
 import { AppError, decodeBase64, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
 import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS, toolSelected } from "koishi-plugin-yesimbot/kernel";
 import type {
+  ApprovalRecord,
+  Approvals,
   ArtifactStore,
   ChannelContext,
   ChannelPluginSetupContext,
@@ -16,16 +18,7 @@ import type {
 } from "koishi-plugin-yesimbot/kernel";
 
 import type { Config } from "./config.js";
-import {
-  ConfirmationStore,
-  classifyToolRisk,
-  deriveChannelScopeKey,
-  hashArgs,
-  inspectLatestConfirmationInput,
-  pendingKey,
-  type ConfirmationBlockReason,
-  type PendingConfirmation,
-} from "./confirmation.js";
+import { classifyToolRisk, hashArgs, inspectLatestConfirmationInput, type ConfirmationBlockReason } from "./confirmation.js";
 import { MCP_ERRORS } from "./errors.js";
 import { connectMcpServer } from "./transports.js";
 import type { McpClientTransport } from "./types.js";
@@ -69,8 +62,9 @@ const MCP_SERVERS_SKILL: ModuleSkill = {
 
 const MCP_CONFIRMATION_GUIDANCE =
   "部分 MCP 工具会产生外部副作用。返回 confirmation_required 的调用没有被执行，也不代表操作已完成；" +
-  "必须让用户在同一频道回复精确的「确认 <短码>」；若确认绑定已含发送者身份，后续消息必须保留可信原始身份并由同一发送者确认，身份丢失时不会执行。" +
-  "不得自行编造或复用短码，也不得自行填写确认字段；参数变化、短码错误或确认过期后必须重新向用户确认。";
+  "要由提出请求的人在同一频道回复精确的「确认 <短码>」，或由主人在控制台的审批卡片上批准；身份丢失时聊天确认不会执行。" +
+  "控制台的决定会以事件通知你：批准了就用完全相同的参数再调用一次，拒绝了就告诉对方。" +
+  "不得自行编造或复用短码，也不得自行填写确认字段；参数变化后必须重新申请。";
 
 /** Content blocks, or a failure; a failure the server reported carries its own (redacted) text. */
 export type McpToolOutput = Array<McpToolOutputBlock> | (ToolFailure & { serverMessage?: string; reason?: string });
@@ -99,6 +93,8 @@ export interface McpToolOutputBlock {
 export interface McpHost {
   conversation(scope: ChannelContext): Promise<Parameters<typeof hasAllowedTools>[0]>;
   resources(scope: ChannelContext): Promise<{ artifacts: ArtifactStore }>;
+  /** Where calls that may change something outside wait for approval (Core's). */
+  readonly approvals: Pick<Approvals, "allowed" | "current" | "request" | "decide" | "use">;
   /** Publishes the service's per-channel plugin; the result withdraws it. */
   publish(plugin: {
     readonly id: string;
@@ -132,7 +128,6 @@ interface McpToolEntry {
 export class McpService {
   public readonly id = MCP_CLIENT_ID;
 
-  private readonly confirmationStores = new Set<ConfirmationStore>();
   private transports: Map<string, McpClientTransport> = new Map();
   private clients: Map<string, Client> = new Map();
   private registeredTools: McpToolEntry[] = [];
@@ -171,10 +166,7 @@ export class McpService {
       return { name: "mcp-client", ...adminPart, ...createToolPolicyHooks(conversation, [adminDescriptor]) };
 
     const resources = await this.host.resources(accessScope);
-    const scopeKey = deriveChannelScopeKey(accessScope);
-    const confirmations = new ConfirmationStore(() => this.clock.now());
-    this.confirmationStores.add(confirmations);
-    const channelTools = offered.map((entry) => wrapToolWithArtifacts(this.withConfirmationGate(entry, scopeKey, confirmations), resources.artifacts));
+    const channelTools = offered.map((entry) => wrapToolWithArtifacts(this.withConfirmationGate(entry, accessScope), resources.artifacts));
     const descriptors: ToolDescriptor[] = channelTools.map((tool) => ({
       name: tool.name,
       pluginId: this.id,
@@ -187,10 +179,6 @@ export class McpService {
       tools: [...tools, ...adminPart.tools],
       skills: [...this.serverSkills(new Set(tools.map((tool) => tool.name))), ...adminPart.skills],
       ...createToolPolicyHooks(conversation, [...descriptors, adminDescriptor]),
-      stop: () => {
-        confirmations.clear();
-        this.confirmationStores.delete(confirmations);
-      },
     } satisfies SkillfulPlugin;
   }
 
@@ -290,8 +278,6 @@ export class McpService {
     log.info("service.stopping");
     this.disposeAgentPlugin?.();
     this.disposeAgentPlugin = undefined;
-    for (const confirmations of this.confirmationStores) confirmations.clear();
-    this.confirmationStores.clear();
     const clients = [...this.clients];
     const transports = [...this.transports];
     this.clients.clear();
@@ -388,8 +374,6 @@ export class McpService {
   }
 
   private publishAgentPlugin() {
-    // A catalog change invalidates every pre-refresh confirmation. Keep old runtime snapshots fail-closed.
-    for (const confirmations of this.confirmationStores) confirmations.clear();
     this.registeredTools = [...this.registry.values()]
       .flatMap((tools) => Object.values(tools))
       .sort((left, right) => left.tool.name.localeCompare(right.tool.name));
@@ -473,27 +457,26 @@ export class McpService {
   }
 
   /** Wraps side-effect tools with the pre-upstream confirmation gate; read-only tools stay untouched. */
-  private withConfirmationGate(entry: McpToolEntry, scopeKey: string | undefined, confirmations: ConfirmationStore): AgentTool {
+  private withConfirmationGate(entry: McpToolEntry, scope: ChannelContext): AgentTool {
     if (!entry.requiresConfirmation) {
       return entry.tool;
     }
 
     return {
       ...entry.tool,
-      execute: (input: unknown, options: AgentToolExecuteContext) => this.runConfirmationGate(entry, scopeKey, confirmations, input, options),
+      execute: (input: unknown, options: AgentToolExecuteContext) => this.runConfirmationGate(entry, scope, input, options),
     };
   }
 
-  private async runConfirmationGate(
-    entry: McpToolEntry,
-    scopeKey: string | undefined,
-    confirmations: ConfirmationStore,
-    input: unknown,
-    options: AgentToolExecuteContext,
-  ): Promise<McpToolOutput> {
-    if (scopeKey === undefined) {
-      return confirmationUnavailableOutput(entry.tool.name, "scope-unavailable", "无法确定当前频道，确认状态不可绑定");
-    }
+  /**
+   * A call that may change something outside runs only once it is approved: always (the owner's rule for the tool), on
+   * the console's card, or in the chat with `确认 <短码>` from whoever asked for it. The request is kept in Core, so a
+   * restart or a new runtime forgets none.
+   */
+  private async runConfirmationGate(entry: McpToolEntry, scope: ChannelContext, input: unknown, options: AgentToolExecuteContext): Promise<McpToolOutput> {
+    const approvals = this.host.approvals;
+    const run = async () => ((await entry.tool.execute(input, options)) ?? []) as McpToolOutput;
+    if (approvals.allowed(entry.serverName, entry.upstreamToolName)) return run();
 
     let argsHash: string;
     try {
@@ -505,12 +488,18 @@ export class McpService {
 
     const observation = inspectLatestConfirmationInput(options?.messages);
     const actorId = observation.latest?.actorId;
-    const registrationBase = { channelKey: scopeKey, serverName: entry.serverName, upstreamToolName: entry.upstreamToolName, argsHash };
-    const inputTrace = {
+    const request = {
+      context: scope,
+      channel: channelStorageDirectory(scope),
+      ...(actorId ? { actorId } : {}),
+      subject: { kind: "mcp-tool" as const, server: entry.serverName, tool: entry.upstreamToolName, name: entry.tool.name, args: input },
+    };
+    const live = approvals.current(request);
+    const provided = observation.code;
+    const trace = {
+      tool: entry.tool.name,
       argsHash: argsHash.slice(0, 12),
       actorId,
-      currentMessageCount: options?.messages?.length ?? 0,
-      currentCarrierCount: observation.carriers.length,
       currentCarriers: observation.carriers.slice(-8).map((carrier) => ({
         carrier: carrier.carrier,
         ...(carrier.platformMessageId ? { platformMessageId: carrier.platformMessageId } : {}),
@@ -518,83 +507,51 @@ export class McpService {
         ...(carrier.actorId ? { actorId: carrier.actorId } : {}),
         codeState: carrier.codeState,
       })),
-      latestCarrier: observation.latest?.carrier ?? "none",
-      latestPlatformMessageId: observation.latest?.platformMessageId,
-      latestAgentMessageId: observation.latest?.agentMessageId,
-      confirmationState: observation.latest?.codeState ?? "absent",
-    };
-
-    // Do not create a parallel actorless pending entry when a previous request is already bound to a
-    // concrete sender. That would rotate the displayed code while hiding the missing trusted carrier.
-    if (actorId === undefined) {
-      const actorBoundPending = confirmations.findByArgs(registrationBase).filter((pending) => pending.actorId !== undefined);
-      if (actorBoundPending.length > 0) {
-        const bindingHash = hashArgs({ ...registrationBase, actorId: null }).slice(0, 16);
-        log.debug("confirmation.blocked", {
-          bindingHash,
-          ...inputTrace,
-          pendingActorIds: actorBoundPending.flatMap((pending) => (pending.actorId ? [pending.actorId] : [])),
-          reason: "trusted-actor-unavailable",
-        });
-        return confirmationUnavailableOutput(entry.tool.name, "trusted-actor-unavailable", "当前消息没有可信发送者身份，无法消费已绑定到具体发送者的确认");
-      }
-    }
-
-    const registration = { ...registrationBase, actorId };
-    const pending = confirmations.register(registration);
-    const provided = observation.code;
-    const bindingHash = hashArgs({
-      channelKey: scopeKey,
-      serverName: entry.serverName,
-      upstreamToolName: entry.upstreamToolName,
-      actorId: actorId ?? null,
-      argsHash,
-    }).slice(0, 16);
-    const trace = {
-      bindingHash,
-      ...inputTrace,
-      pendingActorId: pending.actorId,
-      codeMatches: provided !== undefined && provided === pending.code,
+      approval: live?.id,
+      approvalStatus: live?.status,
+      pendingActorId: live?.actorId,
+      codeMatches: provided !== undefined && provided === live?.code,
     };
     log.debug("confirmation.binding", trace);
 
-    if (provided === undefined || provided !== pending.code) {
-      const reason = provided === undefined ? "awaiting-confirmation" : "short-code-mismatch";
-      log.debug("confirmation.blocked", { ...trace, reason });
-      return confirmationRequiredOutput(entry, pending, this.clock.now(), reason);
+    if (live?.status === "approved") {
+      if (!approvals.use(live.id)) return confirmationRequiredOutput(entry, approvals.request(request), "stale-pending");
+      log.info("confirmation.accepted", { tool: entry.tool.name, approval: live.id, via: live.decidedVia });
+      return run();
     }
 
-    // Consume before the upstream call: a failure, retry, or duplicate must never reuse the same code.
-    const consumed = confirmations.consume(pendingKey(scopeKey, entry.serverName, entry.upstreamToolName, actorId));
-    const consumedMatches = consumed !== undefined && consumed.code === provided;
-    log.debug("confirmation.consume", { ...trace, consumed: consumedMatches });
-    if (!consumedMatches) {
-      log.debug("confirmation.stale", { tool: entry.tool.name });
-      return confirmationRequiredOutput(entry, pending, this.clock.now(), "stale-pending");
+    if (live && provided === live.code) {
+      // Only whoever asked for the call may approve it in the chat; a message whose sender is unknown approves nothing.
+      if (live.actorId !== undefined && actorId === undefined) {
+        log.debug("confirmation.blocked", { ...trace, reason: "trusted-actor-unavailable" });
+        return confirmationUnavailableOutput(entry.tool.name, "trusted-actor-unavailable", "当前消息没有可信发送者身份，无法消费已绑定到具体发送者的确认");
+      }
+      if (live.actorId === undefined || live.actorId === actorId) {
+        await approvals.decide(live.id, "approve", "chat");
+        if (approvals.use(live.id)) {
+          log.info("confirmation.accepted", { tool: entry.tool.name, approval: live.id, via: "chat" });
+          return run();
+        }
+      }
+      log.debug("confirmation.blocked", { ...trace, reason: "actor-mismatch" });
+      return confirmationRequiredOutput(entry, live, "actor-mismatch");
     }
 
-    log.info("confirmation.accepted", { tool: entry.tool.name });
-    const output = await entry.tool.execute(input, options);
-    return (output ?? []) as McpToolOutput;
+    const pending = live ?? approvals.request(request);
+    const reason = provided === undefined ? "awaiting-confirmation" : "short-code-mismatch";
+    log.debug("confirmation.blocked", { ...trace, reason });
+    return confirmationRequiredOutput(entry, pending, reason);
   }
 }
 
-function confirmationRequiredOutput(
-  entry: McpToolEntry,
-  pending: PendingConfirmation,
-  now: number,
-  reason: ConfirmationBlockReason,
-): Array<McpToolOutputBlock> {
-  const remainingMs = Math.max(0, pending.expiresAt - now);
-  const minutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+function confirmationRequiredOutput(entry: McpToolEntry, pending: ApprovalRecord, reason: ConfirmationBlockReason): Array<McpToolOutputBlock> {
   const lines = [
     "confirmation_required",
     `工具 ${entry.tool.name}（MCP server: ${entry.serverName}）可能产生外部副作用，本次调用没有执行，上游未被请求。`,
     `reason: ${reason}`,
-    `参数指纹: ${pending.argsHash.slice(0, 12)}`,
-    `确认短码: ${pending.code}（${minutes} 分钟内有效，仅可使用一次）`,
-    `请让用户在同一频道回复精确的「确认 ${pending.code}」；若该确认已绑定发送者，后续消息必须保留可信原始身份并由同一发送者确认，身份丢失时不会执行。`,
-    "在收到有效确认前，不得声称已下单、已支付、已取消或已完成。",
+    `确认短码: ${pending.code}（仅可使用一次）`,
+    `可以由${pending.actorId ? "提出请求的人" : "用户"}在同一频道回复精确的「确认 ${pending.code}」，也可以由主人在控制台的审批卡片上批准或拒绝；控制台的决定会通知你，批准后用完全相同的参数再调用一次。`,
+    "在获准并执行之前，不得声称已下单、已支付、已取消或已完成。",
   ];
   return [{ type: "text", text: lines.join("\n") }];
 }

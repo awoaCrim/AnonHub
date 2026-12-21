@@ -19,19 +19,11 @@ vi.mock("koishi-plugin-yesimbot/kernel", async () => ({
   ...(await import("../../../core/src/messages/parts.js")),
 }));
 
-import {
-  CONFIRMATION_TTL_MS,
-  ConfirmationStore,
-  canonicalizeArgs,
-  classifyToolRisk,
-  deriveChannelScopeKey,
-  hashArgs,
-  inspectLatestConfirmationInput,
-  pendingKey,
-} from "../src/confirmation";
+import type { Approvals } from "../../../core/src/approvals/index.js";
+import { canonicalizeArgs, classifyToolRisk, hashArgs, inspectLatestConfirmationInput } from "../src/confirmation";
 import { McpService } from "../src/service";
 import type { McpServer } from "../src/types";
-import { createService } from "./helpers.js";
+import { createService, testApprovals } from "./helpers.js";
 
 const SCOPE_A = { type: "direct", platform: "onebot", channelId: "private:alice", userId: "alice", selfId: "bot" } as never;
 const SCOPE_B = { type: "direct", platform: "onebot", channelId: "private:bob", userId: "bob", selfId: "bot" } as never;
@@ -79,7 +71,11 @@ function createClient(tools = DEFAULT_TOOLS) {
   };
 }
 
-async function buildPlugin(tools = DEFAULT_TOOLS, server: McpServer = { type: "http", url: "https://example.test/mcp" }) {
+async function buildPlugin(
+  tools = DEFAULT_TOOLS,
+  server: McpServer = { type: "http", url: "https://example.test/mcp" },
+  approvals: Approvals = testApprovals(),
+) {
   const { ctx, artifactWriter } = createContext();
   const client = createClient(tools);
   mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn(async () => undefined) } });
@@ -89,9 +85,10 @@ async function buildPlugin(tools = DEFAULT_TOOLS, server: McpServer = { type: "h
       mcpServers: { luckin: server },
     },
     clock,
+    approvals,
   );
   await plugin.start();
-  return { plugin, client, artifactWriter };
+  return { plugin, client, artifactWriter, approvals };
 }
 
 /** The MCP guidance now lives in each server's skill. */
@@ -289,49 +286,6 @@ describe("canonical argument hashing", () => {
   });
 });
 
-describe("ConfirmationStore", () => {
-  it("reuses an unexpired code for identical bindings", () => {
-    const store = new ConfirmationStore(() => 1_000);
-    const input = { argsHash: "h", channelKey: "c", serverName: "s", upstreamToolName: "t" };
-    const first = store.register(input);
-    expect(store.register(input).code).toBe(first.code);
-    expect(store.size).toBe(1);
-  });
-
-  it("rotates the code after expiry and consumes codes once", () => {
-    let now = 1_000;
-    const store = new ConfirmationStore(() => now);
-    const input = { argsHash: "h", channelKey: "c", serverName: "s", upstreamToolName: "t" };
-    const first = store.register(input);
-    now += CONFIRMATION_TTL_MS + 1;
-    expect(store.consume(pendingKey(input.channelKey, input.serverName, input.upstreamToolName))).toBeUndefined();
-    const second = store.register(input);
-    expect(second.code).not.toBe(first.code);
-    expect(store.size).toBe(1);
-  });
-
-  it("bounds the pending set and clears on demand", () => {
-    const store = new ConfirmationStore(() => 1_000, 4);
-    for (let index = 0; index < 12; index += 1) {
-      store.register({ argsHash: `h${index}`, channelKey: "c", serverName: "s", upstreamToolName: `t${index}` });
-    }
-    expect(store.size).toBe(4);
-    store.clear();
-    expect(store.size).toBe(0);
-  });
-});
-
-describe("deriveChannelScopeKey", () => {
-  it("derives a stable per-channel key and fails closed on incomplete scopes", () => {
-    expect(deriveChannelScopeKey({ channelId: "r", guildId: "r", platform: "qq", type: "guild" })).toBe("guild:qq:r");
-    expect(deriveChannelScopeKey({ channelId: "c", guildId: "g", platform: "qq", type: "channel" })).toBe("channel:qq:g:c");
-    expect(deriveChannelScopeKey({ channelId: "c", platform: "qq", selfId: "s", type: "direct", userId: "u" })).toBe("direct:qq:u:s");
-    expect(deriveChannelScopeKey({ channelId: "r", guildId: "r", platform: "", type: "guild" })).toBeUndefined();
-    expect(deriveChannelScopeKey({ channelId: "c", platform: "qq", selfId: "", type: "direct", userId: "u" })).toBeUndefined();
-    expect(deriveChannelScopeKey(undefined)).toBeUndefined();
-  });
-});
-
 describe("mcp-client confirmation gate", () => {
   const transports: McpServer[] = [
     { type: "stdio", command: "unused-test-command" },
@@ -513,22 +467,45 @@ describe("mcp-client confirmation gate", () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 
-  it("fails closed when the pending confirmation expired", async () => {
-    const { plugin, client } = await buildPlugin();
-    const { tool } = await channelTools(plugin, SCOPE_A);
-    const createOrder = tool("luckin-createOrder");
-
-    const blocked = await createOrder.execute({ item: "coffee" }, { messages: [] } as never);
+  // Production, 2026-12-21: a restart dropped every code the bot had given out; approvals are kept in Core now.
+  it("keeps a pending code across a new runtime and a restart", async () => {
+    const approvals = testApprovals();
+    const first = await buildPlugin(DEFAULT_TOOLS, undefined, approvals);
+    const blocked = await (await channelTools(first.plugin, SCOPE_A)).tool("luckin-createOrder").execute({ item: "coffee" }, { messages: [] } as never);
     const code = readShortCode(outputText(blocked));
+    await first.plugin.stop();
 
-    clock.advance(CONFIRMATION_TTL_MS + 1_000);
-    const expired = await createOrder.execute({ item: "coffee" }, { messages: [userMessage(`确认 ${code}`)] } as never);
-    const expiredText = outputText(expired);
+    const second = await buildPlugin(DEFAULT_TOOLS, undefined, approvals);
+    const replay = await (
+      await channelTools(second.plugin, SCOPE_A)
+    )
+      .tool("luckin-createOrder")
+      .execute({ item: "coffee" }, { messages: [userMessage(`确认 ${code}`)] } as never);
+    expect(outputText(replay)).toBe("upstream-ok");
+    expect(second.client.callTool).toHaveBeenCalledOnce();
+  });
 
-    expect(expiredText).toContain("confirmation_required");
-    expect(expiredText).toContain("reason: short-code-mismatch");
-    expect(readShortCode(expiredText)).not.toBe(code);
-    expect(client.callTool).not.toHaveBeenCalled();
+  it("runs a call the owner approved on the console once, refuses one denied there, and always runs a tool always allowed", async () => {
+    const { plugin, client, approvals } = await buildPlugin();
+    const createOrder = (await channelTools(plugin, SCOPE_A)).tool("luckin-createOrder");
+    const call = (item: string) => createOrder.execute({ item }, { messages: [] } as never);
+
+    await call("coffee");
+    const [asked] = approvals.pending();
+    expect(asked).toMatchObject({ subject: { kind: "mcp-tool", server: "luckin", tool: "createOrder", name: "luckin-createOrder", args: { item: "coffee" } } });
+    await approvals.decide(asked!.id, "approve", "console");
+    expect(outputText(await call("coffee"))).toBe("upstream-ok");
+    expect(outputText(await call("coffee"))).toContain("confirmation_required");
+
+    const [again] = approvals.pending();
+    await approvals.decide(again!.id, "deny", "console");
+    expect(outputText(await call("coffee"))).toContain("confirmation_required");
+    expect(client.callTool).toHaveBeenCalledOnce();
+
+    await approvals.decide(approvals.pending()[0]!.id, "approve", "console", { always: true });
+    expect(outputText(await call("tea"))).toBe("upstream-ok");
+    expect(outputText(await call("milk"))).toBe("upstream-ok");
+    expect(client.callTool).toHaveBeenCalledTimes(3);
   });
 
   it("isolates pending confirmations per channel", async () => {
@@ -573,19 +550,6 @@ describe("mcp-client confirmation gate", () => {
     expect(client.callTool).not.toHaveBeenCalled();
   });
 
-  it("does not carry a pending code into a newly created runtime snapshot", async () => {
-    const { plugin, client } = await buildPlugin();
-    const first = await channelTools(plugin, SCOPE_A);
-    const firstCall = first.tool("luckin-createOrder");
-    const blocked = await firstCall.execute({ item: "coffee" }, { messages: [] } as never);
-    const code = readShortCode(outputText(blocked));
-
-    const second = await channelTools(plugin, SCOPE_A);
-    const replay = await second.tool("luckin-createOrder").execute({ item: "coffee" }, { messages: [userMessage(`确认 ${code}`)] } as never);
-    expect(outputText(replay)).toContain("confirmation_required");
-    expect(client.callTool).not.toHaveBeenCalled();
-  });
-
   it("keeps read-only tools ungated", async () => {
     const { plugin, client } = await buildPlugin();
     const { tool } = await channelTools(plugin, SCOPE_A);
@@ -623,21 +587,6 @@ describe("mcp-client confirmation gate", () => {
 
     expect(value).toContain("confirmation_required");
     expect(value).toContain(code);
-  });
-
-  it("clears pending confirmations when the plugin stops", async () => {
-    const { plugin, client } = await buildPlugin();
-    const { tool } = await channelTools(plugin, SCOPE_A);
-    const createOrder = tool("luckin-createOrder");
-
-    const blocked = await createOrder.execute({ item: "coffee" }, { messages: [] } as never);
-    const code = readShortCode(outputText(blocked));
-
-    await plugin.stop();
-
-    const afterStop = await createOrder.execute({ item: "coffee" }, { messages: [userMessage(`确认 ${code}`)] } as never);
-    expect(outputText(afterStop)).toContain("confirmation_required");
-    expect(client.callTool).not.toHaveBeenCalled();
   });
 
   it("puts both guidance blocks in the server's skill once and keeps remote descriptions", async () => {

@@ -1,7 +1,9 @@
 <template>
   <section ref="taskList" class="intent-scope space-y-3" aria-label="活动">
     <p v-if="error && !selected" class="arrive text-sm text-destructive" role="alert">{{ error }}</p>
-    <p v-if="!scoped.length && !loading && !error" class="arrive text-sm text-muted-foreground">暂无活动</p>
+    <!-- What waits on the owner's approval comes first, beside any conversation. -->
+    <ApprovalList v-if="!props.group && props.conversation" @count="approvals = $event" />
+    <p v-if="!scoped.length && !approvals && !loading && !error" class="arrive text-sm text-muted-foreground">暂无活动</p>
     <LoadingRows v-if="loading && !scoped.length" label="正在读取活动" />
     <template v-for="group in shownGroups" :key="group.label">
       <section class="arrive space-y-1">
@@ -210,6 +212,7 @@ import { toast } from "../lib/toast";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
 import { describeStep, stepIcon } from "../lib/work-steps";
+import ApprovalList from "./ApprovalList.vue";
 import ChatMarkdown from "./ChatMarkdown.vue";
 import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
@@ -279,6 +282,8 @@ const labels: Record<Status, string> = {
 const live = (status: Status) => ["queued", "running", "waiting"].includes(status);
 /** Still open: queued, running, or waiting for something — not a paused task another task carries on. */
 const active = (task: Task) => live(task.status) && !task.continuedBy;
+/** How many approvals and always-allowed tools the panel lists above the tasks. */
+const approvals = ref(0);
 const taskList = ref<HTMLElement>(),
   tabList = ref<HTMLElement>(),
   pane = ref<HTMLElement>(),

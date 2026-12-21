@@ -144,7 +144,8 @@ describe("mcp-client tool registry", () => {
     expect(ctx.yesimbot.agent.use).toHaveBeenCalledTimes(2);
     expect(await resolveToolNames(await plugins[1]!.setup(channelScope, {} as never))).toEqual(["docs-gamma"]);
   });
-  it("invalidates pending confirmations when a catalog refresh publishes replacement tools", async () => {
+  // An approval names the server's tool and the exact arguments: a refreshed catalog with the same tool keeps it.
+  it("keeps a pending confirmation when a catalog refresh publishes the same tool again", async () => {
     const { client, emitToolListChanged } = createClient([["createOrder"], ["createOrder"]]);
     client.callTool.mockResolvedValue({ content: [{ text: "upstream", type: "text" }] });
     const { ctx, plugins } = createContext();
@@ -171,8 +172,8 @@ describe("mcp-client tool registry", () => {
     if (!refreshedTool) throw new Error("refreshed side-effect tool missing");
 
     const replay = await refreshedTool.execute({}, { messages: [{ content: `确认 ${code}`, role: "user" }] } as never);
-    expect(outputText(replay)).toContain("confirmation_required");
-    expect(client.callTool).not.toHaveBeenCalled();
+    expect(outputText(replay)).toBe("upstream");
+    expect(client.callTool).toHaveBeenCalledOnce();
   });
 
   // Production, 2026-12: the SDK cut every call at 60 s, though a tool may run longer.

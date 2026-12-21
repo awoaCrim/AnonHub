@@ -12,6 +12,7 @@ export const extension = defineExtension({
       {
         conversation: (scope) => ctx.core.identity.conversation(scope),
         resources: (scope) => ctx.core.resource.get(scope),
+        approvals: ctx.core.approvals,
         publish: (plugin) => ctx.core.agent.use(plugin),
       },
       ctx.clock,

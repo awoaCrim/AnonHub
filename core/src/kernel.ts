@@ -179,6 +179,8 @@ export { taskReceipt } from "./tasks/view.js";
 export type { DiskSkill, ModuleSkill, Skill, SkillfulPlugin } from "./skills/index.js";
 
 export { SKILL_ERRORS } from "./skills/errors.js";
+export { APPROVAL_ERRORS, Approvals, approvalChannel } from "./approvals/index.js";
+export type { ApprovalRecord, ApprovalRule, ApprovalStatus, ApprovalSubject, ApprovalVia } from "./approvals/index.js";
 
 export type { TaskSource } from "./tasks/source.js";
 

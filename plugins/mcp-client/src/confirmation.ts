@@ -1,23 +1,10 @@
-import { randomInt } from "node:crypto";
-
 import { AppError, contentHash, isRecord } from "@yesimbot/foundation";
 import { formatParts, type Part } from "koishi-plugin-yesimbot/kernel";
-import type { ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { MCP_ERRORS } from "./errors.js";
 
-export const CONFIRMATION_TTL_MS = 10 * 60 * 1000;
-
-export const CONFIRMATION_CODE_LENGTH = 6;
-
-const CONFIRMATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
 /** A confirmation is only accepted when this exact message shape arrives in the current turn. */
 const CONFIRMATION_PATTERN = /^确认\s+([A-Za-z0-9]{6})$/;
-
-const PENDING_LIMIT_PER_CHANNEL = 32;
-
-const KEY_SEPARATOR = "\u0000";
 
 const TOKEN_SPLITTER = /[^a-z0-9]+/;
 
@@ -214,8 +201,8 @@ export type ToolRisk = "read-only" | "side-effect";
 
 export type ConfirmationBlockReason =
   | "args-unhashable"
-  | "scope-unavailable"
   | "trusted-actor-unavailable"
+  | "actor-mismatch"
   | "awaiting-confirmation"
   | "short-code-mismatch"
   | "stale-pending";
@@ -240,136 +227,10 @@ export interface ConfirmationInputObservation {
   readonly code?: string;
 }
 
-export interface PendingConfirmation {
-  readonly channelKey: string;
-  readonly serverName: string;
-  readonly upstreamToolName: string;
-  readonly actorId?: string;
-  readonly argsHash: string;
-  readonly code: string;
-  readonly expiresAt: number;
-}
-
-export interface ConfirmationRegistration {
-  readonly channelKey: string;
-  readonly serverName: string;
-  readonly upstreamToolName: string;
-  readonly actorId?: string;
-  readonly argsHash: string;
-}
-
 interface ConfirmationCarrierValue {
   readonly observation: ConfirmationMessageObservation;
   readonly content: unknown;
   readonly code?: string;
-}
-
-/**
- * In-process one-time confirmation registry. State is intentionally not persisted: a service restart or
- * runtime rebuild drops every pending confirmation, which is the fail-closed direction.
- */
-export class ConfirmationStore {
-  private readonly pending = new Map<string, PendingConfirmation>();
-
-  private readonly now: () => number;
-
-  private readonly limit: number;
-
-  public constructor(now: () => number, limit: number = PENDING_LIMIT_PER_CHANNEL) {
-    this.now = now;
-    this.limit = limit;
-  }
-
-  public get size(): number {
-    return this.pending.size;
-  }
-
-  /** Returns the live pending confirmation for these exact bindings, reusing an unexpired short code. */
-  public register(input: ConfirmationRegistration): PendingConfirmation {
-    this.prune();
-    const key = pendingKey(input.channelKey, input.serverName, input.upstreamToolName, input.actorId);
-    const existing = this.pending.get(key);
-    if (existing !== undefined && existing.argsHash === input.argsHash) {
-      return existing;
-    }
-
-    const entry: PendingConfirmation = { ...input, code: createConfirmationCode(), expiresAt: this.now() + CONFIRMATION_TTL_MS };
-    this.pending.set(key, entry);
-    this.enforceLimit();
-    return entry;
-  }
-
-  /** Finds live pending entries for the same channel/tool/arguments without weakening actor binding. */
-  public findByArgs(input: Pick<ConfirmationRegistration, "channelKey" | "serverName" | "upstreamToolName" | "argsHash">): readonly PendingConfirmation[] {
-    this.prune();
-    return [...this.pending.values()].filter(
-      (entry) =>
-        entry.channelKey === input.channelKey &&
-        entry.serverName === input.serverName &&
-        entry.upstreamToolName === input.upstreamToolName &&
-        entry.argsHash === input.argsHash,
-    );
-  }
-
-  /** Consumes a pending confirmation. The entry is removed even when it is already expired. */
-  public consume(key: string): PendingConfirmation | undefined {
-    const entry = this.pending.get(key);
-    if (entry === undefined) {
-      return undefined;
-    }
-
-    this.pending.delete(key);
-    return entry.expiresAt > this.now() ? entry : undefined;
-  }
-
-  public clear(): void {
-    this.pending.clear();
-  }
-
-  private prune(): void {
-    const now = this.now();
-    for (const [key, entry] of [...this.pending]) {
-      if (entry.expiresAt <= now) {
-        this.pending.delete(key);
-      }
-    }
-  }
-
-  private enforceLimit(): void {
-    while (this.pending.size > this.limit) {
-      const oldest = this.pending.keys().next();
-      if (oldest.done === true) {
-        return;
-      }
-      this.pending.delete(oldest.value);
-    }
-  }
-}
-
-/**
- * Derives the same channel key shape as Core's `deriveChannelKey`. Core does not export that helper as a
- * value, and an undecidable key must fail closed rather than fall back to a shared key.
- */
-export function deriveChannelScopeKey(scope: ChannelContext | undefined): string | undefined {
-  if (!scope) return undefined;
-  const platform = typeof scope.platform === "string" ? scope.platform : "";
-  const channelId = typeof scope.channelId === "string" ? scope.channelId : "";
-  if (platform.length === 0 || channelId.length === 0) return undefined;
-
-  switch (scope.type) {
-    case "channel": {
-      return scope.guildId.length === 0 ? undefined : `channel:${platform}:${scope.guildId}:${channelId}`;
-    }
-    case "guild": {
-      return scope.guildId.length === 0 ? undefined : `guild:${platform}:${scope.guildId}`;
-    }
-    case "direct": {
-      return scope.selfId.length === 0 || scope.userId.length === 0 ? undefined : `direct:${platform}:${scope.userId}:${scope.selfId}`;
-    }
-    default: {
-      return undefined;
-    }
-  }
 }
 
 export function classifyToolRisk(toolName: string, description?: string | null): ToolRisk {
@@ -394,18 +255,6 @@ export function canonicalizeArgs(value: unknown): string {
 
 export function hashArgs(args: unknown): string {
   return contentHash(canonicalizeArgs(args));
-}
-
-export function createConfirmationCode(): string {
-  let code = "";
-  for (let index = 0; index < CONFIRMATION_CODE_LENGTH; index += 1) {
-    code += CONFIRMATION_ALPHABET.charAt(randomInt(CONFIRMATION_ALPHABET.length));
-  }
-  return code;
-}
-
-export function pendingKey(channelKey: string, serverName: string, upstreamToolName: string, actorId?: string): string {
-  return [channelKey, serverName, upstreamToolName, actorId ?? ""].join(KEY_SEPARATOR);
 }
 
 export function extractTextFromUserContent(content: unknown): string {

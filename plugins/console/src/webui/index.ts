@@ -10,6 +10,7 @@ import type { BootstrapResponse, WebUIFeatures } from "../shared/webui.js";
 import type { DesktopRelay } from "../tenant-runtime-proxy.js";
 import { installUsageRead } from "./accounts-usage.js";
 import { installAgents } from "./agents.js";
+import { installApprovals } from "./approvals.js";
 import { installBotHooks } from "./bot-hooks.js";
 import { installCallCounter } from "./call-counter.js";
 import { installCharacters } from "./characters.js";
@@ -63,6 +64,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   const chat = installChat(ctx, auth, topics);
   installDefaultHeartbeat(ctx, chat.context);
   installTasks(ctx, auth, topics, () => agents.groups.list());
+  installApprovals(ctx, auth, topics);
   const agents = installAgents(ctx, auth, topics, chat);
   installExtensions(ctx, auth);
   const { store, catalog, logSecrets } = installPlugins(ctx, auth, topics);
