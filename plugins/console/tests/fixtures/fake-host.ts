@@ -33,6 +33,7 @@ export function fakeHost(options: FakeHostOptions = {}): Host & { baseDir: strin
     openWebChat: (changed: (conversation: string) => void) => new WebChat(host.yesimbot, changed, clock, () => true),
     projectChatContent: (content: string) => projectChatContent(content),
     onLog: () => () => {},
+    readLogs: async () => [],
     get: (name: string) => services.get(name),
     inject: (_deps: readonly string[], callback: (host: Host) => void) => callback(host as unknown as Host),
     setInterval: () => () => {},

@@ -33,7 +33,7 @@ describe("reading config/ (convention 02)", () => {
       { "yesimbot-model-provider.json": { "/connections/0/apiKey": "sk-1" } },
     );
     const config = await loadHostConfig(root);
-    expect(config.app).toEqual({ server: { host: "127.0.0.1", port: 5140 }, log: {} });
+    expect(config.app).toEqual({ server: { host: "127.0.0.1", port: 5140 }, log: { keepDays: 30 } });
     expect([...config.modules.keys()]).toEqual(["yesimbot-memorizer", "yesimbot-model-provider", "yesimbot"]);
     expect(config.modules.get("yesimbot-model-provider")).toEqual({ enabled: true, config: { connections: [{ id: "main", apiKey: "sk-1" }] } });
     expect(config.modules.get("yesimbot-memorizer")?.enabled).toBe(false);
@@ -41,7 +41,7 @@ describe("reading config/ (convention 02)", () => {
 
   it("reads app.json as written by the split", async () => {
     const root = await state({ "app.json": { server: { host: "0.0.0.0", port: 5140, selfUrl: "http://x" }, log: { level: 3 } } });
-    expect((await loadHostConfig(root)).app).toEqual({ server: { host: "0.0.0.0", port: 5140, selfUrl: "http://x" }, log: { level: 3 } });
+    expect((await loadHostConfig(root)).app).toEqual({ server: { host: "0.0.0.0", port: 5140, selfUrl: "http://x" }, log: { level: 3, keepDays: 30 } });
   });
 
   it("refuses what it cannot use, rewriting nothing", async () => {

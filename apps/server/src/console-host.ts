@@ -136,6 +136,10 @@ export class ConsoleHost implements Host {
     return this.track(this.deps.logs.subscribe((record) => listener(logEntry(record))));
   }
 
+  public readLogs(query: Parameters<Host["readLogs"]>[0]): ReturnType<Host["readLogs"]> {
+    return this.deps.logs.read(query);
+  }
+
   public get(name: string): unknown {
     return this.deps.services.get(name);
   }

@@ -117,7 +117,7 @@ async function fixture() {
 
 it("registers the same instance service for every role, with writes for the main agent and every task", async () => {
   const f = await fixture();
-  installInstanceManagement(f.host, f.logSecrets, f.groups);
+  installInstanceManagement(f.host, f.logSecrets, f.groups, false);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
   const main = plugin.setup(webChatContext, f.bot, { executionRole: "main" });
   const worker = plugin.setup(webChatContext, f.bot, { executionRole: "task" });
@@ -178,6 +178,38 @@ it("reads projected schemas and masked config while preserving fields and reject
     error: "invalid_instance_request",
   });
   expect(f.loader.writeConfig).toHaveBeenCalledTimes(1);
+});
+
+// Production, 2026-12: why a tool or server failed was in the host's log, which only a human could read.
+it("reads the host's kept log for the bot with the instance's secrets masked, except on a hosted member instance", async () => {
+  const f = await fixture();
+  const readLogs = vi.fn(async () => [
+    {
+      time: "2026-12-21T08:00:00.000Z",
+      level: "warn",
+      scope: "yesimbot.mcp-client",
+      event: "server.connect_failed",
+      server: "docs",
+      detail: 'token say"secret refused',
+    },
+  ]);
+  Object.assign(f.host, { readLogs });
+  f.logSecrets.add('say"secret');
+  const logs = f.tools().find((tool) => tool.name === "instance_logs")!;
+  const output = await logs.execute({ since: "2026-12-21T07:00:00Z", level: "warn", scope: "yesimbot.mcp-client" }, {} as never);
+  expect(readLogs).toHaveBeenCalledWith({ since: Date.parse("2026-12-21T07:00:00Z"), level: "warn", scope: "yesimbot.mcp-client" });
+  expect(output).toMatchObject({ records: [{ event: "server.connect_failed", server: "docs" }] });
+  expect(JSON.stringify(output)).not.toContain("secret refused");
+  expect(await logs.execute({ since: "yesterday" }, {} as never)).toMatchObject({ error: "invalid_instance_request" });
+  const member = createInstanceTools(f.host, f.store, {
+    scope: webChatContext,
+    bot: f.bot,
+    role: "main",
+    logSecrets: f.logSecrets,
+    groups: f.groups,
+    tenant: true,
+  });
+  expect(member.some((tool) => tool.name === "instance_logs")).toBe(false);
 });
 
 it("keeps infrastructure and shared Google app settings outside self-service edits", async () => {

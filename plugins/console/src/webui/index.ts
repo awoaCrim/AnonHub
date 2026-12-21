@@ -66,7 +66,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
   const agents = installAgents(ctx, auth, topics, chat);
   installExtensions(ctx, auth);
   const { store, catalog, logSecrets } = installPlugins(ctx, auth, topics);
-  installInstanceManagement(ctx, logSecrets, agents.groups);
+  installInstanceManagement(ctx, logSecrets, agents.groups, !!options.features.tenant);
   installSystem(ctx, auth, topics, catalog, logSecrets, options.features.tenant);
   installFiles(ctx, auth);
   installCharacters(ctx, auth, store, agents.characterSaved, agents.characterRemoved);

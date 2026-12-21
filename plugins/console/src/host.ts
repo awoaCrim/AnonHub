@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
 
-import type { Clock } from "@yesimbot/foundation";
+import type { Clock, LogLevel, LogRecord } from "@yesimbot/foundation";
 import type { CoreService, Event as YesImBotEvent } from "koishi-plugin-yesimbot/kernel";
 import type { WebSocket } from "ws";
 
@@ -18,6 +18,15 @@ export type Middleware = (http: HttpContext, next: () => Promise<unknown>) => un
 
 /** A forked plugin scope: a host of its own. */
 export type ScopeHost = Host;
+
+/** Which kept log records to read: from `since` to `until` (epoch ms), of `level` or above, of scopes starting with `scope`, holding `text`. */
+export interface LogQuery {
+  readonly since: number;
+  readonly until?: number;
+  readonly level?: LogLevel;
+  readonly scope?: string;
+  readonly text?: string;
+}
 
 /** The request and response a console route reads and writes. Only the fields the handlers use. */
 export interface HttpContext {
@@ -146,6 +155,8 @@ export interface Host {
   projectChatContent(content: string): ProjectedChat;
   /** Every log record from now on, until the returned function is called. */
   onLog(listener: (record: WebUILogEntry) => void): () => void;
+  /** The host's kept log records the query selects, oldest first. */
+  readLogs(query: LogQuery): Promise<readonly LogRecord[]>;
   readonly extensions: ExtensionInstalls;
   /** Services by name, for plugins the console reads without depending on their package. */
   get(name: string): unknown;

@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 import { AppError, defineErrors, errorFields, logger, systemClock } from "@yesimbot/foundation";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
 
@@ -101,10 +103,14 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       await step("http", () => http.close());
       await step("modules", () => modules.stop());
       log.info("host.stopped");
+      await logs.close();
     })());
   try {
     // The log level is Core's `logLevel` unless app.json sets one; Core's config is checked when it is built.
-    logs.configure(config.app.log.level ?? coreLogLevel(config.modules.get(CORE_MODULE)?.config));
+    logs.configure(config.app.log.level ?? coreLogLevel(config.modules.get(CORE_MODULE)?.config), {
+      directory: join(options.stateDir, "logs"),
+      keepDays: config.app.log.keepDays,
+    });
     // Modules this host does not run yet keep their files; they are listed so a missing one is never silent.
     if (unused.length) log.warn("host.modules_not_run", { modules: unused });
     await modules.startCore();

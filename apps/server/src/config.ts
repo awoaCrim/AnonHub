@@ -19,8 +19,14 @@ export const appConfig = defineModuleConfig(
         port: z.number().int().min(0).max(65535).default(5140),
       })
       .prefault({}),
-    /** Koishi's scale: 0 nothing, 1 errors, 2 also info and warnings, 3 also debug. Absent: Core's `logLevel`. */
-    log: z.looseObject({ level: z.number().int().min(0).max(3).optional() }).prefault({}),
+    log: z
+      .looseObject({
+        /** Koishi's scale: 0 nothing, 1 errors, 2 also info and warnings, 3 also debug. Absent: Core's `logLevel`. */
+        level: z.number().int().min(0).max(3).optional(),
+        /** How many days of records `logs/` keeps (one file a day, about 1-2 MB on a busy instance). */
+        keepDays: z.number().int().min(1).default(30),
+      })
+      .prefault({}),
   }),
 );
 

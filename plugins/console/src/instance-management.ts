@@ -17,6 +17,7 @@ import { pluginBaseName } from "./shared/plugin-catalog.js";
 import type { PluginConfigEntry, PluginsSnapshot } from "./shared/plugin-config.js";
 import { extensionItems } from "./webui/extensions.js";
 import { sharedAppConfigured } from "./webui/google.js";
+import { redactLog } from "./webui/system.js";
 
 const CONFIG = { path: z.string(), revision: z.string(), config: z.record(z.string(), z.unknown()), enabled: z.boolean() };
 const MEMORY_ERRORS = new Map([
@@ -59,7 +60,8 @@ MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加�
 - 返回结果必须清洗：只留模型要用的字段，去掉空值、内部 ID、跟踪链接和重复内容，小数保留够用的位数，文本原样返回，不要把 JSON 再编码成字符串。自己写的脚本直接这样返回；现成的服务返回冗余时，写一层 Node 脚本清洗后再接。
 - conversations 不填时本实例所有会话都能用它的工具；填了就只有列出的会话能用。只给当前会话用时，填 instance_config_read 返回的 conversation。
 - 已有的 env、headers 读回时是隐藏标记，原样传回即保留；整体替换时要给出完整的新值。
-- 加完读一次配置，并看工具是否出现，以此核实。`,
+- 加完读一次配置，并看工具是否出现，以此核实。
+- 服务器连不上、退出或工具调用失败：读 mcp-servers 技能，用 mcp_servers 看状态和输出、改好后单独重启它；更早的经过用 instance_logs 查。`,
 };
 
 interface InstanceToolContext {
@@ -68,11 +70,13 @@ interface InstanceToolContext {
   role: "main" | "task" | "schedule";
   logSecrets: Set<string>;
   groups: BotGroups;
+  /** A hosted member instance: the host's log is not its own to read, as on the console's log page. */
+  tenant?: boolean;
 }
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
-  const { scope, role, logSecrets, groups } = context;
+  const { scope, role, logSecrets, groups, tenant } = context;
   // Nobody is checked: actions still take a no-op `authorize` where the stores ask for one.
   const authorize = () => {};
   const memoryService = () => {
@@ -171,6 +175,35 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
         return { ...snapshot, ...schema, conversation: channelStorageDirectory(scope) };
       },
     ),
+    ...(tenant
+      ? []
+      : [
+          tool(
+            "instance_logs",
+            "读取宿主程序的日志（只读，凭据已打码），查工具、MCP 服务器、模型、后台任务出错的原因。不带参数是最近一小时；since、until 写 ISO 时间（如 2026-12-21T08:00:00Z）；level 只看这一级及更严重的（warn 是警告和错误）；scope 按模块前缀筛（如 yesimbot.mcp-client）；text 按包含的文字筛（如服务器名、工具名、诊断编号）。",
+            false,
+            {
+              since: z.string().optional(),
+              until: z.string().optional(),
+              level: z.enum(["debug", "info", "warn", "error"]).optional(),
+              scope: z.string().optional(),
+              text: z.string().optional(),
+            },
+            async (value) => {
+              const since = value.since === undefined ? ctx.clock.now() - 3_600_000 : Date.parse(string(value.since));
+              const until = value.until === undefined ? undefined : Date.parse(string(value.until));
+              if (Number.isNaN(since) || Number.isNaN(until)) throw Error("invalid_instance_request");
+              const records = await ctx.readLogs({
+                since,
+                ...(until !== undefined ? { until } : {}),
+                ...(value.level !== undefined ? { level: value.level as "debug" | "info" | "warn" | "error" } : {}),
+                ...(value.scope !== undefined ? { scope: string(value.scope) } : {}),
+                ...(value.text !== undefined ? { text: string(value.text) } : {}),
+              });
+              return { records: records.map((record) => redactFields(record, logSecrets)) };
+            },
+          ),
+        ]),
     tool(
       "instance_extension_read",
       "列出本实例从 npm 安装的扩展：包名、版本、模块 ID（module）、状态（installing 安装中、running 运行中、disabled 已停用、waiting、failed）和失败原因（error）。扩展的设置就是它模块的配置，用 instance_config_read / instance_config_write 读改，路径就是模块 ID。安装、移除用 instance_extension_write。",
@@ -322,7 +355,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
 }
 
 /** Register as a normal channel plugin, so background tasks receive the same trusted stores. */
-export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, groups: BotGroups) {
+export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, groups: BotGroups, tenant: boolean) {
   const store = new ConfigStore(ctx, { selfService: true });
   ctx.on("internal/schema", () => store.catalog.invalidate());
   ctx.on("config", () => store.catalog.invalidate());
@@ -336,6 +369,7 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, gr
           role: runtime?.executionRole ?? "main",
           logSecrets,
           groups,
+          tenant,
         });
         // Managing the instance is occasional: its rules and tools wait in a skill until the work comes up.
         return tools.length ? { name: "instance-management", tools, skills: [{ ...INSTANCE_ADMIN_SKILL, tools: tools.map((tool) => tool.name) }] } : null;
@@ -368,6 +402,14 @@ function catalogView(snapshot: PluginsSnapshot) {
 }
 
 /** A call that omits a field its action needs is refused with what to add, not run. */
+/** A log record with every string in it masked by the instance's known secrets. */
+function redactFields(value: unknown, secrets: Iterable<string>): unknown {
+  if (typeof value === "string") return redactLog(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => redactFields(item, secrets));
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactFields(item, secrets)]));
+  return value;
+}
+
 function need(value: Record<string, unknown>, ...fields: string[]) {
   const missing = fields.filter((field) => value[field] === undefined);
   return missing.length
