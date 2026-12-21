@@ -166,7 +166,7 @@ export class McpService {
       return { name: "mcp-client", ...adminPart, ...createToolPolicyHooks(conversation, [adminDescriptor]) };
 
     const resources = await this.host.resources(accessScope);
-    const channelTools = offered.map((entry) => wrapToolWithArtifacts(this.withConfirmationGate(entry, accessScope), resources.artifacts));
+    const channelTools = offered.map((entry) => wrapToolWithArtifacts(this.withConfirmationGate(entry, accessScope), resources.artifacts, runtime));
     const descriptors: ToolDescriptor[] = channelTools.map((tool) => ({
       name: tool.name,
       pluginId: this.id,
@@ -611,12 +611,30 @@ function uniqueToolName(base: string, used: Set<string>): string {
   return unique;
 }
 
-function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): AgentTool {
+/**
+ * Pictures a server returns are kept as artifacts (their URIs in the result), and a model that takes images sees them
+ * in the turn, as with the built-in tools.
+ */
+function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore, runtime: ChannelPluginSetupContext | undefined): AgentTool {
   const writer = artifacts.forTool(tool.name);
+  const preview = runtime?.imagePreview?.mode === "native" ? runtime.imagePreview : undefined;
   return {
     ...tool,
+    execute: async (input: unknown, options: AgentToolExecuteContext) => {
+      const output = (await tool.execute!(input, options)) as McpToolOutput;
+      if (preview && Array.isArray(output)) {
+        const frames = output.flatMap((block) => {
+          const mediaType = typeof block?.mimeType === "string" ? block.mimeType.toLowerCase() : undefined;
+          const bytes =
+            block?.type === "image" && typeof block.data === "string" && mediaType && SUPPORTED_IMAGE_MIMES[mediaType] ? decodeInlineImage(block.data) : null;
+          return bytes ? [{ bytes, mediaType: mediaType!, label: `${tool.name} image` }] : [];
+        });
+        if (frames.length) preview.preview({ toolCallId: options.toolCallId, turnId: options.turnId, frames, signal: options.abortSignal });
+      }
+      return output;
+    },
     toModelOutput: async (options) => {
-      const { output } = options as { output: McpToolOutput };
+      const { output, toolCallId } = options as { output: McpToolOutput; toolCallId: string };
       // A failed call is the registered failure object, not content blocks.
       if (output && !Array.isArray(output)) return { type: "json" as const, value: output as never };
       if (!output || output.length === 0) {
@@ -656,7 +674,15 @@ function wrapToolWithArtifacts(tool: AgentTool, artifacts: ArtifactStore): Agent
 
       // Whole: Core's output budget shows the model a marked preview of a long result and keeps all of it for read_tool_output.
       const value = lines.join("\n").trim();
-      return { type: "text" as const, value };
+      const frames = preview ? (runtime?.imageProjection.getFrames(toolCallId) ?? []) : [];
+      if (!frames.length) return { type: "text" as const, value };
+      return {
+        type: "content" as const,
+        value: [
+          { type: "text" as const, text: value },
+          ...frames.map((frame) => ({ type: "image-data" as const, data: Buffer.from(frame.bytes).toString("base64"), mediaType: frame.mediaType })),
+        ],
+      };
     },
   };
 }

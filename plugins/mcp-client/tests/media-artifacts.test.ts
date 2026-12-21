@@ -1,4 +1,4 @@
-import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
+import { EphemeralImageProjectionStore, type AgentPlugin, type AgentTool } from "@yesimbot/agent-runtime";
 import { configureLogging } from "@yesimbot/foundation";
 import type { SkillfulPlugin } from "koishi-plugin-yesimbot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +57,12 @@ function createClient(toolNames: string[] = ["listSnapshots"], server: { version
   };
 }
 
-async function buildPlugin(serverName = "tools", toolNames: string[] = ["listSnapshots"], server: { version?: object; instructions?: string } = {}) {
+async function buildPlugin(
+  serverName = "tools",
+  toolNames: string[] = ["listSnapshots"],
+  server: { version?: object; instructions?: string } = {},
+  runtime?: object,
+) {
   const { ctx, plugins, artifactForTool, artifactPut } = createContext();
   const client = createClient(toolNames, server);
   mocks.connectMcpServer.mockResolvedValueOnce({ client, transport: { close: vi.fn(async () => undefined) } });
@@ -68,6 +73,7 @@ async function buildPlugin(serverName = "tools", toolNames: string[] = ["listSna
   const agentPlugin = await plugins[0]!.setup(
     { type: "direct", platform: "onebot", channelId: "private:owner", userId: "owner", selfId: "bot" } as never,
     {} as never,
+    runtime as never,
   );
   if (!agentPlugin) throw new Error("MCP runtime plugin was not created");
   return { client, agentPlugin: agentPlugin as SkillfulPlugin, artifactForTool, artifactPut };
@@ -116,6 +122,27 @@ describe("mcp-client media outputs", () => {
     expect([...bytes]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     expect(metadata).toEqual({ mediaType: "image/png", filename: "mcp-image" });
   });
+  it("shows a model that takes images the returned pictures in the turn, and keeps only their URIs after it", async () => {
+    const projection = new EphemeralImageProjectionStore();
+    const runtime = {
+      imageProjection: projection,
+      imagePreview: { mode: "native", preview: (request: never) => (projection.stageFrames(request), { mode: "native" }) },
+    };
+    const { client, agentPlugin } = await buildPlugin("tools", ["listSnapshots"], {}, runtime);
+    client.callTool.mockResolvedValueOnce({ content: [{ type: "image", data: PNG_BASE64, mimeType: "image/png" }] });
+    const tool = agentPlugin.tools![0]!;
+    const output = await tool.execute({}, { toolCallId: "call-1", turnId: "turn-1" } as never);
+    expect(await tool.toModelOutput!({ output, toolCallId: "call-1" } as never)).toEqual({
+      type: "content",
+      value: [
+        { type: "text", text: expect.stringContaining("artifact://") },
+        { type: "image-data", data: PNG_BASE64, mediaType: "image/png" },
+      ],
+    });
+    projection.clearTurn("turn-1");
+    expect(await tool.toModelOutput!({ output, toolCallId: "call-1" } as never)).toMatchObject({ type: "text" });
+  });
+
   it("sanitizes unsafe server and tool names before artifact persistence", async () => {
     const { client, agentPlugin, artifactForTool } = await buildPlugin("mcp hub", ["search/tool"]);
     client.callTool.mockResolvedValueOnce({ content: [{ type: "image", data: PNG_BASE64, mimeType: "image/png" }] });
