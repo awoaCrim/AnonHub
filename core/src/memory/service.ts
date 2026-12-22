@@ -10,6 +10,7 @@ import type { CoreService } from "../core.js";
 import type { ContextRegionReviewer } from "../runtimes/region-review.js";
 import type { SkillfulPlugin } from "../skills/index.js";
 import { toolAllowed } from "../tool-policy.js";
+import { carryOverMemories, type CarryOverDeps } from "./carry-over.js";
 import { MemoryLibrary } from "./library.js";
 import { renderMemory } from "./render.js";
 import { prepareRegionReview, type RegionReviewDeps } from "./review.js";
@@ -66,6 +67,11 @@ export class MemoryService implements ChannelPlugin {
     this.log = deps.logger ?? logger("yesimbot.memory");
     this.store = new NoteStore(deps.clock);
     this.library = new MemoryLibrary(this.store, deps.conversations);
+  }
+
+  /** Before anything reads the notes: see `carryOverMemories`. */
+  public carryOver(from: Pick<CarryOverDeps, "dataRoot" | "keep">): Promise<void> {
+    return carryOverMemories({ ...from, store: this.store, conversations: this.deps.conversations });
   }
 
   /** Tidying needs the models, which register after Core starts: the first pass waits for `modelsChanged`, then it runs daily. */

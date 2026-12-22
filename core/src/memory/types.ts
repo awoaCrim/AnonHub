@@ -15,6 +15,11 @@ export interface MemoryEntry {
   readonly updatedAt: number;
 }
 
+/** An entry from before notes, with the line its topic gets when it is new. */
+export interface CarriedEntry extends MemoryEntry {
+  readonly summary: string;
+}
+
 /** A conversation's note on one topic. */
 export interface MemoryNote {
   readonly topic: string;

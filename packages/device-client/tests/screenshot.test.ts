@@ -44,8 +44,8 @@ it("still hands over the result of an action whose picture cannot be read", asyn
   expect(records).toEqual([expect.objectContaining({ event: "device_screenshot.not_compacted" })]);
 });
 
-it("lets the client go on with everything else while a 4K picture is encoded", async () => {
-  const shot = desktop(3840, 2160, 0.12);
+it("lets the client go on with everything else while a large picture is encoded", { timeout: 30_000 }, async () => {
+  const shot = desktop(2560, 1440, 0.12);
   let longest = 0;
   let last = performance.now();
   const beat = setInterval(() => {

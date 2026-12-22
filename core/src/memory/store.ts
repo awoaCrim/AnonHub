@@ -2,7 +2,7 @@ import { ensureTables, errorFields, logger, newId, stateDb, transaction, type Cl
 import { z } from "zod/v4";
 
 import { refuse } from "./errors.js";
-import type { MemoryEntry, MemoryNote, MemoryWrite } from "./types.js";
+import type { CarriedEntry, MemoryEntry, MemoryNote, MemoryWrite } from "./types.js";
 
 const log = logger("yesimbot.memory");
 
@@ -102,10 +102,21 @@ export class NoteStore {
         updatedAt: now,
       };
       for (const old of replaced) this.db().prepare("DELETE FROM memory_entries WHERE id = ?").run(old.id);
-      this.db()
-        .prepare("INSERT INTO memory_entries (id, channel, topic, text, sources, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(entry.id, entry.channel, entry.topic, entry.text, JSON.stringify(entry.sources), entry.revision, entry.createdAt, entry.updatedAt);
+      this.insert(entry);
       return entry;
+    });
+  }
+
+  /** Takes entries in as they are, times included, and does `finish` with it or not at all. */
+  public adopt(entries: readonly CarriedEntry[], finish: () => void): void {
+    this.change(() => {
+      const note = this.db().prepare("INSERT INTO memory_notes (channel, topic, summary) VALUES (?, ?, ?) ON CONFLICT (channel, topic) DO NOTHING");
+      for (const entry of entries) {
+        const topic = topicName(entry.topic);
+        note.run(entry.channel, topic, entry.summary);
+        this.insert({ ...entry, topic });
+      }
+      finish();
     });
   }
 
@@ -159,6 +170,12 @@ export class NoteStore {
       return matches[0]!;
     });
     return [...new Map(found.map((entry) => [entry.id, entry])).values()];
+  }
+
+  private insert(entry: MemoryEntry): void {
+    this.db()
+      .prepare("INSERT INTO memory_entries (id, channel, topic, text, sources, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(entry.id, entry.channel, entry.topic, entry.text, JSON.stringify(entry.sources), entry.revision, entry.createdAt, entry.updatedAt);
   }
 
   private select(where: string, ...values: string[]): MemoryEntry[] {

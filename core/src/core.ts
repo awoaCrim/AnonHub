@@ -199,6 +199,7 @@ export class YesImBotCore implements CoreService {
   /** Long-term memory: each conversation's notes, the recall and remember tools and the daily tidying. */
   private readonly memories: MemoryService;
   /** Each conversation's pinned list: the `pin` tool and the list in every request. */
+  private readonly dataRoot: string;
   private readonly pins: PinService;
   private disposeModelWatch?: () => void;
   /** The sandboxed bash and files, the bound computer's tools, rendering and the `workspace://` reader. */
@@ -217,6 +218,7 @@ export class YesImBotCore implements CoreService {
     setTimeZone(config.timeZone);
     const core = this;
     const dataRoot = resolve(host.baseDir, config.basePath || "data/yesimbot");
+    this.dataRoot = dataRoot;
     // Shared module data (`.trellis/spec/conventions/08-storage.md`): `<data root>/state.sqlite` and `<data root>/<module>/`.
     configureStorage({ dataRoot });
     // The egress policy of every outbound request (`.trellis/spec/conventions/05-network.md`).
@@ -306,6 +308,10 @@ export class YesImBotCore implements CoreService {
     await this.skills.start();
     await this.tasks.start();
     await this.roleplay.start();
+    await this.memories.carryOver({
+      dataRoot: this.dataRoot,
+      keep: async (context, bytes) => (await this.channels.resolve(context)).resources.assets.put(bytes),
+    });
     await this.schedule.start();
     this.memories.start();
     this.pins.start();
