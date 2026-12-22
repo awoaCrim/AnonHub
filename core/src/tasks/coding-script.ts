@@ -373,6 +373,9 @@ async function followClaude(a, file, position, sessionId, requireGrowth, seed = 
   let last = seed.filter((row) => row.type === "user" || row.type === "assistant").pop() || null;
   let nextAgents = 0, agent = null;
   for (;;) {
+    // Asked before the transcript is read: a session writes its last lines and then stops being busy, so whoever is seen
+    // idle here has them all in the file. The other way round they are missed when they come while the CLI answers.
+    if (Date.now() >= nextAgents) { agent = claudeAgents().find((row) => row.sessionId === sessionId) || null; nextAgents = Date.now() + POLL_MS; }
     const size = statSync(file).size;
     if (size > pos) {
       pending += readRange(file, pos, size).toString("utf8");
@@ -391,7 +394,6 @@ async function followClaude(a, file, position, sessionId, requireGrowth, seed = 
         if (row.type === "assistant") cache = claudeCache([row]) || cache;
       }
     }
-    if (Date.now() >= nextAgents) { agent = claudeAgents().find((row) => row.sessionId === sessionId) || null; nextAgents = Date.now() + POLL_MS; }
     const asked = openQuestions(seen);
     const questions = asked.length ? asked : claudeWaiting(agent);
     if (questions.length && Date.now() - lastGrowth >= ASK_SETTLE_MS) {

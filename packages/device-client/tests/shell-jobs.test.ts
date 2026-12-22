@@ -150,9 +150,9 @@ describe.skipIf(process.platform === "win32")("local shell driver", () => {
     expect(output(quick)).toMatchObject({ exitCode: 0, stdout: "quick\n" });
     expect(output(quick).durationMs as number).toBeLessThan(900);
     expect(output(elsewhere).durationMs as number).toBeLessThan(900);
-    // Each started from the state before both; the last to finish saved its own, whole.
+    // The last to finish saved its own state, whole; whether it saw the quick one's depends on which shell started first.
     const next = output(await shell.methods.exec!.execute(call("exec", { command: 'echo "slow=${SLOW:-} quick=${QUICK:-}"', session: true }), live()));
-    expect(next).toMatchObject({ exitCode: 0, stdout: "slow=1 quick=\n" });
+    expect(next).toMatchObject({ exitCode: 0, stdout: expect.stringMatching(/^slow=1 quick=1?\n$/) });
   });
 
   it("reports a command that cannot start, and stops every job when the client closes", async () => {

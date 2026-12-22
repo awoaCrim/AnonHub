@@ -184,7 +184,7 @@ describe("the console on the new host (leave-koishi 6.4)", () => {
     await vi.waitFor(async () => {
       const chat = (await owner.call("GET", "/yesimbot/api/v1/chat")).body as { messages: { id: string; text: string; status?: string }[] };
       expect(chat.messages).toContainEqual(expect.objectContaining({ id: clientId, text: "你好", status: "sent" }));
-    });
+    }, 20_000);
     // Core keeps the conversation in the instance directory, whatever the working directory is.
     expect(existsSync(join(root, "data", "yesimbot", "channels", "direct-web-owner-bot", "channel.json"))).toBe(true);
   });

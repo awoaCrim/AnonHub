@@ -62,10 +62,9 @@ describe("extensions on the new host (leave-koishi 6.3)", () => {
     expect(off.calls).toEqual([]);
     expect(Object.fromEntries(server.modules)).toEqual({ "yesimbot-probe-a": { state: "running" }, "yesimbot-probe-off": { state: "disabled" } });
     expect(server.services.get("yesimbot-probe-aService")).toEqual({ id: "yesimbot-probe-a" });
-    await new Promise((resolve) => setTimeout(resolve, 70));
+    await vi.waitFor(() => expect(a.calls.filter((call) => call === "tick").length).toBeGreaterThanOrEqual(2), 20_000);
     server.events.emit("yesimbot/model-usage", {});
     expect(a.calls.filter((call) => call === "once")).toHaveLength(1);
-    expect(a.calls.filter((call) => call === "tick").length).toBeGreaterThanOrEqual(2);
     expect(a.calls).toContain("usage");
     await server.stop();
     const after = a.calls.length;

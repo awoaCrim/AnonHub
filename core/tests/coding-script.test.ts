@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -28,7 +28,16 @@ const state = process.env.FAKE_STATE;
 const a = process.argv.slice(2);
 const log = () => fs.appendFileSync(state + "/calls.log", JSON.stringify({ args: a, cwd: process.cwd() }) + "\\n");
 const agents = () => (fs.existsSync(state + "/agents.json") ? JSON.parse(fs.readFileSync(state + "/agents.json", "utf8")) : []);
-if (a[0] === "agents") process.stdout.write(JSON.stringify(agents()));
+if (a[0] === "agents") {
+  // The session writes its last line and ends while the CLI is being asked.
+  const finish = fs.existsSync(state + "/finish.json") ? JSON.parse(fs.readFileSync(state + "/finish.json", "utf8")) : undefined;
+  if (finish && Date.now() >= finish.at) {
+    fs.appendFileSync(finish.transcript, finish.line);
+    fs.rmSync(state + "/finish.json");
+    fs.writeFileSync(state + "/agents.json", "[]");
+  }
+  process.stdout.write(JSON.stringify(agents()));
+}
 // A stopped background session stays listed, done and without a status.
 else if (a[0] === "stop" && !process.env.FAKE_STOP_IGNORED)
   fs.writeFileSync(state + "/agents.json", JSON.stringify(agents().map(({ status, ...row }) => (row.id === a[1] ? { ...row, state: "done" } : { ...row, status }))));
@@ -136,7 +145,12 @@ async function sandbox() {
   await chmod(join(paths.bin, "claude"), 0o755);
   await chmod(join(paths.bin, "codex"), 0o755);
   await writeFile(join(root, "coding.mjs"), CODING_SCRIPT);
-  const setAgents = (rows: object[]) => writeFile(paths.agents, JSON.stringify(rows));
+  /** Replaced whole: the script may be asking the fake CLI meanwhile, which must never read half a file. */
+  const replaceFile = async (path: string, value: unknown) => {
+    await writeFile(`${path}.tmp`, JSON.stringify(value));
+    await rename(`${path}.tmp`, path);
+  };
+  const setAgents = (rows: object[]) => replaceFile(paths.agents, rows);
   let count = 0;
   /**
    * Runs the script; `during` plays the CLI's side while it runs, and may first wait for the script to print a line
@@ -189,7 +203,7 @@ async function sandbox() {
           .filter(Boolean)
           .map((line) => JSON.parse(line) as { args: string[]; cwd: string })
       : [];
-  return { ...paths, setAgents, script, waitFor, calls };
+  return { ...paths, replaceFile, setAgents, script, waitFor, calls };
 }
 
 const lastOf = (lines: Record<string, unknown>[]) => lines.at(-1) as Record<string, unknown>;
@@ -334,6 +348,19 @@ it("refuses a session open in a terminal or busy, and still lets it be watched",
     await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "idle", startedAt: 1 }]);
   });
   expect(watched.some((line) => line.type === "assistant")).toBe(true);
+  expect(endOf(watched)).toMatchObject({ reason: "completed" });
+});
+
+it("does not miss a result written while it asks whether the session still runs", async () => {
+  const box = await sandbox();
+  await writeFile(box.transcript, jsonl(userLine("a")));
+  await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "busy", startedAt: 1 }]);
+  const watched = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
+    await printed('"project"');
+    // After the session has been quiet for longer than the script waits for more.
+    await box.replaceFile(join(box.state, "finish.json"), { at: Date.now() + 600, transcript: box.transcript, line: jsonl(assistantLine("最后的结果")) });
+  });
+  expect(JSON.stringify(watched)).toContain("最后的结果");
   expect(endOf(watched)).toMatchObject({ reason: "completed" });
 });
 
