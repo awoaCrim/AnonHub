@@ -33,18 +33,22 @@ it("aggregates nested editors into one leave confirmation and keeps changes on c
   dispose();
   expect(registry.changed()).toBe(false);
 });
-it("waits for a save in flight before leaving, and stays only when it never finishes", async () => {
+// Production, 2026-12-22: closing the settings window did nothing while a save was on its way.
+it("leaves at once while a save is on its way, and waits only for edits the page alone holds", async () => {
   const registry = createEditorRegistry();
-  let saving = true;
+  let saving = true,
+    dirty = false;
   const dispose = registry.register(
-    () => false,
+    () => dirty,
     () => saving,
   );
   const confirm = vi.fn(async () => true);
-  setTimeout(() => (saving = false), 120);
+  expect(await registry.leave(confirm, 0)).toBe(true);
+  dirty = true;
+  setTimeout(() => (saving = dirty = false), 120);
   expect(await registry.leave(confirm, 2000)).toBe(true);
   expect(confirm).not.toHaveBeenCalled();
-  saving = true;
+  saving = dirty = true;
   expect(await registry.leave(confirm, 100)).toBe(false);
   dispose();
   expect(await registry.leave(confirm)).toBe(true);

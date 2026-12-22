@@ -71,12 +71,16 @@ describe("image-tools configuration", () => {
     expect(configured.agent.use).toHaveBeenCalledOnce();
   });
 
-  it("does not use chat credentials or leftover keys when the image purpose is empty", () => {
-    const configured = runtime({ apiKey: "ignored", model: "ignored" }, { imageModel: "", chatModel: "chat:main" });
-    expect(configured.agent.use).not.toHaveBeenCalled();
+  it("offers no tools while the image purpose is empty, and does once it is chosen as Core runs", async () => {
+    const purposes: { imageModel?: string; chatModel?: string } = { imageModel: "", chatModel: "chat:main" };
+    const configured = runtime({ apiKey: "ignored", model: "ignored" }, purposes);
+    const plugin = configured.agent.use.mock.calls[0]?.[0] as RegisteredChannelPlugin;
+    expect(await plugin.setup({}, {})).toBeNull();
     expect(configured.model.resolveChatModel).not.toHaveBeenCalled();
     expect(configured.model.resolveImage).not.toHaveBeenCalled();
-    expect(runtime({}, { chatModel: "chat:main" }).agent.use).not.toHaveBeenCalled();
+    purposes.imageModel = "shared:image-model";
+    expect(await plugin.setup({ type: "direct", platform: "test", channelId: "room", userId: "user", selfId: "bot" }, { selfId: "bot" })).not.toBeNull();
+    expect(configured.model.resolveImage).toHaveBeenCalledWith("shared:image-model");
   });
 
   it("registers canonical image tools without plugin-owned credentials", () => {

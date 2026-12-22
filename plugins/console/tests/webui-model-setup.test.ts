@@ -22,6 +22,7 @@ vi.mock("../web/src/lib/route-state", async () => {
 import { ModelService } from "../../../core/src/models/index.js";
 import type { ModelSettingsSave, ModelSettingsSnapshot } from "../src/model-settings-types";
 import { resolveConnectionSelection } from "../web/src/lib/model-route-state";
+import { toasts } from "../web/src/lib/toast";
 import BotModels from "../web/src/pages/BotModels.vue";
 import { createModelSettingsState } from "../web/src/state/model-settings-state";
 import { createModelsPage } from "../web/src/state/models-page";
@@ -142,6 +143,29 @@ describe("model settings saved in place", () => {
     await api.settled();
     expect(api.saved().roles.chatModel).toBe("legacy-explicit:chat");
     expect(api.notify.mock.calls.at(-1)).toEqual(["已撤销：对话"]);
+  });
+
+  // Production, 2026-12-22: closing the window had to wait for the save; now the save finishes without its page.
+  it("saves what was changed even when the page closes meanwhile, and still tells of a failure", async () => {
+    const api = server(snapshot(["chat", "other"], "legacy-explicit:chat"));
+    await api.view.setVisible(true);
+    const release = api.hold();
+    const first = api.view.setRole("chatModel", "legacy-explicit:other", "对话");
+    const second = api.view.setRole("auxiliaryModel", "legacy-explicit:other", "辅助");
+    api.view.dispose();
+    release();
+    expect(await Promise.all([first, second])).toEqual([true, true]);
+    expect(api.saved().roles).toMatchObject({ chatModel: "legacy-explicit:other", auxiliaryModel: "legacy-explicit:other" });
+    // The page that would undo it is gone.
+    expect(api.notify.mock.calls.at(-1)).toEqual(["已保存：辅助", undefined]);
+
+    const failing = server(snapshot(["chat", "other"], "legacy-explicit:chat"));
+    await failing.view.setVisible(true);
+    failing.refuse("保存失败，已恢复之前的配置，请重试。");
+    const refused = failing.view.setRole("chatModel", "legacy-explicit:other", "对话");
+    failing.view.dispose();
+    expect(await refused).toBe(false);
+    expect(toasts.at(-1)).toMatchObject({ tone: "danger", text: "保存失败，已恢复之前的配置，请重试。" });
   });
 
   it("sends changes made during a save together, replayed on the server's new copy", async () => {

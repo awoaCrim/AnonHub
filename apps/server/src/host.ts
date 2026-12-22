@@ -80,6 +80,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     pluginsFile: options.policyFiles?.plugins,
     contextFile: options.policyFiles?.context,
   });
+  // The log level is Core's `logLevel` unless app.json sets one; Core's config is checked when it is built.
+  const configureLogs = (core: unknown) =>
+    logs.configure(config.app.log.level ?? coreLogLevel(core), { directory: join(options.stateDir, "logs"), keepDays: config.app.log.keepDays });
   const modules = new Modules({
     stateDir: options.stateDir,
     tenantId: options.env?.YESIMBOT_TENANT_ID,
@@ -93,6 +96,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     http,
     logs,
     clock: systemClock(),
+    coreConfigured: configureLogs,
   });
   const registered = new Set(modules.ids);
   const unused = [...config.modules.keys()].filter((id) => !registered.has(id));
@@ -106,11 +110,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       await logs.close();
     })());
   try {
-    // The log level is Core's `logLevel` unless app.json sets one; Core's config is checked when it is built.
-    logs.configure(config.app.log.level ?? coreLogLevel(config.modules.get(CORE_MODULE)?.config), {
-      directory: join(options.stateDir, "logs"),
-      keepDays: config.app.log.keepDays,
-    });
+    configureLogs(config.modules.get(CORE_MODULE)?.config);
     // Modules this host does not run yet keep their files; they are listed so a missing one is never silent.
     if (unused.length) log.warn("host.modules_not_run", { modules: unused });
     await modules.startCore();

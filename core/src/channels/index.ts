@@ -6,8 +6,8 @@ import { AppError, createDirectory, logger, resolveInside, systemClock, writeFil
 
 import { Conversation, type ConversationReadOptions } from "../conversations/index.js";
 import type { MessageRecord } from "../messages/index.js";
-import { ChannelResources, type Disposer, type ResourceReader, type Resources } from "../resources/index.js";
-import { DEFAULT_RESOURCE_READ_TIMEOUT_MS, type MediaLimits } from "../resources/input.js";
+import { ChannelResources, type Disposer, type ResourceReader, type Resources, type ResourceSettings } from "../resources/index.js";
+import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS, type MediaLimits } from "../resources/input.js";
 import { type ChannelContext, type ChannelKey, deriveChannelKey } from "./context.js";
 import { CHANNEL_ERRORS } from "./errors.js";
 
@@ -17,13 +17,9 @@ const log = logger("channels");
 
 type ChannelManifest = ChannelContext & { readonly createdAt: string };
 
-export interface ChannelsOptions {
+export interface ChannelsOptions extends Partial<ResourceSettings> {
   readonly basePath: string;
   readonly clock?: Clock;
-  readonly imageInput?: boolean;
-  readonly videoInput?: boolean;
-  readonly readTimeoutMs?: number;
-  readonly mediaLimits?: MediaLimits;
 }
 
 // ─── Channel ───────────────────────────────────────────────────────────────
@@ -54,25 +50,30 @@ export class Channels implements Resources {
   private readonly creating = new Map<string, Promise<Channel>>();
   private readonly readers = new Map<string, ResourceReader>();
   private readonly readerDisposers = new Map<ResourceReader, Map<Channel, Disposer>>();
-  private readonly imageInput: boolean;
-  private readonly videoInput: boolean;
-  private readonly readTimeoutMs: number;
-  private readonly mediaLimits: MediaLimits | undefined;
+  private settings: ResourceSettings;
   private readonly clock: Clock;
   private readonly started: Promise<void>;
 
   public constructor(options: ChannelsOptions) {
     this.channelsPath = resolve(options.basePath, "channels");
-    this.imageInput = options.imageInput ?? false;
-    this.videoInput = options.videoInput ?? false;
-    this.readTimeoutMs = options.readTimeoutMs ?? DEFAULT_RESOURCE_READ_TIMEOUT_MS;
-    this.mediaLimits = options.mediaLimits;
+    this.settings = {
+      imageInput: options.imageInput ?? false,
+      videoInput: options.videoInput ?? false,
+      readTimeoutMs: options.readTimeoutMs ?? DEFAULT_RESOURCE_READ_TIMEOUT_MS,
+      mediaLimits: options.mediaLimits ?? DEFAULT_MEDIA_LIMITS,
+    };
     this.clock = options.clock ?? systemClock();
     this.started = this.scan();
   }
 
   public start(): Promise<void> {
     return this.started;
+  }
+
+  /** Takes changed settings, in the conversations already open too. */
+  public reconfigure(settings: ResourceSettings): void {
+    this.settings = settings;
+    for (const channel of this.channels.values()) channel.resources.reconfigure(settings);
   }
 
   public async resolve(ctx: ChannelContext): Promise<Channel> {
@@ -141,11 +142,12 @@ export class Channels implements Resources {
 
   private async create(ctx: ChannelContext, key: ChannelKey): Promise<Channel> {
     const root = await this.ensureRoot(ctx);
-    const channel = new Channel(ctx, root, this.imageInput, this.readTimeoutMs, this.videoInput, this.mediaLimits);
+    const channel = new Channel(ctx, root);
     for (const reader of this.readers.values()) {
       this.readerDisposers.get(reader)!.set(channel, channel.resources.use(reader));
     }
     await channel.conversation.init();
+    channel.resources.reconfigure(this.settings);
     this.channels.set(key, channel);
     log.debug("channels.resolve.created", { key, root });
     return channel;

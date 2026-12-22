@@ -158,7 +158,8 @@ describe("the console on the new host (leave-koishi 6.4)", () => {
     expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject({ chatModel: "fake:main", tasks: { maxRunning: 7 } });
   });
 
-  it("replaces Core on an edit it is built from and starts the modules again on it; the web chat goes on with the new Core", async () => {
+  // User, 2026-12-22: saving a model or any other setting restarted Core and every module, half a minute at a time.
+  it("takes edits of models, media, workspace, heartbeat and log level in the running Core; the web chat goes on", async () => {
     const root = await instance();
     const { extension, starts } = probe();
     const server = await startServer({ stateDir: root, extensions: [modelProvider, extension] });
@@ -168,15 +169,29 @@ describe("the console on the new host (leave-koishi 6.4)", () => {
     const before = server.core;
 
     const core = await owner.read("yesimbot");
-    expect((await owner.update(core.revision, "yesimbot", { ...core.config, imageInput: false })).status).toBe(200);
-    await server.idle();
-    expect(server.core).not.toBe(before);
-    expect(server.core.config.imageInput).toBe(false);
+    const edits = {
+      imageInput: false,
+      auxiliaryModel: "fake:main",
+      logLevel: 1,
+      heartbeat: { quietStart: "01:00", quietEnd: "02:00" },
+      workspace: { bash: { enablePython: true } },
+    };
+    expect((await owner.update(core.revision, "yesimbot", { ...core.config, ...edits })).status).toBe(200);
+    expect(server.core).toBe(before);
+    expect(server.core.config).toMatchObject(edits);
     expect(server.state("yesimbot")).toEqual({ state: "running" });
-    expect(starts).toHaveLength(2);
-    expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject({ chatModel: "fake:main", imageInput: false });
+    expect(starts).toHaveLength(1);
+    expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject({ chatModel: "fake:main", ...edits });
 
-    // The web chat is an account of the new Core only.
+    // Settings the running Core cannot use are put back, still without a restart.
+    const saved = await owner.read("yesimbot");
+    const refused = { ...saved.config, workspace: { bash: { mounts: [{ source: join(root, "missing"), target: "/skills/mine", mode: "ro" }] } } };
+    expect((await owner.update(saved.revision, "yesimbot", refused)).status).toBe(503);
+    expect(server.core).toBe(before);
+    expect(server.core.config).toMatchObject(edits);
+    expect(starts).toHaveLength(1);
+    expect((await readJson(join(root, "config", "yesimbot.json"))).config).toMatchObject(edits);
+
     expect(server.accounts.list().map((account) => `${account.platform}:${account.selfId}`)).toEqual(["web:bot"]);
     const clientId = randomUUID();
     const sent = await owner.call("POST", "/yesimbot/api/v1/chat/send", { text: "你好", clientId });

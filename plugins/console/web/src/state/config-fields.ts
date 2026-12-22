@@ -8,6 +8,7 @@ import { trackEditor } from "../lib/editor-guard";
 import { editorValue } from "../lib/editor-value";
 import { pluginIdentity } from "../lib/plugin-config";
 import { pluginError } from "../lib/plugin-config";
+import { toast } from "../lib/toast";
 
 type Value = Record<string, unknown>;
 const copy = <T>(value: T): T => (value === undefined ? value : JSON.parse(JSON.stringify(value)));
@@ -89,11 +90,12 @@ export function createConfigFieldsEditor(fields: readonly string[], options: { r
     notice: "",
   });
   let generation = 0,
-    uncertain = false;
+    uncertain = false,
+    disposed = false;
   const draftKey = (path: string) => `fields:${pluginIdentity(path)}:${fields.join(",")}`;
   const dirty = computed(() => state.config !== undefined && editorValue(state.value) !== editorValue(state.saved));
   trackEditor(
-    () => dirty.value,
+    () => dirty.value && !state.busy,
     () => state.busy,
   );
   const read = (path: string, fresh = true) =>
@@ -243,6 +245,8 @@ export function createConfigFieldsEditor(fields: readonly string[], options: { r
       if (token === generation) {
         state.error = pluginError(error);
         uncertain = error instanceof ApiError && error.code === "write_unknown";
+        // The page shows its own errors; without it, this is where the owner hears of one.
+        if (disposed) toast(state.error, "danger");
       }
       return false;
     } finally {
@@ -259,10 +263,12 @@ export function createConfigFieldsEditor(fields: readonly string[], options: { r
     checkStatus,
     save,
     dispose: () => {
+      disposed = true;
       stopRefresh();
       if (dirty.value && state.error)
         retainDraft(draftKey(state.path), { config: state.config, value: state.value, saved: state.saved, revision: state.revision, uncertain }, scope);
-      generation++;
+      // A save on its way finishes, and what waits behind it goes out on its answer.
+      if (!state.busy) generation++;
     },
   };
 }

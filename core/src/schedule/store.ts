@@ -59,7 +59,7 @@ export class ScheduleStore {
   public constructor(
     private readonly table: ScheduleTable,
     private readonly clock: Clock,
-    public readonly limits: ScheduleLimits,
+    public limits: ScheduleLimits,
   ) {}
 
   /** The zone a cron made without one is read in. */

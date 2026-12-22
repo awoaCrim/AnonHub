@@ -61,7 +61,7 @@ export interface WorkspaceServiceDeps {
  */
 export class WorkspaceService implements ChannelPlugin {
   public readonly id = "core";
-  public readonly config: WorkspacePluginConfig;
+  public config: WorkspacePluginConfig;
 
   private readonly log: Logger;
 
@@ -88,10 +88,6 @@ export class WorkspaceService implements ChannelPlugin {
   public async start(): Promise<void> {
     this.log.info("workspace.starting");
 
-    this.disposeAgentPlugin?.();
-    this.disposeAgentPlugin = undefined;
-    for (const dispose of this.disposeReaders.splice(0)) dispose();
-
     const sandbox = this.getSandboxConfig();
     if (this.config.computer) {
       if (this.config.computer.deviceId) uuid.parse(this.config.computer.deviceId);
@@ -104,10 +100,20 @@ export class WorkspaceService implements ChannelPlugin {
       .list()
       .map((skill) => ({ source: skill.directory, target: `/skills/${skill.name}`, mode: "ro" as const }));
     const requestedMounts = [...userMounts, ...skillMounts];
-    this.normalizedMounts = await normalizeMounts(requestedMounts, this.deps.baseDir);
-    this.log.info("sandbox.mounts", { mounts: this.normalizedMounts });
+    const mounts = await normalizeMounts(requestedMounts, this.deps.baseDir);
+    this.log.info("sandbox.mounts", { mounts });
+    const switches = new ComputerSwitchStore(
+      resolve(this.deps.baseDir, this.deps.host.config.basePath || "data/yesimbot", "computer-switch.json"),
+      computerSelectionBasis(this.config.computer),
+      this.deps.clock,
+    );
+    await switches.load();
 
+    // Nothing is awaited from here on: changed settings take over from the running ones at once.
+    this.withdraw();
+    this.normalizedMounts = mounts;
     this.sandbox = sandbox;
+    this.switches = switches;
     this.disposeReaders.push(
       this.deps.host.devices.useBuiltIn(
         sandboxDevice((conversation) => {
@@ -124,16 +130,14 @@ export class WorkspaceService implements ChannelPlugin {
     };
     this.disposeReaders.push(this.deps.host.resource.use(workspaceReader));
     this.disposeAgentPlugin = this.deps.host.agent.use(this);
-
-    const switches = new ComputerSwitchStore(
-      resolve(this.deps.baseDir, this.deps.host.config.basePath || "data/yesimbot", "computer-switch.json"),
-      computerSelectionBasis(this.config.computer),
-      this.deps.clock,
-    );
-    await switches.load();
-    this.switches = switches;
     this.disposeReaders.push(this.deps.host.devices.useWorkspaceResolver((_scope, bot) => this.currentComputer(bot), switches));
     this.log.info("workspace.started");
+  }
+
+  /** Takes changed settings and skills; a command already running ends in the sandbox it started in. */
+  public async reconfigure(config: WorkspacePluginConfig): Promise<void> {
+    this.config = config;
+    await this.start();
   }
 
   /**
@@ -304,12 +308,16 @@ export class WorkspaceService implements ChannelPlugin {
   }
 
   public async stop(): Promise<void> {
+    this.withdraw();
+    this.sandbox = undefined;
+    this.log.info("workspace.stopped");
+  }
+
+  private withdraw(): void {
     this.disposeAgentPlugin?.();
     this.disposeAgentPlugin = undefined;
     for (const dispose of this.disposeReaders.splice(0)) dispose();
     this.workspaces.clear();
-    this.sandbox = undefined;
-    this.log.info("workspace.stopped");
   }
 
   /** The data directory the sandbox directories live in. */
@@ -332,9 +340,11 @@ export class WorkspaceService implements ChannelPlugin {
     const existing = this.workspaces.get(root);
     if (existing) return existing;
     if (!this.sandbox || !this.normalizedMounts) throw new AppError(WORKSPACE_ERRORS.workspace_not_started, { effect: "none" });
-    const workspace = await Workspace.create(this.createWorkspaceConfig(root, this.sandbox, this.normalizedMounts));
+    const { sandbox } = this;
+    const workspace = await Workspace.create(this.createWorkspaceConfig(root, sandbox, this.normalizedMounts));
     await workspace.init();
-    this.workspaces.set(root, workspace);
+    // Made under settings that changed meanwhile: it serves this call only.
+    if (this.sandbox === sandbox) this.workspaces.set(root, workspace);
     return workspace;
   }
 

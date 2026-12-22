@@ -240,10 +240,6 @@ function cycleTheme() {
 }
 
 async function signOut() {
-  if (editorRegistry.busy()) {
-    await editorRegistry.leave();
-    return;
-  }
   if (
     !(await confirmDialog({
       title: "退出登录？",
@@ -253,6 +249,7 @@ async function signOut() {
     }))
   )
     return;
+  await editorRegistry.settled();
   await session.logout().catch(() => {});
   live.reset();
   await router.replace({ name: "login" });

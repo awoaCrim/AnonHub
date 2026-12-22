@@ -84,6 +84,14 @@ export interface Resources {
   use(reader: ResourceReader): Disposer;
 }
 
+/** What a conversation's resources take from Core's settings. */
+export interface ResourceSettings {
+  readonly imageInput: boolean;
+  readonly videoInput: boolean;
+  readonly readTimeoutMs: number;
+  readonly mediaLimits: MediaLimits;
+}
+
 export class ChannelResources {
   public readonly assets: AssetStore;
   public readonly artifacts: ArtifactStore;
@@ -93,13 +101,21 @@ export class ChannelResources {
 
   public constructor(
     public readonly path: string,
-    public readonly imageInput = false,
-    private readonly readTimeoutMs = DEFAULT_RESOURCE_READ_TIMEOUT_MS,
-    public readonly videoInput = false,
-    public readonly mediaLimits: MediaLimits = DEFAULT_MEDIA_LIMITS,
+    public imageInput = false,
+    private readTimeoutMs = DEFAULT_RESOURCE_READ_TIMEOUT_MS,
+    public videoInput = false,
+    public mediaLimits: MediaLimits = DEFAULT_MEDIA_LIMITS,
   ) {
     this.assets = new ChannelAssetStore(path);
     this.artifacts = new ChannelArtifactStore(path);
+  }
+
+  /** Takes changed settings; what is being read goes on under the ones it started with. */
+  public reconfigure(settings: ResourceSettings): void {
+    this.imageInput = settings.imageInput;
+    this.readTimeoutMs = settings.readTimeoutMs;
+    this.videoInput = settings.videoInput;
+    this.mediaLimits = settings.mediaLimits;
   }
 
   public async open(uri: string, signal?: AbortSignal, actorIds?: readonly string[]): Promise<ResourceOpenResult | undefined> {

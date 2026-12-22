@@ -56,7 +56,8 @@ export function createAutosave(options: {
     if (saving.value) return;
     saving.value = true;
     try {
-      while (pending.size && !options.disposed()) {
+      // Goes on after the page closed: every change shown as made is saved.
+      while (pending.size) {
         const batch = [...pending.values()];
         const before = [...replaced.values()];
         const text = [...labels].join("、");
@@ -70,11 +71,13 @@ export function createAutosave(options: {
         pending.clear();
         if (!owner.dirty.value) continue;
         if (!(await owner.save())) {
-          if (!options.disposed()) await owner.discard();
+          await owner.discard();
           continue;
         }
-        if (!options.disposed())
-          options.notify(wasUndo ? `已撤销：${text}` : `已保存：${text}`, wasUndo || !reversible ? undefined : () => void commit(text, before, { undo: true }));
+        options.notify(
+          wasUndo ? `已撤销：${text}` : `已保存：${text}`,
+          wasUndo || !reversible || options.disposed() ? undefined : () => void commit(text, before, { undo: true }),
+        );
       }
     } finally {
       saving.value = false;

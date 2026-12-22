@@ -58,12 +58,17 @@ export class Skills {
   private loaded: readonly DiskSkill[] = [];
 
   public constructor(
-    private readonly paths: readonly SkillPath[],
+    private paths: readonly SkillPath[],
     private readonly baseDir: string,
     private readonly changed: () => void = () => {},
   ) {}
 
   public async start(): Promise<void> {
+    await this.load();
+  }
+
+  public async reconfigure(paths: readonly SkillPath[]): Promise<void> {
+    this.paths = paths;
     await this.load();
   }
 

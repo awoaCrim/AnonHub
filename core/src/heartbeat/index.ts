@@ -34,11 +34,15 @@ export class Heartbeats {
   private readonly pins: PinStore;
 
   public constructor(
-    private readonly settings: HeartbeatLimits,
+    private settings: HeartbeatLimits,
     private readonly clock: Clock,
   ) {
     this.store = new HeartbeatStore(clock);
     this.pins = new PinStore(clock);
+  }
+
+  public reconfigure(settings: HeartbeatLimits): void {
+    this.settings = settings;
   }
 
   public limits(channel: string): HeartbeatLimits {

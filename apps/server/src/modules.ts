@@ -36,12 +36,14 @@ export interface ModulesOptions {
   readonly clock: Clock;
   /** A member runtime's or managed context's policy from the account manager. */
   readonly policy?: MemberPolicy;
+  /** Core took these settings: what the host itself reads of them (the log level) follows. */
+  readonly coreConfigured?: (config: unknown) => void;
 }
 
 /**
  * What runs on the host and how a change reaches it: Core, the registry's extensions on it, and the console. Changes
- * apply one at a time. A new Core config replaces Core: the extensions stop, Core is rebuilt and they start again on
- * it, as Koishi restarts the plugins that inject `yesimbot`.
+ * apply one at a time. A running Core takes changed settings in place and nothing on it restarts; turning Core off
+ * stops the extensions first, and turning it on starts them on it.
  */
 export class Modules implements ModuleControl {
   public readonly runner: ExtensionRunner;
@@ -126,9 +128,9 @@ export class Modules implements ModuleControl {
   public followPolicy(intervalMs?: number): void {
     const policy = this.options.policy;
     if (!policy) return;
-    const enforce = (replaceCore: boolean) => {
+    const enforce = (contextChanged: boolean) => {
       this.chain = this.chain
-        .then(() => this.enforce(policy, replaceCore))
+        .then(() => this.enforce(policy, contextChanged))
         .catch((error: unknown) => log.warn("policy.enforce_failed", { ...errorFields(error) }));
       return this.chain;
     };
@@ -136,10 +138,11 @@ export class Modules implements ModuleControl {
     this.unwatch = policy.watch((changed) => void enforce(changed.context), intervalMs);
   }
 
+  /** Rejects when a running Core refuses the settings; a module that does not start says so in its state. */
   public apply(id: string, entry: ModuleEntry | undefined): Promise<void> {
     const run = this.chain.then(() => this.applyNow(id, entry));
     this.chain = run.catch((error: unknown) => log.error("module.apply_failed", { module: id, ...errorFields(error) }));
-    return this.chain;
+    return run;
   }
 
   public idle(): Promise<void> {
@@ -226,9 +229,10 @@ export class Modules implements ModuleControl {
     if (entry) this.entries.set(id, entry);
     else this.entries.delete(id);
     if (id === CORE_MODULE) {
-      // A setting the running Core can take (limits, channels, triggers) leaves tasks and connections running.
-      if (entry?.enabled && this.current?.reconfigure(this.coreConfig(entry))) return;
-      await this.replaceCore(entry);
+      // A changed setting never restarts Core: it is started, stopped, or takes the setting as it runs.
+      if (entry?.enabled && this.current) await this.current.reconfigure(this.coreConfig(entry));
+      else await this.replaceCore(entry);
+      if (entry?.enabled) this.options.coreConfigured?.(entry.config);
     } else if (id === CONSOLE_MODULE) {
       this.console?.dispose();
       this.console = undefined;
@@ -236,7 +240,7 @@ export class Modules implements ModuleControl {
     } else await this.runner.apply(id, this.gate(id, entry));
   }
 
-  private async enforce(policy: MemberPolicy, replaceCore: boolean): Promise<void> {
+  private async enforce(policy: MemberPolicy, contextChanged: boolean): Promise<void> {
     const tree = this.loader.config.plugins;
     const next: [string, ModuleEntry][] = [];
     for (const id of this.ids) {
@@ -252,10 +256,10 @@ export class Modules implements ModuleControl {
     if (next.length) await this.loader.writeConfig();
     for (const [id, entry] of next) {
       // The running Core already has the policy's session unless the policy itself changed.
-      if (id === CORE_MODULE && !replaceCore) this.entries.set(id, entry);
+      if (id === CORE_MODULE && !contextChanged) this.entries.set(id, entry);
       else await this.applyNow(id, entry);
     }
-    if (replaceCore && !next.some(([id]) => id === CORE_MODULE)) await this.applyNow(CORE_MODULE, this.entries.get(CORE_MODULE));
+    if (contextChanged && !next.some(([id]) => id === CORE_MODULE)) await this.applyNow(CORE_MODULE, this.entries.get(CORE_MODULE));
   }
 
   /** An entry the policy refuses does not run; its file stays as it is until enforcement turns it off. */

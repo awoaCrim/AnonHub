@@ -29,13 +29,17 @@ export class PinService implements ChannelPlugin {
 
   public constructor(
     private readonly deps: { readonly host: Pick<CoreService, "agent" | "identity">; readonly clock: Clock },
-    private readonly config: PinSettings,
+    private config: PinSettings,
   ) {
     this.store = new PinStore(deps.clock);
   }
 
   public start(): void {
     this.disposeAgentPlugin = this.deps.host.agent.use(this);
+  }
+
+  public reconfigure(config: PinSettings): void {
+    this.config = config;
   }
 
   public stop(): void {

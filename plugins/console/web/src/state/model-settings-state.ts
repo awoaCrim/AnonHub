@@ -214,9 +214,8 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
   let disposed = false;
   /** The owner picked the reply model (or cleared it) themselves; it is no longer filled in for them. */
   let chatModelChosen = false;
-  // Leaving the page waits for a save on its way.
   trackEditor(
-    () => state.saving,
+    () => false,
     () => state.saving,
   );
   const selected = computed(() => state.draft?.connections.find((connection) => connection.key === state.selectedKey));
@@ -274,22 +273,21 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     state.saving = true;
     state.error = "";
     try {
-      while (queue.length && !disposed && state.draft) {
+      // Goes on after the page closed: every change shown as made is saved.
+      while (queue.length && state.draft) {
         const batch = queue;
         queue = [];
         try {
           // The page's copy already holds every change of the batch.
-          const next = await request(saveBody(state.draft));
-          if (disposed) return;
-          show(next);
+          show(await request(saveBody(state.draft)));
           announce(batch);
           for (const change of batch) change.done(true);
         } catch (error) {
-          if (disposed) return;
-          state.error = errorText(error);
+          // The page shows its own errors; without it, this is where the owner hears of one.
+          if (disposed) toast(errorText(error), "danger");
+          else state.error = errorText(error);
           try {
-            const latest = await request(undefined, true);
-            if (!disposed) show(latest);
+            show(await request(undefined, true));
           } catch {
             // Unreadable now: the page keeps what it shows until the next change or reload.
           }
@@ -298,7 +296,7 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
         }
       }
     } finally {
-      if (!disposed) state.saving = false;
+      state.saving = false;
     }
   }
 
@@ -309,7 +307,7 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     const revertAll: ModelSettingsChange = (draft) => {
       for (const revert of [...reverts].reverse()) revert?.(draft);
     };
-    notify(`已保存：${text}`, reverts.every(Boolean) ? () => void commit(text, revertAll, undefined, true) : undefined);
+    notify(`已保存：${text}`, !disposed && reverts.every(Boolean) ? () => void commit(text, revertAll, undefined, true) : undefined);
   }
 
   /** Fills in the reply model while the settings offer exactly one and the owner has not picked one. */
@@ -376,8 +374,6 @@ export function createModelSettingsState(request: ModelSettingsRequest = request
     setVisible: (visible: boolean) => (visible && !state.draft ? read() : Promise.resolve()),
     dispose() {
       disposed = true;
-      queue = [];
-      state.saving = false;
     },
   };
 }

@@ -141,7 +141,7 @@ interface IgnoredConfigEntry {
 
 export class ModelService {
   private readonly host: ModelServiceHost;
-  private readonly config: ModelServiceConfig;
+  private config: ModelServiceConfig;
   private readonly clock: Clock;
 
   private providers = new Map<string, Provider>();
@@ -161,6 +161,12 @@ export class ModelService {
     this.host = host;
     this.config = config;
     this.clock = host.clock ?? systemClock();
+  }
+
+  /** Takes changed model settings: what each model reads is worked out again, and what was built on the registry follows. */
+  public reconfigure(config: ModelServiceConfig): void {
+    this.config = config;
+    this.refreshModels();
   }
 
   public get revision(): number {

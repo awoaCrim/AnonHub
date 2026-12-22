@@ -122,14 +122,7 @@ export class ScheduleService implements ChannelPlugin {
     // Heartbeats are the conversation's: a console group has none.
     const channel = !group && supportsHeartbeat(scope.platform, scope.type) ? channelStorageDirectory({ ...scope, selfId: bot.selfId }) : undefined;
     const heartbeatTools: AgentTool[] =
-      channel === undefined || profile.preferences !== "write"
-        ? []
-        : [
-            createPreferenceTool(this.deps.heartbeats, channel, async () => {
-              await this.store.reviseHeartbeats();
-              await this.rearm();
-            }),
-          ];
+      channel === undefined || profile.preferences !== "write" ? [] : [createPreferenceTool(this.deps.heartbeats, channel, () => this.heartbeatsChanged())];
     return protectPluginTools(
       {
         name: "schedule",
@@ -150,6 +143,12 @@ export class ScheduleService implements ChannelPlugin {
       undefined,
       profile.role,
     );
+  }
+
+  /** Takes changed limits; the heartbeats' next times are worked out again, for changed quiet hours or time zone. */
+  public async reconfigure(limits: ScheduleLimits): Promise<void> {
+    this.store.limits = limits;
+    if (this.started) await this.heartbeatsChanged();
   }
 
   public stop(): void {
@@ -196,6 +195,11 @@ export class ScheduleService implements ChannelPlugin {
         await this.rearm();
       },
     };
+  }
+
+  private async heartbeatsChanged(): Promise<void> {
+    await this.store.reviseHeartbeats();
+    await this.rearm();
   }
 
   private async rearm(): Promise<void> {

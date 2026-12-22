@@ -13,7 +13,7 @@ import { DEFAULT_BASH_TIMEOUT_SECONDS } from "./workspace/types.js";
 const moduleConfig = defineModuleConfig(
   "yesimbot",
   z.looseObject({
-    basePath: z.string().default("data/yesimbot").meta({ title: "数据存储目录", widget: "path", group: "基础配置" }),
+    basePath: z.string().default("data/yesimbot").meta({ title: "数据存储目录（下次启动服务时生效）", widget: "path", group: "基础配置" }),
     chatModel: chatModel("默认对话模型").meta({ group: "基础配置" }),
     taskModels: z
       .array(z.string().meta({ optionsSource: "models.chat" }))

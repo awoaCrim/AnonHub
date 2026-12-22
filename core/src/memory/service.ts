@@ -62,7 +62,7 @@ export class MemoryService implements ChannelPlugin {
 
   public constructor(
     private readonly deps: MemoryServiceDeps,
-    private readonly config: MemorySettings,
+    private config: MemorySettings,
   ) {
     this.log = deps.logger ?? logger("yesimbot.memory");
     this.store = new NoteStore(deps.clock);
@@ -116,6 +116,10 @@ export class MemoryService implements ChannelPlugin {
       beforeContextRegion: (range) => (allowed("remember") ? prepareRegionReview(deps, range) : undefined),
     };
     return plugin;
+  }
+
+  public reconfigure(config: MemorySettings): void {
+    this.config = config;
   }
 
   public stop(): void {

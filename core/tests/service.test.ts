@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { setTimeZone, systemClock } from "@yesimbot/foundation";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ChannelContext } from "../src/channels/index.js";
@@ -39,14 +42,74 @@ describe("YesImBotCore facade", () => {
     expect(service.config.logLevel).toBe(2);
   });
 
-  it("takes a task limit or channel change in place and refuses one that needs a new Core", async () => {
-    const service = createCore({ tasks: { maxRunning: 2 } });
+  // User, 2026-12-22: no settings change restarts Core.
+  it("takes every setting in place; only the data directory waits for the next start", async () => {
+    const root = join(tmpdir(), `yesimbot-reconfigure-${randomUUID()}`);
+    const raw = { basePath: join(root, "data"), tasks: { maxRunning: 2 }, imageInput: false };
+    const service = createCore(raw);
+    await service.start();
+    const context: ChannelContext = { type: "guild", platform: "test", channelId: "room", guildId: "room" };
+    const resources = await service.resource.get(context);
+    service.model.register({
+      id: "test",
+      capabilities: { chat: true, embedding: false },
+      chatModels: () => [{ id: "eyes" }],
+      embeddingModels: () => [],
+      chat: () => ({}) as never,
+    });
+    const reads = () => service.model.listChatModels()[0]?.config.modalities?.input;
+    expect(reads()).toBeUndefined();
+    const revision = service.model.revision;
+    const skill = join(root, "skills", "note", "SKILL.md");
+    await mkdir(dirname(skill), { recursive: true });
+    await writeFile(skill, "---\nname: note\ndescription: how to take notes\n---\n\nbody\n");
+    try {
+      await service.reconfigure({
+        basePath: join(root, "elsewhere"),
+        tasks: { maxRunning: 5 },
+        allowedChannels: [{ platform: "test", channelId: "1" }],
+        chatModel: "test:eyes",
+        visionModel: "test:eyes",
+        auxiliaryModel: "test:eyes",
+        imageInput: true,
+        inboundImages: 3,
+        timeZone: "Europe/Berlin",
+        heartbeat: { quietStart: "01:00", quietEnd: "02:00" },
+        skillPaths: [{ path: join(root, "skills") }],
+        workspace: { bash: { enablePython: true } },
+      });
 
-    expect(service.reconfigure({ tasks: { maxRunning: 5 }, allowedChannels: [{ platform: "test", channelId: "1" }] })).toBe(true);
-    expect(service.config.tasks.maxRunning).toBe(5);
-    expect(service.reconfigure({ tasks: { maxRunning: 5 }, chatModel: "other:model" })).toBe(false);
-    expect(service.config.chatModel).toBeUndefined();
-    await service.stop();
+      expect(service.config).toMatchObject({ basePath: join(root, "data"), tasks: { maxRunning: 5 }, chatModel: "test:eyes" });
+      expect(reads()).toEqual(["text", "image"]);
+      expect(service.model.resolveAuxiliaryModel("memory-summary").fullId).toBe("test:eyes");
+      expect(service.model.revision).toBeGreaterThan(revision);
+      expect(resources).toMatchObject({ imageInput: true, mediaLimits: { images: 3 } });
+      expect(systemClock().timeZone).toBe("Europe/Berlin");
+      expect(service.skills.list().map((item) => item.name)).toEqual(["note"]);
+      expect(existsSync(join(root, "elsewhere"))).toBe(false);
+      // The sandbox is there under the new settings too.
+      expect((await service.devices.list()).map((device) => device.name)).toHaveLength(1);
+    } finally {
+      await service.stop();
+      setTimeZone();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("goes on with the previous settings put back after ones its workspace cannot use", async () => {
+    const root = join(tmpdir(), `yesimbot-reconfigure-${randomUUID()}`);
+    const raw = { basePath: join(root, "data") };
+    const service = createCore(raw);
+    await service.start();
+    try {
+      const refused = { ...raw, workspace: { bash: { mounts: [{ source: join(root, "missing"), target: "/skills/mine", mode: "ro" }] } } };
+      await expect(service.reconfigure(refused)).rejects.toThrow();
+      await service.reconfigure(raw);
+      expect(await service.devices.list()).toHaveLength(1);
+    } finally {
+      await service.stop();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("exposes only narrow domain entries", () => {

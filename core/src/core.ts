@@ -30,7 +30,7 @@ import { ModelService, type ModelServiceHost } from "./models/index.js";
 import { defaultNetworkPolicyFile, startNetworkPolicy } from "./network.js";
 import { ChannelOverrides } from "./overrides.js";
 import { PinService } from "./pins/service.js";
-import type { Resources } from "./resources/index.js";
+import type { Resources, ResourceSettings } from "./resources/index.js";
 import { Roleplay } from "./roleplay/roleplay-service.js";
 import type { PromptPreview } from "./runtimes/context-assembler.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
@@ -142,29 +142,6 @@ export interface CoreService {
   readonly approvals: Approvals;
 }
 
-/** Config fields Core builds its parts from once: changing one needs a new Core. */
-const CONSTRUCTION_FIELDS = [
-  "basePath",
-  "auxiliaryModel",
-  "visionModel",
-  "chatModel",
-  "imageModel",
-  "imageEditModel",
-  "videoInput",
-  "imageInput",
-  "logLevel",
-  "resourceReadTimeout",
-  "inboundImages",
-  "inboundMediaMiB",
-  "skillPaths",
-  "timeZone",
-  "schedules",
-  "heartbeat",
-  "memory",
-  "pins",
-  "workspace",
-] as const satisfies readonly (keyof Config)[];
-
 /**
  * Core, composed from host-neutral parts: the model registry, channels, runtimes, background tasks and the kernel
  * messenger. Construct it once per instance, call `start()`, then `ready()` once every module has registered (model
@@ -225,26 +202,11 @@ export class YesImBotCore implements CoreService {
     this.network = startNetworkPolicy({ file: resolve(host.baseDir, defaultNetworkPolicyFile()) });
     this.identity = new RuntimeIdentity(dataRoot, host.tenantId);
     this.devices = new Devices(this.identity, systemClock());
-    this.model = new ModelService(
-      { baseDir: host.baseDir, emit: host.events.emit.bind(host.events), streamRequests: () => core.config.modelStream },
-      {
-        basePath: config.basePath,
-        auxiliaryModel: config.auxiliaryModel,
-        visionModel: config.visionModel,
-        chatModel: config.chatModel,
-        imageModel: config.imageModel,
-        imageEditModel: config.imageEditModel,
-        videoInput: config.videoInput,
-        logLevel: config.logLevel,
-      },
-    );
+    this.model = new ModelService({ baseDir: host.baseDir, emit: host.events.emit.bind(host.events), streamRequests: () => core.config.modelStream }, config);
     this.channels = new Channels({
       // Against the instance directory, not the working directory: only Koishi always started inside the former.
       basePath: config.basePath ? resolve(host.baseDir, config.basePath) : host.baseDir,
-      imageInput: config.imageInput,
-      videoInput: config.videoInput,
-      readTimeoutMs: config.resourceReadTimeout * 1000,
-      mediaLimits: { images: config.inboundImages, totalBytes: config.inboundMediaMiB * 1024 * 1024 },
+      ...resourceSettings(config),
     });
     this.resource = this.channels;
     this.skills = new Skills(config.skillPaths, host.baseDir, () => this.agent.skillsChanged());
@@ -380,19 +342,29 @@ export class YesImBotCore implements CoreService {
   }
 
   /**
-   * Takes a changed config without stopping anything when the parts built from it at construction (models, storage,
-   * media, skills) stay the same: tasks read their limits as they go, conversations rebuild once idle. False: the
-   * change needs a new Core.
+   * Takes a changed config in place, whatever changed (user, 2026-12-22: no settings change restarts Core): each part
+   * takes its own settings, running turns and tasks go on, conversations rebuild once idle. Only the data directory
+   * stays as it is until the next start. Rejects when the new skills or workspace cannot be used; the caller then puts
+   * the previous config back the same way.
    */
-  public reconfigure(raw: unknown): boolean {
-    const next = parseConfig(moduleConfig, raw ?? {});
-    if (CONSTRUCTION_FIELDS.some((field) => JSON.stringify(next[field]) !== JSON.stringify(this.config[field]))) return false;
-    const card = this.config.characterCard;
+  public async reconfigure(raw: unknown): Promise<void> {
+    const previous = this.config;
+    const next: Config = { ...parseConfig(moduleConfig, raw ?? {}), basePath: previous.basePath };
+    const changed = (...fields: (keyof Config)[]) => fields.some((field) => JSON.stringify(next[field]) !== JSON.stringify(previous[field]));
     this.config = next;
+    setTimeZone(next.timeZone);
+    this.channels.reconfigure(resourceSettings(next));
+    this.pins.reconfigure(next.pins);
+    this.memories.reconfigure(next.memory);
+    this.heartbeats.reconfigure(next.heartbeat);
     this.tasks.limitsChanged();
-    if (next.characterCard !== card) void this.roleplay.start().catch((error: unknown) => log.warn("core.roleplay_failed", { ...errorFields(error) }));
+    if (changed("chatModel", "auxiliaryModel", "visionModel", "videoInput")) this.model.reconfigure(next);
+    if (changed("characterCard")) void this.roleplay.start().catch((error: unknown) => log.warn("core.roleplay_failed", { ...errorFields(error) }));
     void this.runtimes.reconfigure(next).catch((error: unknown) => log.warn("core.reconfigure_failed", { ...errorFields(error) }));
-    return true;
+    if (changed("schedules", "heartbeat", "timeZone")) await this.schedule.reconfigure(next.schedules);
+    if (changed("skillPaths")) await this.skills.reconfigure(next.skillPaths);
+    // The skills are mounted in the sandbox.
+    if (changed("skillPaths", "workspace")) await this.workspace.reconfigure(next.workspace);
   }
 
   /** The models a bot's work may run on, the default first. */
@@ -806,6 +778,15 @@ export class YesImBotCore implements CoreService {
     const channel = await this.channels.resolve(scope);
     return `${channel.conversation.currentSessionId()}.jsonl` === record.session ? scope : undefined;
   }
+}
+
+function resourceSettings(config: Config): ResourceSettings {
+  return {
+    imageInput: config.imageInput,
+    videoInput: config.videoInput,
+    readTimeoutMs: config.resourceReadTimeout * 1000,
+    mediaLimits: { images: config.inboundImages, totalBytes: config.inboundMediaMiB * 1024 * 1024 },
+  };
 }
 
 /** One message of a conversation as a schedule's background run reads it. */

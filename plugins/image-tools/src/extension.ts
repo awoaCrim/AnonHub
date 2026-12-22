@@ -29,14 +29,13 @@ const DRAW_SKILL = {
   tools: ["generate_image", "edit_image", "import_image_reference"],
 };
 
-function registerTools(core: CoreService, timeoutMs: number): (() => void) | undefined {
-  const selectedModel = core.config?.imageModel;
-  if (!selectedModel?.trim()) return undefined;
-
+function registerTools(core: CoreService, timeoutMs: number): () => void {
   const disposeAgentPlugin = core.agent.use({
     id: "yesimbot-image-tools",
     async setup(scope, _bot, runtime) {
-      const modelId = selectedModel.trim();
+      // Read for each runtime: the model purposes change while Core runs.
+      const modelId = core.config.imageModel?.trim();
+      if (!modelId) return null;
       const editModelId = core.config.imageEditModel?.trim() || modelId;
       let generation: ImageModelAdapter;
       let editing: ImageModelAdapter;

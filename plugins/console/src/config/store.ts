@@ -192,7 +192,8 @@ export class ConfigStore {
                 } else {
                   const exists = Object.hasOwn(prior, key);
                   try {
-                    if (parent && !key.startsWith("$") && !key.startsWith("~")) this.ctx.loader.unload(parent, key);
+                    // A module that stays is put back by the reload below as it runs: unloading it would stop Core.
+                    if (!exists && parent && !key.startsWith("$") && !key.startsWith("~")) this.ctx.loader.unload(parent, key);
                   } catch {
                     restored = false;
                   }
@@ -328,14 +329,15 @@ export class ConfigStore {
       const destination = this.group(target);
       if (destination.active && !entry.key.startsWith("~")) this.assertSubtreePermitted(entry.key, entry.value);
       if (destination.value !== entry.parent && Object.hasOwn(destination.value, entry.key)) throw new ConfigError(400, "invalid_config");
-      // Restart through public Loader APIs so inherited filters/injection follow the destination.
-      if (entry.active && entry.ctx) this.ctx.loader.unload(entry.ctx, entry.key);
+      // Another group restarts it through the Loader, so inherited filters/injection follow; a new place in its own does not.
+      const regrouped = destination.value !== entry.parent;
+      if (regrouped && entry.active && entry.ctx) this.ctx.loader.unload(entry.ctx, entry.key);
       delete entry.parent[entry.key];
       const rest = Object.entries(destination.value);
       rest.splice(Math.min(index, rest.length), 0, [entry.key, entry.value]);
       for (const key of Object.keys(destination.value)) delete destination.value[key];
       Object.assign(destination.value, Object.fromEntries(rest));
-      if (destination.active && !entry.key.startsWith("~") && destination.ctx) {
+      if (regrouped && destination.active && !entry.key.startsWith("~") && destination.ctx) {
         const fork = await this.ctx.loader.reload(destination.ctx, entry.key, structuredClone(entry.value));
         if (!fork) throw new Error("scope_missing");
         await settleReload(this.ctx, fork);

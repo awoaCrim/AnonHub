@@ -3,7 +3,7 @@ import { getCurrentInstance, onScopeDispose } from "vue";
 import { confirmDialog } from "./dialog";
 import { toast } from "./toast";
 
-/** How long leaving a page waits for a save in flight. */
+/** How long a page that still holds unsaved edits waits for its save in flight. */
 const SAVE_WAIT_MS = 10_000;
 
 /** Whether `busy` turns false within `limit` ms. */
@@ -29,6 +29,8 @@ export function createEditorRegistry() {
         editors.delete(editor);
       };
     },
+    /** Resolves once the saves on their way are done, or have taken too long. */
+    settled: () => settled(busy, SAVE_WAIT_MS),
     async leave(
       confirm = () =>
         confirmDialog({
@@ -40,8 +42,9 @@ export function createEditorRegistry() {
         }),
       wait = SAVE_WAIT_MS,
     ) {
-      // A save that is still on its way (most pages save each change as it is made) is waited for, so the next page
-      // reads it; only one that never finishes keeps the owner here.
+      // A save on its way finishes without its page, so leaving never waits for it (user, 2026-12-22); only edits the page
+      // alone still holds do.
+      if (!changed()) return true;
       if (busy() && !(await settled(busy, wait))) {
         toast("正在保存，请稍后再切换页面。", "danger");
         return false;
@@ -56,7 +59,10 @@ export function createEditorRegistry() {
 }
 export const editorRegistry = createEditorRegistry();
 
-/** State factories can also run outside components in tests/services, without registering UI guards. */
+/**
+ * `dirty`: edits only the page holds, lost if it closes now; a change already being saved is not one. State factories can
+ * also run outside components in tests/services, without registering UI guards.
+ */
 export function trackEditor(dirty: () => boolean, busy: () => boolean) {
   if (!getCurrentInstance() || typeof window === "undefined") return;
   const unregister = editorRegistry.register(dirty, busy);
