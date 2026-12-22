@@ -472,7 +472,7 @@ async function parseRawEntry(
   if (entry.type === "event") {
     const event = objectValue(entry.data);
     // The admission journal is bookkeeping for a restart (core/src/runtimes/recovery.ts), not part of the conversation.
-    if (event?.type === "input.received" || event?.type === "turn.admitted" || event?.type === "turn.settled") return [];
+    if (event?.type === "input.received" || event?.type === "turn.admitted" || event?.type === "turn.settled" || event?.type === "context.folded") return [];
     if (event?.type === "will.decision") {
       return [
         {

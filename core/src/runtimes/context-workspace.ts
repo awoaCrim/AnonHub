@@ -1,4 +1,11 @@
-import { type AgentEntry, type AgentModelRequestContext, type AgentRequestProjection, type TurnResult } from "@yesimbot/agent-runtime";
+import {
+  createEventEntry,
+  createInternalEvent,
+  type AgentEntry,
+  type AgentModelRequestContext,
+  type AgentRequestProjection,
+  type TurnResult,
+} from "@yesimbot/agent-runtime";
 import { escapeMarkup } from "@yesimbot/contracts/parts";
 import { errorFields, logger, systemClock, type Clock } from "@yesimbot/foundation";
 import type { LanguageModel, ModelMessage } from "ai";
@@ -23,6 +30,7 @@ import { estimateContextBase, estimateContextMessage, requestUnits } from "./con
 import { contextCostTokens, measureContextMessages, type ContextCost } from "./context-estimator.js";
 import { contextCandidates, contextPressure, contextThresholds, contextTiersToSend, type ContextThresholds, type ContextTier } from "./context-policy.js";
 import type { RegionReviewRequest } from "./region-review.js";
+import { isShortenable, KEPT_TOOL_RESULTS, shortenToolResults } from "./shortened-results.js";
 
 export const contextBlocksInput = z.strictObject({
   query: z.string().max(1024).optional(),
@@ -175,6 +183,8 @@ export class ContextWorkspace {
   private historianRetryAfter = 0;
   private jobState: "idle" | "generating" | "ready" | "failed" = "idle";
   private readonly attempted = new Map<string, number>();
+  /** Entries whose tool results requests show as a note (`context.folded` in the conversation). It only grows, so what is folded stays the same in every request. */
+  private readonly folded = new Set<string>();
   private readonly expanded = new Map<string, string>();
   private readonly rendered = new Map<string, ModelMessage>();
   private readonly thresholds: ContextThresholds;
@@ -212,6 +222,7 @@ export class ContextWorkspace {
   public capture(entries: readonly AgentEntry[]): void {
     this.syncSession();
     const raw = entries.filter((entry) => entry.type === "message");
+    for (const entry of entries) if (entry.type === "event" && entry.data.type === "context.folded") for (const id of entry.data.entryIds) this.folded.add(id);
     this.historyIds = new Set(raw.map((entry) => entry.id));
     this.canonicalUnits.clear();
     const modern = resolveReplyHistory(entries);
@@ -267,6 +278,7 @@ export class ContextWorkspace {
     this.checkGeneration(generation);
     // Event mode must not even schedule ordinary history work.
     if (this.eventOnly) return this.recordRequest(context, context.messages, base);
+    context = { ...context, messages: this.withFolded(context.messages) };
     this.recordAttempt(context, this.estimate(context.messages, base), "prepared");
     this.regions = await this.conversation.contextRegions();
     this.checkGeneration(generation);
@@ -288,6 +300,55 @@ export class ContextWorkspace {
     if (contextPressure(this.usageViewVersion === this.viewVersion ? this.providerInputTokens : undefined, this.thresholds).ordinary)
       this.scheduleHistorian("ordinary", estimate);
     return this.recordRequest(context, messages, base);
+  }
+
+  /** The messages with the tool results of `folded` entries as notes. */
+  private withFolded(messages: readonly ModelMessage[]): ModelMessage[] {
+    return messages.map((message) => {
+      if (message.role !== "tool" || !this.folded.size) return message;
+      const ids = this.projection.origin(message)?.sourceEntryIds;
+      if (!ids?.length || !ids.every((id) => this.folded.has(id))) return message;
+      const [note] = shortenToolResults([message], message.content.length);
+      if (note !== message) this.projection.inherit(note!, [message]);
+      return note!;
+    });
+  }
+
+  /**
+   * The first thing the idle layer does: finished turns' tool results, but for the latest `KEPT_TOOL_RESULTS`, are folded
+   * at once. They take the most room and are the first to be of no more use, and the request's start is about to change
+   * anyway. Returns the estimated input afterwards, or undefined when nothing was left to fold.
+   */
+  private foldToolResults(context: AgentModelRequestContext, input: number): number | undefined {
+    const entryIds: string[] = [];
+    let newer = 0;
+    for (const message of [...context.messages].reverse()) {
+      if (message.role !== "tool") continue;
+      const results = message.content.filter((part) => part.type === "tool-result");
+      const ids = this.projection.origin(message)?.sourceEntryIds ?? [];
+      if (newer >= KEPT_TOOL_RESULTS && results.some(isShortenable)) entryIds.push(...ids.filter((id) => !this.folded.has(id)));
+      newer += results.length;
+    }
+    if (!entryIds.length) return undefined;
+    for (const id of entryIds) this.folded.add(id);
+    const messages = this.withFolded(context.messages);
+    const size = (list: readonly ModelMessage[]) => list.reduce((sum, message) => sum + estimateContextMessage(message), 0);
+    const remaining = Math.ceil(input - (size(context.messages) - size(messages)) * this.multiplier);
+    this.candidateContext = { ...context, messages };
+    // The last measured input is not what the next request holds.
+    this.providerInputTokens = undefined;
+    this.diagnose({ event: "context.folded", entries: entryIds.length, inputTokens: input, remainingEstimatedInputTokens: remaining });
+    void this.saveFolded(entryIds.reverse());
+    return remaining;
+  }
+
+  private async saveFolded(entryIds: string[]): Promise<void> {
+    try {
+      await this.conversation.storage.append(createEventEntry(createInternalEvent({ type: "context.folded", entryIds })));
+    } catch (error) {
+      // This runtime keeps to it; only the next one would send them whole again.
+      log.warn("context.fold_not_saved", { ...errorFields(error) });
+    }
   }
 
   private project(context: AgentModelRequestContext, base: number): ModelMessage[] {
@@ -825,7 +886,11 @@ export class ContextWorkspace {
     this.releaseIdleWaiters();
     // The idle layer: the turn's own messages are history now, and the provider's cache of this request is the review's.
     if (this.eventOnly || !this.candidateContext || this.usageViewVersion !== this.viewVersion) return;
-    if (!contextPressure(this.providerInputTokens, this.thresholds).idle) return;
+    const input = this.providerInputTokens;
+    if (input === undefined || !contextPressure(input, this.thresholds).idle) return;
+    const remaining = this.foldToolResults(this.candidateContext, input) ?? input;
+    // Enough room again: nothing has to be summarized yet.
+    if (remaining <= this.thresholds.target) return;
     this.candidates = contextCandidates(
       { ...this.candidateContext, currentMessageIds: [] },
       new Set(this.regions.flatMap((entry) => entry.data.sourceEntryIds)),
@@ -835,7 +900,7 @@ export class ContextWorkspace {
       this.messageTokenCosts(this.candidateContext.messages),
       this.thresholds,
     );
-    this.scheduleHistorian("idle");
+    this.scheduleHistorian("idle", remaining);
   }
 
   private untilIdle(signal: AbortSignal): Promise<void> {
@@ -897,6 +962,7 @@ export class ContextWorkspace {
     this.historyIds.clear();
     this.canonicalUnits.clear();
     this.sourceCosts.clear();
+    this.folded.clear();
     this.providerInputTokens = undefined;
     this.capturedUsageId = undefined;
     this.multiplier = 0.25;

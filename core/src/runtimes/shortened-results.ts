@@ -1,8 +1,9 @@
 import type { ModelMessage } from "ai";
 
 /**
- * How the main bot's long turn sheds older tool results: once the actual input reaches the Magic Context threshold, every
- * tool result of the turn but the latest `KEPT_TOOL_RESULTS` that is larger than a few KB becomes a one-line note.
+ * How the main bot's requests shed older tool results: every one but the latest `KEPT_TOOL_RESULTS` that is larger than a
+ * few KB becomes a one-line note. A long turn does it to its own results once its actual input reaches the running trigger
+ * (`long-turn.ts`); between turns the idle layer does it to those of finished turns (`ContextWorkspace`).
  * Request only: the conversation record keeps every result. Background tasks never shorten (no Magic Context there).
  */
 
@@ -10,6 +11,7 @@ import type { ModelMessage } from "ai";
 export const KEPT_TOOL_RESULTS = 10;
 /** A tool result this small stays whole. */
 const SMALL_TOOL_RESULT_BYTES = 2 * 1024;
+const NOTE_START = "[较早的 ";
 
 export type ToolResultPart = Extract<Extract<ModelMessage, { role: "tool" }>["content"][number], { type: "tool-result" }>;
 
@@ -51,10 +53,17 @@ export function shortenToolResults(messages: readonly ModelMessage[], count: num
   return changed ? result : messages;
 }
 
+/** Whether a result would become a note, or is one already. */
+export function isShortenable(part: ToolResultPart): boolean {
+  return (
+    Buffer.byteLength(JSON.stringify(part.output) ?? "") > SMALL_TOOL_RESULT_BYTES || (part.output.type === "text" && part.output.value.startsWith(NOTE_START))
+  );
+}
+
 function shortenedNote(part: ToolResultPart, bytes: number): string {
   // A result cut to a preview keeps its archive, which read_tool_output still pages through.
   // The preview's facts line is JSON inside a text result, so its quotes may arrive escaped.
   const outputId = /\\?"outputId\\?":\\?"([a-f0-9-]{36})/.exec(JSON.stringify(part.output) ?? "")?.[1];
   const archived = outputId ? `完整结果仍可用 read_tool_output（id ${outputId}）读取` : "需要其中的信息就重新查看";
-  return `[较早的 ${part.toolName} 结果（约 ${Math.ceil(bytes / 1024)} KB）已从这次请求中省略，对话记录里还在；${archived}]`;
+  return `${NOTE_START}${part.toolName} 结果（约 ${Math.ceil(bytes / 1024)} KB）已从这次请求中省略，对话记录里还在；${archived}]`;
 }

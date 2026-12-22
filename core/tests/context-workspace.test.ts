@@ -20,6 +20,7 @@ import { createMessage } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import { ContextWorkspace } from "../src/runtimes/context-workspace.js";
 import { createModelInputPlugin, mergeAdjacentUserMessages } from "../src/runtimes/model-input.js";
+import { shortenToolResults } from "../src/runtimes/shortened-results.js";
 import { TestEvents } from "./helpers/index.js";
 
 const roots: string[] = [];
@@ -518,6 +519,91 @@ function toolPair(text: string, id = "lookup"): ModelMessage[] {
     { role: "tool", content: [{ type: "tool-result", toolCallId: id, toolName: "lookup", output: { type: "text", value: text } }] },
   ];
 }
+
+describe("folding tool results of finished turns", () => {
+  /** `count` tool calls of earlier turns, each result `bytes` long, then the current question. */
+  function withTools(f: Awaited<ReturnType<typeof fixture>>, count: number, turnId: string, bytes = 6000): AgentModelRequestContext {
+    const base = context(f, turnId);
+    const tools = Array.from({ length: count }, (_, index) => toolPair(`结果${index}:${"y".repeat(bytes)}`, `call${index}`)).flat();
+    tools.forEach((message, index) => f.projection.register(message, { kind: "history", sourceEntryIds: [`tool_${index}`], timestamp: 100 + index }));
+    return { ...base, messages: [...base.messages.slice(0, -1), ...tools, base.messages.at(-1)!] };
+  }
+  const notes = (messages: readonly ModelMessage[]) => JSON.stringify(messages).match(/较早的 lookup 结果/g)?.length ?? 0;
+  const foldedEvents = async (f: Awaited<ReturnType<typeof fixture>>) =>
+    (await f.conversation.storage.read()).flatMap((entry) => (entry.type === "event" && entry.data.type === "context.folded" ? [entry.data.entryIds] : []));
+
+  it("folds all but the latest 10 when the idle trigger is reached, and needs no summary when that is enough", async () => {
+    const aux = historian();
+    const f = await fixture(undefined, { historianModel: aux.model });
+    const before = await f.workspace.guard(withTools(f, 25, "turn"));
+    expect(notes(before)).toBe(0);
+    f.workspace.observeUsage("turn", 0, 100_000);
+    // Nothing changes while the turn runs.
+    expect(notes(await f.workspace.guard(withTools(f, 25, "turn")))).toBe(0);
+    f.workspace.observeUsage("turn", 0, 100_000);
+    f.workspace.finish({ turnId: "turn" } as never);
+    const next = await f.workspace.guard(withTools(f, 25, "next"));
+    expect(notes(next)).toBe(15);
+    const body = JSON.stringify(next);
+    expect(body).not.toContain("结果14:");
+    expect(body).toContain("结果15:");
+    expect(next).toHaveLength(before.length);
+    expect(aux.generate).not.toHaveBeenCalled();
+    await vi.waitFor(async () => expect(await foldedEvents(f)).toEqual([Array.from({ length: 15 }, (_, index) => `tool_${index * 2 + 1}`)]));
+  });
+
+  it("summarizes too when folding does not make enough room", async () => {
+    const aux = historian();
+    const f = await fixture(many(), { historianModel: aux.model });
+    await f.workspace.guard(withTools(f, 12, "turn"));
+    f.workspace.observeUsage("turn", 0, 100_000);
+    f.workspace.finish({ turnId: "turn" } as never);
+    await settled(f);
+    expect(await foldedEvents(f)).toHaveLength(1);
+    expect((await f.conversation.contextRegions()).length).toBeGreaterThan(0);
+  });
+
+  it("leaves results whole below the idle trigger, and small ones always", async () => {
+    const f = await fixture();
+    await f.workspace.guard(withTools(f, 25, "turn"));
+    f.workspace.observeUsage("turn", 0, 99_999);
+    f.workspace.finish({ turnId: "turn" } as never);
+    expect(notes(await f.workspace.guard(withTools(f, 25, "next")))).toBe(0);
+    await f.workspace.guard(withTools(f, 25, "small", 500));
+    f.workspace.observeUsage("small", 0, 100_000);
+    f.workspace.finish({ turnId: "small" } as never);
+    expect(notes(await f.workspace.guard(withTools(f, 25, "later", 500)))).toBe(0);
+    expect(await foldedEvents(f)).toEqual([]);
+  });
+
+  it("folds what a long turn had only shortened for itself", async () => {
+    const f = await fixture();
+    const turn = withTools(f, 12, "turn");
+    const messages = turn.messages.map((message, index) => {
+      if (message.role !== "tool" || index > 3) return message;
+      const [note] = shortenToolResults([message], 1);
+      f.projection.inherit(note!, [message]);
+      return note!;
+    });
+    await f.workspace.guard({ ...turn, messages });
+    f.workspace.observeUsage("turn", 0, 250_000);
+    f.workspace.finish({ turnId: "turn" } as never);
+    expect(notes(await f.workspace.guard(withTools(f, 12, "next")))).toBe(2);
+  });
+
+  it("keeps what was folded after a restart and in the next session file", async () => {
+    const f = await fixture();
+    await f.workspace.guard(withTools(f, 25, "turn"));
+    f.workspace.observeUsage("turn", 0, 100_000);
+    f.workspace.finish({ turnId: "turn" } as never);
+    await vi.waitFor(async () => expect(await foldedEvents(f)).toHaveLength(1));
+    await f.conversation.archive();
+    const again = new ContextWorkspace(f.conversation, f.projection, { config: {}, model: f.model });
+    workspaces.push(again);
+    again.capture(await f.conversation.storage.read());
+    expect(notes(await again.guard(withTools(f, 25, "next")))).toBe(15);
+  });
+});
 
 describe("provisional tool-result safety", () => {
   it("keeps changed tool results provisional until a matching usage sample, without accumulating premiums", async () => {

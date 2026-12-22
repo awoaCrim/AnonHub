@@ -124,61 +124,69 @@ describe("long turn: suggesting a background task", () => {
   });
 });
 
-describe("long turn in a channel runtime", () => {
-  it("bounds a turn that keeps running commands once its actual input reaches the summary trigger", async () => {
-    const root = await mkdtemp(join(tmpdir(), "yesimbot-long-turn-"));
-    roots.push(root);
-    const scope: ChannelContext = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" };
-    const channel = new Channel(scope, root);
-    await channel.conversation.init();
-    const requests: LanguageModelV3CallOptions[] = [];
-    let calls = 0;
-    const steps = [...Array.from({ length: 14 }, () => "big_read"), "finish"];
-    const model = new MockLanguageModelV3({
-      doStream: async (request) => {
-        const toolName = steps[requests.length];
-        if (!toolName) throw new Error("unexpected scripted model request");
-        requests.push(request);
-        return {
-          stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
-            { type: "stream-start", warnings: [] },
-            { type: "tool-call", toolCallId: `call-${requests.length}`, toolName, input: "{}" },
-            {
-              type: "finish",
-              finishReason: { unified: "tool-calls", raw: "tool-calls" },
-              usage: { inputTokens: { total: 150_000, noCache: 150_000, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
-            },
-          ]),
-        };
+/** A group whose model runs `script` one tool a request; each `big_read` returns 6 KB and every request reports `usage` input tokens. */
+async function reading(script: readonly string[], usage: number, magicContext: { triggerTokens?: number; idleTriggerTokens?: number }) {
+  const root = await mkdtemp(join(tmpdir(), "yesimbot-long-turn-"));
+  roots.push(root);
+  const scope: ChannelContext = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" };
+  const channel = new Channel(scope, root);
+  await channel.conversation.init();
+  const requests: LanguageModelV3CallOptions[] = [];
+  let calls = 0;
+  const model = new MockLanguageModelV3({
+    doStream: async (request) => {
+      const toolName = script[requests.length];
+      if (!toolName) throw new Error("unexpected scripted model request");
+      requests.push(request);
+      return {
+        stream: convertArrayToReadableStream<LanguageModelV3StreamPart>([
+          { type: "stream-start", warnings: [] },
+          { type: "tool-call", toolCallId: `call-${requests.length}`, toolName, input: "{}" },
+          {
+            type: "finish",
+            finishReason: { unified: "tool-calls", raw: "tool-calls" },
+            usage: { inputTokens: { total: usage, noCache: usage, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
+          },
+        ]),
+      };
+    },
+  });
+  const runtime = new ChannelRuntime(new TestEvents(), {
+    channel,
+    bot: { selfId: "bot-1", platform: "test", sendMessage: vi.fn(async () => ["must-not-send"]) } as never,
+    will: { decide: () => "trigger" },
+    model,
+    readImagePolicy: { mode: "native" },
+    config: defaultConfig({ basePath: root, modelRetries: 0, session: { magicContext, archive: { maxKB: 0 } } }),
+    plugins: [
+      {
+        name: "big-read-fixture",
+        tools: [
+          {
+            name: "big_read",
+            capability: { platforms: ["test"], executionKind: "read" },
+            inputSchema: z.object({}),
+            execute: async () => ({ text: payload(++calls) }),
+          },
+        ],
       },
-    });
-    const runtime = new ChannelRuntime(new TestEvents(), {
-      channel,
-      bot: { selfId: "bot-1", platform: "test", sendMessage: vi.fn(async () => ["must-not-send"]) } as never,
-      will: { decide: () => "trigger" },
-      model,
-      readImagePolicy: { mode: "native" },
-      config: defaultConfig({ basePath: root, modelRetries: 0, session: { magicContext: { triggerTokens: 100_000 }, archive: { maxKB: 0 } } }),
-      plugins: [
-        {
-          name: "big-read-fixture",
-          tools: [
-            {
-              name: "big_read",
-              capability: { platforms: ["test"], executionKind: "read" },
-              inputSchema: z.object({}),
-              execute: async () => ({ text: payload(++calls) }),
-            },
-          ],
-        },
-      ],
-    });
-    runtimes.push(runtime);
-    await runtime.init();
+    ],
+  });
+  runtimes.push(runtime);
+  await runtime.init();
+  const say = async (messageId: string, timestamp: number) => {
     await runtime.handle(
-      defaultMessageRecord({ messageId: "m1", timestamp: 1, user: { id: "u1" }, parts: partsFromElements([h("at", { id: "bot-1" }), h.text("查一下")]) }),
+      defaultMessageRecord({ messageId, timestamp, user: { id: "u1" }, parts: partsFromElements([h("at", { id: "bot-1" }), h.text("查一下")]) }),
     );
     await runtime.wait();
+  };
+  return { channel, requests, say, calls: () => calls };
+}
+
+describe("older tool results in a channel runtime", () => {
+  it("bounds a turn that keeps running commands once its actual input reaches the summary trigger", async () => {
+    const { channel, requests, say, calls } = await reading([...Array.from({ length: 14 }, () => "big_read"), "finish"], 150_000, { triggerTokens: 100_000 });
+    await say("m1", 1);
 
     expect(requests).toHaveLength(15);
     // The 12th request already has 11 results: the oldest one is shortened.
@@ -188,8 +196,22 @@ describe("long turn in a channel runtime", () => {
     for (const n of [5, 14]) expect(last).toContain(payload(n));
     expect(last.match(/较早的 big_read 结果/g)).toHaveLength(4);
     // Every command still ran once; the conversation keeps every result.
-    expect(calls).toBe(14);
+    expect(calls()).toBe(14);
     const stored = JSON.stringify(await channel.conversation.storage.read());
     for (const n of [1, 14]) expect(stored).toContain(`R${n}:`);
+  });
+
+  it("sends a finished turn's older results as notes from the next turn on, once the idle trigger was reached", async () => {
+    const { channel, requests, say } = await reading([...Array.from({ length: 14 }, () => "big_read"), "finish", "finish"], 100_000, {});
+    await say("m1", 1);
+    // While the turn ran, every step built on the whole results before it.
+    expect(JSON.stringify(requests[14]!.prompt)).not.toContain("较早的");
+    await say("m2", 2);
+    const next = JSON.stringify(requests[15]!.prompt);
+    expect(next.match(/较早的 big_read 结果/g)).toHaveLength(4);
+    for (const n of [1, 4]) expect(next).not.toContain(payload(n));
+    for (const n of [5, 14]) expect(next).toContain(payload(n));
+    const stored = JSON.stringify(await channel.conversation.storage.read());
+    expect(stored).toContain(payload(1));
   });
 });

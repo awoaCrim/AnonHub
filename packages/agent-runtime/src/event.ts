@@ -32,7 +32,8 @@ export type AgentInternalEventInit =
   | WillDecisionEvent
   | InputReceivedEvent
   | TurnAdmittedEvent
-  | TurnSettledEvent;
+  | TurnSettledEvent
+  | ContextFoldedEvent;
 
 export type AgentInternalEvent<T extends AgentInternalEventInit = AgentInternalEventInit> = T & AgentInternalEventMeta;
 
@@ -173,6 +174,12 @@ export interface TurnAdmittedEvent {
 export interface TurnSettledEvent {
   type: "turn.settled";
   turnId: string;
+}
+
+/** Tool results of finished turns that requests show as a one-line note from now on; the entries themselves keep them whole. */
+export interface ContextFoldedEvent {
+  type: "context.folded";
+  entryIds: string[];
 }
 
 export interface AgentInternalEventMeta {
