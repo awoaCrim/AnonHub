@@ -128,7 +128,7 @@ function purposeSchema(scope: ScheduleScope) {
     .enum(heartbeat ? (["task", "heartbeat"] as const) : (["task"] as const))
     .describe(
       heartbeat
-        ? `task 为普通任务；heartbeat 为当前${heartbeatLabel(scope)}的定时心跳：替对方照看 heartbeat_watch 里的事，有对方需要知道的才说。只能配合 cron 使用，例如每半小时 */30 * * * *。`
+        ? `task 为普通任务；heartbeat 为当前${heartbeatLabel(scope)}的定时心跳：替对方照看 pin 清单里的事，有对方需要知道的才说。只能配合 cron 使用，例如每半小时 */30 * * * *。`
         : `当前会话仅支持 task 普通任务。心跳须先明确接收目标，再到${HEARTBEAT_TARGETS}中创建；此工具不能指定其他会话。`,
     );
 }

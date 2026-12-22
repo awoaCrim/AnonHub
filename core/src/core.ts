@@ -29,6 +29,7 @@ import { Messenger } from "./messengers/index.js";
 import { ModelService, type ModelServiceHost } from "./models/index.js";
 import { defaultNetworkPolicyFile, startNetworkPolicy } from "./network.js";
 import { ChannelOverrides } from "./overrides.js";
+import { PinService } from "./pins/service.js";
 import type { Resources } from "./resources/index.js";
 import { Roleplay } from "./roleplay/roleplay-service.js";
 import type { PromptPreview } from "./runtimes/context-assembler.js";
@@ -192,10 +193,12 @@ export class YesImBotCore implements CoreService {
   public readonly roleplay: Roleplay;
   /** Schedules and heartbeats: the table, the timer and the schedule tools. */
   private readonly schedule: ScheduleService;
-  /** When heartbeats run and speak, what they look after and what they told. */
+  /** When heartbeats run and speak, what they may say and what they told. */
   private readonly heartbeats: Heartbeats;
   /** Long-term memory: each conversation's notes, the recall and remember tools and the daily tidying. */
   private readonly memories: MemoryService;
+  /** Each conversation's pinned list: the `pin` tool and the list in every request. */
+  private readonly pins: PinService;
   private disposeModelWatch?: () => void;
   /** The sandboxed bash and files, the bound computer's tools, rendering and the `workspace://` reader. */
   private readonly workspace: WorkspaceService;
@@ -269,6 +272,7 @@ export class YesImBotCore implements CoreService {
       },
       this.config.schedules,
     );
+    this.pins = new PinService({ host: this, clock: SYSTEM_CLOCK });
     this.memories = new MemoryService(
       {
         host: this,
@@ -303,6 +307,7 @@ export class YesImBotCore implements CoreService {
     await this.roleplay.start();
     await this.schedule.start();
     this.memories.start();
+    this.pins.start();
     await this.workspace.start();
     this.disposeModelWatch = this.host.events.on("yesimbot/model-registry-changed", () => this.memories.modelsChanged());
   }
@@ -356,6 +361,7 @@ export class YesImBotCore implements CoreService {
     this.stopped = true;
     await this.workspace.stop();
     this.disposeModelWatch?.();
+    this.pins.stop();
     this.memories.stop();
     this.schedule.stop();
     await this.roleplay.stop();

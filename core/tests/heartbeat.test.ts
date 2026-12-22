@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { quietUntil } from "../src/heartbeat/gate.js";
 import { Heartbeats } from "../src/heartbeat/index.js";
-import { createPreferenceTool, createWatchTool } from "../src/heartbeat/tools.js";
+import { createPreferenceTool } from "../src/heartbeat/tools.js";
+import { PinStore } from "../src/pins/store.js";
 import { ScheduleScheduler, type BackgroundRunner } from "../src/schedule/scheduler.js";
 import { ScheduleStore, type ScheduleScope } from "../src/schedule/store.js";
 import { disposeScheduleModels, scheduleModel, tableOf } from "./helpers/schedule-support.js";
@@ -32,6 +33,7 @@ afterEach(async () => {
   await disposeScheduleModels();
 });
 
+const routine = (topic: string) => heartbeats.notices(channel).admit({ topic, urgent: false }, `${topic}的经过`);
 const call = (tool: AgentTool<never>, input: object) => tool.execute(input as never, {} as never);
 
 describe("quiet hours", () => {
@@ -47,8 +49,6 @@ describe("quiet hours", () => {
 });
 
 describe("what a heartbeat may tell", () => {
-  const routine = (topic: string) => heartbeats.notices(channel).admit({ topic, urgent: false }, `${topic}的经过`);
-
   it("waits out the cooldown, then the day; an urgent finding never waits", () => {
     expect(routine("一")).toBe(true);
     heartbeats.settled(channel, "一", true);
@@ -65,11 +65,11 @@ describe("what a heartbeat may tell", () => {
     expect(heartbeats.gate(channel)).toEqual({ open: true });
   });
 
-  it("keeps a finding that has to wait on the watchlist until it is told or judged, and remembers what was told", () => {
+  it("keeps a finding that has to wait on the pinned list until it is told or judged, and remembers what was told", () => {
     heartbeats.settled(channel, "一", true);
     routine("开票了");
     routine("开票了");
-    expect(heartbeats.watched(channel)).toEqual([expect.objectContaining({ what: "开票了", state: "开票了的经过", untold: true })]);
+    expect(heartbeats.watched(channel)).toEqual([expect.objectContaining({ what: "开票了", state: "开票了的经过", kind: "untold" })]);
     expect(heartbeats.summary(channel)).toContain("还没告诉对方的");
     expect(heartbeats.notices(channel).toldAt("开票了")).toBeUndefined();
     heartbeats.settled(channel, "开票了", true);
@@ -85,26 +85,31 @@ describe("what a heartbeat may tell", () => {
 
   it("keeps every conversation to itself", () => {
     heartbeats.settled(channel, "一", true);
-    heartbeats.watch(channel, { what: "续费" });
+    new PinStore(clock).add(channel, { kind: "todo", what: "续费", state: "" });
     expect(heartbeats.gate("other")).toEqual({ open: true });
     expect(heartbeats.watched("other")).toEqual([]);
   });
 });
 
-describe("the bot's tools", () => {
-  it("adds, changes and finishes what is looked after", async () => {
-    const tool = createWatchTool(heartbeats, channel, clock) as AgentTool<never>;
-    const { items } = (await call(tool, { what: "域名续费", state: "等账单" })) as { items: { id: string }[] };
-    expect(items).toEqual([{ id: expect.stringMatching(/^.{8}$/), what: "域名续费", state: "等账单", updatedAt: "2026-12-22 周二 12:00（UTC+8）" }]);
-    expect(await call(tool, { id: items[0]!.id, state: "已付款" })).toMatchObject({ items: [{ what: "域名续费", state: "已付款" }] });
-    expect(heartbeats.summary(channel)).toContain(`- [${items[0]!.id}] 域名续费：已付款`);
-    await expect(call(tool, { id: "00000000", done: true })).rejects.toMatchObject({ code: "heartbeat_watch_missing", effect: "none" });
-    expect(await call(tool, { id: items[0]!.id, done: true })).toEqual({ items: [] });
-    const schema = tool.inputSchema as { safeParse(value: unknown): { success: boolean } };
-    expect(schema.safeParse({}).success).toBe(true);
-    expect(schema.safeParse({ done: true }).success).toBe(false);
+describe("what a heartbeat reads first", () => {
+  it("is the pinned list, but only what is still to be told where the list is in sight anyway", () => {
+    expect(heartbeats.summary(channel)).toContain("清单里还没有要照看的事。");
+    const pins = new PinStore(clock);
+    pins.add(channel, { kind: "todo", what: "域名续费", state: "等账单" });
+    pins.add(channel, { kind: "rule", what: "金额都写含税价", state: "" });
+    heartbeats.settled(channel, "一", true);
+    routine("开票了");
+    const all = heartbeats.summary(channel);
+    for (const text of ["还没完的事：\n- [", "域名续费：等账单（", "要照办的口径：", "金额都写含税价", "还没告诉对方的", "开票了：开票了的经过"])
+      expect(all).toContain(text);
+    const inSight = heartbeats.summary(channel, true);
+    expect(inSight).toContain("开票了：开票了的经过");
+    for (const text of ["域名续费", "含税价", "还没有要照看的事"]) expect(inSight).not.toContain(text);
+    expect(heartbeats.watched(channel).map((item) => item.what)).toEqual(["域名续费", "开票了"]);
   });
+});
 
+describe("the preference tool", () => {
   it("changes only the preferences named, and null goes back to the setting", async () => {
     const changed = vi.fn(async () => {});
     const tool = createPreferenceTool(heartbeats, channel, changed) as AgentTool<never>;

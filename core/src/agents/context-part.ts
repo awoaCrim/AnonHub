@@ -10,6 +10,7 @@ export type PromptSegmentSource = "fixed" | "card" | "toggle" | "plugin" | "auto
  */
 export const CONTEXT_SLOTS = {
   memory: { title: "长期记忆", source: "auto", place: "opening" },
+  pinned: { title: "钉住的清单", source: "auto", place: "closing" },
   current: { title: "当前消息", source: "auto", place: "closing" },
   "long-turn": { title: "长任务提醒", source: "auto", place: "closing" },
   "post-history": { title: "角色卡历史后指令", source: "card", place: "closing" },

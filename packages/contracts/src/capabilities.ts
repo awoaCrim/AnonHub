@@ -106,7 +106,7 @@ register("core", ["coding_sessions", "coding_session_read"], "read");
 register("core", ["schedule_list", "recall"], "read");
 register("core", ["schedule_create", "schedule_update", "remember"], "service");
 // The bot's own list and the chat's own preference: nothing outside changes, so no chat has to allow writing for them.
-register("core", ["heartbeat_watch", "heartbeat_preferences"], "communication");
+register("core", ["pin", "heartbeat_preferences"], "communication");
 register("core", ["read", "read_tool_output", "ctx_search", "ctx_expand"], "read");
 register("core", ["list_conversations", "read_conversation"], "read");
 register("provider", ["web_search"], "read");
@@ -138,7 +138,7 @@ register("adapter-wechat-bridge", ["wechat_group_members"], "read", ["wechat-bri
 register("yesimbot-xiaoheihe", ["xiaoheihe"], "read");
 register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service");
 
-fixed(["update_role_card", "schedule_list", "schedule_create", "schedule_update", "recall", "remember", "heartbeat_watch", "heartbeat_preferences"]);
+fixed(["update_role_card", "schedule_list", "schedule_create", "schedule_update", "recall", "remember", "pin", "heartbeat_preferences"]);
 fixed(["read_file", "list_files", "bash", "write_file", "edit_file", "render", "annotate_image"]);
 fixed(["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"]);
 
@@ -150,7 +150,7 @@ onlyFor("yesimbot-sticker-manager", ["sticker_preview", "sticker_search", "stick
 // A silent schedule (a heartbeat above all) looks for what the person cares about in memory; writing it stays with the chat.
 onlyFor("core", ["recall"], ["schedule"]);
 onlyFor("core", ["remember", "heartbeat_preferences"], []);
-onlyFor("core", ["heartbeat_watch"], ["schedule"]);
+onlyFor("core", ["pin"], ["schedule"]);
 onlyFor("adapter-wechat-bridge", ["wechat_group_members"], []);
 
 /** Every built-in tool declaration (fresh copies): the one table of which tool runs where. */

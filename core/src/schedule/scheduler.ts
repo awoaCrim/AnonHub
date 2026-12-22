@@ -185,9 +185,10 @@ export class ScheduleScheduler {
     const background = row.delivery === "silent" || (heartbeat && !heartbeats.gate(conversation).open);
     const detail = { id: row.id, title: row.title, occurrenceAt };
     this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}) });
-    const write = background ? backgroundHeartbeat : conversationHeartbeat;
     const text = heartbeat
-      ? write(row, heartbeats.summary(conversation))
+      ? background
+        ? backgroundHeartbeat(row, heartbeats.summary(conversation))
+        : conversationHeartbeat(row, heartbeats.summary(conversation, true))
       : background
         ? `定时任务「${row.title}」\n${row.prompt}`
         : `计划「${row.title}」到期了。\n${row.prompt}`;

@@ -480,7 +480,7 @@ describe("ScheduleScheduler", () => {
       // A QQ heartbeat stays in its own conversation, and may look for news on what the person cares about.
       expect(report.mock.calls[0][0].text).toContain("只看本会话的事");
       expect(report.mock.calls[0][0].text).not.toContain("照看的是整个实例");
-      expect(report.mock.calls[0][0].text).toContain("在照看的事：还没有。");
+      expect(report.mock.calls[0][0].text).toContain("清单里还没有要照看的事。");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "reject", historyMode: "conversation" });
       expect((await store.list(qq))[0].id).toBe(task.id);
       scheduler.stop();
@@ -543,7 +543,7 @@ describe("ScheduleScheduler", () => {
       expect(request.heartbeat).toBe(true);
       expect(request.instruction.split("\n")[0]).toBe("心跳检查「静默心跳」");
       expect(request.instruction).toContain("在后台进行");
-      expect(request.instruction).toContain("在照看的事：还没有。");
+      expect(request.instruction).toContain("清单里还没有要照看的事。");
       expect(request.instruction).toContain("免打扰 23:00–08:00，每天最多说 6 次，两次至少隔 60 分钟。现在可以说。");
       expect(request.instruction).toContain("照看的是整个实例");
       expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });

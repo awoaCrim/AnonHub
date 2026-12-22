@@ -439,6 +439,7 @@ it("shows the prompt a conversation's model receives, in order, each section wit
     "plugin:core.tasks",
     "memory",
     "history",
+    "pinned",
     "current",
     "post-history",
   ]);

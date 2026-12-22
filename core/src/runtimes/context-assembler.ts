@@ -95,6 +95,7 @@ export class ContextAssembler {
     };
     await slot("memory");
     add({ key: "history", title: "历史摘要和聊天记录", source: "auto", enabled: true });
+    await slot("pinned");
     add({ key: "current", ...pick("current"), enabled: true });
     await slot("post-history");
     return { segments, tools: snapshot.tools.map((tool) => ({ name: tool.name, chars: [...(tool.description ?? "")].length })) };

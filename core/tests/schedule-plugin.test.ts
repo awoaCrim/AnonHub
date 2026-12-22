@@ -172,11 +172,11 @@ describe("schedule service", () => {
     expect(agentUse).toHaveBeenCalledOnce();
     const agent = await plugins[0]?.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" } as never);
     expect(agent).toBeDefined();
-    expect(await toolNames(agent!)).toEqual(["schedule_create", "schedule_list", "schedule_update", "heartbeat_watch", "heartbeat_preferences"]);
+    expect(await toolNames(agent!)).toEqual(["schedule_create", "schedule_list", "schedule_update", "heartbeat_preferences"]);
     const setup = async (runtime: object, scope: object = { type: "direct", platform: "web", channelId: "o", userId: "o", selfId: "bot-1" }) =>
       (await toolNames((await plugins[0]!.setup(scope as never, { selfId: "bot-1", platform: "web" } as never, runtime as never))!)).slice(3);
-    // A heartbeat keeps its watchlist but never the person's preferences; other background work and a console group have neither.
-    expect(await setup({ profile: backgroundProfile("schedule", false, true) })).toEqual(["heartbeat_watch"]);
+    // Only the conversation's bot changes the person's preferences.
+    expect(await setup({ profile: backgroundProfile("schedule", false, true) })).toEqual([]);
     expect(await setup({ profile: backgroundProfile("schedule", false) })).toEqual([]);
     expect(await setup({ profile: backgroundProfile("task", true) })).toEqual([]);
     expect(await setup({ profile: CONVERSATION_PROFILE, group: { id: "g", agent: "运维" } })).toEqual([]);

@@ -8,7 +8,7 @@ import type { ChannelPlugin, ChannelPluginSetupContext } from "../agents/index.j
 import { CONVERSATION_PROFILE } from "../agents/profile.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { Heartbeats } from "../heartbeat/index.js";
-import { createPreferenceTool, createWatchTool } from "../heartbeat/tools.js";
+import { createPreferenceTool } from "../heartbeat/tools.js";
 import type { SkillfulPlugin } from "../skills/index.js";
 import { protectPluginTools } from "../tool-policy.js";
 import { reject } from "./errors.js";
@@ -121,20 +121,14 @@ export class ScheduleService implements ChannelPlugin {
     const scheduleScope = { ...scope, selfId: bot.selfId, ...(group ? { groupId: group.id } : {}) } as ScheduleScope;
     // Heartbeats are the conversation's: a console group has none.
     const channel = !group && supportsHeartbeat(scope.platform, scope.type) ? channelStorageDirectory({ ...scope, selfId: bot.selfId }) : undefined;
-    const { heartbeats, clock } = this.deps;
     const heartbeatTools: AgentTool[] =
-      channel === undefined
+      channel === undefined || profile.preferences !== "write"
         ? []
         : [
-            ...(profile.watchlist === "write" ? [createWatchTool(heartbeats, channel, clock)] : []),
-            ...(profile.preferences === "write"
-              ? [
-                  createPreferenceTool(heartbeats, channel, async () => {
-                    await this.store.reviseHeartbeats();
-                    await this.rearm();
-                  }),
-                ]
-              : []),
+            createPreferenceTool(this.deps.heartbeats, channel, async () => {
+              await this.store.reviseHeartbeats();
+              await this.rearm();
+            }),
           ];
     return protectPluginTools(
       {

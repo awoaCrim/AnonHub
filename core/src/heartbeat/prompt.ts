@@ -10,7 +10,7 @@ const HERE = "只看本会话的事，只用本会话的信息：不查别的会
 const INSTANCE =
   "这是主人的网页对话，照看的是整个实例：各会话的后台任务（instance_tasks）、定时任务（schedule_list，all=true）、群聊和私聊的近况（list_conversations、read_conversation）、已连接的邮箱和日历。不在别的会话里代主人发言，也不替别的会话建计划。";
 
-const UPDATE = "在照看的事有增减或进展，就用 heartbeat_watch 更新，下次接着用。";
+const UPDATE = "照看的事有增减或进展，就用 pin 更新，下次接着用。";
 
 export interface HeartbeatPlan {
   readonly title: string;
