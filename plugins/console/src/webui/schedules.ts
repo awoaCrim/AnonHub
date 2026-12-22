@@ -77,6 +77,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
       if (!authorizeOwner(http, auth)) return;
       http.body = {
         available: true,
+        timeZone: ctx.clock.timeZone,
         tasks: rows.map(projectTask).sort((a, b) => {
           if (a.nextRunAt === null && b.nextRunAt !== null) return 1;
           if (a.nextRunAt !== null && b.nextRunAt === null) return -1;
@@ -180,7 +181,8 @@ export function validatePatch(value: unknown, state = false): Record<string, unk
   if (
     !Object.keys(patch).length ||
     Object.keys(patch).some(
-      (key) => ![...(state ? ["state"] : []), "title", "prompt", "notes", "agent", "groupId", "purpose", "delivery", "kind", "at", "cron"].includes(key),
+      (key) =>
+        ![...(state ? ["state"] : []), "title", "prompt", "notes", "agent", "groupId", "purpose", "delivery", "kind", "at", "cron", "timeZone"].includes(key),
     )
   )
     throw new Error("invalid_schedule");
@@ -195,6 +197,7 @@ export function validatePatch(value: unknown, state = false): Record<string, unk
     ["prompt", 16_000],
     ["at", 40],
     ["cron", 200],
+    ["timeZone", 64],
   ] as const) {
     if (key in patch && (typeof patch[key] !== "string" || !patch[key].trim() || patch[key].length > limit)) throw new Error("invalid_schedule");
   }
@@ -240,6 +243,7 @@ export function projectTask(row: Awaited<ReturnType<ScheduleManager["list"]>>[nu
     kind: row.kind,
     at: row.at ?? null,
     cron: row.cron ?? null,
+    timeZone: row.timeZone,
     state: row.state,
     purpose: row.purpose ?? "task",
     delivery: row.delivery ?? "channel",

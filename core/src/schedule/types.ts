@@ -70,6 +70,8 @@ export type Schedule = {
   groupId?: string;
   purpose?: "task" | "heartbeat";
   delivery: ScheduleDelivery;
+  /** The IANA zone its cron is read in, and its times are shown in. */
+  timeZone: string;
   state: ScheduleState;
   /** Null while the schedule is paused, cancelled, or completed. */
   nextRunAt: string | null;
@@ -82,10 +84,15 @@ export type Schedule = {
   updatedAt: string;
 } & ({ kind: "once"; at: string; cron?: never } | { kind: "cron"; cron: string; at?: never });
 
-export type ScheduleCreateInput = { title: string; prompt: string; agent?: string; delivery?: ScheduleDelivery; purpose?: "task" | "heartbeat" } & (
-  | { kind: "once"; at: string; cron?: never }
-  | { kind: "cron"; cron: string; at?: never }
-);
+/** `timeZone`: absent, the configured one. */
+export type ScheduleCreateInput = {
+  title: string;
+  prompt: string;
+  agent?: string;
+  delivery?: ScheduleDelivery;
+  purpose?: "task" | "heartbeat";
+  timeZone?: string;
+} & ({ kind: "once"; at: string; cron?: never } | { kind: "cron"; cron: string; at?: never });
 
 /** `notes: ""` clears the notes; `agent: ""` gives it back to the conversation's bot. */
 export type ScheduleUpdateInput = {
@@ -95,6 +102,7 @@ export type ScheduleUpdateInput = {
   agent?: string;
   delivery?: ScheduleDelivery;
   purpose?: "task" | "heartbeat";
+  timeZone?: string;
 } & ({ kind?: "once"; at?: string; cron?: never } | { kind?: "cron"; cron?: string; at?: never });
 
 /**
@@ -144,6 +152,7 @@ export type ScheduleRow = {
   kind: "once" | "cron";
   at: string | null;
   cron: string | null;
+  timeZone: string;
   state: ScheduleState;
   nextRunAt: string | null;
   lastResult: ScheduleLastResult | null;

@@ -296,7 +296,7 @@ export function canIsolateUncertain(state: AccountState): boolean {
   );
 }
 
-/** The Asia/Shanghai calendar day of `now`, the day the daily limits count in. */
+/** The calendar day of `now` in the configured time zone, the day the daily limits count in. */
 export function dayKey(now: number, clock: Clock = systemClock()): string {
   return dayOf(now, clock);
 }

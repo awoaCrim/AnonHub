@@ -28,6 +28,7 @@ function setup() {
   const origin = { value: false };
   installSchedules(
     {
+      clock: { timeZone: "Asia/Shanghai" },
       get: (name: string) => (name === "yesimbot" && model.available ? { schedules: model } : undefined),
       server: {
         post: (path: string, fn: ScheduleRoute) => routes.set(path, fn),
@@ -139,7 +140,7 @@ it("distinguishes unavailable service, empty tasks and failed reads", async () =
   expect((await h.request()).body).toEqual({ available: false, tasks: [] });
   expect(h.get).not.toHaveBeenCalled();
   h.model.available = true;
-  expect((await h.request()).body).toEqual({ available: true, tasks: [] });
+  expect((await h.request()).body).toEqual({ available: true, timeZone: "Asia/Shanghai", tasks: [] });
   h.get.mockRejectedValueOnce(new Error("private DB details"));
   const failed = await h.request();
   expect(failed.status).toBe(503);

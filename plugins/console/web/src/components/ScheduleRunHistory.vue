@@ -23,7 +23,7 @@
           <dl class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
             <div>
               <dt class="text-muted-foreground">计划时间</dt>
-              <dd class="mt-1 tabular-nums">{{ formatScheduleTime(selected.occurrenceAt, true) }}</dd>
+              <dd class="mt-1 tabular-nums">{{ formatScheduleTime(selected.occurrenceAt, task.timeZone, true) }}</dd>
             </div>
             <div>
               <dt class="text-muted-foreground">执行耗时</dt>
@@ -31,16 +31,16 @@
             </div>
             <div v-if="selected.queuedAt">
               <dt class="text-muted-foreground">进入队列</dt>
-              <dd class="mt-1 tabular-nums">{{ formatScheduleTime(selected.queuedAt, true) }}</dd>
+              <dd class="mt-1 tabular-nums">{{ formatScheduleTime(selected.queuedAt, task.timeZone, true) }}</dd>
             </div>
             <div>
               <dt class="text-muted-foreground">开始执行</dt>
-              <dd class="mt-1 tabular-nums">{{ selected.startedAt ? formatScheduleTime(selected.startedAt, true) : "未记录" }}</dd>
+              <dd class="mt-1 tabular-nums">{{ selected.startedAt ? formatScheduleTime(selected.startedAt, task.timeZone, true) : "未记录" }}</dd>
             </div>
             <div>
               <dt class="text-muted-foreground">{{ selected.error?.code === "process_interrupted" ? "发现中断" : "结束时间" }}</dt>
               <dd class="mt-1 tabular-nums">
-                {{ selected.finishedAt ? formatScheduleTime(selected.finishedAt, true) : runInProgress(selected) ? "尚未结束" : "未记录" }}
+                {{ selected.finishedAt ? formatScheduleTime(selected.finishedAt, task.timeZone, true) : runInProgress(selected) ? "尚未结束" : "未记录" }}
               </dd>
             </div>
             <div v-if="selected.notified !== undefined">
@@ -72,7 +72,7 @@
             >
               <component :is="iconFor(run)" class="size-4 shrink-0" :class="tone(run)" />
               <span class="min-w-0 flex-1 space-y-1">
-                <span class="block text-sm font-medium tabular-nums">{{ formatScheduleTime(run.occurrenceAt) }}</span>
+                <span class="block text-sm font-medium tabular-nums">{{ formatScheduleTime(run.occurrenceAt, task.timeZone) }}</span>
                 <span class="block text-sm text-muted-foreground">{{ runLabel(run) }}</span>
               </span>
               <span v-if="runDuration(run) !== '—'" class="shrink-0 text-xs tabular-nums text-muted-foreground">{{ runDuration(run) }}</span>

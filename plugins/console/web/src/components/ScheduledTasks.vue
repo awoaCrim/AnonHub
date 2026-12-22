@@ -86,11 +86,11 @@
             <dl class="task-meta">
               <div>
                 <dt>执行计划</dt>
-                <dd>{{ rule(selected) }}</dd>
+                <dd>{{ rule(selected) }}{{ selected.timeZone === snapshot?.timeZone ? "" : ` · ${selected.timeZone}` }}</dd>
               </div>
               <div>
                 <dt>下次执行</dt>
-                <dd>{{ selected.nextRunAt ? time(selected.nextRunAt) : "—" }}</dd>
+                <dd>{{ selected.nextRunAt ? time(selected.nextRunAt, selected.timeZone) : "—" }}</dd>
               </div>
               <div>
                 <dt>所属会话</dt>
@@ -110,7 +110,7 @@
               </div>
               <div v-if="selected.lastResult">
                 <dt>最近触发</dt>
-                <dd>{{ time(selected.lastResult.occurrenceAt) }} · {{ outcome(selected) }}</dd>
+                <dd>{{ time(selected.lastResult.occurrenceAt, selected.timeZone) }} · {{ outcome(selected) }}</dd>
               </div>
               <div>
                 <dt>{{ selected.purpose === "heartbeat" ? "心跳方式" : "发送方式" }}</dt>
@@ -280,7 +280,7 @@ function outcome(task: ScheduledTask): string {
     : (results[last.status] ?? last.status);
 }
 function rule(task: ScheduledTask): string {
-  if (task.kind === "once") return `仅一次 · ${task.at ? time(task.at) : "—"}`;
+  if (task.kind === "once") return `仅一次 · ${task.at ? time(task.at, task.timeZone) : "—"}`;
   const interval = /^\*\/(\d+) \* \* \* \*$/.exec(task.cron ?? "");
   const minutes = Number(interval?.[1]);
   if (minutes > 0 && minutes < 60 && 60 % minutes === 0) return `每 ${minutes} 分钟`;
@@ -341,7 +341,7 @@ watch(
 
 const switchable = (task: ScheduledTask) => task.state === "enabled" || task.state === "paused";
 /** When it runs: its rule if it repeats, else its one time; a paused plan has no next run. */
-const when = (task: ScheduledTask) => (task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt) : rule(task));
+const when = (task: ScheduledTask) => (task.kind === "cron" ? rule(task) : task.nextRunAt ? time(task.nextRunAt, task.timeZone) : rule(task));
 const switching = ref("");
 /** Pauses an enabled plan or resumes a paused one, from its row. */
 async function toggle(task: ScheduledTask) {

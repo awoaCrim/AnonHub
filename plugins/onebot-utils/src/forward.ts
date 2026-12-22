@@ -1,4 +1,4 @@
-import { DEFAULT_TIME_ZONE } from "@yesimbot/foundation";
+import { formatForModel, systemClock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { formatAnimatedImageLabel, isAnimatedImage } from "./animated-image.js";
@@ -10,15 +10,7 @@ export const FORWARD_TOOL_SCHEMA = z.strictObject({
   limit: z.int().min(1).max(60).describe("每页条数，默认 30，最大 60").optional(),
 });
 
-const timeFormatter = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: DEFAULT_TIME_ZONE,
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
+const CLOCK = systemClock();
 
 /** Text characters of one forward page; a single longer message is still returned alone. */
 const MAX_FORWARD_PAGE_CHARS = 6000;
@@ -157,7 +149,7 @@ function formatTime(value: number): string | null {
   if (!Number.isFinite(value)) return null;
 
   const date = new Date(value * 1000);
-  return Number.isNaN(date.getTime()) ? null : timeFormatter.format(date);
+  return Number.isNaN(date.getTime()) ? null : formatForModel(date.getTime(), CLOCK);
 }
 
 function normalizeSegments(

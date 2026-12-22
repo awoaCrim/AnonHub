@@ -5,7 +5,7 @@ import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runt
 import { builtinToolDeclarations, channelStorageDirectory } from "@yesimbot/contracts";
 import { isOwnerChat, isRetiredPlatform } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
-import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, systemClock } from "@yesimbot/foundation";
+import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, setTimeZone, systemClock } from "@yesimbot/foundation";
 
 import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
@@ -155,6 +155,7 @@ const CONSTRUCTION_FIELDS = [
   "inboundImages",
   "inboundMediaMiB",
   "skillPaths",
+  "timeZone",
   "schedules",
   "memory",
   "workspace",
@@ -205,6 +206,7 @@ export class YesImBotCore implements CoreService {
   public constructor(private readonly host: CoreHost) {
     const config = parseConfig(moduleConfig, host.config ?? {});
     this.config = config;
+    setTimeZone(config.timeZone);
     const core = this;
     const dataRoot = resolve(host.baseDir, config.basePath || "data/yesimbot");
     // Shared module data (`.trellis/spec/conventions/08-storage.md`): `<data root>/state.sqlite` and `<data root>/<module>/`.

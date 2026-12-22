@@ -1,8 +1,9 @@
 import { AppError } from "./errors.js";
 
-export const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 const formatters = new Map<string, Intl.DateTimeFormat>();
+/** The zone of every system clock: the server's own until `setTimeZone`. */
+let zone = serverTimeZone();
 
 /** Where code gets "now" and the configured time zone. Tests pass a manual clock. */
 export interface Clock {
@@ -15,12 +16,33 @@ export interface ManualClock extends Clock {
   advance(ms: number): void;
 }
 
-export function systemClock(timeZone: string = DEFAULT_TIME_ZONE): Clock {
-  formatter(timeZone);
-  return Object.freeze({ now: () => Date.now(), timeZone });
+/** The machine's clock in the configured time zone, also when that is set after this clock was made. */
+export function systemClock(): Clock {
+  return Object.freeze({
+    now: () => Date.now(),
+    get timeZone() {
+      return zone;
+    },
+  });
 }
 
-export function manualClock(start: number, timeZone: string = DEFAULT_TIME_ZONE): ManualClock {
+/** Sets the zone every system clock reads in; empty: the server's own. */
+export function setTimeZone(timeZone?: string): void {
+  const next = timeZone || serverTimeZone();
+  formatter(next);
+  zone = next;
+}
+
+export function isTimeZone(value: string): boolean {
+  try {
+    formatter(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function manualClock(start: number, timeZone = "Asia/Shanghai"): ManualClock {
   formatter(timeZone);
   let current = start;
   return {
@@ -61,6 +83,10 @@ function parts(ms: number, timeZone: string) {
     weekday: new Date(local).getUTCDay(),
     offset: offsetMinutes === 0 ? "UTC" : `UTC${sign}${hours}${minutes ? ":" + String(minutes).padStart(2, "0") : ""}`,
   };
+}
+
+function serverTimeZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 function formatter(timeZone: string): Intl.DateTimeFormat {

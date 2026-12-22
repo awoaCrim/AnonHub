@@ -28,6 +28,7 @@ function row(id: string, overrides: Partial<ScheduleRow> = {}): ScheduleRow {
     kind: "cron",
     at: null,
     cron: "*/30 * * * *",
+    timeZone: "Asia/Shanghai",
     state: "enabled",
     nextRunAt: "2030-01-01T00:00:00.000Z",
     lastResult: { occurrenceAt: "2029-12-31T23:30:00.000Z", status: "completed", notified: true },

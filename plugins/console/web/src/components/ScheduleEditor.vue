@@ -18,14 +18,15 @@
       <label v-if="form.mode === 'once'" class="field"
         >日期<PickerMenu v-model="onceDate" field :options="dateOptions" placeholder="选择日期" required :disabled="busy || terminal"
       /></label>
-      <div v-if="form.mode !== 'cron'" class="field" role="group" aria-label="时间（北京时间）">
-        <span>时间（北京时间）</span>
+      <div v-if="form.mode !== 'cron'" class="field" role="group" aria-label="时间">
+        <span>时间</span>
         <span class="time-pick"
           ><PickerMenu v-model="hour" field label="时" :options="HOUR_OPTIONS" :disabled="busy || terminal" /><span class="colon" aria-hidden="true">:</span
           ><PickerMenu v-model="minute" field label="分" :options="MINUTE_OPTIONS" :disabled="busy || terminal"
         /></span>
       </div>
       <label v-else class="field">Cron 表达式<Input v-model="form.cron" required maxlength="200" :disabled="busy || terminal" placeholder="0 9 * * *" /></label>
+      <label class="field">时区<PickerMenu v-model="form.timeZone" field :options="ZONE_OPTIONS" :disabled="busy || terminal" /></label>
     </div>
     <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="16000" rows="8" :disabled="busy"></Textarea></label>
     <label class="field">做法记录<Textarea v-model="form.notes" maxlength="16000" rows="4" :disabled="busy"></Textarea></label>
@@ -51,6 +52,7 @@ import type { ScheduledTask } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { trackEditor } from "../lib/editor-guard";
 import type { PickerOption } from "../lib/picker";
+import { wallInstant, wallTime } from "../lib/schedule-runs";
 import { toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import PickerMenu from "./PickerMenu.vue";
@@ -89,8 +91,9 @@ const agentOptions = computed((): PickerOption[] => {
   return [{ value: "", label: "主 Bot" }, ...[...names, ...current].map((name) => ({ value: name, label: name }))];
 });
 const two = (value: number) => String(value).padStart(2, "0");
-const HOUR_OPTIONS: PickerOption[] = Array.from({ length: 24 }, (_, hour) => ({ value: two(hour), label: `${two(hour)} 时` }));
-const MINUTE_OPTIONS: PickerOption[] = Array.from({ length: 60 }, (_, minute) => ({ value: two(minute), label: `${two(minute)} 分` }));
+const HOUR_OPTIONS: PickerOption[] = Array.from({ length: 24 }, (_, hour) => ({ value: two(hour), label: two(hour) }));
+const MINUTE_OPTIONS: PickerOption[] = Array.from({ length: 60 }, (_, minute) => ({ value: two(minute), label: two(minute) }));
+const ZONE_OPTIONS: PickerOption[] = [...new Set([props.task.timeZone, ...Intl.supportedValuesOf("timeZone")])].map((zone) => ({ value: zone, label: zone }));
 const emit = defineEmits<{ saved: [task?: ScheduledTask]; cancel: [] }>();
 const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(props.task.cron ?? "");
 const form = reactive({
@@ -103,8 +106,9 @@ const form = reactive({
   delivery: props.task.delivery,
   mode: props.task.kind === "once" ? "once" : daily ? "daily" : "cron",
   time: daily ? `${daily[2].padStart(2, "0")}:${daily[1].padStart(2, "0")}` : "09:00",
-  at: props.task.at ? new Date(Date.parse(props.task.at) + 8 * 3600_000).toISOString().slice(0, 16) : "",
+  at: props.task.at ? wallTime(Date.parse(props.task.at), props.task.timeZone) : "",
   cron: props.task.cron ?? "0 9 * * *",
+  timeZone: props.task.timeZone,
 });
 const inCharge = computed(() => form.agent || mainName.value);
 /** The private chat first, then the groups the bot in charge is in; a heartbeat belongs to the conversation. */
@@ -129,10 +133,10 @@ watch(
     }
   },
 );
-/** 每天 keeps `time` (HH:MM); 仅一次 keeps `at` (YYYY-MM-DDTHH:MM, Beijing time). The pickers read and write their parts. */
+/** 每天 keeps `time` (HH:MM); 仅一次 keeps `at` (YYYY-MM-DDTHH:MM in `timeZone`). The pickers read and write their parts. */
 const clock = () => (form.mode === "once" ? form.at.slice(11, 16) || "09:00" : form.time);
 function setClock(hour: string, minute: string) {
-  if (form.mode === "once") form.at = `${onceDate.value || beijingDay(0)}T${hour}:${minute}`;
+  if (form.mode === "once") form.at = `${onceDate.value || zoneDay(0)}T${hour}:${minute}`;
   else form.time = `${hour}:${minute}`;
 }
 const hour = computed({ get: () => clock().slice(0, 2), set: (value: string) => setClock(value, clock().slice(3, 5)) });
@@ -141,19 +145,20 @@ const onceDate = computed({
   get: () => form.at.slice(0, 10),
   set: (day: string) => (form.at = `${day}T${form.at.slice(11, 16) || "09:00"}`),
 });
-/** A Beijing calendar day, `offset` days from today, as YYYY-MM-DD. */
-function beijingDay(offset: number) {
-  return new Date(Date.now() + 8 * 3600_000 + offset * 86400_000).toISOString().slice(0, 10);
+/** A calendar day in the plan's zone, `offset` days from today, as YYYY-MM-DD. */
+function zoneDay(offset: number) {
+  const today = Date.parse(`${wallTime(Date.now(), form.timeZone).slice(0, 10)}T00:00:00Z`);
+  return new Date(today + offset * 86400_000).toISOString().slice(0, 10);
 }
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 /** The next 180 days, plus the task's own date when it lies outside them. */
 const dateOptions = computed<PickerOption[]>(() => {
-  const days = Array.from({ length: 180 }, (_, offset) => beijingDay(offset));
+  const days = Array.from({ length: 180 }, (_, offset) => zoneDay(offset));
   if (onceDate.value && !days.includes(onceDate.value)) days.unshift(onceDate.value);
-  const today = beijingDay(0);
+  const today = zoneDay(0);
   return days.map((day) => {
     const date = new Date(`${day}T00:00:00Z`);
-    const relative = day === today ? "今天 · " : day === beijingDay(1) ? "明天 · " : "";
+    const relative = day === today ? "今天 · " : day === zoneDay(1) ? "明天 · " : "";
     const year = day.slice(0, 4) !== today.slice(0, 4) ? `${day.slice(0, 4)} 年` : undefined;
     return {
       value: day,
@@ -163,7 +168,7 @@ const dateOptions = computed<PickerOption[]>(() => {
   });
 });
 const original = JSON.stringify(form);
-const originalRule = JSON.stringify([form.mode, form.time, form.at, form.cron]);
+const originalRule = JSON.stringify([form.mode, form.time, form.at, form.cron, form.timeZone]);
 const dirty = computed(() => JSON.stringify(form) !== original);
 const terminal = props.task.state === "completed" || props.task.state === "cancelled";
 const busy = ref(false);
@@ -184,9 +189,10 @@ function patch(): Record<string, unknown> {
   if (form.purpose !== (props.task.purpose ?? "task")) changes.purpose = form.purpose;
   // Cleared notes are sent as "" (the store drops them).
   if (form.notes.trim() !== (props.task.notes ?? "")) changes.notes = form.notes.trim();
-  if (!terminal && JSON.stringify([form.mode, form.time, form.at, form.cron]) !== originalRule) {
+  if (!terminal && JSON.stringify([form.mode, form.time, form.at, form.cron, form.timeZone]) !== originalRule) {
+    if (form.timeZone !== props.task.timeZone) changes.timeZone = form.timeZone;
     if (form.mode === "once") {
-      const at = `${form.at.length === 16 ? form.at + ":00" : form.at}+08:00`;
+      const at = wallInstant(form.at, form.timeZone);
       if (props.task.kind !== "once" || Date.parse(at) !== Date.parse(props.task.at ?? "")) Object.assign(changes, { kind: "once", at });
     } else {
       const parts = form.time.split(":");
@@ -251,12 +257,10 @@ defineExpose({ cancel });
   gap: 12px;
 }
 .time-pick {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-}
-.time-pick > .picker-menu {
-  flex: 1;
 }
 .colon {
   @apply text-muted-foreground font-semibold;

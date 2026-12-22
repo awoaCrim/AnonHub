@@ -1,8 +1,8 @@
 import type { ScheduleRun } from "../../../src/shared/schedules";
 
-const clock = (seconds: boolean) =>
+const clock = (timeZone: string, seconds: boolean) =>
   new Intl.DateTimeFormat("zh-CN", {
-    timeZone: "Asia/Shanghai",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -11,13 +11,30 @@ const clock = (seconds: boolean) =>
     ...(seconds ? { second: "2-digit" } : {}),
     hourCycle: "h23",
   });
-const minuteClock = clock(false),
-  secondClock = clock(true);
 
-/** Schedules use Beijing time, independent of the browser's local timezone. */
-export function formatScheduleTime(value: string, seconds = false): string {
+/** A plan's times are read in its own zone, independent of the browser's. */
+export function formatScheduleTime(value: string, timeZone: string, seconds = false): string {
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? (seconds ? secondClock : minuteClock).format(date) : "时间不可读";
+  return Number.isFinite(date.getTime()) ? clock(timeZone, seconds).format(date) : "时间不可读";
+}
+
+/** The wall clock of `timeZone` at an instant, as YYYY-MM-DDTHH:MM. */
+export function wallTime(at: number, timeZone: string): string {
+  const parts = Object.fromEntries(
+    clock(timeZone, false)
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+}
+
+/** The instant at which `timeZone`'s wall clock reads `wall` (YYYY-MM-DDTHH:MM). */
+export function wallInstant(wall: string, timeZone: string): string {
+  const target = Date.parse(`${wall}:00Z`);
+  // The zone's offset is read at the instant itself: a second pass settles it across a daylight saving change.
+  let at = target;
+  for (let pass = 0; pass < 2; pass++) at += target - Date.parse(`${wallTime(at, timeZone)}:00Z`);
+  return new Date(at).toISOString();
 }
 
 export function runLabel(run: ScheduleRun): string {

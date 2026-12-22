@@ -15,6 +15,15 @@
             <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
               <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
                 <GroupRow v-if="row.kind === 'follow'" :title="row.label" :help="row.help" value="辅助模型" :to="{ name: 'settings-models' }" />
+                <GroupRow v-else-if="row.kind === 'zone'" :title="row.label" :help="row.help"
+                  ><PickerMenu
+                    class="w-44 max-w-full sm:w-52"
+                    field
+                    :label="row.label"
+                    :model-value="String(value(row.path) ?? '')"
+                    :options="zoneOptions(String(value(row.path) ?? ''))"
+                    @update:model-value="setText(row, $event)"
+                /></GroupRow>
                 <GroupRow v-else-if="row.unit === undefined" :title="row.label" :help="row.help"
                   ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
                 /></GroupRow>
@@ -47,12 +56,14 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import type { PluginSchemaSnapshot, PluginsSnapshot } from "../../../src/shared/plugin-config";
 import GroupRow from "../components/group/GroupRow.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
+import PickerMenu from "../components/PickerMenu.vue";
 import { Alert } from "../components/ui/alert";
 import { Input } from "../components/ui/input";
 import { Skeleton } from "../components/ui/skeleton";
 import { Switch } from "../components/ui/switch";
 import { useLive, useSession } from "../context";
 import { api } from "../lib/api";
+import type { PickerOption } from "../lib/picker";
 import { flattenPlugins, pluginIdentity } from "../lib/plugin-config";
 import { toast, toastErrors } from "../lib/toast";
 import TopicFeedback from "../shell/TopicFeedback.vue";
@@ -67,13 +78,17 @@ import { createContextPolicyEditor } from "../state/context-policy";
 type Part = "speaking" | "runtime";
 const props = defineProps<{ part: Part }>();
 /** The cards of each part, in order. */
-const CARDS: Record<Part, readonly string[]> = { speaking: ["发送节奏"], runtime: ["上下文", "后台 bot", "长期记忆", "输入和网络", "Bot 群聊"] };
+const CARDS: Record<Part, readonly string[]> = {
+  speaking: ["发送节奏"],
+  runtime: ["上下文", "后台 bot", "定时任务和心跳", "长期记忆", "输入和网络", "Bot 群聊"],
+};
 /** Core fields each part owns; everything else in the core config is left exactly as read. */
 const PART_FIELDS: Record<Part, readonly string[]> = {
   speaking: ["pacing", "customInnerThought"],
   runtime: [
     "session",
     "tasks",
+    "timeZone",
     "schedules",
     "memory",
     "imageInput",
@@ -90,14 +105,14 @@ const FIELDS = PART_FIELDS[props.part];
 
 /**
  * A row without `unit` is a switch; numbers are shown in `unit` and stored divided by `scale`. `follow` only points
- * elsewhere; `limit` is a number that, cleared, means no limit (`null`).
+ * elsewhere; `limit` is a number that, cleared, means no limit (`null`); `zone` is a time zone.
  */
 interface Row {
   path: string[];
   label: string;
   /** What it does, for someone who never set it. */
   help: string;
-  kind?: "follow" | "limit";
+  kind?: "follow" | "limit" | "zone";
   unit?: string;
   scale?: number;
   min?: number;
@@ -223,6 +238,18 @@ const sections: Section[] = [
         help: "任务需要你亲自处理（例如登录）时会停下来等你，超过这个时间没有处理就自动结束",
         unit: "小时",
         min: 1,
+      },
+    ],
+  },
+  {
+    part: "runtime",
+    card: "定时任务和心跳",
+    rows: [
+      {
+        path: ["timeZone"],
+        kind: "zone",
+        label: "时区",
+        help: "bot 看到和说出的时间、每天从几点算起、新建计划的执行时间都按它算。已有的计划保持各自的时区",
       },
       { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", help: "重复执行的定时任务，两次之间至少隔这么久", unit: "分钟", min: 1 },
       { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", help: "一个会话里同时启用的定时任务数量，暂停的不算", unit: "个", min: 1 },
@@ -379,6 +406,14 @@ const flag = (path: readonly string[]) => {
   const current = value(path);
   return typeof current === "boolean" ? current : schemaDefault(schema.value, path) === true;
 };
+const zoneOptions = (current: string): PickerOption[] => [
+  { value: "", label: "服务器时区" },
+  ...[...new Set([...(current ? [current] : []), ...Intl.supportedValuesOf("timeZone")])].map((zone) => ({ value: zone, label: zone })),
+];
+function setText(row: Row, text: string) {
+  if (disposed || busy.value || !writable.value || !has(row.path)) return;
+  commit(row.label, [[row.path, text]]);
+}
 function setFlag(row: Row, enabled: boolean) {
   if (disposed || busy.value || !writable.value || !has(row.path)) return;
   commit(row.label, [[row.path, enabled]]);

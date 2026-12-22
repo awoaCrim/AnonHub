@@ -1,4 +1,4 @@
-import { DEFAULT_TIME_ZONE } from "@yesimbot/foundation";
+import { isTimeZone } from "@yesimbot/foundation";
 import { CronExpressionParser } from "cron-parser";
 import type { CronExpression } from "cron-parser";
 
@@ -21,8 +21,8 @@ const RFC_3339_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{
 /** The rule half of a schedule before validation: at most one of `at`/`cron` is expected. */
 export type ScheduleRuleShape = { kind: "once" | "cron"; at?: string; cron?: string };
 
-/** A validated rule: exactly one of `at` or `cron` is defined. */
-export type ScheduleRule = { kind: "once"; at: string } | { kind: "cron"; cron: string };
+/** A validated rule: exactly one of `at` or `cron` is defined; a cron is read in its own time zone. */
+export type ScheduleRule = { kind: "once"; at: string } | { kind: "cron"; cron: string; timeZone: string };
 
 /** The configured limits a schedule is checked against. */
 export interface ScheduleLimits {
@@ -30,14 +30,11 @@ export interface ScheduleLimits {
   readonly maxEnabledSchedules: number;
 }
 
-/**
- * Computes the next occurrence strictly after `after` for a five-field cron.
- * The expression is interpreted in the fixed Asia/Shanghai timezone.
- */
-export function nextCronRunAt(cron: string, after: Date): string {
+/** Computes the next occurrence strictly after `after` for a five-field cron read in `timeZone`. */
+export function nextCronRunAt(cron: string, after: Date, timeZone: string): string {
   const interval = CronExpressionParser.parse(cron, {
     currentDate: after,
-    tz: DEFAULT_TIME_ZONE,
+    tz: timeZone,
     // cron-parser v5 defaults missing fields to a leading second field with
     // `strict: false`; we pre-validate the five-field shape ourselves.
     strict: false,
@@ -48,11 +45,11 @@ export function nextCronRunAt(cron: string, after: Date): string {
 /** The next run instant for a rule after `after`: the once instant, or the next cron occurrence. */
 export function nextRunAt(rule: ScheduleRule, after: Date): string {
   if (rule.kind === "once") return new Date(rule.at).toISOString();
-  return nextCronRunAt(rule.cron, after);
+  return nextCronRunAt(rule.cron, after, rule.timeZone);
 }
 
 /** Validates a full create input against the title, prompt and rule limits. */
-export function validateCreate(input: ScheduleCreateInput, now: Date, minCronIntervalMinutes: number): void {
+export function validateCreate(input: ScheduleCreateInput, now: Date, minCronIntervalMinutes: number, timeZone: string): ScheduleRule {
   if (input.title.length === 0) throw reject("invalid_schedule", "title must not be empty");
   if (input.title.length > MAX_TITLE_LENGTH) {
     throw reject("invalid_schedule", `title must not exceed ${MAX_TITLE_LENGTH} characters`);
@@ -64,11 +61,11 @@ export function validateCreate(input: ScheduleCreateInput, now: Date, minCronInt
   if (input.delivery !== undefined && input.delivery !== "channel" && input.delivery !== "silent") {
     throw reject("invalid_schedule", "invalid delivery");
   }
-  validateRule(input, now, minCronIntervalMinutes);
+  return validateRule(input, now, minCronIntervalMinutes, timeZone);
 }
 
 /** Validates that exactly one canonical rule form is present and usable after `now`. */
-export function validateRule(rule: ScheduleRuleShape, now: Date, minCronIntervalMinutes: number): asserts rule is ScheduleRule {
+export function validateRule(rule: ScheduleRuleShape, now: Date, minCronIntervalMinutes: number, timeZone: string): ScheduleRule {
   if ((rule.at === undefined) === (rule.cron === undefined)) {
     throw reject("invalid_schedule", "schedule must provide exactly one of at or cron");
   }
@@ -78,24 +75,26 @@ export function validateRule(rule: ScheduleRuleShape, now: Date, minCronInterval
     const time = Date.parse(rule.at);
     if (Number.isNaN(time)) throw reject("invalid_schedule", "at must be an RFC 3339 instant");
     if (time <= now.getTime()) throw reject("invalid_schedule", "at must be in the future");
-    return;
+    return { kind: "once", at: rule.at };
   }
   if (rule.kind !== "cron") throw reject("invalid_schedule", "cron is only valid for a recurring schedule");
   // The exactly-one guard above excludes the both-absent case, so cron is defined here.
   if (!isFiveFieldCron(rule.cron!)) {
     throw reject("invalid_schedule", "cron must have exactly five whitespace-separated fields");
   }
-  verifyMinCronInterval(rule.cron!, now, minCronIntervalMinutes);
+  if (!isTimeZone(timeZone)) throw reject("invalid_schedule", "unknown time zone");
+  verifyMinCronInterval(rule.cron!, now, minCronIntervalMinutes, timeZone);
+  return { kind: "cron", cron: rule.cron!, timeZone };
 }
 
 function isFiveFieldCron(cron: string): boolean {
   return cron.trim().split(/\s+/).length === 5;
 }
 
-function verifyMinCronInterval(cron: string, now: Date, minutes: number): void {
+function verifyMinCronInterval(cron: string, now: Date, minutes: number, timeZone: string): void {
   let interval: CronExpression;
   try {
-    interval = CronExpressionParser.parse(cron, { currentDate: now, tz: DEFAULT_TIME_ZONE, strict: false });
+    interval = CronExpressionParser.parse(cron, { currentDate: now, tz: timeZone, strict: false });
   } catch {
     throw reject("invalid_schedule", "invalid cron expression");
   }

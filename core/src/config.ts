@@ -1,7 +1,7 @@
 /** Core's settings: the zod definition of `koishi.yml`'s `yesimbot` entry and the plain shapes the kernel reads. */
 import { REPLY_TRIGGER_DEFAULTS, REPLY_TRIGGER_PLATFORMS } from "@yesimbot/contracts/reply-triggers";
 import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
-import { defineModuleConfig } from "@yesimbot/foundation";
+import { defineModuleConfig, isTimeZone } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
@@ -38,6 +38,11 @@ const moduleConfig = defineModuleConfig(
       ])
       .default(2)
       .meta({ title: "日志级别", group: "基础配置" }),
+    timeZone: z
+      .string()
+      .default("")
+      .refine((value) => !value || isTimeZone(value), { message: "没有这个时区" })
+      .meta({ title: "时区（IANA 名称，如 Asia/Shanghai）；留空使用服务器的时区", group: "基础配置" }),
     allowedChannels: z
       .array(
         z.looseObject({

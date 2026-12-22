@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AppError, dayKey, formatForModel, manualClock, systemClock } from "../src/index.js";
+import { AppError, dayKey, formatForModel, manualClock, setTimeZone, systemClock } from "../src/index.js";
 
 const at = Date.UTC(2026, 10, 23, 6, 5, 30);
 
@@ -20,8 +20,17 @@ describe("time", () => {
     expect(formatForModel(Date.UTC(2026, 10, 23, 16, 0), manualClock(0))).toBe("2026-11-24 周二 00:00（UTC+8）");
   });
 
+  it("lets every system clock follow the configured zone", () => {
+    const clock = systemClock();
+    const server = clock.timeZone;
+    setTimeZone("America/New_York");
+    expect(clock.timeZone).toBe("America/New_York");
+    setTimeZone();
+    expect(clock.timeZone).toBe(server);
+  });
+
   it("refuses an unknown zone and moves a manual clock", () => {
-    expect(() => systemClock("Mars/Base")).toThrow(AppError);
+    expect(() => setTimeZone("Mars/Base")).toThrow(AppError);
     const clock = manualClock(1000);
     clock.advance(500);
     expect(clock.now()).toBe(1500);

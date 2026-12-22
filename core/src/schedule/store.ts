@@ -70,15 +70,20 @@ export class ScheduleStore {
     this.mutations = scheduleHostState(host, "mutations", () => ({ tail: Promise.resolve() }));
   }
 
+  /** The zone a cron made without one is read in. */
+  public get timeZone(): string {
+    return this.clock.timeZone;
+  }
+
   /** `requesters`: the senders of the turn that sets it up, whom its runs act for. */
   public create(scope: ScheduleScope, input: ScheduleCreateInput, requesters: readonly string[] = []): Promise<Schedule> {
     return this.mutate(async () => {
       const now = this.now();
-      validateCreate(input, now, this.limits.minCronIntervalMinutes);
+      const timeZone = input.timeZone ?? this.clock.timeZone;
+      const rule = validateCreate(input, now, this.limits.minCronIntervalMinutes, timeZone);
       validatePurpose(input.purpose, scope.platform, scope.type, input.kind);
       validateGroup(scope.groupId, agentOf(input.agent, null), input.purpose);
       await this.assertEnabledCapacity(scope);
-      const rule: ScheduleRule = input.kind === "once" ? { kind: "once", at: input.at } : { kind: "cron", cron: input.cron };
       const row: ScheduleRow = {
         id: newId(),
         type: scope.type,
@@ -96,6 +101,7 @@ export class ScheduleStore {
         kind: rule.kind,
         at: rule.kind === "once" ? rule.at : null,
         cron: rule.kind === "cron" ? rule.cron : null,
+        timeZone,
         state: "enabled",
         nextRunAt: nextRunAt(rule, now),
         lastResult: null,
@@ -189,7 +195,7 @@ export class ScheduleStore {
   }
 
   private async updateRow(row: ScheduleRow, input: Omit<ManagedScheduleUpdate, "state">): Promise<Schedule> {
-    const ruleChanged = input.kind !== undefined || input.at !== undefined || input.cron !== undefined;
+    const ruleChanged = input.kind !== undefined || input.at !== undefined || input.cron !== undefined || input.timeZone !== undefined;
     if (ruleChanged && (row.state === "cancelled" || row.state === "completed")) {
       throw reject("invalid_schedule_state", `schedule ${row.id} cannot change its rule`);
     }
@@ -218,14 +224,15 @@ export class ScheduleStore {
     let at: string | null = row.at;
     let cron: string | null = row.cron;
     let next: string | null = row.nextRunAt;
+    const timeZone = input.timeZone ?? row.timeZone;
     if (ruleChanged) {
-      const rule: ScheduleRuleShape =
+      const shape: ScheduleRuleShape =
         input.at !== undefined
           ? { kind: input.kind ?? row.kind, at: input.at }
           : input.cron !== undefined
             ? { kind: input.kind ?? row.kind, cron: input.cron }
             : { kind: input.kind ?? row.kind, at: row.at ?? undefined, cron: row.cron ?? undefined };
-      validateRule(rule, now, this.limits.minCronIntervalMinutes);
+      const rule = validateRule(shape, now, this.limits.minCronIntervalMinutes, timeZone);
       kind = rule.kind;
       at = rule.kind === "once" ? rule.at : null;
       cron = rule.kind === "cron" ? rule.cron : null;
@@ -234,8 +241,8 @@ export class ScheduleStore {
     validatePurpose(purpose, row.platform, row.type, kind);
     validateGroup(groupId, agent, purpose);
     const updatedAt = this.now().toISOString();
-    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, nextRunAt: next, updatedAt });
-    return toSchedule({ ...row, purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, nextRunAt: next, updatedAt });
+    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
+    return toSchedule({ ...row, purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
   }
 
   public pause(scope: ScheduleScope, id: string): Promise<Schedule> {
@@ -544,7 +551,7 @@ function graceOccurrence(row: ScheduleRow, nowMs: number): string | undefined {
 }
 
 function ruleOfRow(row: ScheduleRow): ScheduleRule {
-  return row.kind === "once" ? { kind: "once", at: row.at! } : { kind: "cron", cron: row.cron! };
+  return row.kind === "once" ? { kind: "once", at: row.at! } : { kind: "cron", cron: row.cron!, timeZone: row.timeZone };
 }
 
 /** The 子 bot a schedule is given to: `""` gives it back, `undefined` keeps `current`. */
@@ -576,6 +583,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     ...(row.groupId ? { groupId: row.groupId } : {}),
     purpose: row.purpose ?? "task",
     delivery: row.delivery ?? "channel",
+    timeZone: row.timeZone,
     state: row.state,
     nextRunAt: row.nextRunAt,
     lastResult: row.lastResult ?? undefined,

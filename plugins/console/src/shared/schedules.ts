@@ -17,6 +17,8 @@ export interface ScheduledTask {
   kind: "once" | "cron";
   at: string | null;
   cron: string | null;
+  /** The IANA zone its cron is read in and its times are shown in. */
+  timeZone: string;
   state: "enabled" | "paused" | "cancelled" | "completed";
   purpose?: "task" | "heartbeat";
   delivery: "channel" | "silent";
@@ -34,6 +36,8 @@ export interface ScheduledTask {
 
 export interface SchedulesSnapshot {
   available: boolean;
+  /** The configured zone; a plan in another one says so. */
+  timeZone?: string;
   tasks: ScheduledTask[];
 }
 

@@ -111,6 +111,7 @@ function futureRow(overrides: Partial<ScheduleRow> = {}): ScheduleRow {
     kind: "once",
     at: "2099-01-01T00:00:00Z",
     cron: null,
+    timeZone: "Asia/Shanghai",
     state: "enabled",
     nextRunAt: "2099-01-01T00:00:00Z",
     lastResult: null,

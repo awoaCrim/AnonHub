@@ -34,7 +34,7 @@ type ListToolInput = z.infer<typeof LIST_SCHEMA>;
 type ScheduleWhere = Pick<Schedule, "platform" | "type" | "channelId"> & { groupId?: string };
 
 /** One schedule in full: what it does, its rule, its notes and where it runs. */
-type ScheduleDetail = ScheduleProjection & ScheduleWhere & { prompt: string; notes?: string; at?: string; cron?: string };
+type ScheduleDetail = ScheduleProjection & ScheduleWhere & { prompt: string; notes?: string; at?: string; cron?: string; timeZone?: string };
 
 /** A run as the model reads it: when, how it ended, whether it told anyone. */
 type RunView = Pick<ScheduleRun, "occurrenceAt" | "status" | "notified" | "finishedAt" | "taskId"> & { error?: string };
@@ -71,7 +71,7 @@ function forScope<T extends z.ZodRawShape>(scope: ScheduleScope, shape: T): T {
 }
 
 /** Flat create input: title, prompt, and exactly one canonical rule form. */
-function createSchema(scope: ScheduleScope, minInterval: number) {
+function createSchema(scope: ScheduleScope, minInterval: number, timeZone: string) {
   return z
     .strictObject(
       forScope(scope, {
@@ -81,7 +81,8 @@ function createSchema(scope: ScheduleScope, minInterval: number) {
         delivery: z.enum(["channel", "silent"]).describe(DELIVERY_DESCRIPTION).optional(),
         agent: z.string().min(1).max(40).describe(AGENT_DESCRIPTION).optional(),
         at: z.iso.datetime({ offset: true }).describe("一次性执行的未来时刻，如 2030-01-01T08:00:00+08:00").optional(),
-        cron: z.string().describe(`周期执行：Asia/Shanghai 时区的五段式 cron（分 时 日 月 周），间隔至少 ${minInterval} 分钟；和 at 二选一`).optional(),
+        cron: z.string().describe(`周期执行：五段式 cron（分 时 日 月 周），间隔至少 ${minInterval} 分钟；和 at 二选一`).optional(),
+        timeZone: z.string().describe(`cron 的时区（IANA 名称），不填是 ${timeZone}；按别处的日子算的事（比如国内网站的每日签到）填当地时区`).optional(),
       }),
     )
     .refine((input) => (input.at === undefined) !== (input.cron === undefined), { message: "at 与 cron 必须且只能提供一个" });
@@ -118,7 +119,8 @@ function updateSchema(scope: ScheduleScope, minInterval: number) {
             .union([z.literal(""), z.iso.datetime({ offset: true })])
             .describe("新的一次性执行时刻（RFC 3339，需在未来）；不改规则时不填")
             .optional(),
-          cron: z.string().describe(`新的五段式 cron 表达式（Asia/Shanghai，最小间隔 ${minInterval} 分钟）；不改规则时不填`).optional(),
+          cron: z.string().describe(`新的五段式 cron 表达式（最小间隔 ${minInterval} 分钟），按计划原来的时区；不改规则时不填`).optional(),
+          timeZone: z.string().describe("换成这个时区（IANA 名称）；不换时不填").optional(),
           state: z.enum(["enabled", "paused", "cancelled"]).describe("目标状态：enabled 恢复已暂停的任务，paused 暂停，cancelled 取消（不可逆）").optional(),
         }),
       )
@@ -152,7 +154,7 @@ function toDetail(schedule: Schedule): ScheduleDetail {
     ...where(schedule),
     prompt: schedule.prompt,
     ...(schedule.notes ? { notes: schedule.notes } : {}),
-    ...(schedule.kind === "once" ? { at: schedule.at } : { cron: schedule.cron }),
+    ...(schedule.kind === "once" ? { at: schedule.at } : { cron: schedule.cron, timeZone: schedule.timeZone }),
   };
 }
 
@@ -210,13 +212,14 @@ function createTool(
           ? `在当前${heartbeatLabel(scope)}创建定时任务，或 purpose=heartbeat 创建本会话的心跳。`
           : `在当前会话创建普通定时任务。当前会话不支持心跳；请先明确目标，再到${HEARTBEAT_TARGETS}中创建心跳，此工具不能指定其他会话。`) +
         "cron + silent 也适合替对方盯着以后才见分晓或可能变化的事：prompt 写清查什么、怎样算有变化。",
-    inputSchema: createSchema(scope, store.limits.minCronIntervalMinutes),
+    inputSchema: createSchema(scope, store.limits.minCronIntervalMinutes, store.timeZone),
     execute: async (input, execution) => {
       const agent = member ?? input.agent;
-      const createInput: ScheduleCreateInput =
-        input.at !== undefined
-          ? { title: input.title, prompt: input.prompt, agent, delivery: input.delivery, purpose: input.purpose, kind: "once", at: input.at }
-          : { title: input.title, prompt: input.prompt, agent, delivery: input.delivery, purpose: input.purpose, kind: "cron", cron: input.cron! };
+      const { title, prompt, delivery, purpose, timeZone } = input;
+      const createInput: ScheduleCreateInput = {
+        ...{ title, prompt, agent, delivery, purpose, timeZone },
+        ...(input.at !== undefined ? { kind: "once", at: input.at } : { kind: "cron", cron: input.cron! }),
+      };
       return mutateSchedule(async () => {
         await knownAgent(agents, agent);
         return store.create(scope, createInput, requesters(execution?.messages ?? []));
@@ -273,10 +276,11 @@ function updateTool(
       "state 改变状态，可以和其他字段一起给（先改字段，再改状态）：enabled 恢复已暂停的任务并计算下一个未来执行时刻；paused 暂停启用中的任务，保留规则与最近结果，不再触发；" +
       "cancelled 取消启用或暂停的任务，本次及以后都不会再触发，不可逆，已取消的任务不能再恢复或改规则，只在确定不要了时用。",
     inputSchema: updateSchema(scope, store.limits.minCronIntervalMinutes),
-    execute: async ({ id, title, prompt, notes, agent, delivery, purpose, at, cron, state }) => {
+    execute: async ({ id, title, prompt, notes, agent, delivery, purpose, at, cron, timeZone, state }) => {
       let patch: ScheduleUpdateInput = {};
       if (at) patch = { kind: "once", at };
       else if (cron) patch = { kind: "cron", cron };
+      if (timeZone !== undefined) patch = { ...patch, timeZone };
       if (title !== undefined) patch = { ...patch, title };
       if (prompt !== undefined) patch = { ...patch, prompt };
       if (notes !== undefined) patch = { ...patch, notes };

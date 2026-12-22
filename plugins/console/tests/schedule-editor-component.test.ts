@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import * as vue from "vue";
 
 import { ApiError } from "../web/src/lib/api";
+import * as scheduleRuns from "../web/src/lib/schedule-runs";
 import { ui } from "./fixtures/ui";
 
 interface Bindings {
@@ -19,6 +20,7 @@ interface Bindings {
     delivery: "channel" | "silent";
     time: string;
     at: string;
+    timeZone: string;
     purpose: "task" | "heartbeat";
   };
   agentOptions: vue.Ref<{ value: string }[]>;
@@ -49,6 +51,7 @@ function harness(overrides: Record<string, unknown> = {}) {
     kind: "cron",
     cron: "0 9 * * *",
     at: null,
+    timeZone: "Asia/Shanghai",
     delivery: "channel",
     state: "enabled",
     ...overrides,
@@ -72,6 +75,7 @@ function harness(overrides: Record<string, unknown> = {}) {
         "../lib/toast": { toastErrors: () => {} },
         "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "凛", main: true }, { name: "运维" }], tools: [], groups } }) },
         "../lib/dialog": { confirmDiscard },
+        "../lib/schedule-runs": scheduleRuns,
         "./PickerMenu.vue": { default: {} },
       })[name] ?? ui(name),
   });
@@ -92,13 +96,20 @@ it("edits daily time with an exact revision and prevents repeat saves", async ()
   expect(h.emit).toHaveBeenCalledWith("saved", undefined);
 });
 
-it("preserves once seconds and past rules during text edits; writes explicit Shanghai offset for a new time", () => {
+it("preserves once seconds and past rules during text edits; reads and writes times in the plan's own zone", () => {
   const h = harness({ kind: "once", at: "2030-01-01T01:00:30Z", cron: null });
   expect(h.state.form.at).toBe("2030-01-01T09:00");
   h.state.form.title = "修改标题";
   expect(h.state.patch()).toEqual({ title: "修改标题" });
   h.state.form.at = "2030-01-02T09:15";
-  expect(h.state.patch()).toEqual({ title: "修改标题", kind: "once", at: "2030-01-02T09:15:00+08:00" });
+  expect(h.state.patch()).toEqual({ title: "修改标题", kind: "once", at: "2030-01-02T01:15:00.000Z" });
+  const abroad = harness({ kind: "once", at: "2030-07-01T16:00:00Z", cron: null, timeZone: "America/Los_Angeles" });
+  expect(abroad.state.form.at).toBe("2030-07-01T09:00");
+  abroad.state.form.at = "2030-12-01T09:00";
+  expect(abroad.state.patch()).toEqual({ kind: "once", at: "2030-12-01T17:00:00.000Z" });
+  const daily = harness();
+  daily.state.form.timeZone = "America/Los_Angeles";
+  expect(daily.state.patch()).toEqual({ timeZone: "America/Los_Angeles" });
   const past = harness({ kind: "once", at: "2020-01-01T01:00:30Z", state: "completed", cron: null });
   past.state.form.prompt = "新内容";
   expect(past.state.terminal).toBe(true);

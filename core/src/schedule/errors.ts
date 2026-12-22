@@ -20,7 +20,7 @@ export const HEARTBEAT_TARGETS = [
 export const SCHEDULE_ERRORS = defineErrors({
   invalid_schedule: {
     model:
-      "定时任务的内容不符合要求：标题最长 120 字，提示词最长 16000 字，做法记录最长 16000 字；at 须是未来的 RFC 3339 时刻，cron 须是五段式且相邻两次执行的间隔不短于 cron 参数说明里的最短间隔；二者只能给一个。请修正后重试。",
+      "定时任务的内容不符合要求：标题最长 120 字，提示词最长 16000 字，做法记录最长 16000 字；at 须是未来的 RFC 3339 时刻，cron 须是五段式且相邻两次执行的间隔不短于 cron 参数说明里的最短间隔；二者只能给一个；timeZone 须是 IANA 时区名。请修正后重试。",
     user: "定时任务的内容不符合要求。",
     status: 400,
   },

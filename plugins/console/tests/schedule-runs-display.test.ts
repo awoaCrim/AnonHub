@@ -38,5 +38,5 @@ it("uses actual start/end for duration and never converts queue time or unknown 
   ).toBe("—");
   expect(runDuration({ ...run, startedAt: "bad", finishedAt: "bad" })).toBe("—");
   expect(runDuration({ ...run, startedAt: "2026-11-14T01:02:00Z", finishedAt: "2026-11-14T01:01:00Z" })).toBe("—");
-  expect(formatScheduleTime(run.occurrenceAt, true)).toBe("2026/11/14 09:00:00");
+  expect(formatScheduleTime(run.occurrenceAt, "Asia/Shanghai", true)).toBe("2026/11/14 09:00:00");
 });
