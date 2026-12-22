@@ -5,6 +5,7 @@ import { AppError, errorFields, logger, serialize, type Logger } from "@yesimbot
 import { isWebChatAccount, type ChatAccount, type SameAccount } from "../accounts.js";
 import { createImagePreviewCapability } from "../agents/image-preview.js";
 import { Agents, type ReplyStickerProvider } from "../agents/index.js";
+import { CONVERSATION_PROFILE } from "../agents/profile.js";
 import type { ReadVideoPolicy } from "../agents/tools.js";
 import type { Channel, Channels } from "../channels/index.js";
 import { type ChannelContext, type ChannelKey, deriveChannelKey } from "../channels/index.js";
@@ -157,6 +158,7 @@ export class Runtimes {
       let stickerProvider: ReplyStickerProvider | undefined;
       const { plugins, skills } = await this.agents
         .setup(botContext, bot, {
+          profile: CONVERSATION_PROFILE,
           imageProjection,
           nativeImageInput: readImagePolicy,
           imagePreview: createImagePreviewCapability({ policy: readImagePolicy, projection: imageProjection }),

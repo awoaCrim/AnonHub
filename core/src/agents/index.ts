@@ -6,11 +6,11 @@ import type { ChatAccount } from "../accounts.js";
 import { channelDirectoryName, type ChannelContext } from "../channels/index.js";
 import { mergeSkills, type Skill, type SkillfulPlugin } from "../skills/index.js";
 import type { TaskSource } from "../tasks/source.js";
-import type { ExecutionRole } from "../tasks/tool-execution.js";
 import { protectPluginTools } from "../tool-policy.js";
 import type { Awaitable } from "../types.js";
 import { AGENT_ERRORS } from "./errors.js";
 import type { ImagePreviewCapability } from "./image-preview.js";
+import { CONVERSATION_PROFILE, type CapabilityProfile } from "./profile.js";
 import type { ReplyStickerProvider } from "./reply.js";
 import { fixedReplyEngine, defaultWillEngine, type WillEngine, type WillPlugin } from "./will.js";
 
@@ -29,7 +29,8 @@ export interface MainAgentRoleProvider {
 }
 
 export interface ChannelPluginSetupContext {
-  readonly executionRole?: ExecutionRole;
+  /** What this run may do; plugins read it instead of judging the role themselves. */
+  readonly profile: CapabilityProfile;
   /** Validated host-captured task origin; never read from model instructions. */
   readonly taskSource?: TaskSource;
   /** A 子 bot's own computer: a device ID, or `null` when it uses none. Absent: the computer its bot uses now. */
@@ -158,6 +159,7 @@ export class Agents {
 
   public async setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<ChannelSetup> {
     const initialized: AgentPlugin[] = [];
+    const profile = runtime?.profile ?? CONVERSATION_PROFILE;
     const here = conversationKey(context);
     // A skill limited to some conversations is offered only there, to the conversation and to the work it hands over.
     const skills: Skill[] = this.diskSkills().filter(
@@ -165,7 +167,7 @@ export class Agents {
     );
     try {
       for (const plugin of [...this.plugins]) {
-        if (runtime?.executionRole && runtime.executionRole !== "main" && plugin.roleProfile) continue;
+        if (!profile.speaks && plugin.roleProfile) continue;
         const setup = await plugin.setup(
           context,
           bot,
@@ -181,10 +183,10 @@ export class Agents {
             plugin.id ?? setup.name,
             (tools) =>
               // A background task's prompt drops other tasks' tools by design; for the main agent this is a prompt to fix.
-              runtime?.executionRole && runtime.executionRole !== "main"
+              !profile.speaks
                 ? undefined
                 : this.logger.info("agents.prompt_pruned", { plugin: plugin.id ?? setup.name, platform: context.platform, kind, tools }),
-            runtime?.executionRole,
+            profile.role,
           ),
         );
       }

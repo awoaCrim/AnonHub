@@ -1,4 +1,3 @@
-import { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { errorFields, logger, type Logger } from "@yesimbot/foundation";
 import { protectPluginTools, toolAllowed } from "koishi-plugin-yesimbot/kernel";
 import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, RuntimeIdentity, SkillfulPlugin } from "koishi-plugin-yesimbot/kernel";
@@ -137,7 +136,7 @@ export class StickerManager {
     scope: ChannelContext,
     bot: ChatAccount,
     resources: ChannelResources,
-    runtime: ChannelPluginSetupContext | undefined,
+    runtime: ChannelPluginSetupContext,
     granted: StickerPromptGrants = { steal: false, manage: false },
   ): SkillfulPlugin {
     const artifactIds = new Map<string, string>();
@@ -163,7 +162,7 @@ export class StickerManager {
       captureTurn,
       onUsageWarning: (stickerId, cause) => this.logger.warn("sticker_manager.usage_update_failed", { stickerId, ...errorFields(cause) }),
     });
-    const disposeDelivery = this.registerDelivery(scope, bot, runtime ?? { imageProjection: new EphemeralImageProjectionStore() }, delivery);
+    const disposeDelivery = this.registerDelivery(scope, bot, runtime, delivery);
     return {
       name: "sticker-manager",
       tools: () => [
@@ -172,7 +171,7 @@ export class StickerManager {
           scopeKey,
           // The Core-owned store keeps preview bytes visible for the bounded live turn and out of
           // durable history; without it a preview has nothing to project.
-          projection: runtime?.imageProjection ?? new EphemeralImageProjectionStore(),
+          projection: runtime.imageProjection,
           previewCapability: runtime?.imagePreview,
           gate: previewGate,
           captureTurn,

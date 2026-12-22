@@ -48,6 +48,8 @@ export type {
 
 export { extractProtectedTokens } from "./agents/index.js";
 
+export { backgroundProfile, CONVERSATION_PROFILE, type Access, type CapabilityProfile } from "./agents/profile.js";
+
 export { withAbortSignal } from "./abort.js";
 
 export { normalizeReplyParts, validateReplyParts, createReplyTools, ReplyCoordinator, REPLY_MAX_PHASE_BYTES, REPLY_MAX_UNITS } from "./agents/index.js";

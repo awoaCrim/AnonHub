@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { closeStateDb, configureStorage } from "@yesimbot/foundation";
+import { CONVERSATION_PROFILE } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, expect, it } from "vitest";
 
 import { MemoryLibrary } from "../../../core/src/memory/library.js";
@@ -40,7 +41,7 @@ async function fixture() {
   const tools = createInstanceTools(ctx, new ConfigStore(ctx, { selfService: true }), {
     scope: webChatContext,
     bot: { platform: "web", selfId: "bot" } as never,
-    role: "main",
+    profile: CONVERSATION_PROFILE,
     logSecrets: new Set(),
     groups: new BotGroups(
       "/nonexistent/groups.json",

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { AppError, defineModuleConfig, registerSecret } from "@yesimbot/foundation";
-import { SKILL_ERRORS } from "koishi-plugin-yesimbot/kernel";
+import { backgroundProfile, CONVERSATION_PROFILE, SKILL_ERRORS } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
 
@@ -92,7 +92,14 @@ async function fixture() {
   const groupsChanged = vi.fn();
   const forget = vi.fn(async () => {});
   const groups = new BotGroups(join(directory, "groups.json"), { now: () => 1000 }, groupsChanged, forget, async () => "主角");
-  const tools = (role: "main" | "task" | "schedule" = "task") => createInstanceTools(host, store, { scope: webChatContext, bot, role, logSecrets, groups });
+  const tools = (role: "main" | "task" | "schedule" = "task") =>
+    createInstanceTools(host, store, {
+      scope: webChatContext,
+      bot,
+      profile: role === "main" ? CONVERSATION_PROFILE : backgroundProfile(role, false),
+      logSecrets,
+      groups,
+    });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>
     tools(role)
       .find((tool) => tool.name === name)!
@@ -120,8 +127,8 @@ it("registers the same instance service for every role, with writes for the main
   const f = await fixture();
   installInstanceManagement(f.host, f.logSecrets, f.groups, false);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
-  const main = plugin.setup(webChatContext, f.bot, { executionRole: "main" });
-  const worker = plugin.setup(webChatContext, f.bot, { executionRole: "task" });
+  const main = plugin.setup(webChatContext, f.bot, { profile: CONVERSATION_PROFILE });
+  const worker = plugin.setup(webChatContext, f.bot, { profile: backgroundProfile("task", false) });
   const writes = ["instance_config_write", "instance_extension_write", "instance_mcp_script_install", "instance_task_control"];
   // Like Muse, the main agent makes simple instance changes itself; a task may too, whatever its work.
   for (const role of [main, worker]) expect(role.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(writes));
@@ -136,7 +143,7 @@ it("registers the same instance service for every role, with writes for the main
     expect.objectContaining({ name: "instance-admin", instructions: expect.stringContaining("moderationGroups"), tools: main.tools.map((tool) => tool.name) }),
   ]);
   // Nobody is checked: a QQ group gets the same tools.
-  const group = plugin.setup({ ...webChatContext, platform: "onebot", type: "guild", guildId: "g" }, f.bot, { executionRole: "main" });
+  const group = plugin.setup({ ...webChatContext, platform: "onebot", type: "guild", guildId: "g" }, f.bot, { profile: CONVERSATION_PROFILE });
   expect(group.tools.map((tool) => tool.name)).toEqual(main.tools.map((tool) => tool.name));
 });
 
@@ -205,7 +212,7 @@ it("reads the host's kept log for the bot with the instance's secrets masked, ex
   const member = createInstanceTools(f.host, f.store, {
     scope: webChatContext,
     bot: f.bot,
-    role: "main",
+    profile: CONVERSATION_PROFILE,
     logSecrets: f.logSecrets,
     groups: f.groups,
     tenant: true,

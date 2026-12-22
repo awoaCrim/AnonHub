@@ -10,6 +10,7 @@ import { closeStateDb, configureStorage, errorFields, formatForModel, logger, pa
 import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
 import { Instructions } from "./agents/instructions.js";
+import { backgroundProfile } from "./agents/profile.js";
 import { createReadTool } from "./agents/tools.js";
 import { Approvals, type ApprovalRecord } from "./approvals/index.js";
 import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
@@ -567,7 +568,7 @@ export class YesImBotCore implements CoreService {
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
-          executionRole: record.kind,
+          profile: backgroundProfile(record.kind, agent !== undefined),
           taskSource,
           ...(computer === undefined ? {} : { computer }),
           ...(ownBot ? { bot: ownBot } : {}),

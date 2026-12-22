@@ -6,6 +6,7 @@ import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime
 import { manualClock } from "@yesimbot/foundation";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { backgroundProfile } from "../src/agents/profile.js";
 import { ComputerActivity } from "../src/computer-activity.js";
 import { RuntimeIdentity } from "../src/kernel.js";
 import { ComputerSwitchStore, computerSelectionBasis } from "../src/workspace/computer-switch.js";
@@ -76,7 +77,11 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
   );
   await plugin.start();
   const tools = async (scope: typeof direct | typeof group, bot?: string) => {
-    const setup = await plugin.setup(scope as never, undefined, bot ? ({ executionRole: "task", bot, imageProjection: undefined } as never) : undefined);
+    const setup = await plugin.setup(
+      scope as never,
+      undefined,
+      bot ? ({ profile: backgroundProfile("task", false), bot, imageProjection: undefined } as never) : undefined,
+    );
     return (setup!.tools as AgentTool[]).reduce<Record<string, AgentTool>>((all, tool) => ({ ...all, [tool.name]: tool }), {});
   };
   return { baseDir, ctx, plugin, invoke, tools, resolve: (scope: unknown, bot?: string) => resolver!(scope, bot) };

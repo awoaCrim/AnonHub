@@ -2,7 +2,7 @@ import { type AgentTool } from "@yesimbot/agent-runtime";
 import { ONEBOT_ACTIONS, oneBotActionName, type OneBotAction } from "@yesimbot/contracts/platforms";
 import { AppError, errorFields, httpFetch, logger, toToolResult, type ToolFailure } from "@yesimbot/foundation";
 import type { CoreService } from "koishi-plugin-yesimbot/kernel";
-import { createToolPolicyHooks, guardToolPolicy } from "koishi-plugin-yesimbot/kernel";
+import { CONVERSATION_PROFILE, createToolPolicyHooks, guardToolPolicy } from "koishi-plugin-yesimbot/kernel";
 import type { ChannelPluginSetupContext, ChannelResources, ChannelContext, ChatAccount, SkillfulPlugin, ToolDescriptor } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
@@ -121,8 +121,8 @@ export class OnebotUtils {
       contexts: GROUP_TOOLS.includes(tool.name) ? ["group"] : ["direct", "group"],
     }));
     // A background task never talks in the chat: no quoting or reactions; group management it may carry out.
-    const role = runtime?.executionRole ?? "main";
-    const reactions = role === "main" && !!this.config.encourageReactions && tools.some((tool) => tool.name === TOOLS.CREATE_REACTION);
+    const { speaks } = runtime?.profile ?? CONVERSATION_PROFILE;
+    const reactions = speaks && !!this.config.encourageReactions && tools.some((tool) => tool.name === TOOLS.CREATE_REACTION);
     const hooks = createToolPolicyHooks(conversation, descriptors);
     const guarded = guardToolPolicy(tools, conversation, descriptors);
     // Essence, moderation and the bot's own profile are occasional: they come with the qq-admin skill.
@@ -147,7 +147,7 @@ export class OnebotUtils {
         const notes = reactions
           ? "QQ 表情回应：一条消息值得回应、但用不着说一句话时，可以用 onebot_create_reaction 贴一个表情轻轻表态（只用工具里列出的表情），不必每条都贴。"
           : "";
-        if (scope.type === "direct" || threshold <= 0 || role !== "main") return notes || undefined;
+        if (scope.type === "direct" || threshold <= 0 || !speaks) return notes || undefined;
         return `${notes}QQ 群聊引用：根据当前可见消息流，待回复的原消息之后若已有至少 ${Math.ceil(threshold)} 条其他消息，发送时在回应它的第一个文字 part 开头使用 <quote id="原消息ID"/>，mode 使用 element，避免让人误认回复对象。即使未到阈值，回复对象可能混淆时也应引用。使用观察头里的真实消息 ID；不要编造 ID、引用自己的消息或把所有回复都指向最新一条。同一对象的后续补充不重复引用；回复不同对象时分别引用对应消息。不可见的新消息不作推测。`;
       },
       onAppend: (entries) => projectAnimatedImages(entries),

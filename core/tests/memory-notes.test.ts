@@ -9,6 +9,7 @@ import type { ModelMessage } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
+import { backgroundProfile } from "../src/agents/profile.js";
 import { partsFromElements, type ChannelContext, type MessageRecord } from "../src/kernel.js";
 import { MemoryLibrary } from "../src/memory/library.js";
 import { renderMemory } from "../src/memory/render.js";
@@ -222,11 +223,11 @@ it("gives the notes to the conversation's bot and, read-only, to its own schedul
   const setup = (runtime?: object) => service.setup(alice, { selfId: "bot" } as never, runtime as never);
   const names = async (plugin: Awaited<ReturnType<typeof setup>>) => ((await plugin!.tools!({} as never)) as AgentTool[]).map((tool) => tool.name);
   expect(await names(await setup())).toEqual(["remember", "recall"]);
-  const schedule = await setup({ executionRole: "schedule" });
+  const schedule = await setup({ profile: backgroundProfile("schedule", false) });
   expect(await names(schedule)).toEqual(["recall"]);
   expect(await schedule!.appendSystemPrompt!({} as never)).toContain("不吃香菜");
-  expect(await setup({ executionRole: "service" })).toBeNull();
-  expect(await setup({ executionRole: "schedule", agent: { name: "运维", tools: [] } })).toBeNull();
+  expect(await setup({ profile: backgroundProfile("task", false) })).toBeNull();
+  expect(await setup({ profile: backgroundProfile("schedule", true) })).toBeNull();
 });
 
 // Production 2026-12-22: the registry's first change after a restart came before the auxiliary model's provider, and the day's tidying was lost.

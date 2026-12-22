@@ -4,6 +4,7 @@ import { errorFields, logger, type Clock, type Logger } from "@yesimbot/foundati
 
 import type { ChatAccount } from "../accounts.js";
 import type { ChannelPlugin, ChannelPluginSetupContext } from "../agents/index.js";
+import { CONVERSATION_PROFILE } from "../agents/profile.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { CoreService } from "../core.js";
 import type { ContextRegionReviewer } from "../runtimes/region-review.js";
@@ -74,10 +75,8 @@ export class MemoryService implements ChannelPlugin {
   }
 
   public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<AgentPlugin | null> {
-    const role = runtime?.executionRole ?? "main";
-    // The notes are the conversation's bot's. Its own schedules read them; other background work gets what it needs in
-    // its delegation.
-    if (role !== "main" && (role !== "schedule" || runtime?.agent)) return null;
+    const access = (runtime?.profile ?? CONVERSATION_PROFILE).memory;
+    if (access === "none") return null;
     const { host, clock } = this.deps;
     const context = { ...scope, selfId: scope.selfId ?? bot.selfId };
     const channel = channelStorageDirectory(context);
@@ -89,7 +88,7 @@ export class MemoryService implements ChannelPlugin {
     const readMessages: ReadMessages = (messageIds) =>
       host.conversation.read(context, { messageIds: [...messageIds], before: 0, after: 0, limit: messageIds.length });
     const recall = createRecallTool({ channel, store, clock, readMessages });
-    if (role === "schedule") {
+    if (access === "read") {
       const text = notes();
       return { name: "memory-agent", ...(text ? { appendSystemPrompt: () => text } : {}), tools: () => [recall] };
     }

@@ -9,6 +9,7 @@ import type { LanguageModel } from "ai";
 
 import type { ChatAccount } from "../accounts.js";
 import type { ChannelPlugin, ChannelPluginSetupContext } from "../agents/index.js";
+import { CONVERSATION_PROFILE } from "../agents/profile.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { CoreService } from "../core.js";
 import { type ChannelResources, RESOURCE_ERRORS, resourceError, type ResourceLocation, type ResourceReader } from "../resources/index.js";
@@ -160,8 +161,8 @@ export class WorkspaceService implements ChannelPlugin {
     // The channel's files are read where its own chat works: a background task (a 子 bot on its own computer) sets up
     // over the same channel and must not move them, or the chat's next file is looked for on the task's computer
     // (production 2026-12-12). A task binds only a channel no chat has bound yet.
-    const main = !runtime?.executionRole || runtime.executionRole === "main";
-    if (main || !this.resourceBindings.has(resources)) {
+    const { speaks } = runtime?.profile ?? CONVERSATION_PROFILE;
+    if (speaks || !this.resourceBindings.has(resources)) {
       this.resourceBindings.set(resources, {
         root,
         conversation,
@@ -175,7 +176,6 @@ export class WorkspaceService implements ChannelPlugin {
     // The conversation's chat model can change between turns; computer tools read it at call time.
     let currentModel: (() => LanguageModel) | undefined;
     // A 子 bot given no computer gets no computer tools, and no screen guidance.
-    const role = runtime?.executionRole ?? "main";
     const computerTools =
       this.config.computer && own !== null
         ? createWorkspaceComputerTools(
@@ -207,7 +207,7 @@ export class WorkspaceService implements ChannelPlugin {
       switchTool.length ? "computer_switch 可以查看可用的电脑（包括云端沙箱）是否在线，并在需要时把你自己换到另一台，不影响其他 bot。" : "",
     ].filter(Boolean);
     const computerSkill =
-      role === "main" && computerTools.length
+      speaks && computerTools.length
         ? [
             {
               name: "computer",

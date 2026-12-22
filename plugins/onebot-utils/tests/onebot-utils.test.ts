@@ -3,6 +3,7 @@ import { ONEBOT_ACTIONS, oneBotActionName, type OneBotAction } from "@yesimbot/c
 import { configForm } from "@yesimbot/foundation";
 import { asSchema } from "ai";
 import type { ChannelPlugin } from "koishi-plugin-yesimbot";
+import { backgroundProfile, CONVERSATION_PROFILE } from "koishi-plugin-yesimbot/kernel";
 import { describe, expect, it, vi } from "vitest";
 
 import { identity } from "../../../tests/tool-policy.js";
@@ -192,7 +193,11 @@ describe("onebot-utils plugin", () => {
         } as never,
       );
       await plugin.start();
-      const runtime = await plugins[0]!.setup(createChannelContext() as never, qq() as never, role ? ({ executionRole: role } as never) : undefined);
+      const runtime = await plugins[0]!.setup(
+        createChannelContext() as never,
+        qq() as never,
+        role ? ({ profile: role === "main" ? CONVERSATION_PROFILE : backgroundProfile(role, false) } as never) : undefined,
+      );
       const guidance = (await runtime?.appendSystemPrompt?.({} as never)) ?? "";
       // Moderation is told in the qq-admin skill, which brings its tool.
       const skill = (runtime as { skills?: { name: string; instructions: string; tools: string[] }[] } | null)?.skills?.[0];

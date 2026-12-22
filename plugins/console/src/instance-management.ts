@@ -4,7 +4,7 @@ import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime
 import { channelStorageDirectory, type GoogleConnector } from "@yesimbot/contracts";
 import { AppError, errorEntry, newId } from "@yesimbot/foundation";
 import type { ChatAccount } from "koishi-plugin-yesimbot/kernel";
-import { PLATFORMS, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
+import { CONVERSATION_PROFILE, PLATFORMS, type CapabilityProfile, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { BotGroups } from "./bot-groups.js";
@@ -71,7 +71,7 @@ MCP 服务器在 yesimbot-mcp-client 的 mcpServers 里，你可以直接添加�
 interface InstanceToolContext {
   scope: ChannelContext;
   bot: ChatAccount;
-  role: "main" | "task" | "schedule";
+  profile: CapabilityProfile;
   logSecrets: Set<string>;
   groups: BotGroups;
   /** A hosted member instance: the host's log is not its own to read, as on the console's log page. */
@@ -80,7 +80,7 @@ interface InstanceToolContext {
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
-  const { scope, role, logSecrets, groups, tenant } = context;
+  const { scope, profile, logSecrets, groups, tenant } = context;
   // Nobody is checked: actions still take a no-op `authorize` where the stores ask for one.
   const authorize = () => {};
   const memory = () => {
@@ -258,7 +258,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     // The server is the owner's: a hosted member instance has no shell on it.
     ...(tenant ? [] : [createShellTool(ctx, tool)]),
     // Who works together is the main bot's to arrange, like the bots themselves (`task_agent`).
-    ...(role === "main" ? createGroupTools(ctx, tool, groups) : []),
+    ...(profile.speaks ? createGroupTools(ctx, tool, groups) : []),
     tool(
       "instance_memory_write",
       "改或删长期记忆里的一段，任一会话的都行：先用 instance_memory_read 拿到 id 和 revision。action=update 用 text 替换正文，action=delete 删掉这一段；聊天记录不受影响。",
@@ -420,7 +420,7 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, gr
         const tools = createInstanceTools(scope, store, {
           scope: context,
           bot,
-          role: runtime?.executionRole ?? "main",
+          profile: runtime?.profile ?? CONVERSATION_PROFILE,
           logSecrets,
           groups,
           tenant,

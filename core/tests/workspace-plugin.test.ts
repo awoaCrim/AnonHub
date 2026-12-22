@@ -6,6 +6,7 @@ import { EphemeralImageProjectionStore, type AgentTool } from "@yesimbot/agent-r
 import { configForm, manualClock, parseConfig } from "@yesimbot/foundation";
 import { describe, expect, it, vi } from "vitest";
 
+import { backgroundProfile } from "../src/agents/profile.js";
 import { ComputerActivity } from "../src/computer-activity.js";
 import { moduleConfig } from "../src/config.js";
 import { RuntimeIdentity } from "../src/kernel.js";
@@ -239,7 +240,7 @@ describe("WorkspacePlugin", () => {
       const scope = { type: "direct", platform: "web", selfId: "bot", channelId: "alice", userId: "alice" } as const;
       await fixture.plugin.setup(scope);
       const task = (await fixture.plugin.setup(scope, undefined, {
-        executionRole: "task",
+        profile: backgroundProfile("task", false),
         computer: taskComputer,
         imageProjection: new EphemeralImageProjectionStore(),
       } as never))!;
@@ -519,9 +520,9 @@ describe("WorkspacePlugin", () => {
           scope,
           undefined,
           role === "no-computer"
-            ? { imageProjection: new EphemeralImageProjectionStore(), executionRole: "task", computer: null }
+            ? { imageProjection: new EphemeralImageProjectionStore(), profile: backgroundProfile("task", false), computer: null }
             : role
-              ? { imageProjection: new EphemeralImageProjectionStore(), executionRole: role }
+              ? { imageProjection: new EphemeralImageProjectionStore(), profile: backgroundProfile(role, false) }
               : undefined,
         );
         const names = ((typeof plugin!.tools === "function" ? await (plugin!.tools as Function)({}) : plugin!.tools) as { name: string }[]).map(

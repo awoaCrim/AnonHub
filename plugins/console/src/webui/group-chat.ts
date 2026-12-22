@@ -129,7 +129,7 @@ export function installGroupChat(ctx: Host, chat: ReturnType<typeof installChat>
     const dispose = current.agent.use({
       id: "yesimbot-web-groups",
       setup: async (context, _bot, options) => {
-        if (options?.executionRole && options.executionRole !== "main") return null;
+        if (options && !options.profile.speaks) return null;
         const conversation = chat.conversationOf(context);
         if (conversation === undefined) return null;
         const group = await groupOf(conversation);
