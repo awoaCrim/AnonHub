@@ -19,9 +19,10 @@ import { z } from "zod/v4";
 
 import { Conversation } from "../src/conversations/index.js";
 import { createMessage } from "../src/messages/index.js";
+import { ContextAssembler } from "../src/runtimes/context-assembler.js";
 import { ContextWorkspace } from "../src/runtimes/context-workspace.js";
 import { createModelInputPlugin } from "../src/runtimes/model-input.js";
-import { createPostHistoryPlugin } from "../src/runtimes/prompt.js";
+import { cardReminder } from "../src/runtimes/prompt.js";
 import { defaultMessageRecord, h, currentBodies, promptTexts } from "./helpers/index.js";
 
 function context(projection?: AgentRequestProjection): PrepareStepContext {
@@ -47,10 +48,12 @@ function model() {
 }
 
 const workflowHeading = "【回复前提醒；这是运行规则，不是新增聊天内容】";
-const selfCheckHeading = "【答复前自检】";
+const CARD_NOTE = "保持角色口吻";
+const reminder = () => new ContextAssembler([], cardReminder(CARD_NOTE)).plugin();
+
 describe("request-only post-history guidance", () => {
-  it("appends the factual self-check with mandatory source-free provenance without changing original objects", async () => {
-    const plugin = createPostHistoryPlugin();
+  it("appends the card's reminder with mandatory source-free provenance without changing original objects", async () => {
+    const plugin = reminder();
     const projection = new AgentRequestProjection();
     const messages: ModelMessage[] = [
       { role: "system", content: "SYSTEM_AND_PERSONA" },
@@ -79,17 +82,17 @@ describe("request-only post-history guidance", () => {
     expect(prepared!.slice(0, -1)).toEqual(before);
     messages.forEach((message, index) => expect(prepared![index]).toBe(message));
     expect(messages).toEqual(before);
-    const reminder = prepared!.at(-1)!;
-    expect(reminder.role).toBe("user");
-    expect(typeof reminder.content).toBe("string");
-    expect(String(reminder.content)).toContain(selfCheckHeading);
-    expect(String(reminder.content)).not.toContain(workflowHeading);
-    expect(projection.origin(reminder)).toEqual({ kind: "mandatory", sourceEntryIds: [] });
-    expect(JSON.stringify(reminder)).not.toMatch(/sourceEntryIds|timestamp|thoughtSignature|functionCall/);
+    const note = prepared!.at(-1)!;
+    expect(note.role).toBe("user");
+    expect(typeof note.content).toBe("string");
+    expect(String(note.content)).toContain(CARD_NOTE);
+    expect(String(note.content)).not.toContain(workflowHeading);
+    expect(projection.origin(note)).toEqual({ kind: "mandatory", sourceEntryIds: [] });
+    expect(JSON.stringify(note)).not.toMatch(/sourceEntryIds|timestamp|thoughtSignature|functionCall/);
   });
 
   it("reuses only its own object across steps and retains genuine identical speech", async () => {
-    const plugin = createPostHistoryPlugin();
+    const plugin = reminder();
     const initial = await plugin.prepareStep!([], context());
     const owned = initial![0]!;
     const genuine: ModelMessage = structuredClone(owned);
@@ -103,7 +106,7 @@ describe("request-only post-history guidance", () => {
     const again = await plugin.prepareStep!(prepared!, { ...context(), stepNumber: 2 });
     expect(again).toEqual(prepared);
     expect(again!.filter((message) => message === owned)).toHaveLength(1);
-    const other = await createPostHistoryPlugin().prepareStep!([], context());
+    const other = await reminder().prepareStep!([], context());
     expect(other![0]).not.toBe(owned);
     expect(other![0]).toEqual(owned);
   });
@@ -115,7 +118,7 @@ describe("request-only post-history guidance", () => {
     const captured: Array<readonly ModelMessage[]> = [];
     const agent = createAgent({
       id: "self-style-rebuild",
-      plugins: [createPostHistoryPlugin()],
+      plugins: [reminder()],
       model: fake as never,
       storage,
       requestProjection: projection,
@@ -175,11 +178,12 @@ describe("request-only post-history guidance", () => {
       defaultMessageRecord({ messageId: "guard-unscoped", user: { id: "other" }, parts: partsFromElements([h.text("UNSCOPED_NOT_CURRENT")]) }),
     );
     let appended = false;
+    const modelInput = createModelInputPlugin();
     const rebuilt: Array<readonly ModelMessage[]> = [];
     const agent = createAgent({
       model: fake as never,
       storage,
-      plugins: [createModelInputPlugin(), createPostHistoryPlugin()],
+      plugins: [modelInput, new ContextAssembler([], [...modelInput.context!, ...cardReminder(CARD_NOTE)]).plugin()],
       tools: [
         { name: "lookup", inputSchema: z.object({}), execute: async () => ({ value: "GUARD_LOOKUP_RESULT" }) },
         { name: "finish", inputSchema: z.object({}), terminal: true, execute: async () => ({ ok: true }) },
@@ -253,7 +257,7 @@ describe("request-only post-history guidance", () => {
         rebuildMessages: async () => [current],
       };
       await expect(workspace.guard(request)).resolves.toEqual([current]);
-      const messages = await createPostHistoryPlugin().prepareStep!([current], context(projection));
+      const messages = await reminder().prepareStep!([current], context(projection));
       await expect(workspace.guard({ ...request, messages: messages!, rebuildMessages: async () => messages! })).resolves.toEqual(messages);
       expect(fake.doGenerate).not.toHaveBeenCalled();
       expect(fake.doStream).not.toHaveBeenCalled();
@@ -264,20 +268,4 @@ describe("request-only post-history guidance", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-});
-
-it.each([undefined, "保持角色口吻"])("sends immediately with a request-only self-check and optional card note: %s", async (note) => {
-  const plugin = createPostHistoryPlugin(note);
-  const ctx = context(new AgentRequestProjection());
-  expect(plugin.beforeToolCall).toBeUndefined();
-  const prepared = await plugin.prepareStep!([], ctx);
-  expect(JSON.stringify(prepared)).not.toContain(workflowHeading);
-  expect(JSON.stringify(prepared).split(selfCheckHeading)).toHaveLength(2);
-  expect(ctx.projection!.origin(prepared!.at(-1)!)).toEqual({ kind: "mandatory", sourceEntryIds: [] });
-  expect(await plugin.prepareStep!(prepared!, ctx)).toEqual(prepared);
-  if (note) {
-    expect(JSON.stringify(prepared)).toContain(note);
-    expect(await plugin.prepareStep!(prepared!, ctx)).toHaveLength(1);
-  } else expect(JSON.stringify(prepared)).not.toContain("character_post_history");
-  expect(plugin.beforeToolCall).toBeUndefined();
 });

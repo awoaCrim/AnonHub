@@ -48,8 +48,9 @@ import { createMessage, type Event, type MessageRecord } from "../src/messages/i
 import { ModelService } from "../src/models/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import { resolveReadImagePolicy, Runtimes } from "../src/runtimes/index.js";
-import { createModelInputPlugin } from "../src/runtimes/model-input.js";
+import { createModelInputPlugin, mergeAdjacentUserMessages } from "../src/runtimes/model-input.js";
 import type { ChannelRuntimeOptions } from "../src/runtimes/types.js";
+import type { SkillfulPlugin } from "../src/skills/index.js";
 import { PNG_BYTES, TestEvents, testAccount } from "./helpers/index.js";
 import { VIDEO_BYTES } from "./helpers/video.js";
 
@@ -337,8 +338,8 @@ describe("ChannelRuntime scheduling", () => {
       expect(currentContent).toContain('sender="443306717 (443306717)"');
       expect(currentContent).toContain('id="jiang-1"');
       // The current input is named once, at the end of the request.
-      const sent = await plugin!.prepareStep!([{ role: "user", content: currentContent }], { activeInputs: [current], turnId: "turn", stepNumber: 0 } as never);
-      expect((sent as { content: unknown }[]).at(-1)?.content).toBe('[CURRENT_MESSAGE id="jiang-1"]');
+      const [part] = (plugin as SkillfulPlugin).context!;
+      expect(await part!.text({ turnId: "turn", activeInputs: [current] })).toBe('[CURRENT_MESSAGE id="jiang-1"]');
     } finally {
       await value.stop();
       await rm(root, { recursive: true, force: true });
@@ -349,7 +350,7 @@ describe("ChannelRuntime scheduling", () => {
     const assetId = "33333333333333333333333333333333";
     const current = createMessage({ ...message("image-1", "443306717", 2), parts: [{ type: "image", asset: assetId }] });
     const resolveImage = vi.fn(async (id: string) => ({ bytes: new Uint8Array([1, 2, 3]), mediaType: id === assetId ? "image/png" : "image/jpeg" }));
-    const plugin = createModelInputPlugin("default", false, { resolveImage });
+    const plugin = createModelInputPlugin({ images: { resolveImage } });
 
     const first = await plugin.toModelMessages!(current, { history: [], current: [current], live: [current] } as never);
     const continuation = await plugin.toModelMessages!(current, { history: [current], current: [], activeInputs: [current], live: [current] } as never);
@@ -369,24 +370,19 @@ describe("ChannelRuntime scheduling", () => {
     expect(resolveImage).toHaveBeenCalledTimes(3);
   });
 
-  it("merges adjacent Gemini user turns", async () => {
-    const plugin = createModelInputPlugin("gemini-native");
-
-    const prepared = await plugin?.prepareStep?.(
-      [
-        { role: "user", content: "第一段" },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "第二段" },
-            { type: "file", data: new Uint8Array([1]), mediaType: "image/png" },
-          ],
-        },
-        { role: "assistant", content: "边界" },
-        { role: "user", content: "第三段" },
-      ],
-      { turnId: "turn-gemini" } as never,
-    );
+  it("merges adjacent Gemini user turns", () => {
+    const prepared = mergeAdjacentUserMessages([
+      { role: "user", content: "第一段" },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "第二段" },
+          { type: "file", data: new Uint8Array([1]), mediaType: "image/png" },
+        ],
+      },
+      { role: "assistant", content: "边界" },
+      { role: "user", content: "第三段" },
+    ]);
 
     expect(prepared).toHaveLength(3);
     expect(prepared?.[0]).toMatchObject({

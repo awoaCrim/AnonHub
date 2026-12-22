@@ -125,9 +125,8 @@ it("publishes literal Markdown through the web send_message; sending does not en
   expect(JSON.stringify(send)).not.toContain('"parts"');
   expect(JSON.stringify(send)).not.toContain("keep_going");
   expect(f.requests[0].toolChoice?.type).toBe("required");
-  const prompt = JSON.stringify(f.requests[0].prompt);
-  expect(prompt).toContain("Markdown");
-  expect(prompt).toContain("你输出的普通文本不会作为聊天消息显示");
+  expect(JSON.stringify(send)).toContain("Markdown");
+  expect(JSON.stringify(f.requests[0].prompt)).toContain("不会作为聊天消息显示");
 });
 it("sends each item as its own message, in order", async () => {
   const f = await fixture([say("先说结论：可以。", "补充一点：要先备份。"), finish]);

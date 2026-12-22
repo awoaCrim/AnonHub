@@ -15,6 +15,7 @@ describe("roleplay role profile", () => {
       reminder: "每次不超过三句话",
     });
     expect(profile).toEqual({
+      name: "爱音",
       characterDefinition: "名字：千早爱音\n自称：爱音\n\n## 身份\n高一学生\n\n## 说话方式\n语气轻快\n\n## 规矩\n不说自己是 AI",
       roleInstructions: "<example_dialogues>\n以下是说话方式的示例，不是这段对话里发生过的事。\n对方：在吗\n爱音：在！\n</example_dialogues>",
       postHistoryInstructions: "每次不超过三句话",
@@ -23,6 +24,7 @@ describe("roleplay role profile", () => {
 
   it("leaves out empty boxes, blank text and a self name equal to the name", () => {
     expect(assembleRoleProfile({ ...blankRoleCardText("爱音"), nickname: "爱音", looks: "  \n", examples: " ", reminder: "" })).toEqual({
+      name: "爱音",
       characterDefinition: "名字：爱音",
     });
     expect(assembleRoleProfile(blankRoleCardText())).toEqual({});

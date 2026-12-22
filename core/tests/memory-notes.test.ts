@@ -13,7 +13,6 @@ import { backgroundProfile } from "../src/agents/profile.js";
 import { partsFromElements, type ChannelContext, type MessageRecord } from "../src/kernel.js";
 import { MemoryLibrary } from "../src/memory/library.js";
 import { renderMemory } from "../src/memory/render.js";
-import { ResidentMemory } from "../src/memory/resident.js";
 import { prepareRegionReview } from "../src/memory/review.js";
 import { MemoryService } from "../src/memory/service.js";
 import { NoteStore } from "../src/memory/store.js";
@@ -122,23 +121,6 @@ it("names every topic, also those whose text does not fit", () => {
   expect(text).not.toContain("很长");
   expect(text.match(/<\/long_term_memory>/g)).toHaveLength(1);
   expect(renderMemory([], 80, clock)).toBe("");
-});
-
-it("shows what was just written from the next turn, and the same text while nothing changes", () => {
-  const store = new NoteStore(clock);
-  const resident = new ResidentMemory(() => renderMemory(store.notes("c"), 8000, clock));
-  const dialogue: ModelMessage[] = [
-    { role: "system", content: "summary" },
-    { role: "user", content: "hi" },
-  ];
-  expect(resident.prepare(dialogue, "t1")).toEqual(dialogue);
-  store.write({ channel: "c", topic: "甲", summary: "甲事", text: "记住了", sources: ["m"] });
-  expect(resident.prepare(dialogue, "t1")).toEqual(dialogue);
-  const second = resident.prepare(dialogue, "t2");
-  expect(second.map((entry) => entry.role)).toEqual(["system", "system", "user"]);
-  expect(second[1]!.content).toContain("记住了");
-  now += 3_600_000;
-  expect(resident.prepare(dialogue, "t3")).toEqual(second);
 });
 
 it("asks for what a range holds before it is summarized, on its own messages only", async () => {

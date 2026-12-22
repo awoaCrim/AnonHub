@@ -1,6 +1,6 @@
-import type { AgentMessage, AgentPlugin } from "@yesimbot/agent-runtime";
-import type { ModelMessage } from "ai";
+import type { AgentMessage } from "@yesimbot/agent-runtime";
 
+import type { SkillfulPlugin } from "../skills/index.js";
 import { shortenedCount, shortenToolResults } from "./shortened-results.js";
 
 /** From this many tool calls in one turn, the request reminds the main agent that long work belongs in a background task. */
@@ -9,7 +9,7 @@ export const LONG_TURN_TOOL_CALLS = 10;
 /** Calls that deliver or end a turn; they are not the work a turn piles up. */
 const REPLY_TOOLS = new Set(["send_message", "finish"]);
 
-export interface LongTurnPlugin extends AgentPlugin {
+export interface LongTurnPlugin extends SkillfulPlugin {
   /** The provider's input tokens for a step of the turn. */
   observe(turnId: string, inputTokens: number | undefined): void;
 }
@@ -38,22 +38,23 @@ export function createLongTurnPlugin(options: { readonly trigger: number; readon
       if (calls.length === 0) return undefined;
       const ids = new Set(calls.map((call) => call.id));
       if (current.inputTokens >= options.trigger) current.shortened = shortenedCount(current.shortened, calls.length);
-      let result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId) });
+      const result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId) });
       if (result !== messages && context.projection)
         result.forEach((message, index) => {
           if (message !== messages[index]) context.projection!.inherit(message, [messages[index]!]);
         });
-      const work = calls.filter((call) => !REPLY_TOOLS.has(call.name));
-      if (options.delegation && work.length >= LONG_TURN_TOOL_CALLS && !work.some((call) => call.name === "task_create")) {
-        const note: ModelMessage = {
-          role: "user",
-          content: `（执行提示，不是新的要求）这一轮你已经调用了 ${work.length} 次工具。剩下的如果还要多步（继续跑命令、排查、多处核对），用 task_create 交给后台任务，写清已完成的内容、剩余步骤和约束，再把进展告诉对方；只差一两步就自己做完。`,
-        };
-        context.projection?.register(note, { kind: "mandatory", sourceEntryIds: [] });
-        result = [...result, note];
-      }
       return result === messages ? undefined : result;
     },
+    context: [
+      {
+        slot: "long-turn",
+        text: ({ messages = [] }) => {
+          const work = turnToolCalls(messages).filter((call) => !REPLY_TOOLS.has(call.name));
+          if (!options.delegation || work.length < LONG_TURN_TOOL_CALLS || work.some((call) => call.name === "task_create")) return undefined;
+          return `（执行提示，不是新的要求）这一轮你已经调用了 ${work.length} 次工具。剩下的如果还要多步（继续跑命令、排查、多处核对），用 task_create 交给后台任务，写清已完成的内容、剩余步骤和约束，再把进展告诉对方；只差一两步就自己做完。`;
+        },
+      },
+    ],
   };
 }
 

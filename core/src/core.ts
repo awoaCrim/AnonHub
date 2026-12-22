@@ -31,9 +31,9 @@ import { defaultNetworkPolicyFile, startNetworkPolicy } from "./network.js";
 import { ChannelOverrides } from "./overrides.js";
 import type { Resources } from "./resources/index.js";
 import { Roleplay } from "./roleplay/roleplay-service.js";
+import type { PromptPreview } from "./runtimes/context-assembler.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
-import type { PromptPreview } from "./runtimes/prompt.js";
 import { ScheduleService, type ScheduleManager } from "./schedule/service.js";
 import { sqliteScheduleTable } from "./schedule/table.js";
 import { createSecretsPlugin } from "./secrets/index.js";
@@ -605,12 +605,7 @@ export class YesImBotCore implements CoreService {
               writeToolsOffered(scope, this.config.allowedChannels),
             ),
             // A worker gets the skills too, with their tools offered from the start: it is short-lived and its role already narrows them.
-            plugins: [
-              createModelInputPlugin(chat.capabilities?.historyProjection ?? "default"),
-              ...plugins,
-              createSkillsPlugin(skills),
-              createSecretsPlugin(this.config.secrets),
-            ],
+            plugins: [createModelInputPlugin(), ...plugins, createSkillsPlugin(skills), createSecretsPlugin(this.config.secrets)],
           },
           release: async () => {
             imageProjection.clearAll();

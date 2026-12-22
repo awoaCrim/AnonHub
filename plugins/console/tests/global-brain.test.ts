@@ -278,12 +278,12 @@ it.each(["web-first", "chat-first"])("isolates web guidance across real platform
       .map((segment) => segment.text ?? "")
       .join("\n");
     const web = context.platform === "web";
-    for (const marker of ["每一项显示为一条 Markdown 消息", "只在等待动画旁作为临时状态显示", "- cross-chat："])
+    for (const marker of ["当前是网页私聊", "只在等待动画旁临时显示", "- cross-chat："])
       expect(text.includes(marker), `${context.platform}/${context.type}: ${marker}`).toBe(web);
     // The relay rules are in the cross-chat skill, read when needed.
     expect(text).not.toContain("后台任务仍绑定发起它的会话");
     expect(preview.tools.some((tool) => tool.name === "send_message")).toBe(true);
-    expect(text.includes("文字消息使用 send_message")).toBe(!web);
+    expect(text.includes("文字用 send_message")).toBe(!web);
     const role = preview.segments.find((segment) => segment.key === "role")?.text ?? "";
     expect(role).toContain("SHARED_PLATFORM_ROLE_SENTINEL");
     roleSections.add(role);
@@ -437,17 +437,17 @@ it("shows the prompt a conversation's model receives, in order, each section wit
     "plugin:memory-x",
     "plugin:core.skills",
     "plugin:core.tasks",
+    "memory",
     "history",
     "current",
     "post-history",
-    "self-check",
   ]);
   const by = new Map(overview.segments.map((segment) => [segment.key, segment]));
   expect(by.get("role")).toMatchObject({ source: "card", enabled: true });
   expect(by.get("role")!.text).toContain("CARD_SENTINEL");
   expect(by.get("role")!.text).not.toContain("Athena");
   expect(by.get("plugin:memory-x")).toMatchObject({ source: "plugin", text: "MEMORY_SENTINEL", chars: 15 });
-  expect(by.get("post-history")).toMatchObject({ source: "card", enabled: true, text: "POST_SENTINEL" });
+  expect(by.get("post-history")).toMatchObject({ source: "card", enabled: true, text: "<character_post_history>\nPOST_SENTINEL\n</character_post_history>" });
   expect(by.get("history")!.text).toBeUndefined();
   expect(overview.tools.map((tool) => tool.name)).toContain("send_message");
 

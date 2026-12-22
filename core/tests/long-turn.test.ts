@@ -105,24 +105,22 @@ describe("long turn: shortening older results of the current turn", () => {
 });
 
 describe("long turn: suggesting a background task", () => {
+  const noteOf = (delegation: boolean) => (messages: readonly AgentMessage[]) =>
+    createLongTurnPlugin({ trigger: 100_000, delegation }).context![0]!.text({ turnId: "turn-1", messages });
   it(`reminds from ${LONG_TURN_TOOL_CALLS} working calls, not counting replies, and never removes a tool`, async () => {
-    const plugin = createLongTurnPlugin({ trigger: 100_000, delegation: true });
+    const note = noteOf(true);
     const short = turn([...Array.from({ length: LONG_TURN_TOOL_CALLS - 1 }, () => "computer_exec"), "send_message", "send_message"]);
-    expect(await plugin.prepareStep!(short.request, step(short.raw))).toBeUndefined();
-    const long = turn(Array.from({ length: LONG_TURN_TOOL_CALLS }, () => "computer_exec"));
-    const projection = new AgentRequestProjection();
-    const result = (await plugin.prepareStep!(long.request, step(long.raw, projection))) as ModelMessage[];
-    expect(result).toHaveLength(long.request.length + 1);
-    expect(result.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining(`这一轮你已经调用了 ${LONG_TURN_TOOL_CALLS} 次工具`) });
-    expect(result.at(-1)!.content).toContain("用 task_create 交给后台任务");
-    expect(projection.describe(result).at(-1)).toMatchObject({ kind: "mandatory" });
+    expect(note(short.raw)).toBeUndefined();
+    const long = note(turn(Array.from({ length: LONG_TURN_TOOL_CALLS }, () => "computer_exec")).raw);
+    expect(long).toContain(`这一轮你已经调用了 ${LONG_TURN_TOOL_CALLS} 次工具`);
+    expect(long).toContain("用 task_create 交给后台任务");
   });
 
   it("stops reminding once the turn delegated, and never without background tasks", async () => {
     const delegated = turn([...Array.from({ length: LONG_TURN_TOOL_CALLS }, () => "computer_exec"), "task_create"]);
-    expect(await createLongTurnPlugin({ trigger: 100_000, delegation: true }).prepareStep!(delegated.request, step(delegated.raw))).toBeUndefined();
+    expect(noteOf(true)(delegated.raw)).toBeUndefined();
     const long = turn(Array.from({ length: 20 }, () => "computer_exec"));
-    expect(await createLongTurnPlugin({ trigger: 100_000, delegation: false }).prepareStep!(long.request, step(long.raw))).toBeUndefined();
+    expect(noteOf(false)(long.raw)).toBeUndefined();
   });
 });
 

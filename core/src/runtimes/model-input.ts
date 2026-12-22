@@ -1,4 +1,4 @@
-import type { AgentEntry, AgentMessage, AgentPlugin, ModelMessageContext } from "@yesimbot/agent-runtime";
+import type { AgentEntry, AgentMessage, ModelMessageContext } from "@yesimbot/agent-runtime";
 import type { ModelMessage } from "ai";
 
 import { compactSourceTimestamp } from "../conversations/compact.js";
@@ -13,7 +13,7 @@ import {
   type Message,
   type QuotedHistory,
 } from "../messages/index.js";
-import type { HistoryProjectionMode } from "../models/index.js";
+import type { SkillfulPlugin } from "../skills/index.js";
 
 /** Finds the original record of a quoted message among history blocks: the block and the entry itself. */
 export type QuotedMessageLocator = (match: (entry: AgentEntry) => boolean) => Promise<{ block: ContextBlockDescriptor; entry: AgentEntry } | undefined>;
@@ -53,15 +53,19 @@ export async function findQuotedHistory(
   return original ? { timestamp: original.timestamp } : undefined;
 }
 
-export function createModelInputPlugin(
-  mode: HistoryProjectionMode = "default",
-  deferMerge = false,
-  directImageInput?: DirectImageInputOptions,
-  quotedHistory?: (message: Message, context: ModelMessageContext) => Promise<QuotedHistory | undefined>,
-): AgentPlugin {
+export interface ModelInputOptions {
+  readonly images?: DirectImageInputOptions;
+  readonly quotedHistory?: (message: Message, context: ModelMessageContext) => Promise<QuotedHistory | undefined>;
+}
+
+/**
+ * Messages and events as the model reads them. The current input is named in the closing part, where the request changes
+ * every step anyway: marking the message itself rewrote it once the next turn began, and the provider's cache lost
+ * everything from there on (production 2026-12-16).
+ */
+export function createModelInputPlugin({ images, quotedHistory }: ModelInputOptions = {}): SkillfulPlugin {
   // One lookup per current input across the turn's steps, by its entry ID; it goes into the note, never the message.
   const quoted = new Map<string, Promise<QuotedHistory | undefined>>();
-  const notes = new WeakSet<ModelMessage>();
   return {
     name: "core.model-input",
     enforce: "pre",
@@ -73,27 +77,20 @@ export function createModelInputPlugin(
           message.id,
           quotedHistory(message, context).catch(() => undefined),
         );
-      const isLive = directImageInput !== undefined && context.live?.some((live) => live.id === message.id) === true;
-      if (directImageInput && (isCurrent || isLive))
-        return [await formatInputWithImages(message, (assetId) => directImageInput.resolveImage(assetId, context.signal))];
+      const isLive = images !== undefined && context.live?.some((live) => live.id === message.id) === true;
+      if (images && (isCurrent || isLive)) return [await formatInputWithImages(message, (assetId) => images.resolveImage(assetId, context.signal))];
       return [formatInput(message)];
     },
-    // The current input is named at the end, where the request changes every step anyway: marking the message itself
-    // rewrote it once the next turn began, and the provider's cache lost everything from there on (production 2026-12-16).
-    prepareStep: async (messages, context) => {
-      const inputs = (context.activeInputs ?? []).flatMap((input) => (isMessage(input) || isEvent(input) ? [input] : []));
-      for (const id of quoted.keys()) if (!inputs.some((input) => input.id === id)) quoted.delete(id);
-      const retained = messages.filter((message) => !notes.has(message));
-      const text = formatCurrentNote(await Promise.all(inputs.map(async (input) => ({ input, quoted: await quoted.get(input.id) }))));
-      let result: ModelMessage[] = retained;
-      if (text) {
-        const note: ModelMessage = { role: "user", content: text };
-        notes.add(note);
-        context.projection?.register(note, { kind: "mandatory", sourceEntryIds: [] });
-        result = [...retained, note];
-      }
-      return mode === "gemini-native" && !deferMerge ? mergeAdjacentUserMessages(result) : result;
-    },
+    context: [
+      {
+        slot: "current",
+        text: async ({ activeInputs = [] }) => {
+          const inputs = activeInputs.flatMap((input) => (isMessage(input) || isEvent(input) ? [input] : []));
+          for (const id of quoted.keys()) if (!inputs.some((input) => input.id === id)) quoted.delete(id);
+          return formatCurrentNote(await Promise.all(inputs.map(async (input) => ({ input, quoted: await quoted.get(input.id) }))));
+        },
+      },
+    ],
   };
 }
 

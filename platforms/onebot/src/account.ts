@@ -54,6 +54,11 @@ export class OneBotAccount implements ChatAccount {
     );
   }
 
+  /** The QQ nickname, known once logged in. */
+  public get name(): string | undefined {
+    return this.user.name;
+  }
+
   /** The status the console shows; a change between online and not is told through `onPresence`. */
   public get status(): number {
     return this.statusValue;

@@ -11,7 +11,8 @@ import { authoredDescription, createReplyTools } from "../src/agents/reply-tools
 import { createFinishTool } from "../src/agents/tools.js";
 import { collectDeliveredSourceRecords, createInternalHistoryProjectionPlugin, stripInternalAssistantInputs } from "../src/conversations/internal-history.js";
 import { beginReplyJournal, createReplyJournalHistoryPlugin } from "../src/conversations/reply-journal.js";
-import { createPostHistoryPlugin } from "../src/runtimes/prompt.js";
+import { ContextAssembler } from "../src/runtimes/context-assembler.js";
+import { cardReminder } from "../src/runtimes/prompt.js";
 type Call = { toolName: string; input: Record<string, unknown> };
 
 type Step = Call | Call[] | ((messages: ModelMessage[]) => Call);
@@ -106,7 +107,7 @@ async function run(steps: Step[], options: { failedPpostHistory?: boolean; cance
       createReplyJournalHistoryPlugin(),
       createInternalHistoryProjectionPlugin(),
       lifecycle,
-      ...(options.postHistory ? [createPostHistoryPlugin()] : []),
+      ...(options.postHistory ? [new ContextAssembler([], cardReminder("保持角色口吻")).plugin()] : []),
     ],
     requireTerminalTool: true,
   });

@@ -18,6 +18,7 @@ export function assembleRoleProfile(card: RoleCardText): MainAgentRoleProfile {
   const examples = card.examples.trim();
   const reminder = card.reminder.trim();
   return {
+    ...(nickname || name ? { name: nickname || name } : {}),
     ...(definition ? { characterDefinition: definition } : {}),
     ...(examples ? { roleInstructions: `<example_dialogues>\n以下是说话方式的示例，不是这段对话里发生过的事。\n${examples}\n</example_dialogues>` } : {}),
     ...(reminder ? { postHistoryInstructions: reminder } : {}),

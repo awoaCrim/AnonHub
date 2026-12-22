@@ -8,10 +8,10 @@ import { CONVERSATION_PROFILE } from "../agents/profile.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { CoreService } from "../core.js";
 import type { ContextRegionReviewer } from "../runtimes/region-review.js";
+import type { SkillfulPlugin } from "../skills/index.js";
 import { toolAllowed } from "../tool-policy.js";
 import { MemoryLibrary } from "./library.js";
 import { renderMemory } from "./render.js";
-import { ResidentMemory } from "./resident.js";
 import { prepareRegionReview, type RegionReviewDeps } from "./review.js";
 import { NoteStore } from "./store.js";
 import { TIDY_WINDOW_MS, tidyNotes } from "./tidy.js";
@@ -100,11 +100,11 @@ export class MemoryService implements ChannelPlugin {
       readMessages,
       readConversation: (options) => host.conversation.read(context, options),
     };
-    const resident = new ResidentMemory(notes);
-    const plugin: AgentPlugin & ContextRegionReviewer = {
+    const plugin: SkillfulPlugin & ContextRegionReviewer = {
       name: "memory-agent",
       appendSystemPrompt: () => MEMORY_PROMPT,
-      prepareStep: (messages, step) => resident.prepare(messages, step.turnId),
+      // Read again each turn: what was just written, tidied or edited counts from the next one.
+      context: [{ slot: "memory", text: notes }],
       tools: () => [createRememberTool(deps), recall],
       // Core runs the review only with tools this conversation's request actually offered.
       beforeContextRegion: (range) => (allowed("remember") ? prepareRegionReview(deps, range) : undefined),

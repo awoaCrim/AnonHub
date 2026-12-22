@@ -6,7 +6,10 @@ import { EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Agents } from "../src/agents/index.js";
-import { buildCoreSystemPrompt, DEFAULT_PERSONA } from "../src/runtimes/prompt.js";
+import { ContextAssembler } from "../src/runtimes/context-assembler.js";
+import { corePromptSections, DEFAULT_PERSONA, type CorePromptOptions } from "../src/runtimes/prompt.js";
+
+const buildSystemPrompt = (options: CorePromptOptions) => new ContextAssembler(corePromptSections(options), []).system();
 
 const roots: string[] = [];
 const scope = { type: "direct", platform: "test", channelId: "user", selfId: "bot" } as const;
@@ -27,7 +30,7 @@ describe("unified main-Agent role ownership", () => {
     { name: "card-only", profile: card, identity: undefined, hasCard: true },
     { name: "empty profile", profile: { characterDefinition: "  ", roleInstructions: "\n" }, identity: DEFAULT_PERSONA, hasCard: false },
   ])("assembles $name before interaction and capabilities", async ({ profile, identity, hasCard }) => {
-    const blocks = await buildCoreSystemPrompt({ channel: scope, selfId: "bot", roleProfile: profile });
+    const blocks = buildSystemPrompt({ channel: scope, selfId: "bot", roleProfile: profile });
     const all = blocks.map((block) => String(block.content)).join("\n");
     const roleBlock = blocks.find((block) => String(block.content).startsWith("# 角色\n"));
     const roleText = String(roleBlock?.content);
@@ -56,7 +59,7 @@ describe("unified main-Agent role ownership", () => {
     await writeFile(join(basePath, "PERSONA.md"), "CUSTOM_PERSONA_SENTINEL");
     await writeFile(join(basePath, "AGENTS.md"), "AGENTS_SENTINEL");
     for (const roleProfile of [undefined, card]) {
-      const all = JSON.stringify(await buildCoreSystemPrompt({ channel: scope, selfId: "bot", roleProfile }));
+      const all = JSON.stringify(buildSystemPrompt({ channel: scope, selfId: "bot", roleProfile }));
       expect(all).not.toContain("CUSTOM_PERSONA_SENTINEL");
       expect(all).not.toContain("AGENTS_SENTINEL");
     }

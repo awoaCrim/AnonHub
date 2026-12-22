@@ -13,7 +13,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agents } from "../src/agents/index.js";
 import { moduleConfig } from "../src/config.js";
 import { Roleplay } from "../src/roleplay/roleplay-service.js";
-import { buildCoreSystemPrompt } from "../src/runtimes/prompt.js";
+import { ContextAssembler } from "../src/runtimes/context-assembler.js";
+import { corePromptSections, type CorePromptOptions } from "../src/runtimes/prompt.js";
+
+const buildSystemPrompt = (options: CorePromptOptions) => new ContextAssembler(corePromptSections(options), []).system();
 
 /** Roleplay as Core builds it: the fake host's Core, the configured card and the base directory. */
 class RoleplayPlugin extends Roleplay {
@@ -172,7 +175,7 @@ describe("RoleplayPlugin", () => {
     const scope = direct("user");
     const profile = await agents.resolveRoleProfile(scope);
     const { plugins } = await agents.setup(scope, {} as never, { rolePromptsManaged: true } as never);
-    const systemPrompt = vi.fn(() => buildCoreSystemPrompt({ channel: scope, selfId: "bot", roleProfile: profile }));
+    const systemPrompt = vi.fn(() => buildSystemPrompt({ channel: scope, selfId: "bot", roleProfile: profile }));
     const requests: string[] = [];
     const agent = createAgent({
       id: "managed-role",

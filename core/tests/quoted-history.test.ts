@@ -68,15 +68,16 @@ describe("quoted messages found in this conversation's history", () => {
     const lookup = vi.fn((message: typeof quoting, context: Parameters<typeof findQuotedHistory>[1]) =>
       findQuotedHistory(message, context, locator("context-region")),
     );
-    const plugin = createModelInputPlugin("default", false, undefined, lookup);
+    const plugin = createModelInputPlugin({ quotedHistory: lookup });
     const context = { history: [original, quoting], current: [quoting] } as never;
     const [current] = (await plugin.toModelMessages!(quoting, context)) as { content: string }[];
     expect(current!.content).toContain('[QUOTED_MESSAGE id="m-2030" sender="40000"]');
     await plugin.toModelMessages!(quoting, context);
     expect(lookup).toHaveBeenCalledTimes(1); // Once per current input across steps.
-    const step = { activeInputs: [quoting], turnId: "turn", stepNumber: 0 } as never;
-    const sent = (await plugin.prepareStep!([current as never], step)) as { content: string }[];
-    expect(sent.at(-1)!.content).toBe('[CURRENT_MESSAGE id="m-0114" quoted_time="2026-11-16 周一 20:30（UTC+8）" quoted_history_block="block-1"]');
+    const note = await plugin.context![0]!.text({ turnId: "turn", activeInputs: [quoting] });
+    expect(note).toMatch(
+      /^\[CURRENT_MESSAGE id="m-0114" quoted_time="2026-11-16 周一 20:30（UTC\+8）" quoted_history_block="block-1"\]\n.*先用 ctx_expand 展开/,
+    );
     const later = { history: [original, quoting], current: [] } as never;
     const [past] = (await plugin.toModelMessages!(quoting, later)) as { content: string }[];
     expect(past!.content).toBe(current!.content);

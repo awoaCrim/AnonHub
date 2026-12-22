@@ -312,9 +312,13 @@ describe("formatInput", () => {
     const input = createMessage(miMessageRecord());
 
     expect(formatCurrentNote([{ input }])).toBe('[CURRENT_MESSAGE id="m-1"]');
-    expect(formatCurrentNote([{ input, quoted: { timestamp: Date.parse("2026-11-16T12:30:00.000Z"), blockId: "block-1" } }])).toBe(
-      '[CURRENT_MESSAGE id="m-1" quoted_time="2026-11-16 周一 20:30（UTC+8）" quoted_history_block="block-1"]',
-    );
+    const timestamp = Date.parse("2026-11-16T12:30:00.000Z");
+    const [old, oldNote] = formatCurrentNote([{ input, quoted: { timestamp } }]).split("\n");
+    expect(old).toBe('[CURRENT_MESSAGE id="m-1" quoted_time="2026-11-16 周一 20:30（UTC+8）"]');
+    expect(oldNote).toContain("那时的旧消息");
+    const [archived, archivedNote] = formatCurrentNote([{ input, quoted: { timestamp, blockId: "block-1" } }]).split("\n");
+    expect(archived).toBe('[CURRENT_MESSAGE id="m-1" quoted_time="2026-11-16 周一 20:30（UTC+8）" quoted_history_block="block-1"]');
+    expect(archivedNote).toContain("先用 ctx_expand 展开");
     // The message itself reads the same whether it is current or history.
     expect(String(formatInput(input).content)).not.toContain("CURRENT");
   });

@@ -461,7 +461,7 @@ describe("Magic archive and history access", () => {
     expect(found.blocks.map((block) => block.id)).toEqual([entry.id]);
     expect(found.blocks[0]).toMatchObject({ matchedIn: "source", hits: [{ entryId: "u1", role: "user", text: "阿依是战神啊2" }] });
     expect(found.blocks[0]!.hits![0]!.time).toMatch(/^\d{4}-\d{2}-\d{2} 周[日一二三四五六] \d{2}:\d{2}（UTC[+-]\d+(?::\d{2})?）$/);
-    expect(found.note).toContain("只读历史原文");
+    expect(found.note).toContain("历史原文的片段");
     // A single character is found too, not only two-character pairs.
     expect((await store.list({ query: "扣" })).blocks[0]!.hits!.map((hit) => hit.text)).toEqual(["冠军一扣四"]);
     // What the bot itself said is searchable, so it can see it already answered.

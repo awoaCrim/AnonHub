@@ -21,6 +21,8 @@ export type ConnectorActions = Readonly<Record<string, ConnectorAction | undefin
 export interface ChatAccount {
   readonly platform: string;
   readonly selfId: string;
+  /** Its name on the platform, once the platform told it. */
+  readonly name?: string;
   /** Sends one message; resolves with the platform's message IDs, which are the only delivery proof. */
   sendMessage(channelId: string, content: readonly Part[]): Promise<string[]>;
   /** The platform's own operations this account offers, by name (QQ: `ONEBOT_ACTIONS` in `@yesimbot/contracts/platforms`). */

@@ -51,6 +51,7 @@ import { declareBuiltinTools } from "../tool-policy.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
 import { writeToolsOffered } from "../tools/writes.js";
 import { AdmissionGate } from "./admission.js";
+import { ContextAssembler, type PromptPreview } from "./context-assembler.js";
 import { contextThresholds } from "./context-policy.js";
 import { ContextWorkspace } from "./context-workspace.js";
 import { RUNTIME_ERRORS } from "./errors.js";
@@ -58,7 +59,7 @@ import { conversationLogger } from "./log.js";
 import { createLongTurnPlugin, type LongTurnPlugin } from "./long-turn.js";
 import { MediaProjections } from "./media-projection.js";
 import { createModelInputPlugin, findQuotedHistory, mergeAdjacentUserMessages } from "./model-input.js";
-import { buildCoreSystemPrompt, buildPromptPreview, createPostHistoryPlugin, type PromptPreview } from "./prompt.js";
+import { cardReminder, corePromptSections } from "./prompt.js";
 import { unfinishedInputs } from "./recovery.js";
 import { reviewBeforeRegion } from "./region-review.js";
 import { ReplyDelivery } from "./reply-delivery.js";
@@ -71,6 +72,7 @@ export class ChannelRuntime {
   public readonly selfId: string;
 
   private readonly agent: Agent;
+  private readonly assembler: ContextAssembler;
   private readonly contextWorkspace: ContextWorkspace;
   private readonly longTurn: LongTurnPlugin;
   private readonly media: MediaProjections;
@@ -175,6 +177,23 @@ export class ChannelRuntime {
     });
     tools.push(...createContextWorkspaceTools(this.contextWorkspace));
     this.skillsRead = new SkillsRead(() => options.channel.conversation.currentSessionId());
+    const modelInput = createModelInputPlugin({
+      ...(options.directImageInput ? { images: { resolveImage: (assetId, signal) => this.media.resolveInputImage(assetId, signal) } } : {}),
+      quotedHistory: (message, context) => findQuotedHistory(message, context, (match) => this.contextWorkspace.store.locate(match)),
+    });
+    this.assembler = new ContextAssembler(
+      corePromptSections({
+        channel: this.context,
+        selfId: this.selfId,
+        accountName: options.bot.name,
+        customInnerThought: options.config.customInnerThought,
+        roleProfile: options.roleProfile,
+      }),
+      [
+        ...[modelInput, this.longTurn, ...options.plugins].flatMap((plugin) => plugin.context ?? []),
+        ...cardReminder(options.roleProfile?.postHistoryInstructions),
+      ],
+    );
     this.agent = createAgent({
       id: channelKey,
       toolJournal: createFileToolJournal(join(options.channel.resources.path, "tool-journals", options.channel.conversation.currentSessionId())),
@@ -221,13 +240,7 @@ export class ChannelRuntime {
       onStepLimit: ({ turnId, steps }) => this.logger.warn("runtime.step_limit", { turnId, steps }),
       ...(options.toolChoice ? { toolChoice: options.toolChoice } : {}),
       storage: options.channel.conversation.storage,
-      systemPrompt: () =>
-        buildCoreSystemPrompt({
-          channel: this.context,
-          selfId: this.selfId,
-          customInnerThought: options.config.customInnerThought,
-          roleProfile: options.roleProfile,
-        }),
+      systemPrompt: () => this.assembler.system(),
       tools: declareBuiltinTools(tools, "core", this.context.platform),
       providerTools: Object.fromEntries(
         Object.entries(options.providerTools ?? {}).map(([name, tool]) => [
@@ -259,16 +272,7 @@ export class ChannelRuntime {
           },
         },
         createInternalHistoryProjectionPlugin(options.historyProjection ?? "default", projection),
-        createModelInputPlugin(
-          options.historyProjection ?? "default",
-          true,
-          options.directImageInput
-            ? {
-                resolveImage: (assetId, signal) => this.media.resolveInputImage(assetId, signal),
-              }
-            : undefined,
-          (message, context) => findQuotedHistory(message, context, (match) => this.contextWorkspace.store.locate(match)),
-        ),
+        modelInput,
         this.media.plugin(),
         this.ledger.silentTurnPlugin(),
         ...options.plugins,
@@ -287,7 +291,7 @@ export class ChannelRuntime {
           : []),
         toolOutputBudget(join(options.channel.resources.path, "tool-outputs")),
         this.longTurn,
-        createPostHistoryPlugin(options.roleProfile?.postHistoryInstructions),
+        this.assembler.plugin(),
         // Last, so it wraps every tool the others brought.
         createSecretsPlugin(options.config.secrets),
       ],
@@ -427,16 +431,9 @@ export class ChannelRuntime {
 
   public async promptPreview(): Promise<PromptPreview> {
     const snapshot = await this.agent.promptSnapshot();
-    const profile = this.options.roleProfile;
     // A skill's tools reach the model only after it reads the skill.
     const unread = unreadSkillTools(this.options.skills ?? [], new Set());
-    return buildPromptPreview({
-      ...snapshot,
-      tools: snapshot.tools.filter((tool) => !unread.has(tool.name)),
-      hasCard: Boolean(profile?.characterDefinition?.trim() || profile?.roleInstructions?.trim()),
-      customInnerThought: this.options.config.customInnerThought === true,
-      postHistoryInstructions: profile?.postHistoryInstructions,
-    });
+    return this.assembler.preview({ plugins: snapshot.plugins, tools: snapshot.tools.filter((tool) => !unread.has(tool.name)) });
   }
 
   public stop(): Promise<void> {

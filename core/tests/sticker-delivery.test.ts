@@ -162,7 +162,7 @@ describe("Core and Sticker viewed delivery", () => {
     expect(JSON.stringify(result.sendMessage.mock.calls[0])).toContain("收到");
     expect(JSON.stringify(result.sendMessage.mock.calls[1])).toContain("另一个补充");
     expect(result.model.doStreamCalls).toHaveLength(2);
-    expect(result.textTool.description).toContain("按交流意图分成不同 parts");
+    expect(result.textTool.description).toContain("默认一条说完整");
     expect(result.textTool.description).toContain("不结束本轮");
   });
 });

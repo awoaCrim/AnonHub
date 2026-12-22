@@ -83,7 +83,9 @@ export type { ContextRegionReview, ContextRegionReviewer, ContextRegionReviewInp
 
 export type { Inbound, PostResult, WhisperResult } from "./messengers/index.js";
 
-export type { PromptPreview, PromptSegment, PromptSegmentSource } from "./runtimes/prompt.js";
+export type { ContextPart, ContextSlot, ContextStep, PromptSegmentSource } from "./agents/context-part.js";
+
+export type { PromptPreview, PromptSegment } from "./runtimes/context-assembler.js";
 
 export type * from "./models/index.js";
 

@@ -18,6 +18,8 @@ type Disposer = () => void;
 
 /** Stable character material for the main Agent, which authors the final reply. */
 export interface MainAgentRoleProfile {
+  /** What the character calls itself. */
+  readonly name?: string;
   readonly characterDefinition?: string;
   readonly roleInstructions?: string;
   /** Card-authored note placed after the conversation history, as CCv3 intends. */
@@ -93,7 +95,7 @@ export interface ChannelPlugin {
 
 /** What one conversation's agent is made of: its plugins and the skills it may read. */
 export interface ChannelSetup {
-  readonly plugins: AgentPlugin[];
+  readonly plugins: SkillfulPlugin[];
   readonly skills: Skill[];
 }
 
@@ -158,7 +160,7 @@ export class Agents {
   }
 
   public async setup(context: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<ChannelSetup> {
-    const initialized: AgentPlugin[] = [];
+    const initialized: SkillfulPlugin[] = [];
     const profile = runtime?.profile ?? CONVERSATION_PROFILE;
     const here = conversationKey(context);
     // A skill limited to some conversations is offered only there, to the conversation and to the work it hands over.

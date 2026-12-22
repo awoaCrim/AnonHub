@@ -4,7 +4,6 @@
       <header class="head">
         <div class="grow">
           <h2 id="prompt-title">模型实际读到的提示词</h2>
-          <p class="muted">按模型读到的顺序列出。能改的段落点右边的入口过去改；固定规则写在程序里，点开只能看。</p>
         </div>
         <label v-if="data?.conversations.length" class="field which"
           >预览会话<PickerMenu :model-value="data.conversation" field :options="conversationOptions" :disabled="loading" @update:model-value="load"

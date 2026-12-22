@@ -6,6 +6,7 @@ import { AppError, logger, resolveInside, writeFileAtomic } from "@yesimbot/foun
 import type { ModelMessage } from "ai";
 import matter from "gray-matter";
 
+import type { ContextPart } from "../agents/context-part.js";
 import { RESOURCE_ERRORS, resourceError, resourceErrorCode } from "../resources/errors.js";
 import { RESOURCE_MAX_BYTES, type ResourceOpenResult } from "../resources/index.js";
 import { loadDiskSkills, skillProblems, type SkillPath } from "./disk.js";
@@ -43,9 +44,10 @@ export interface DiskSkill {
   readonly conversations?: readonly string[];
 }
 
-/** A channel plugin that brings skills along with its tools and prompt. */
+/** A channel plugin that brings skills and parts of the request along with its tools and prompt. */
 export interface SkillfulPlugin extends AgentPlugin {
   readonly skills?: readonly ModuleSkill[];
+  readonly context?: readonly ContextPart[];
 }
 
 /**

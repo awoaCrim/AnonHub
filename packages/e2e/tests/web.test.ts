@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { callThenReport, FakeModel, replyOnce, type ModelRequest } from "../src/fake-model.js";
+import { callThenReport, FakeModel, replyOnce, sentThisTurn, type ModelRequest } from "../src/fake-model.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 import { WebChatClient } from "../src/web-client.js";
 
@@ -25,9 +25,9 @@ afterAll(async () => {
   await model?.close();
 });
 
-// A message sent while the previous turn still finishes joins that turn; each scenario starts a turn of its own.
+// Each scenario starts a turn of its own: the previous one's finish, still to come after its reply, must not meet the next script.
 beforeEach(async () => {
-  await waitUntil(() => owner.idle(), 20_000, debug);
+  await waitUntil(async () => (await owner.idle()) && model.turns().slice(-1).every(sentThisTurn), 20_000, debug);
   model.requests.length = 0;
 });
 
