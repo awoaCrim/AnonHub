@@ -3,11 +3,9 @@ import { AppError, contentHash, newId, type Clock } from "@yesimbot/foundation";
 
 import type { ChannelContext } from "../channels/index.js";
 import { reject } from "./errors.js";
-import { scheduleHostState } from "./host-state.js";
 import { activeRun, failuresInARow, newRun, retainRuns, runError, runSnapshot, type ScheduleRunReason } from "./run-history.js";
 import {
   MAX_AGENT_LENGTH,
-  MAX_NOTES_LENGTH,
   MAX_PROMPT_LENGTH,
   MAX_TITLE_LENGTH,
   nextRunAt,
@@ -52,23 +50,17 @@ export interface ScheduleRecovery {
 }
 
 /**
- * Single-table, channel-scoped Schedule persistence. Every mutation is
- * serialized through a model-owned promise tail, shared by Store instances
- * across plugin reloads, so management, recovery and older turn callbacks
- * cannot overwrite each other's writes. Reads wait on the same tail.
+ * Single-table, channel-scoped Schedule persistence. Every mutation waits for the one before, so management, recovery
+ * and turn callbacks cannot overwrite each other's writes. Reads wait too.
  */
 export class ScheduleStore {
-  private readonly mutations: { tail: Promise<void> };
+  private tail: Promise<void> = Promise.resolve();
 
-  /** `host` outlives plugin reloads (the database service), so a finishing turn that still holds an older Store shares the write queue. */
   public constructor(
     private readonly table: ScheduleTable,
     private readonly clock: Clock,
     public readonly limits: ScheduleLimits,
-    host: object = table,
-  ) {
-    this.mutations = scheduleHostState(host, "mutations", () => ({ tail: Promise.resolve() }));
-  }
+  ) {}
 
   /** The zone a cron made without one is read in. */
   public get timeZone(): string {
@@ -93,7 +85,6 @@ export class ScheduleStore {
         userId: scope.type === "direct" ? (directUserId(scope.platform, scope.channelId, scope.userId) ?? null) : null,
         title: input.title,
         prompt: input.prompt,
-        notes: null,
         agent: agentOf(input.agent, null),
         groupId: scope.groupId ?? null,
         purpose: input.purpose ?? "task",
@@ -214,11 +205,6 @@ export class ScheduleStore {
     if (prompt.length > MAX_PROMPT_LENGTH) {
       throw reject("invalid_schedule", `prompt must not exceed ${MAX_PROMPT_LENGTH} characters`);
     }
-    if (input.notes !== undefined && typeof input.notes !== "string") throw reject("invalid_schedule", "notes must be a string");
-    if (input.notes !== undefined && input.notes.length > MAX_NOTES_LENGTH) {
-      throw reject("invalid_schedule", `notes must not exceed ${MAX_NOTES_LENGTH} characters`);
-    }
-    const notes = input.notes === undefined ? (row.notes ?? null) : input.notes.trim() ? input.notes.trim() : null;
     const now = this.now();
     let kind: "once" | "cron" = row.kind;
     let at: string | null = row.at;
@@ -241,8 +227,8 @@ export class ScheduleStore {
     validatePurpose(purpose, row.platform, row.type, kind);
     validateGroup(groupId, agent, purpose);
     const updatedAt = this.now().toISOString();
-    await this.table.set({ id: row.id }, { purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
-    return toSchedule({ ...row, purpose, title, prompt, notes, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
+    await this.table.set({ id: row.id }, { purpose, title, prompt, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
+    return toSchedule({ ...row, purpose, title, prompt, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
   }
 
   public pause(scope: ScheduleScope, id: string): Promise<Schedule> {
@@ -337,6 +323,25 @@ export class ScheduleStore {
     });
   }
 
+  /** Moves a heartbeat that came due in quiet hours to its first occurrence from `resume` on; it leaves no run. */
+  public postpone(id: string, occurrenceAt: string, resume: number): Promise<void> {
+    return this.mutate(async () => {
+      const row = (await this.table.get({ id }))[0];
+      if (!row || row.state !== "enabled" || row.nextRunAt !== occurrenceAt) return;
+      await this.table.set({ id }, { nextRunAt: nextRunAt(ruleOfRow(row), new Date(resume - 1)) });
+    });
+  }
+
+  /** The quiet hours changed: heartbeats waiting for the old ones to end come due by their own rule again. */
+  public reviseHeartbeats(): Promise<void> {
+    return this.mutate(async () => {
+      const now = this.now();
+      for (const row of await this.table.get({ state: "enabled" }))
+        if (row.purpose === "heartbeat" && row.nextRunAt !== null && Date.parse(row.nextRunAt) > now.getTime())
+          await this.table.set({ id: row.id }, { nextRunAt: nextRunAt(ruleOfRow(row), now) });
+    });
+  }
+
   /** Core's actual turn.start (or a silent schedule's task start), never inferred from successful admission or queueing. */
   public started(id: string, occurrenceAt: string, turn: { turnId: string; startedAt: string } | { taskId: string; startedAt: string }): Promise<void> {
     return this.mutate(async () => {
@@ -409,24 +414,22 @@ export class ScheduleStore {
   }
 
   /**
-   * Startup repair for every persisted row. In-flight receipts without a
-   * live process owner become `interrupted` and are never resubmitted. A
-   * schedule-only reload keeps turns still owned by the same Core. Of the
+   * Startup repair for every persisted row. In-flight receipts belong to a
+   * process that is gone: they become `interrupted` and are never resubmitted. Of the
    * occurrences that came due while the bot was down, one
    * at most `REPLAY_GRACE_MS` late stays as the next run, so the scheduler runs
    * it once right after start; older ones become one `missed` result: a once
    * schedule is completed, a cron schedule advances to its first future
    * occurrence.
    */
-  public recover(now: Date, isLive: (id: string, occurrenceAt: string) => boolean = () => false): Promise<ScheduleRecovery[]> {
+  public recover(now: Date): Promise<ScheduleRecovery[]> {
     return this.mutate(async () => {
       const rows = await this.table.get({});
       const nowMs = now.getTime();
       const updatedAt = now.toISOString();
       const repairs: ScheduleRecovery[] = [];
       for (const row of rows) {
-        // A plugin reload leaves its admitted turns alive in Core. Only unowned receipts were lost.
-        const interrupted = (row.runs ?? []).filter((run) => activeRun(run) && !isLive(row.id, run.occurrenceAt));
+        const interrupted = (row.runs ?? []).filter(activeRun);
         const interruptedIds = new Set(interrupted.map((run) => run.id));
         const recoveredRuns = retainRuns(
           (row.runs ?? []).map((run) =>
@@ -438,11 +441,10 @@ export class ScheduleStore {
           repairs.push({ id: row.id, title: row.title, occurrenceAt: run.occurrenceAt, status: "interrupted" });
         }
         const result = row.lastResult;
-        const latestLive = result?.status === "submitting" && isLive(row.id, result.occurrenceAt);
         const overdue = row.state === "enabled" && row.nextRunAt !== null && Date.parse(row.nextRunAt) < nowMs;
         // A late occurrence still runs: the one occurrence inside the grace window, if any.
         const replay = overdue ? graceOccurrence(row, nowMs) : undefined;
-        if (result?.status === "submitting" && !latestLive) {
+        if (result?.status === "submitting") {
           const lastResult: ScheduleLastResult = { ...result, status: "interrupted", finishedAt: updatedAt };
           if (!interrupted.some((run) => run.occurrenceAt === result.occurrenceAt)) {
             repairs.push({ id: row.id, title: row.title, occurrenceAt: result.occurrenceAt, status: "interrupted" });
@@ -476,7 +478,7 @@ export class ScheduleStore {
           }
           continue;
         }
-        const lastResult: ScheduleLastResult = latestLive ? result! : { occurrenceAt: row.nextRunAt!, status: "missed", finishedAt: updatedAt };
+        const lastResult: ScheduleLastResult = { occurrenceAt: row.nextRunAt!, status: "missed", finishedAt: updatedAt };
         const skipped = {
           ...newRun({ ...row, runs: recoveredRuns }, row.nextRunAt!, updatedAt, false),
           status: "missed" as const,
@@ -496,8 +498,8 @@ export class ScheduleStore {
   }
 
   private mutate<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.mutations.tail.then(operation, operation);
-    this.mutations.tail = next.then(
+    const next = this.tail.then(operation, operation);
+    this.tail = next.then(
       () => undefined,
       () => undefined,
     );
@@ -578,7 +580,6 @@ function toSchedule(row: ScheduleRow): Schedule {
     ...(row.userId ? { userId: row.userId } : {}),
     title: row.title,
     prompt: row.prompt,
-    ...(row.notes ? { notes: row.notes } : {}),
     ...(row.agent ? { agent: row.agent } : {}),
     ...(row.groupId ? { groupId: row.groupId } : {}),
     purpose: row.purpose ?? "task",
@@ -616,9 +617,8 @@ function validateGroup(groupId: string | null | undefined, agent: string | null,
 function validatePurpose(purpose: unknown, platform: string, type: string, kind: string): void {
   if (purpose !== undefined && purpose !== "task" && purpose !== "heartbeat") throw reject("invalid_purpose", "invalid purpose");
   if (purpose !== "heartbeat") return;
-  // The code keeps its historical name: journals may already hold it, and it still means "not a heartbeat conversation".
   if (!supportsHeartbeat(platform, type)) {
-    throw reject("heartbeat_requires_qq", `${platform}/${type} does not support heartbeats`);
+    throw reject("heartbeat_unsupported", `${platform}/${type} does not support heartbeats`);
   }
   if (kind !== "cron") throw reject("heartbeat_requires_recurring", "heartbeat needs a cron rule");
 }

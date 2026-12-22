@@ -1,6 +1,7 @@
 import { isOwnerChat } from "@yesimbot/contracts/platforms";
-import { errorFields, logger } from "@yesimbot/foundation";
-import type { CoreService, ScheduleManager } from "koishi-plugin-yesimbot/kernel";
+import { AppError, errorFields, logger, toHttp } from "@yesimbot/foundation";
+import { SCHEDULE_ERRORS, type CoreService, type ScheduleManager } from "koishi-plugin-yesimbot/kernel";
+import { z } from "zod/v4";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { BotGroups } from "../bot-groups.js";
@@ -11,6 +12,32 @@ import { authorizeOwner } from "./plugins.js";
 export const SCHEDULES_PATH = "/yesimbot/api/v1/schedules";
 
 const log = logger("console.schedules");
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+/** What the page may change; an empty `agent` gives the schedule back to the conversation's bot, an empty `groupId` takes it out of its group. */
+const PATCH = z
+  .strictObject({
+    title: text(120),
+    prompt: text(16_000),
+    agent: z.string().max(40),
+    groupId: z.string().max(36),
+    purpose: z.enum(["task", "heartbeat"]),
+    delivery: z.enum(["channel", "silent"]),
+    kind: z.enum(["once", "cron"]),
+    at: text(40),
+    cron: text(200),
+    timeZone: text(64),
+    // Pausing and resuming; cancelling is 删除.
+    state: z.enum(["enabled", "paused"]),
+  })
+  .partial()
+  .refine((patch) => Object.keys(patch).length > 0)
+  .refine(({ kind, at, cron }) => (kind === "once" ? !!at && !cron : kind === "cron" ? !!cron && !at : !at && !cron));
+
+const CHANGE = z.strictObject({ id: text(128), revision: z.string().regex(/^[a-f0-9]{64}$/), patch: PATCH.optional() });
+
+type SchedulePatch = z.output<typeof PATCH>;
 
 const runErrors: Record<string, string> = {
   turn_failed: "执行轮次失败，未确认任务完成。",
@@ -45,9 +72,9 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
         (before !== undefined && (typeof before !== "string" || !/^[A-Za-z0-9_-]{1,256}$/.test(before))) ||
         Object.keys(http.query).some((key) => key !== "before")
       )
-        throw new Error("invalid_schedule_cursor");
+        throw new AppError(SCHEDULE_ERRORS.invalid_schedule_cursor, { effect: "none" });
       const manager = scheduleManager(ctx);
-      if (!manager) throw new Error("schedules_unavailable");
+      if (!manager) throw new AppError(SCHEDULE_ERRORS.schedules_unavailable, { effect: "none" });
       const snapshot = await manager.runs(id, before as string | undefined);
       if (!authorizeOwner(http, auth)) return;
       http.body = {
@@ -57,10 +84,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
       } satisfies ScheduleRunsSnapshot;
     } catch (cause) {
       if (!authorizeOwner(http, auth)) return;
-      const code = cause instanceof Error ? cause.message : "";
-      const message = code === "schedule_not_found" ? code : code === "invalid_schedule_cursor" ? code : "schedules_unavailable";
-      http.status = message === "schedule_not_found" ? 404 : message === "invalid_schedule_cursor" ? 400 : 503;
-      http.body = { message };
+      refuse(http, cause);
     }
   });
 
@@ -96,28 +120,15 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
     ctx.server.post(`${SCHEDULES_PATH}/${operation}`, async (http) => {
       if (!authorizeOwner(http, auth, true)) return;
       const authorized = () => authorizeOwner(http, auth, true);
-      let mutating = false;
       try {
-        const input = (await readAdminLoginBody(http, 16 * 1024)) as Record<string, unknown>;
-        if (
-          !input ||
-          typeof input.id !== "string" ||
-          !input.id ||
-          input.id.length > 128 ||
-          typeof input.revision !== "string" ||
-          !/^[a-f0-9]{64}$/.test(input.revision)
-        )
-          throw new Error("invalid_schedule");
-        const keys = operation === "update" ? ["id", "revision", "patch"] : ["id", "revision"];
-        if (Object.keys(input).some((key) => !keys.includes(key))) throw new Error("invalid_schedule");
-        const patch = operation === "update" ? validatePatch(input.patch, true) : undefined;
+        const input = await changeOf(http, operation);
         if (!authorized()) return;
         const manager = scheduleManager(ctx);
-        if (!manager) throw new Error("schedules_unavailable");
-        mutating = true;
-        if (operation === "update") {
-          await checkScheduleGroup(manager, groups, input.id, patch!);
-          await manager.update(input.id, input.revision, patch!);
+        if (!manager) throw new AppError(SCHEDULE_ERRORS.schedules_unavailable, { effect: "none" });
+        if (input.patch) {
+          await checkScheduleGroup(manager, groups, input.id, input.patch);
+          // PATCH holds the rule's fields together: `kind` with exactly its own.
+          await manager.update(input.id, input.revision, input.patch as Parameters<ScheduleManager["update"]>[2]);
         } else await manager.delete(input.id, input.revision);
         if (operation === "delete") {
           if (authorized()) http.body = { ok: true, id: input.id };
@@ -134,23 +145,29 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
         if (authorized()) http.body = { ok: true, ...(task ? { task } : {}) };
       } catch (cause) {
         if (!authorized()) return;
-        const message = scheduleErrorCode(cause, mutating);
-        http.status = message === "schedule_changed" ? 409 : message === "schedule_not_found" ? 404 : message === "invalid_schedule" ? 400 : 503;
-        http.body = { message };
+        refuse(http, cause);
       }
     });
   }
 }
 
-/** A schedule change's failure as one of its fixed codes; the manager's own words never pass through. */
-export function scheduleErrorCode(cause: unknown, mutating: boolean): "schedule_changed" | "schedule_not_found" | "schedules_unavailable" | "invalid_schedule" {
-  const code = cause instanceof Error ? cause.message : "";
-  const invalid =
-    code === "invalid_schedule" ||
-    /^(title must|prompt must|notes must|schedule must|at |cron |invalid cron|invalid delivery|invalid purpose|heartbeat requires)/.test(code) ||
-    code.endsWith("cannot change its rule");
-  if (code === "schedule_changed" || code === "schedule_not_found" || code === "schedules_unavailable") return code;
-  return invalid || !mutating ? "invalid_schedule" : "schedules_unavailable";
+/** Answers with the error's own status and registered code; anything else is an internal error, logged here. */
+function refuse(http: { status: number; body: unknown }, cause: unknown): void {
+  const { status, body } = toHttp(cause);
+  if (status >= 500) log.warn("schedules.request_failed", { ...errorFields(cause) });
+  http.status = status;
+  http.body = { message: body.code };
+}
+
+/** A change as the page sends it; `patch` only for an update. */
+async function changeOf(http: Parameters<typeof readAdminLoginBody>[0], operation: "update" | "delete"): Promise<z.output<typeof CHANGE>> {
+  const body = await readAdminLoginBody(http, 16 * 1024).catch((cause: unknown) => {
+    throw new AppError(SCHEDULE_ERRORS.invalid_schedule, { effect: "none", cause });
+  });
+  const { success, data, error } = CHANGE.safeParse(body);
+  if (!success || (operation === "update") !== (data.patch !== undefined))
+    throw new AppError(SCHEDULE_ERRORS.invalid_schedule, { effect: "none", cause: error });
+  return data;
 }
 
 export function projectRun(run: ScheduleRun): ScheduleRun {
@@ -174,56 +191,16 @@ export function projectRun(run: ScheduleRun): ScheduleRun {
   };
 }
 
-/** `state` lets the page pause and resume a plan; the bot's own tool does not take it. */
-export function validatePatch(value: unknown, state = false): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_schedule");
-  const patch = value as Record<string, unknown>;
-  if (
-    !Object.keys(patch).length ||
-    Object.keys(patch).some(
-      (key) =>
-        ![...(state ? ["state"] : []), "title", "prompt", "notes", "agent", "groupId", "purpose", "delivery", "kind", "at", "cron", "timeZone"].includes(key),
-    )
-  )
-    throw new Error("invalid_schedule");
-  // Notes may be cleared with an empty string.
-  if ("notes" in patch && (typeof patch.notes !== "string" || patch.notes.length > 16_000)) throw new Error("invalid_schedule");
-  // An empty name gives the schedule back to the conversation's bot.
-  if ("agent" in patch && (typeof patch.agent !== "string" || patch.agent.length > 40)) throw new Error("invalid_schedule");
-  // An empty ID takes it out of its group.
-  if ("groupId" in patch && (typeof patch.groupId !== "string" || patch.groupId.length > 36)) throw new Error("invalid_schedule");
-  for (const [key, limit] of [
-    ["title", 120],
-    ["prompt", 16_000],
-    ["at", 40],
-    ["cron", 200],
-    ["timeZone", 64],
-  ] as const) {
-    if (key in patch && (typeof patch[key] !== "string" || !patch[key].trim() || patch[key].length > limit)) throw new Error("invalid_schedule");
-  }
-  // Pausing and resuming; cancelling is 删除.
-  if ("state" in patch && patch.state !== "enabled" && patch.state !== "paused") throw new Error("invalid_schedule");
-  if ("purpose" in patch && patch.purpose !== "task" && patch.purpose !== "heartbeat") throw new Error("invalid_schedule");
-  if ("delivery" in patch && patch.delivery !== "channel" && patch.delivery !== "silent") throw new Error("invalid_schedule");
-  if ("kind" in patch || "at" in patch || "cron" in patch) {
-    if (
-      !(patch.kind === "once" && typeof patch.at === "string" && !("cron" in patch)) &&
-      !(patch.kind === "cron" && typeof patch.cron === "string" && !("at" in patch))
-    )
-      throw new Error("invalid_schedule");
-  }
-  return patch;
-}
-
 /** A group's schedule is one of its members' work, and groups belong to the web chat: any other change is refused. */
-export async function checkScheduleGroup(manager: ScheduleManager, groups: BotGroups, id: string, patch: Record<string, unknown>): Promise<void> {
+export async function checkScheduleGroup(manager: ScheduleManager, groups: BotGroups, id: string, patch: SchedulePatch): Promise<void> {
   if (patch.groupId === undefined && patch.agent === undefined) return;
   const row = (await manager.list()).find((item) => item.id === id);
   const groupId = patch.groupId ?? row?.groupId;
   if (!row || !groupId) return;
   const agent = patch.agent ?? row.agent;
   const group = (await groups.list()).find((item) => item.id === groupId);
-  if (!isOwnerChat(row.platform, row.type) || !group || !group.members.some((name) => name === agent)) throw new Error("invalid_schedule");
+  if (!isOwnerChat(row.platform, row.type) || !group || !group.members.some((name) => name === agent))
+    throw new AppError(SCHEDULE_ERRORS.invalid_schedule, { effect: "none" });
 }
 
 /** A row as Core keeps it, in the shape the console shows. */
@@ -233,7 +210,6 @@ export function projectTask(row: Awaited<ReturnType<ScheduleManager["list"]>>[nu
     revision: row.revision,
     title: row.title,
     prompt: row.prompt,
-    notes: row.notes ?? null,
     agent: row.agent ?? null,
     groupId: row.groupId ?? null,
     platform: row.platform,
@@ -248,6 +224,7 @@ export function projectTask(row: Awaited<ReturnType<ScheduleManager["list"]>>[nu
     purpose: row.purpose ?? "task",
     delivery: row.delivery ?? "channel",
     nextRunAt: row.nextRunAt,
+    ...(row.watching ? { watching: row.watching } : {}),
     ...(typeof row.createdAt === "string" ? { createdAt: row.createdAt } : {}),
     ...(typeof row.updatedAt === "string" ? { updatedAt: row.updatedAt } : {}),
     // Raw provider errors and future private table fields are not part of the UI response.

@@ -65,6 +65,12 @@ export function dayKey(ms: number, clock: Clock): string {
   return `${part.year}-${part.month}-${part.day}`;
 }
 
+/** Minutes since midnight of `ms` in the configured time zone. */
+export function minuteOfDay(ms: number, clock: Clock): number {
+  const part = parts(ms, clock.timeZone);
+  return Number(part.hour) * 60 + Number(part.minute);
+}
+
 function parts(ms: number, timeZone: string) {
   if (!Number.isFinite(ms)) throw new RangeError("time must be a finite millisecond timestamp");
   const values: Record<string, string> = {};

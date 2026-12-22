@@ -62,8 +62,6 @@ export type Schedule = {
   userId?: string;
   title: string;
   prompt: string;
-  /** The bot's own notes on how this task was done before; never the owner's title or prompt. */
-  notes?: string;
   /** The 子 bot that does it, in the background (delivery is then `silent`); absent: the conversation's bot. */
   agent?: string;
   /** The console's group it belongs to, where its bot's results go; absent: its conversation. */
@@ -94,11 +92,10 @@ export type ScheduleCreateInput = {
   timeZone?: string;
 } & ({ kind: "once"; at: string; cron?: never } | { kind: "cron"; cron: string; at?: never });
 
-/** `notes: ""` clears the notes; `agent: ""` gives it back to the conversation's bot. */
+/** `agent: ""` gives it back to the conversation's bot. */
 export type ScheduleUpdateInput = {
   title?: string;
   prompt?: string;
-  notes?: string;
   agent?: string;
   delivery?: ScheduleDelivery;
   purpose?: "task" | "heartbeat";
@@ -144,7 +141,6 @@ export type ScheduleRow = {
   userId: string | null;
   title: string;
   prompt: string;
-  notes: string | null;
   agent: string | null;
   groupId: string | null;
   purpose?: "task" | "heartbeat";
@@ -156,7 +152,6 @@ export type ScheduleRow = {
   state: ScheduleState;
   nextRunAt: string | null;
   lastResult: ScheduleLastResult | null;
-  /** Missing on legacy rows; those summaries are never backfilled as history. */
   runs?: ScheduleRunRecord[] | null;
   /** Null when no sender set it up (an event turn) or on rows written before it was stored. */
   requesters: string[] | null;

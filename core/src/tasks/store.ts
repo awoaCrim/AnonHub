@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { ModelFailureInfo } from "@yesimbot/agent-runtime";
 import { newId, readJson, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 
+import type { HeartbeatNotice } from "../heartbeat/index.js";
 import type { CodingTarget } from "./coding.js";
 import { TASK_ERRORS, taskError } from "./errors.js";
 import { MAX_TASK_AFTER, MIN_TASK_MINUTES } from "./limits.js";
@@ -49,6 +50,10 @@ export interface TaskRecord {
   asked?: string;
   /** Who its latest word in a group came privately from: what it says there goes to that one alone. */
   privateTo?: string;
+  /** A heartbeat's run: what it wants told passes the host's gate (`TaskHost.notices`). */
+  heartbeat?: true;
+  /** What a heartbeat's run has to tell, once the gate let it through. */
+  notice?: HeartbeatNotice;
   /** The first delegation, unchanged by what follows. */
   instruction: string;
   /** What it was told after the delegation, oldest first: supplements, later work, a handoff's resolution. */

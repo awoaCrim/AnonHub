@@ -5,11 +5,12 @@ import { join } from "node:path";
 import type { LanguageModelV3CallOptions } from "@ai-sdk/provider";
 import { createEntry } from "@yesimbot/agent-runtime";
 import { partsFromElements } from "@yesimbot/contracts/parts";
-import { systemClock } from "@yesimbot/foundation";
+import { closeStateDb, configureStorage, systemClock } from "@yesimbot/foundation";
 import { convertArrayToReadableStream, MockLanguageModelV3 } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { Channels, type ChannelContext } from "../src/channels/index.js";
+import { Heartbeats } from "../src/heartbeat/index.js";
 import { createMessage, type EventRecord } from "../src/messages/index.js";
 import { ChannelRuntime } from "../src/runtimes/channel.js";
 import type { PostOptions } from "../src/runtimes/types.js";
@@ -27,6 +28,7 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
   "a scheduled QQ $kind heartbeat isolates its history with Magic Context=$magicContext",
   async ({ kind, magicContext }) => {
     const root = await mkdtemp(join(tmpdir(), "yesimbot-heartbeat-context-"));
+    configureStorage({ dataRoot: root });
     const ctx = new TestEvents();
     const channels = new Channels({ basePath: root, magicContext });
     const scope: ChannelContext =
@@ -115,6 +117,7 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
       delivery: "channel",
       kind: "cron",
       cron: "*/30 * * * *",
+      timeZone: "Asia/Shanghai",
       state: "enabled",
       nextRunAt: due,
       createdAt: due,
@@ -122,6 +125,7 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
     };
     const store = {
       recover: async () => [],
+      reviseHeartbeats: async () => {},
       listEnabled: async () => [row],
       claim: async () => {
         const claimed = row;
@@ -150,8 +154,11 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
         return () => clearTimeout(handle);
       },
       clock: systemClock(),
+      // No quiet hours: the test runs at any time of day.
+      heartbeats: new Heartbeats({ quietStart: "00:00", quietEnd: "00:00", dailyNotices: 6, cooldownMinutes: 60 }, systemClock()),
     });
     cleanup.push(async () => {
+      closeStateDb();
       scheduler.stop();
       await runtime.stop();
       await rm(root, { recursive: true, force: true });
@@ -163,7 +170,7 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
     const prompt = JSON.stringify(requests[0]!.prompt);
     expect(prompt).toContain("CURRENT_CONVERSATION_FOLLOWUP");
     expect(prompt).not.toContain("OTHER_CONVERSATION_PRIVATE");
-    expect(prompt).toContain("不是用户刚发来的消息");
+    expect(prompt).toContain("不是对方刚发来的消息");
     if (magicContext) {
       expect(prompt).toContain("EARLIER_CONTEXT_SUMMARY");
       expect(prompt).not.toContain("COVERED_RAW_HISTORY");

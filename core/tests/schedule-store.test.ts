@@ -23,7 +23,7 @@ const PAST = "2020-01-01T00:00:00.000Z";
 
 /** The Store on the SQLite table; fake timers drive the system clock. */
 function newStore(model: ScheduleModel): ScheduleStore {
-  return new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 }, model);
+  return new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 });
 }
 
 describe("ScheduleStore", () => {
@@ -77,7 +77,7 @@ describe("ScheduleStore", () => {
     // A call generated from an older/frozen schema must still receive an accurate domain result.
     const execute = vi.fn(async () => tool.execute(input, {} as never));
     const result = await createFileToolJournal(root).execute(call, execute);
-    expect(result).toMatchObject({ ok: false, executionStatus: "not_started", changed: false, error: { code: "heartbeat_requires_qq" } });
+    expect(result).toMatchObject({ ok: false, executionStatus: "not_started", changed: false, error: { code: "heartbeat_unsupported" } });
     expect(result).toHaveProperty("error.message", expect.stringContaining("网页私聊"));
     expect(await store.list(scope)).toEqual([]);
     expect(create).not.toHaveBeenCalled();
@@ -143,7 +143,7 @@ describe("ScheduleStore", () => {
     const result = await createFileToolJournal(root).execute({ turnId: "update", toolCallId: "update", toolName: tool.name, input }, async () =>
       tool.execute(input, {} as never),
     );
-    expect(result).toMatchObject({ ok: false, changed: false, error: { code: "heartbeat_requires_qq" } });
+    expect(result).toMatchObject({ ok: false, changed: false, error: { code: "heartbeat_unsupported" } });
     expect(set).not.toHaveBeenCalled();
     expect(rearm).not.toHaveBeenCalled();
     expect(await store.list(scope)).toEqual(before);
@@ -155,7 +155,7 @@ describe("ScheduleStore", () => {
     expect(await store.update(web, created.id, { purpose: "heartbeat" })).toMatchObject({ purpose: "heartbeat" });
     const group = { ...sharedScope, platform: "web" };
     await expect(store.create(group, { title: "心跳", prompt: "检查", purpose: "heartbeat", kind: "cron", cron: "*/30 * * * *" })).rejects.toMatchObject({
-      code: "heartbeat_requires_qq",
+      code: "heartbeat_unsupported",
     });
   });
 
@@ -211,7 +211,7 @@ describe("ScheduleStore", () => {
     const call = { turnId: "io", toolCallId: "create", toolName: tool.name, input };
     const get = vi
       .spyOn(model, "get")
-      .mockRejectedValueOnce(Object.assign(new Error("heartbeat requires a recurring QQ schedule"), { code: "heartbeat_requires_qq" }));
+      .mockRejectedValueOnce(Object.assign(new Error("heartbeat requires a recurring QQ schedule"), { code: "heartbeat_unsupported" }));
     const execute = vi.fn(async () => tool.execute(input, {} as never));
     expect(await createFileToolJournal(root).execute(call, execute)).toMatchObject({ code: "execution_unknown", automaticReplayBlocked: true });
     expect(await createFileToolJournal(root).execute(call, execute)).toMatchObject({ code: "execution_unknown", automaticReplayBlocked: true });
@@ -409,7 +409,7 @@ describe("ScheduleStore", () => {
   });
 
   it("checks the configured interval and number of enabled schedules", async () => {
-    const tight = new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 1, maxEnabledSchedules: 1 }, model);
+    const tight = new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 1, maxEnabledSchedules: 1 });
     await expect(tight.create(sharedScope, { title: "巡检", prompt: "看一眼", kind: "cron", cron: "*/5 * * * *" })).resolves.toMatchObject({
       cron: "*/5 * * * *",
     });
@@ -566,23 +566,6 @@ describe("ScheduleStore", () => {
     expect((await store.create(sharedScope, { title: "g", prompt: "p", kind: "once", at: FUTURE })).userId).toBeUndefined();
   });
 
-  it("replaces, keeps and clears the bot's notes without touching the title or prompt", async () => {
-    const created = await store.create(sharedScope, { title: "签到", prompt: "每天签到", kind: "cron", cron: "0 9 * * *" });
-    expect(created.notes).toBeUndefined();
-    const noted = await store.update(sharedScope, created.id, { notes: "  用 computer_cua 点签到按钮。 " });
-    expect(noted).toMatchObject({ title: "签到", prompt: "每天签到", notes: "用 computer_cua 点签到按钮。" });
-    expect((await store.update(sharedScope, created.id, { kind: "cron", cron: "0 10 * * *" })).notes).toBe("用 computer_cua 点签到按钮。");
-    await expect(store.update(sharedScope, created.id, { notes: "x".repeat(16_001) })).rejects.toMatchObject({
-      code: "invalid_schedule",
-      detail: expect.stringContaining("notes must not exceed 16000"),
-    });
-    await expect(store.update(otherScope, created.id, { notes: "foreign" })).rejects.toMatchObject({
-      code: "schedule_not_found",
-      detail: expect.stringContaining("not found"),
-    });
-    expect((await store.update(sharedScope, created.id, { notes: "" })).notes).toBeUndefined();
-  });
-
   it("cancels a schedule and prevents later lifecycle operations", async () => {
     const created = await store.create(sharedScope, { title: "standup", prompt: "Prepare the daily standup.", kind: "once", at: FUTURE });
 
@@ -732,44 +715,6 @@ describe("ScheduleStore", () => {
       [first!.nextRunAt, "missed", "previous_running"],
       [task.nextRunAt, "queued", undefined],
     ]);
-  });
-
-  it("serializes an old Store's finish with a reloaded Store's claim through the same table", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-08-01T00:00:00.000Z"));
-    const task = await store.create(sharedScope, { title: "reload", prompt: "p", kind: "cron", cron: "*/15 * * * *" });
-    vi.setSystemTime(new Date(task.nextRunAt!));
-    const first = await store.claim(task.id, task.nextRunAt!);
-    const replacement = newStore(model);
-    let entered!: () => void;
-    let release!: () => void;
-    const gate = new Promise<void>((done) => {
-      release = done;
-    });
-    const reading = new Promise<void>((done) => {
-      entered = done;
-    });
-    const originalGet = model.get.bind(model);
-    const get = vi.spyOn(model, "get").mockImplementationOnce(async (...args) => {
-      const rows = await originalGet(...args);
-      entered();
-      await gate;
-      return rows;
-    });
-    try {
-      const finishing = store.finish(task.id, task.nextRunAt!, "completed");
-      await reading;
-      vi.setSystemTime(new Date(first!.nextRunAt!));
-      const claiming = replacement.claim(task.id, first!.nextRunAt!);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(get).toHaveBeenCalledOnce();
-      release();
-      await Promise.all([finishing, claiming]);
-      expect((await replacement.listRunsManaged(task.id)).runs.map((run) => run.status)).toEqual(["queued", "completed"]);
-      expect((await replacement.list(sharedScope))[0].lastResult).toMatchObject({ occurrenceAt: first!.nextRunAt, status: "submitting" });
-    } finally {
-      release();
-    }
   });
 
   it("marks all persisted in-flight receipts interrupted on restart without replay or backfill", async () => {

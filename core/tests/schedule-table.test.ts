@@ -20,7 +20,6 @@ function row(id: string, overrides: Partial<ScheduleRow> = {}): ScheduleRow {
     userId: "1",
     title: `task ${id}`,
     prompt: "do it",
-    notes: "how it went",
     agent: "巡检",
     groupId: "g1",
     purpose: "heartbeat",
@@ -68,7 +67,6 @@ describe("sqliteScheduleTable", () => {
     const bare = row("b", {
       type: "guild",
       userId: null,
-      notes: null,
       agent: null,
       groupId: null,
       kind: "once",
@@ -114,9 +112,9 @@ describe("sqliteScheduleTable", () => {
     await table.set({ id: "a" }, { state: "paused", nextRunAt: null, lastResult: null, runs: [], title: undefined });
     expect((await table.get({ id: "a" }))[0]).toEqual(row("a", { state: "paused", nextRunAt: null, lastResult: null, runs: [] }));
     expect((await table.get({ id: "b" }))[0]).toEqual(row("b"));
-    await table.set({ channelId: "private:1" }, { notes: "all" });
-    expect((await table.get({})).map((value) => value.notes)).toEqual(["all", "all"]);
-    await table.set({ id: "nobody" }, { notes: "x" });
+    await table.set({ channelId: "private:1" }, { prompt: "all" });
+    expect((await table.get({})).map((value) => value.prompt)).toEqual(["all", "all"]);
+    await table.set({ id: "nobody" }, { prompt: "x" });
     await table.set({ id: "a" }, {});
     expect(await table.get({})).toHaveLength(2);
   });

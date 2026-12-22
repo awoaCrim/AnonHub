@@ -48,6 +48,8 @@ export type {
 
 export { extractProtectedTokens } from "./agents/index.js";
 
+export { SCHEDULE_ERRORS } from "./schedule/errors.js";
+
 export { backgroundProfile, CONVERSATION_PROFILE, type Access, type CapabilityProfile } from "./agents/profile.js";
 
 export { withAbortSignal } from "./abort.js";

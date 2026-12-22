@@ -29,7 +29,6 @@
       <label class="field">时区<PickerMenu v-model="form.timeZone" field :options="ZONE_OPTIONS" :disabled="busy || terminal" /></label>
     </div>
     <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="16000" rows="8" :disabled="busy"></Textarea></label>
-    <label class="field">做法记录<Textarea v-model="form.notes" maxlength="16000" rows="4" :disabled="busy"></Textarea></label>
     <label v-if="agentOptions.length > 1" class="field">负责的 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
     <label v-if="groupOptions.length > 1" class="field">所属会话<PickerMenu v-model="form.groupId" field :options="groupOptions" :disabled="busy" /></label>
     <!-- A 子 bot and a group's member work in the background, so their schedule has no other way to run. -->
@@ -100,7 +99,6 @@ const form = reactive({
   purpose: props.task.purpose ?? "task",
   title: props.task.title,
   prompt: props.task.prompt,
-  notes: props.task.notes ?? "",
   agent: groupOfMain() ? "" : (props.task.agent ?? ""),
   groupId: props.task.groupId ?? "",
   delivery: props.task.delivery,
@@ -187,8 +185,6 @@ function patch(): Record<string, unknown> {
   if (form.groupId !== (props.task.groupId ?? "")) changes.groupId = form.groupId;
   if (!agent && form.delivery !== props.task.delivery) changes.delivery = form.delivery;
   if (form.purpose !== (props.task.purpose ?? "task")) changes.purpose = form.purpose;
-  // Cleared notes are sent as "" (the store drops them).
-  if (form.notes.trim() !== (props.task.notes ?? "")) changes.notes = form.notes.trim();
   if (!terminal && JSON.stringify([form.mode, form.time, form.at, form.cron, form.timeZone]) !== originalRule) {
     if (form.timeZone !== props.task.timeZone) changes.timeZone = form.timeZone;
     if (form.mode === "once") {
@@ -228,7 +224,7 @@ async function save() {
     error.value =
       cause instanceof ApiError && cause.code === "schedule_changed"
         ? "任务已被修改或触发，请取消编辑并刷新后重试。"
-        : cause instanceof ApiError && cause.code === "invalid_schedule"
+        : cause instanceof ApiError && cause.status === 400
           ? "请检查任务内容与执行时间：内容不能为空，一次性任务需设为未来时间，重复任务的间隔不能短于定时任务设置里的最短间隔。"
           : "保存未能确认，请刷新列表检查后重试。";
   } finally {

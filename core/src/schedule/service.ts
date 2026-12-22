@@ -1,12 +1,18 @@
+import type { AgentTool } from "@yesimbot/agent-runtime";
+import { channelStorageDirectory } from "@yesimbot/contracts";
+import { supportsHeartbeat } from "@yesimbot/contracts/platforms";
 import { AppError, logger, type Clock, type Logger } from "@yesimbot/foundation";
 
 import type { ChatAccount } from "../accounts.js";
 import type { ChannelPlugin, ChannelPluginSetupContext } from "../agents/index.js";
+import { CONVERSATION_PROFILE } from "../agents/profile.js";
 import type { ChannelContext } from "../channels/index.js";
+import type { Heartbeats } from "../heartbeat/index.js";
+import { createPreferenceTool, createWatchTool } from "../heartbeat/tools.js";
 import type { SkillfulPlugin } from "../skills/index.js";
 import { protectPluginTools } from "../tool-policy.js";
-import { isRejection } from "./errors.js";
-import { ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
+import { reject } from "./errors.js";
+import { conversationOf, ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
 import type { ScheduleLimits } from "./time.js";
 import { createScheduleTools } from "./tools.js";
@@ -15,18 +21,19 @@ import type { ManagedScheduleUpdate, Schedule, ScheduleCreateInput, ScheduleRuns
 /** Changing a plan is rarer than making one: schedule_update comes with this skill. */
 const SCHEDULE_EDIT_SKILL = {
   name: "schedule-edit",
-  description: "修改、暂停、恢复或取消已有的定时任务和心跳（本会话或其他会话的），或替换它们的做法记录（notes）。",
+  description: "修改、暂停、恢复或取消已有的定时任务和心跳（本会话或其他会话的）。",
   instructions: `# 修改定时任务
 
 - 先用 schedule_list 找到计划的 id（别的会话的用 all=true），再用 schedule_update 改。
-- 标题和提示词是用户定的，只在用户要求时改；notes 是你自己的做法记录，整段替换，不记密码、cookie、token 或验证码。
-- 暂停用 state=paused，恢复用 state=enabled；cancelled 不可逆，只在确定不要了时用。`,
+- 标题和提示词是用户定的，用户要求时才改。
+- 暂停用 state=paused，恢复用 state=enabled；cancelled 不可恢复，确定不要了才用。`,
   tools: ["schedule_update"],
 };
 
 /** What the console's schedule pages call, as Core's `schedules`. */
 export interface ScheduleManager {
-  list(): Promise<Array<Schedule & { revision: string }>>;
+  /** `watching`: what the heartbeats of its conversation look after. */
+  list(): Promise<Array<Schedule & { revision: string; watching?: { what: string; state: string }[] }>>;
   /** Trusted hosts only: a schedule of the conversation `scope` names. */
   create(scope: ScheduleScope, input: ScheduleCreateInput): Promise<void>;
   runs(id: string, before?: string): Promise<ScheduleRunsSnapshot>;
@@ -47,8 +54,8 @@ export interface ScheduleServiceDeps {
   readonly host: ScheduleHostApi;
   readonly timer: ScheduleTimer;
   readonly clock: Clock;
-  /** Outlives plugin reloads (the shared SQLite handle): finishing turns of an older plugin share its write queue. */
-  readonly stateHost?: object;
+  /** When heartbeats run and speak, and what they look after. */
+  readonly heartbeats: Heartbeats;
   readonly logger?: Logger;
 }
 
@@ -72,7 +79,7 @@ export class ScheduleService implements ChannelPlugin {
     limits: ScheduleLimits,
   ) {
     this.log = deps.logger ?? logger("yesimbot.schedule");
-    this.store = new ScheduleStore(deps.table, deps.clock, limits, deps.stateHost ?? deps.table);
+    this.store = new ScheduleStore(deps.table, deps.clock, limits);
   }
 
   public async start(): Promise<void> {
@@ -86,6 +93,7 @@ export class ScheduleService implements ChannelPlugin {
         tasks: this.deps.host.tasks,
         timer: this.deps.timer,
         clock: this.deps.clock,
+        heartbeats: this.deps.heartbeats,
         logger: this.log,
       });
       this.scheduler = scheduler;
@@ -109,22 +117,44 @@ export class ScheduleService implements ChannelPlugin {
   public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
     if (!this.scheduler) return null;
     const group = runtime?.group;
+    const profile = runtime?.profile ?? CONVERSATION_PROFILE;
     const scheduleScope = { ...scope, selfId: bot.selfId, ...(group ? { groupId: group.id } : {}) } as ScheduleScope;
+    // Heartbeats are the conversation's: a console group has none.
+    const channel = !group && supportsHeartbeat(scope.platform, scope.type) ? channelStorageDirectory({ ...scope, selfId: bot.selfId }) : undefined;
+    const { heartbeats, clock } = this.deps;
+    const heartbeatTools: AgentTool[] =
+      channel === undefined
+        ? []
+        : [
+            ...(profile.watchlist === "write" ? [createWatchTool(heartbeats, channel, clock)] : []),
+            ...(profile.preferences === "write"
+              ? [
+                  createPreferenceTool(heartbeats, channel, async () => {
+                    await this.store.reviseHeartbeats();
+                    await this.rearm();
+                  }),
+                ]
+              : []),
+          ];
     return protectPluginTools(
       {
         name: "schedule",
-        tools: () =>
-          createScheduleTools(
+        tools: () => [
+          ...createScheduleTools(
             scheduleScope,
             this.store,
             () => this.scheduler?.rearm() ?? Promise.resolve(),
             async (name) => this.deps.host.tasks.bot?.(name),
             group?.agent,
           ),
+          ...heartbeatTools,
+        ],
         skills: [SCHEDULE_EDIT_SKILL],
       } satisfies SkillfulPlugin,
       await this.deps.host.identity.conversation(scheduleScope),
       this.id,
+      undefined,
+      profile.role,
     );
   }
 
@@ -144,7 +174,12 @@ export class ScheduleService implements ChannelPlugin {
       if (!this.started) throw new AppError("schedules_unavailable", { effect: "none" });
     };
     return {
-      list: () => this.store.listAll(),
+      list: async () =>
+        (await this.store.listAll()).map((row) =>
+          row.purpose === "heartbeat"
+            ? { ...row, watching: this.deps.heartbeats.watched(conversationOf(row)).map(({ what, state }) => ({ what, state })) }
+            : row,
+        ),
       create: async (scope, input) => {
         available();
         await this.store.create(scope, input);
@@ -156,15 +191,9 @@ export class ScheduleService implements ChannelPlugin {
       },
       update: async (id, revision, input) => {
         available();
-        try {
-          const agent = typeof input.agent === "string" ? input.agent.trim() : "";
-          if (agent && !(await this.deps.host.tasks.bot?.(agent))) throw new AppError("invalid_schedule", { effect: "none" });
-          await this.store.updateManaged(id, revision, input);
-        } catch (cause) {
-          // The console reads one fixed code for every refused edit.
-          if (isRejection(cause) && cause.code !== "schedule_not_found") throw new AppError("invalid_schedule", { effect: "none", cause });
-          throw cause;
-        }
+        const agent = input.agent?.trim();
+        if (agent && !(await this.deps.host.tasks.bot?.(agent))) throw reject("schedule_agent_invalid", "unknown agent");
+        await this.store.updateManaged(id, revision, input);
         await this.rearm();
       },
       delete: async (id, revision) => {

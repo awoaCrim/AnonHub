@@ -252,7 +252,15 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
     "tasks.maxSubagents",
     "tasks.handoffHours",
   ]);
-  expect(rows("定时任务和心跳")).toEqual(["timeZone", "schedules.minCronIntervalMinutes", "schedules.maxEnabledSchedules"]);
+  expect(rows("定时任务和心跳")).toEqual([
+    "timeZone",
+    "schedules.minCronIntervalMinutes",
+    "schedules.maxEnabledSchedules",
+    "heartbeat.quietStart",
+    "heartbeat.quietEnd",
+    "heartbeat.dailyNotices",
+    "heartbeat.cooldownMinutes",
+  ]);
   // Two sections in one card both render.
   const view = (await runtime.render()).list;
   for (const path of ["session.backgroundCompaction.reserveTokens", "tasks.maxRunning"]) expect(view).toContain(runtime.row(path).label);

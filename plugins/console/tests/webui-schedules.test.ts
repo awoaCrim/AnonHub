@@ -1,3 +1,5 @@
+import { AppError } from "@yesimbot/foundation";
+import { SCHEDULE_ERRORS } from "koishi-plugin-yesimbot/kernel";
 import { expect, it, vi } from "vitest";
 
 import type { AdminHttpContext } from "../src/admin-auth";
@@ -80,7 +82,7 @@ it("lists all states and conversations, orders upcoming tasks and projects only 
       state: "enabled",
       nextRunAt: "2026-11-05T01:00:00Z",
       privateField: "hidden",
-      notes: "先关广告再点签到",
+      watching: [{ what: "续费", state: "等账单" }],
       lastResult: { occurrenceAt: "2026-11-04T01:00:00Z", status: "failed", error: { message: "provider-secret" } },
     },
   ]);
@@ -90,10 +92,10 @@ it("lists all states and conversations, orders upcoming tasks and projects only 
   expect((response.body as SchedulesSnapshot).tasks[0]).toMatchObject({
     platform: "wechat-bridge",
     delivery: "channel",
-    notes: "先关广告再点签到",
+    watching: [{ what: "续费", state: "等账单" }],
     lastResult: { status: "failed" },
   });
-  expect((response.body as SchedulesSnapshot).tasks[1].notes).toBeNull();
+  expect((response.body as SchedulesSnapshot).tasks[1]).not.toHaveProperty("watching");
   expect(JSON.stringify(response.body)).not.toMatch(/provider-secret|privateField/);
   expect(response.set).toHaveBeenCalledWith("Cache-Control", "private, no-store");
 });
@@ -194,7 +196,7 @@ it("returns the saved schedule in the list view shape after an update", async ()
   h.get.mockResolvedValue([{ ...row, id: "other" }, row]);
   const body = (await h.write("update", mutation)).body as { ok: boolean; task?: Record<string, unknown> };
   expect(body.ok).toBe(true);
-  expect(body.task).toMatchObject({ id: "task", revision: row.revision, title: "新标题", notes: null, at: null, purpose: "task", delivery: "channel" });
+  expect(body.task).toMatchObject({ id: "task", revision: row.revision, title: "新标题", at: null, purpose: "task", delivery: "channel" });
   expect(body.task).not.toHaveProperty("secret");
   h.get.mockRejectedValue(new Error("down"));
   expect((await h.write("update", mutation)).body).toEqual({ ok: true });
@@ -213,18 +215,19 @@ it("rejects invalid content, rules, routing overrides and exposes safe conflicts
       { kind: "once", at: "2030-01-01T00:00:00Z", cron: "0 9 * * *" },
       { cron: "0 9 * * *" },
       { delivery: "bad" },
-      { notes: "x".repeat(16_001) },
-      { notes: 1 },
+      { timeZone: " " },
       {},
     ].map((patch) => ({ ...mutation, patch })),
   ])
     expect((await h.write("update", body)).status).toBe(400);
   expect(h.model.update).not.toHaveBeenCalled();
-  // Notes may be cleared.
-  expect((await h.write("update", { ...mutation, patch: { notes: "" } })).body).toEqual({ ok: true });
-  h.model.update.mockClear();
-  h.model.update.mockRejectedValueOnce(new Error("schedule_changed"));
-  expect((await h.write("update", mutation)).status).toBe(409);
+  // Core's refusal keeps its own code and status; anything else says nothing about itself.
+  h.model.update.mockRejectedValueOnce(new AppError(SCHEDULE_ERRORS.schedule_changed));
+  expect(await h.write("update", mutation)).toMatchObject({ status: 409, body: { message: "schedule_changed" } });
+  h.model.update.mockRejectedValueOnce(new AppError(SCHEDULE_ERRORS.heartbeat_requires_recurring));
+  expect(await h.write("update", mutation)).toMatchObject({ status: 400, body: { message: "heartbeat_requires_recurring" } });
+  h.model.update.mockRejectedValueOnce(new Error("invalid cron in private DB"));
+  expect(await h.write("update", mutation)).toMatchObject({ status: 500, body: { message: "internal_error" } });
   h.model.available = false;
   expect((await h.write("update", mutation)).status).toBe(503);
 });
@@ -309,14 +312,14 @@ it("validates history cursors and distinguishes absent, unavailable and empty hi
   }
   expect(h.model.runs).not.toHaveBeenCalled();
   expect((await h.history()).body).toEqual({ runs: [], nextCursor: null, retainedLimit: 100 });
-  h.model.runs.mockRejectedValueOnce(new Error("invalid_schedule_cursor"));
+  h.model.runs.mockRejectedValueOnce(new AppError(SCHEDULE_ERRORS.invalid_schedule_cursor));
   expect((await h.history()).status).toBe(400);
-  h.model.runs.mockRejectedValueOnce(new Error("schedule_not_found"));
+  h.model.runs.mockRejectedValueOnce(new AppError(SCHEDULE_ERRORS.schedule_not_found));
   expect((await h.history()).status).toBe(404);
   h.model.runs.mockRejectedValueOnce(new Error("private-db-details"));
   const failed = await h.history();
-  expect(failed.status).toBe(503);
-  expect(failed.body).toEqual({ message: "schedules_unavailable" });
+  expect(failed.status).toBe(500);
+  expect(failed.body).toEqual({ message: "internal_error" });
   h.model.available = false;
   expect((await h.history()).status).toBe(503);
 });

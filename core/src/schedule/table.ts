@@ -1,4 +1,5 @@
 import { ensureTables, stateDb } from "@yesimbot/foundation";
+import { z } from "zod/v4";
 
 import type { ScheduleQuery, ScheduleTable } from "./store.js";
 import type { ScheduleRow } from "./types.js";
@@ -16,7 +17,6 @@ const DDL = [
     user_id TEXT,
     title TEXT NOT NULL,
     prompt TEXT NOT NULL,
-    notes TEXT,
     agent TEXT,
     group_id TEXT,
     purpose TEXT NOT NULL DEFAULT 'task',
@@ -45,7 +45,6 @@ const COLUMNS = {
   userId: "user_id",
   title: "title",
   prompt: "prompt",
-  notes: "notes",
   agent: "agent",
   groupId: "group_id",
   purpose: "purpose",
@@ -64,7 +63,39 @@ const COLUMNS = {
 } as const satisfies Record<Field, string>;
 
 const FIELDS = Object.keys(COLUMNS) as Field[];
-const JSON_FIELDS: ReadonlySet<Field> = new Set(["lastResult", "runs", "requesters"]);
+const OUTCOMES = ["accepted", "completed", "undelivered", "failed", "missed", "interrupted"] as const;
+const text = z.string();
+
+/** What the JSON columns hold. */
+const JSON_COLUMNS = {
+  lastResult: z.object({
+    occurrenceAt: text,
+    status: z.enum(["submitting", ...OUTCOMES]),
+    finishedAt: text.optional(),
+    notified: z.boolean().optional(),
+    error: z.object({ name: text, message: text }).optional(),
+  }),
+  runs: z.array(
+    z.object({
+      id: text,
+      scheduleId: text,
+      sequence: z.number(),
+      occurrenceAt: text,
+      recordedAt: text,
+      queuedAt: text.optional(),
+      startedAt: text.optional(),
+      finishedAt: text.optional(),
+      turnId: text.optional(),
+      taskId: text.optional(),
+      status: z.enum(["queued", "running", ...OUTCOMES]),
+      purpose: z.enum(["task", "heartbeat"]),
+      delivery: z.enum(["channel", "silent"]),
+      notified: z.boolean().optional(),
+      error: z.object({ code: text, message: text }).optional(),
+    }),
+  ),
+  requesters: z.array(text),
+} satisfies Partial<Record<Field, z.ZodType>>;
 const DEFAULTS: Partial<Record<Field, string>> = { purpose: "task", delivery: "channel" };
 const SELECT = FIELDS.map((field) => (COLUMNS[field] === field ? field : `${COLUMNS[field]} AS ${field}`)).join(", ");
 
@@ -122,16 +153,13 @@ function toStored(row: Partial<ScheduleRow>, defaults = false): Stored {
   const stored: Stored = {};
   for (const field of FIELDS) {
     const value = row[field] ?? (defaults ? DEFAULTS[field] : undefined);
-    stored[COLUMNS[field]] = value === undefined || value === null ? null : JSON_FIELDS.has(field) ? JSON.stringify(value) : (value as string);
+    stored[COLUMNS[field]] = value === undefined || value === null ? null : field in JSON_COLUMNS ? JSON.stringify(value) : (value as string);
   }
   return stored;
 }
 
 function fromStored(stored: Stored): ScheduleRow {
-  return {
-    ...stored,
-    lastResult: stored.lastResult === null ? null : JSON.parse(stored.lastResult),
-    runs: stored.runs === null ? null : JSON.parse(stored.runs),
-    requesters: stored.requesters === null || stored.requesters === undefined ? null : JSON.parse(stored.requesters),
-  } as unknown as ScheduleRow;
+  const json = <K extends keyof typeof JSON_COLUMNS>(field: K) =>
+    stored[field] === null ? null : (JSON_COLUMNS[field].parse(JSON.parse(stored[field]!)) as z.output<(typeof JSON_COLUMNS)[K]>);
+  return { ...(stored as unknown as ScheduleRow), lastResult: json("lastResult"), runs: json("runs"), requesters: json("requesters") };
 }

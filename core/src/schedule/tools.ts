@@ -6,7 +6,7 @@ import { z } from "zod/v4";
 import { HEARTBEAT_TARGETS, isRejection, reject, rejectionResult, type ScheduleToolRejection } from "./errors.js";
 import type { BackgroundRunner } from "./scheduler.js";
 import type { ScheduleStore, ScheduleScope } from "./store.js";
-import { MAX_NOTES_LENGTH, MAX_PROMPT_LENGTH } from "./time.js";
+import { MAX_PROMPT_LENGTH } from "./time.js";
 import type { Schedule, ScheduleCreateInput, ScheduleProjection, ScheduleRun, ScheduleUpdateInput } from "./types.js";
 
 const LIST_SCHEMA = z.strictObject({
@@ -33,8 +33,8 @@ type ListToolInput = z.infer<typeof LIST_SCHEMA>;
 /** Where a schedule of another conversation lives; the current conversation's own need none. */
 type ScheduleWhere = Pick<Schedule, "platform" | "type" | "channelId"> & { groupId?: string };
 
-/** One schedule in full: what it does, its rule, its notes and where it runs. */
-type ScheduleDetail = ScheduleProjection & ScheduleWhere & { prompt: string; notes?: string; at?: string; cron?: string; timeZone?: string };
+/** One schedule in full: what it does, its rule and where it runs. */
+type ScheduleDetail = ScheduleProjection & ScheduleWhere & { prompt: string; at?: string; cron?: string; timeZone?: string };
 
 /** A run as the model reads it: when, how it ended, whether it told anyone. */
 type RunView = Pick<ScheduleRun, "occurrenceAt" | "status" | "notified" | "finishedAt" | "taskId"> & { error?: string };
@@ -97,13 +97,6 @@ function updateSchema(scope: ScheduleScope, minInterval: number) {
           id: z.string().max(128).describe("要更新的定时任务 ID"),
           title: z.string().min(1).max(120).describe("新标题").optional(),
           prompt: z.string().min(1).max(MAX_PROMPT_LENGTH).describe("新提示词").optional(),
-          notes: z
-            .string()
-            .max(MAX_NOTES_LENGTH)
-            .describe(
-              "你自己的做法记录，整段替换，空字符串清空：怎么做成的、用哪个工具、点哪里、避开什么。到期时会附在任务后面。不得记录密码、cookie、token 或验证码",
-            )
-            .optional(),
           purpose: purposeSchema(scope).optional(),
           delivery: z
             .enum(["channel", "silent"])
@@ -135,7 +128,7 @@ function purposeSchema(scope: ScheduleScope) {
     .enum(heartbeat ? (["task", "heartbeat"] as const) : (["task"] as const))
     .describe(
       heartbeat
-        ? `task 为普通任务；heartbeat 为当前${heartbeatLabel(scope)}的定时心跳，按上下文和记忆检查相关新进展，有值得通知的变化才发言。只能配合 cron 使用，例如每半小时 */30 * * * *。`
+        ? `task 为普通任务；heartbeat 为当前${heartbeatLabel(scope)}的定时心跳：替对方照看 heartbeat_watch 里的事，有对方需要知道的才说。只能配合 cron 使用，例如每半小时 */30 * * * *。`
         : `当前会话仅支持 task 普通任务。心跳须先明确接收目标，再到${HEARTBEAT_TARGETS}中创建；此工具不能指定其他会话。`,
     );
 }
@@ -153,7 +146,6 @@ function toDetail(schedule: Schedule): ScheduleDetail {
     ...toProjection(schedule),
     ...where(schedule),
     prompt: schedule.prompt,
-    ...(schedule.notes ? { notes: schedule.notes } : {}),
     ...(schedule.kind === "once" ? { at: schedule.at } : { cron: schedule.cron, timeZone: schedule.timeZone }),
   };
 }
@@ -272,18 +264,16 @@ function updateTool(
   return {
     name: "schedule_update",
     description:
-      "更新一个定时任务或心跳（任一会话的，id 取自 schedule_list）的标题、提示词、做法记录、输出方式、执行规则或状态。规则替换时 at 与 cron 至多提供一个；未提供的字段保持不变。标题和提示词是用户定的，只在用户要求时修改；做法记录 notes 是你自己的。" +
-      "state 改变状态，可以和其他字段一起给（先改字段，再改状态）：enabled 恢复已暂停的任务并计算下一个未来执行时刻；paused 暂停启用中的任务，保留规则与最近结果，不再触发；" +
-      "cancelled 取消启用或暂停的任务，本次及以后都不会再触发，不可逆，已取消的任务不能再恢复或改规则，只在确定不要了时用。",
+      "更新一个定时任务或心跳（任一会话的，id 取自 schedule_list）的标题、提示词、输出方式、执行规则或状态，没填的不变。标题和提示词是用户定的，用户要求时才改。" +
+      "state 可以和其他字段一起给：enabled 恢复，paused 暂停，cancelled 取消且不可恢复，确定不要了才用。",
     inputSchema: updateSchema(scope, store.limits.minCronIntervalMinutes),
-    execute: async ({ id, title, prompt, notes, agent, delivery, purpose, at, cron, timeZone, state }) => {
+    execute: async ({ id, title, prompt, agent, delivery, purpose, at, cron, timeZone, state }) => {
       let patch: ScheduleUpdateInput = {};
       if (at) patch = { kind: "once", at };
       else if (cron) patch = { kind: "cron", cron };
       if (timeZone !== undefined) patch = { ...patch, timeZone };
       if (title !== undefined) patch = { ...patch, title };
       if (prompt !== undefined) patch = { ...patch, prompt };
-      if (notes !== undefined) patch = { ...patch, notes };
       if (purpose !== undefined) patch = { ...patch, purpose };
       if (delivery !== undefined) patch = { ...patch, delivery };
       if (agent !== undefined) patch = { ...patch, agent };

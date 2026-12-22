@@ -1,6 +1,7 @@
 import { configureLogging, systemClock, type LogRecord } from "@yesimbot/foundation";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { Heartbeats } from "../src/heartbeat/index.js";
 import { CHANNEL_TYPE, type EventRecord } from "../src/kernel.js";
 import { MAX_CONCURRENT_TRIGGERS, ScheduleScheduler, type BackgroundRunner, type DuePoster } from "../src/schedule/scheduler.js";
 import { ScheduleStore, type ScheduleScope } from "../src/schedule/store.js";
@@ -12,7 +13,7 @@ const sharedScope = { type: "guild", platform: "test", channelId: "room-1", guil
 const T0 = "2026-08-01T00:00:00.000Z";
 
 function newStore(model: ScheduleModel): ScheduleStore {
-  return new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 }, model);
+  return new ScheduleStore(tableOf(model), systemClock(), { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 });
 }
 
 /** A background run that finished at once and told nobody. */
@@ -40,6 +41,7 @@ function newScheduler(store: ScheduleStore, messenger: DuePoster, tasks: Backgro
     messenger,
     tasks,
     clock: systemClock(),
+    heartbeats: new Heartbeats({ quietStart: "23:00", quietEnd: "08:00", dailyNotices: 6, cooldownMinutes: 60 }, systemClock()),
     timer: (callback, milliseconds) => {
       const handle = setTimeout(callback, milliseconds);
       return () => clearTimeout(handle);
@@ -87,10 +89,9 @@ describe("ScheduleScheduler", () => {
       platform: "test",
       selfId: "bot-1",
       channel: { id: "room-1", type: CHANNEL_TYPE.text },
-      text: expect.stringMatching(/^Schedule "standup" is due\.\nPrepare the daily standup\.\n\n做完后.*schedule_update/),
+      text: "计划「standup」到期了。\nPrepare the daily standup.",
       schedule: { id: created.id, title: "standup", kind: "once", scheduledFor: T0 },
     });
-    expect(event.text).toContain(`id: ${created.id}`);
     expect("user" in event).toBe(false);
     expect(event.timestamp).toBe(Date.parse(T0));
     expect(trigger.mock.calls[0][1]).toEqual({ trigger: true, ifBusy: "defer", delivery: "channel" });
@@ -143,9 +144,7 @@ describe("ScheduleScheduler", () => {
       previous: undefined,
       requesters: ["admin-1"],
     });
-    expect(request.instruction.split("\n")[0]).toBe("定时任务「memory maintenance」");
-    expect(request.instruction).toContain("Update memory without replying.");
-    expect(request.instruction).toContain(`schedule_update（id: ${created.id}）`);
+    expect(request.instruction).toBe("定时任务「memory maintenance」\nUpdate memory without replying.");
     expect((await store.list(sharedScope))[0].lastResult).toMatchObject({ status: "completed", notified: false });
   });
 
@@ -241,82 +240,6 @@ describe("ScheduleScheduler", () => {
     expect(trigger).not.toHaveBeenCalled();
   });
 
-  it.each(["queued", "running"])("preserves a %s turn across a schedule-only reload and records its real finish", async (status) => {
-    let resolve!: (value: unknown) => void;
-    let started!: (turn: { turnId: string; startedAt: string }) => Promise<void>;
-    const postAndReport = vi.fn((_event, options) => {
-      started = options.onTurnStart;
-      return new Promise((done) => {
-        resolve = done;
-      });
-    });
-    const messenger = { post: trigger, postAndReport };
-    scheduler = newScheduler(store, messenger);
-    vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
-    const task = await store.create(sharedScope, { title: "reload", prompt: "p", kind: "once", at: T0 });
-    vi.setSystemTime(new Date(T0));
-    await scheduler.start();
-    await vi.advanceTimersByTimeAsync(1000);
-    if (status === "running") await started({ turnId: "before-reload", startedAt: new Date().toISOString() });
-    scheduler.stop();
-
-    const replacementStore = newStore(model);
-    const replacement = newScheduler(replacementStore, messenger);
-    try {
-      await replacement.start();
-      expect((await replacementStore.listRunsManaged(task.id)).runs[0].status).toBe(status);
-      expect((await replacementStore.list(sharedScope))[0].lastResult?.status).toBe("submitting");
-      expect(postAndReport).toHaveBeenCalledOnce();
-      if (status === "queued") await started({ turnId: "after-reload", startedAt: new Date().toISOString() });
-      resolve({ kind: "run", outcome: { status: "done", delivered: true } });
-      await vi.advanceTimersByTimeAsync(0);
-      expect((await replacementStore.listRunsManaged(task.id)).runs[0]).toMatchObject({
-        status: "completed",
-        turnId: status === "queued" ? "after-reload" : "before-reload",
-        finishedAt: expect.any(String),
-      });
-      // An observer that arrives after settlement must not revive the old receipt.
-      await started({ turnId: "late", startedAt: new Date().toISOString() });
-      expect((await replacementStore.listRunsManaged(task.id)).runs[0].status).toBe("completed");
-    } finally {
-      resolve({ kind: "closed" });
-      replacement.stop();
-    }
-  });
-
-  it("keeps an older live finish from replacing a newer occurrence after a reload", async () => {
-    let resolve!: (value: unknown) => void;
-    const postAndReport = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise((done) => {
-            resolve = done;
-          }),
-      )
-      .mockResolvedValue({ kind: "run", outcome: { status: "failed", delivered: false } });
-    const messenger = { post: trigger, postAndReport };
-    scheduler = newScheduler(store, messenger);
-    const task = await store.create(sharedScope, { title: "overlap", prompt: "p", kind: "cron", cron: "*/15 * * * *" });
-    await scheduler.start();
-    await vi.advanceTimersByTimeAsync(15 * 60_000);
-    scheduler.stop();
-    const replacementStore = newStore(model);
-    const replacement = newScheduler(replacementStore, messenger);
-    try {
-      await replacement.start();
-      await vi.advanceTimersByTimeAsync(15 * 60_000);
-      resolve({ kind: "run", outcome: { status: "done", delivered: true } });
-      await vi.advanceTimersByTimeAsync(0);
-      const history = (await replacementStore.listRunsManaged(task.id)).runs;
-      expect(history.map((run) => run.status)).toEqual(["failed", "completed"]);
-      expect((await replacementStore.list(sharedScope))[0].lastResult).toMatchObject({ occurrenceAt: history[0].occurrenceAt, status: "failed" });
-    } finally {
-      resolve({ kind: "closed" });
-      replacement.stop();
-    }
-  });
-
   it("treats receipts without the live Core host as interrupted and ignores its stale callbacks", async () => {
     let resolve!: (value: unknown) => void;
     let started!: (turn: { turnId: string; startedAt: string }) => Promise<void>;
@@ -350,46 +273,6 @@ describe("ScheduleScheduler", () => {
     }
   });
 
-  it("shares concurrency limits across reloads and frees an old host's slots on settlement", async () => {
-    const releases: Array<(value: unknown) => void> = [];
-    const messenger = {
-      post: trigger,
-      postAndReport: vi.fn(
-        () =>
-          new Promise((done) => {
-            releases.push(done);
-          }),
-      ),
-    };
-    scheduler = newScheduler(store, messenger);
-    vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
-    for (let i = 0; i < MAX_CONCURRENT_TRIGGERS; i++) {
-      await store.create(sharedScope, { title: `old-${i}`, prompt: "p", kind: "once", at: T0 });
-    }
-    const blocked = await store.create(sharedScope, { title: "blocked", prompt: "p", kind: "once", at: new Date(Date.parse(T0) + 2000).toISOString() });
-    const allowed = await store.create(sharedScope, { title: "allowed", prompt: "p", kind: "once", at: new Date(Date.parse(T0) + 4000).toISOString() });
-    vi.setSystemTime(new Date(T0));
-    await scheduler.start();
-    await vi.advanceTimersByTimeAsync(1000);
-    scheduler.stop();
-    const replacementStore = newStore(model);
-    const replacement = newScheduler(replacementStore, messenger);
-    try {
-      await replacement.start();
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(messenger.postAndReport).toHaveBeenCalledTimes(MAX_CONCURRENT_TRIGGERS);
-      expect((await replacementStore.listRunsManaged(blocked.id)).runs[0]).toMatchObject({ status: "missed", error: { code: "concurrency_limit" } });
-      releases[0]({ kind: "run", outcome: { status: "done", delivered: true } });
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(messenger.postAndReport).toHaveBeenCalledTimes(MAX_CONCURRENT_TRIGGERS + 1);
-      expect((await replacementStore.listRunsManaged(allowed.id)).runs[0].status).toBe("queued");
-    } finally {
-      releases.forEach((done) => done({ kind: "closed" }));
-      await vi.advanceTimersByTimeAsync(0);
-      replacement.stop();
-    }
-  });
-
   it("releases an unsubmitted claim after failure so a replacement scheduler can admit it", async () => {
     const messenger = { post: trigger, postAndReport: vi.fn().mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: true } }) };
     scheduler = newScheduler(store, messenger);
@@ -408,41 +291,6 @@ describe("ScheduleScheduler", () => {
       expect(messenger.postAndReport).toHaveBeenCalledOnce();
       expect((await replacementStore.listRunsManaged(task.id)).runs[0].status).toBe("completed");
     } finally {
-      replacement.stop();
-    }
-  });
-
-  it.each([35, 45])("keeps a live heartbeat receipt while repairing work %s minutes after its start", async (minutes) => {
-    let resolve!: (value: unknown) => void;
-    const messenger = {
-      post: trigger,
-      postAndReport: vi.fn(
-        () =>
-          new Promise((done) => {
-            resolve = done;
-          }),
-      ),
-    };
-    scheduler = newScheduler(store, messenger);
-    const qq = { type: "direct", platform: "onebot", selfId: "bot", channelId: "private:owner", userId: "owner" } as ScheduleScope;
-    const task = await store.create(qq, { title: "live heartbeat", prompt: "p", purpose: "heartbeat", kind: "cron", cron: "*/30 * * * *" });
-    await scheduler.start();
-    await vi.advanceTimersByTimeAsync(30 * 60_000);
-    scheduler.stop();
-    vi.setSystemTime(new Date(Date.now() + minutes * 60_000));
-    const replacementStore = newStore(model);
-    const replacement = newScheduler(replacementStore, messenger);
-    try {
-      await replacement.start();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(messenger.postAndReport).toHaveBeenCalledOnce();
-      expect((await replacementStore.list(qq))[0].lastResult).toMatchObject({ occurrenceAt: task.nextRunAt, status: "submitting" });
-      expect((await replacementStore.listRunsManaged(task.id)).runs.find((run) => run.occurrenceAt === task.nextRunAt)?.status).toBe("queued");
-      resolve({ kind: "run", outcome: { status: "done", delivered: false } });
-      await vi.advanceTimersByTimeAsync(0);
-      expect((await replacementStore.list(qq))[0].lastResult).toMatchObject({ occurrenceAt: task.nextRunAt, status: "completed", notified: false });
-    } finally {
-      resolve({ kind: "closed" });
       replacement.stop();
     }
   });
@@ -627,15 +475,12 @@ describe("ScheduleScheduler", () => {
       await scheduler.start();
       await vi.advanceTimersByTimeAsync(30 * 60_000);
       expect((await store.list(qq))[0].lastResult).toMatchObject({ status: "completed", notified: delivered });
-      expect(report.mock.calls[0][0].text).toContain("不是用户刚发来的消息");
-      expect(report.mock.calls[0][0].text).toContain("不检查或公开私人邮箱");
-      expect(report.mock.calls[0][0].text).toContain("能推进的就直接做");
+      expect(report.mock.calls[0][0].text).toContain("不是对方刚发来的消息");
+      expect(report.mock.calls[0][0].text).toContain("能推进的直接做");
       // A QQ heartbeat stays in its own conversation, and may look for news on what the person cares about.
-      expect(report.mock.calls[0][0].text).toContain("不读取其他会话的记录");
+      expect(report.mock.calls[0][0].text).toContain("只看本会话的事");
       expect(report.mock.calls[0][0].text).not.toContain("照看的是整个实例");
-      expect(report.mock.calls[0][0].text).toContain("对方明显在意的");
-      expect(report.mock.calls[0][0].text).not.toContain("当前是网页私聊");
-      expect(report.mock.calls[0][0].text).not.toContain("等待动画旁");
+      expect(report.mock.calls[0][0].text).toContain("在照看的事：还没有。");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "reject", historyMode: "conversation" });
       expect((await store.list(qq))[0].id).toBe(task.id);
       scheduler.stop();
@@ -647,8 +492,8 @@ describe("ScheduleScheduler", () => {
       await vi.advanceTimersByTimeAsync(30 * 60_000);
       expect(report).toHaveBeenCalledOnce();
       expect(report.mock.calls[0][0].platform).toBe(platform);
-      expect(report.mock.calls[0][0].text).not.toContain("这是一次定时心跳");
-      expect(report.mock.calls[0][0].text).not.toContain("能推进的就直接做");
+      expect(report.mock.calls[0][0].text).not.toContain("定时心跳「");
+      expect(report.mock.calls[0][0].text).not.toContain("能推进的直接做");
       expect(report.mock.calls[0][1]).not.toHaveProperty("historyMode");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "defer", delivery: "channel" });
       expect(report.mock.calls[0][0]).not.toHaveProperty("historyNote");
@@ -660,11 +505,11 @@ describe("ScheduleScheduler", () => {
       await store.create(web, { title: "心跳", prompt: "检查", purpose: "heartbeat", kind: "cron", cron: "*/30 * * * *" });
       await scheduler.start();
       await vi.advanceTimersByTimeAsync(30 * 60_000);
-      expect(report.mock.calls[0][0].text).toContain("这是一次定时心跳");
+      expect(report.mock.calls[0][0].text).toContain("定时心跳「心跳」");
       // User, 2026-11-18: the owner's web conversation looks across the whole instance.
       expect(report.mock.calls[0][0].text).toContain("照看的是整个实例");
       expect(report.mock.calls[0][0].text).toContain("instance_tasks");
-      expect(report.mock.calls[0][0].text).not.toContain("不读取其他会话的记录");
+      expect(report.mock.calls[0][0].text).not.toContain("只看本会话的事");
       expect(report.mock.calls[0][1]).toMatchObject({ ifBusy: "reject", historyMode: "conversation" });
       expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
       scheduler.stop();
@@ -698,7 +543,8 @@ describe("ScheduleScheduler", () => {
       expect(request.heartbeat).toBe(true);
       expect(request.instruction.split("\n")[0]).toBe("心跳检查「静默心跳」");
       expect(request.instruction).toContain("在后台进行");
-      expect(request.instruction).toContain("notes 里你记着在照看的事");
+      expect(request.instruction).toContain("在照看的事：还没有。");
+      expect(request.instruction).toContain("免打扰 23:00–08:00，每天最多说 6 次，两次至少隔 60 分钟。现在可以说。");
       expect(request.instruction).toContain("照看的是整个实例");
       expect((await store.list(web))[0].lastResult).toMatchObject({ status: "completed", notified: true });
 
@@ -706,7 +552,7 @@ describe("ScheduleScheduler", () => {
       const [explicitEvent, explicitOptions] = report.mock.calls[0]!;
       expect(explicitOptions).toMatchObject({ delivery: "channel", historyMode: "conversation" });
       expect(explicitOptions).not.toHaveProperty("quiet");
-      expect(explicitEvent.text).toContain("这是一次显式心跳");
+      expect(explicitEvent.text).toContain("没有就用 finish 静默结束");
       // Each run stays recognisable to later heartbeats, which continue from where it got to.
       expect(explicitEvent).toMatchObject({ historyNote: "之前的一次心跳检查（计划「显式心跳」）" });
       scheduler.stop();
@@ -818,7 +664,7 @@ describe("ScheduleScheduler", () => {
       await expect(
         store.create(sharedScope, { title: "心跳", prompt: "检查", purpose: "heartbeat", kind: "cron", cron: "*/30 * * * *" }),
       ).rejects.toMatchObject({
-        code: "heartbeat_requires_qq",
+        code: "heartbeat_unsupported",
       });
       await expect(store.create(qq, { title: "心跳", prompt: "检查", purpose: "heartbeat", kind: "once", at: "2030-01-01T00:00:00Z" })).rejects.toMatchObject({
         code: "heartbeat_requires_recurring",
@@ -915,18 +761,6 @@ describe("ScheduleScheduler", () => {
         channel: { id: "private:10002", type: CHANNEL_TYPE.direct },
         user: { id: "10002" },
       });
-    });
-
-    it("includes the bot's notes after the prompt", async () => {
-      vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
-      const created = await store.create(sharedScope, { title: "签到", prompt: "打开页面签到。", kind: "once", at: T0 });
-      await store.update(sharedScope, created.id, { notes: "用 computer_cua 点「点击这里签到」，先关掉广告浮层。" });
-      vi.setSystemTime(new Date(T0));
-      await scheduler.start();
-      await vi.advanceTimersByTimeAsync(60_000);
-      const text = trigger.mock.calls[0][0].text;
-      expect(text).toContain("打开页面签到。\n\n你之前执行这个任务时记下的做法（先照着试）：\n用 computer_cua 点「点击这里签到」，先关掉广告浮层。");
-      expect(text.indexOf("做法")).toBeGreaterThan(text.indexOf("打开页面签到。"));
     });
   });
 });

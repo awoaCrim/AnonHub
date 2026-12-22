@@ -8,6 +8,7 @@ import { APICallError } from "ai";
 import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
+import type { NoticeGate } from "../src/heartbeat/index.js";
 import type { EventRecord } from "../src/messages/index.js";
 import { Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { executionAllowed } from "../src/tasks/tool-execution.js";
@@ -315,6 +316,38 @@ it("hands a silent schedule's finding to the main conversation and settles once 
     expect(notify.mock.calls[0]![0]).toMatchObject({ kind: "schedule", result: expect.stringContaining("演唱会今天开票了。") });
     expect(notify.mock.calls[0]![0]).not.toHaveProperty("notify");
     expect(result).toMatchObject({ kind: "run", task: { notification: "delivered" } });
+  } finally {
+    await manager.stop();
+  }
+});
+
+it("passes a heartbeat's finding through the gate: told once by its topic, kept when it has to wait, urgent or not as reported", async () => {
+  const reports: object[] = [];
+  const model = new MockLanguageModelV3({
+    doStream: async () => toolStream("task_report", { status: "succeeded", result: "余额不足。", ...reports.shift() }, "r"),
+  });
+  const admit = vi.fn<NoticeGate["admit"]>((notice) => notice.urgent);
+  const notices = vi.fn<NonNullable<TaskHost["notices"]>>((record) =>
+    record.heartbeat ? { toldAt: (topic) => (topic === "说过的事" ? Date.UTC(2026, 11, 20, 1) : undefined), admit } : undefined,
+  );
+  const { manager, notify } = await fixture(model, { notices });
+  const run = (key: string, heartbeat = true) => manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key, heartbeat });
+  try {
+    // One without a topic, then one told before, come back to the worker before anything is told.
+    reports.push({ notify: true }, { notify: true, topic: "说过的事" }, { notify: true, topic: " 扣款 失败 ", urgent: true });
+    expect(await run("a")).toMatchObject({ task: { notification: "delivered", notice: { topic: "扣款 失败", urgent: true } } });
+    expect(JSON.stringify(model.doStreamCalls[2]!.prompt)).toContain("2026-12-20 周日 09:00（UTC+8） 已经告诉过对方");
+    expect(notify).toHaveBeenCalledOnce();
+    reports.push({ notify: true, topic: "开票了" });
+    expect(await run("b")).toMatchObject({ task: { notification: "skipped" } });
+    expect(admit).toHaveBeenLastCalledWith({ topic: "开票了", urgent: false }, "余额不足。");
+    reports.push({ notify: false });
+    expect(await run("c")).toMatchObject({ task: { notification: "skipped" } });
+    expect(admit).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledOnce();
+    // Another schedule passes no gate and reports no topic.
+    reports.push({ notify: true });
+    expect(await run("d", false)).toMatchObject({ task: { notification: "delivered" } });
   } finally {
     await manager.stop();
   }

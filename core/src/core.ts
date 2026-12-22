@@ -19,6 +19,7 @@ import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.j
 import type { ConversationReadOptions } from "./conversations/index.js";
 import { Devices, RuntimeIdentity, type OperationResult } from "./devices.js";
 import type { CoreEventBus } from "./events.js";
+import { Heartbeats } from "./heartbeat/index.js";
 import type { MemoryLibrary } from "./memory/library.js";
 import { MemoryService } from "./memory/service.js";
 import { MessageBatchRegistry } from "./message-batches/index.js";
@@ -157,6 +158,7 @@ const CONSTRUCTION_FIELDS = [
   "skillPaths",
   "timeZone",
   "schedules",
+  "heartbeat",
   "memory",
   "workspace",
 ] as const satisfies readonly (keyof Config)[];
@@ -190,6 +192,8 @@ export class YesImBotCore implements CoreService {
   public readonly roleplay: Roleplay;
   /** Schedules and heartbeats: the table, the timer and the schedule tools. */
   private readonly schedule: ScheduleService;
+  /** When heartbeats run and speak, what they look after and what they told. */
+  private readonly heartbeats: Heartbeats;
   /** Long-term memory: each conversation's notes, the recall and remember tools and the daily tidying. */
   private readonly memories: MemoryService;
   private disposeModelWatch?: () => void;
@@ -251,6 +255,7 @@ export class YesImBotCore implements CoreService {
     this.approvals = new Approvals(systemClock(), (record) => this.approvalDecided(record));
     this.tasks = new Tasks(resolve(dataRoot, "tasks"), this.taskHost());
     this.roleplay = new Roleplay(this, () => this.config.characterCard, host.baseDir);
+    this.heartbeats = new Heartbeats(this.config.heartbeat, SYSTEM_CLOCK);
     this.schedule = new ScheduleService(
       {
         table: sqliteScheduleTable(),
@@ -260,6 +265,7 @@ export class YesImBotCore implements CoreService {
           return () => clearTimeout(timer);
         },
         clock: SYSTEM_CLOCK,
+        heartbeats: this.heartbeats,
       },
       this.config.schedules,
     );
@@ -422,8 +428,8 @@ export class YesImBotCore implements CoreService {
     }
   }
 
-  private workerModel(record: Pick<TaskRecord, "kind" | "modelRef">, scope: ChannelContext) {
-    const heartbeat = record.kind === "schedule" && record.modelRef ? this.heartbeatModel(scope) : undefined;
+  private workerModel(record: Pick<TaskRecord, "heartbeat" | "modelRef">, scope: ChannelContext) {
+    const heartbeat = record.heartbeat && record.modelRef ? this.heartbeatModel(scope) : undefined;
     const ref = selectTaskModel(
       [...this.modelChoices(scope), ...(heartbeat ? [heartbeat] : [])],
       record.modelRef,
@@ -570,7 +576,7 @@ export class YesImBotCore implements CoreService {
         const { plugins, skills } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
-          profile: backgroundProfile(record.kind, agent !== undefined),
+          profile: backgroundProfile(record.kind, agent !== undefined, record.heartbeat),
           taskSource,
           ...(computer === undefined ? {} : { computer }),
           ...(ownBot ? { bot: ownBot } : {}),
@@ -621,6 +627,10 @@ export class YesImBotCore implements CoreService {
         const records = await channel.conversation.read({ limit: SCHEDULE_HISTORY_MESSAGES });
         return { origin, history: conversationTaskContext(records.map((record) => conversationLine(record))) };
       },
+      notices: (record) =>
+        record.kind !== "task" && backgroundProfile(record.kind, record.agent !== undefined, record.heartbeat).gated
+          ? this.heartbeats.notices(record.channel)
+          : undefined,
       notify: async (record) => {
         const scope = await this.taskScope(record);
         if (!scope) return "obsolete";
@@ -637,7 +647,9 @@ export class YesImBotCore implements CoreService {
             historyMode: "conversation",
             quiet: true,
           });
-          return posted.kind === "run" && posted.outcome?.delivered ? "delivered" : "unknown";
+          const delivered = posted.kind === "run" && posted.outcome?.delivered === true;
+          if (record.notice) this.heartbeats.settled(record.channel, record.notice.topic, delivered);
+          return delivered ? "delivered" : "unknown";
         }
         // A coding session's report is read, not carried on: the session itself goes on only when it is sent a message.
         if (record.coding) {
@@ -800,9 +812,9 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours
     eventType: "task.result" as const,
     task: { id: record.id, status: record.status },
     text:
-      `${title}刚在后台按计划执行完，认为有件事值得告诉对方（这不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: `超过 ${handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。` +
-      "以你的身份，接着当前对话自然地告诉对方：先说结论，通常一条短消息，更多细节等对方追问；不提后台任务和检查过程，不写成检查报告。区分已核实的事实和不确定的信息。" +
-      `对话里已经告诉过对方的就不再重复，直接用 finish 结束。${HANDOFF_CHECK}`,
+      `${title}刚在后台做完，有件事要告诉对方（不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: `超过 ${handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。` +
+      "接着当前对话自然地说：先说结论，一般一条短消息，细节等对方追问，不提后台和检查过程。分清已核实的和不确定的。" +
+      `对话里已经说过的就用 finish 结束。${HANDOFF_CHECK}`,
     historyNote: `${title}在后台执行后交给你转告的结果：${result}`,
   };
 }

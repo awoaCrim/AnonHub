@@ -351,7 +351,7 @@ describe("Core worker model dispatch", () => {
   it("runs a heartbeat on the auxiliary model, which no other work may take", async () => {
     const { host, record } = await serviceFixture(["test:worker"], "test:cheap");
     expect(host.heartbeatModel!({ ...origin, scope })).toBe("test:cheap");
-    const setup = await host.prepare({ ...record, kind: "schedule", modelRef: "test:cheap" }, new AbortController().signal);
+    const setup = await host.prepare({ ...record, kind: "schedule", heartbeat: true, modelRef: "test:cheap" }, new AbortController().signal);
     expect((setup.config.model as { modelId: string }).modelId).toBe("cheap");
     await setup.release?.();
     await expect(host.prepare({ ...record, modelRef: "test:cheap" }, new AbortController().signal)).rejects.toThrow("task_model_not_allowed");

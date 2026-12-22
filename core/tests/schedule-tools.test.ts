@@ -332,15 +332,6 @@ describe("schedule agent tools", () => {
     expect(result).toMatchObject({ id: "s-1", delivery: "silent" });
   });
 
-  it("update replaces only the bot's notes through the captured scope", async () => {
-    const store = createStoreDouble();
-    store.update.mockResolvedValue(makeSchedule({ notes: "点签到按钮" }));
-    const [, , updateTool] = createTools(store);
-    await execute(updateTool, { id: "s-1", notes: "点签到按钮" });
-    expect(store.update).toHaveBeenCalledWith(scope, "s-1", { notes: "点签到按钮" });
-    expect(await asSchema(updateTool.inputSchema).jsonSchema).toMatchObject({ properties: { notes: { type: "string", maxLength: 16_000 } } });
-  });
-
   it.each([
     ["paused", "pause"],
     ["enabled", "resume"],

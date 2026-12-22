@@ -1,5 +1,6 @@
-import { newId } from "@yesimbot/foundation";
+import { AppError, newId } from "@yesimbot/foundation";
 
+import { SCHEDULE_ERRORS } from "./errors.js";
 import type { ScheduleRow, ScheduleRunRecord, ScheduleRunsSnapshot } from "./types.js";
 
 export const SCHEDULE_RUN_RETENTION = 100;
@@ -68,7 +69,7 @@ export function runSnapshot(row: ScheduleRow, before?: string): ScheduleRunsSnap
       if (!Array.isArray(value) || value.length !== 2 || value[0] !== row.id || !Number.isSafeInteger(value[1]) || value[1] < 1) throw new Error();
       upper = value[1];
     } catch {
-      throw new Error("invalid_schedule_cursor");
+      throw new AppError(SCHEDULE_ERRORS.invalid_schedule_cursor, { effect: "none" });
     }
   }
   const ordered = [...(row.runs ?? [])].filter((run) => run.sequence < upper).sort((a, b) => b.sequence - a.sequence);

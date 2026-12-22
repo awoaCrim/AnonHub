@@ -24,6 +24,16 @@
                     :options="zoneOptions(String(value(row.path) ?? ''))"
                     @update:model-value="setText(row, $event)"
                 /></GroupRow>
+                <GroupRow v-else-if="row.kind === 'time'" :title="row.label" :help="row.help"
+                  ><Input
+                    class="w-44 max-w-full rounded-[10px] border-transparent bg-group-tile shadow-none sm:w-52 dark:bg-group-tile"
+                    :aria-label="row.label"
+                    pattern="([01]\d|2[0-3]):[0-5]\d"
+                    maxlength="5"
+                    :placeholder="String(schemaDefault(schema, row.path) ?? '')"
+                    :value="String(value(row.path) ?? '')"
+                    @change="setTime(row, $event)"
+                /></GroupRow>
                 <GroupRow v-else-if="row.unit === undefined" :title="row.label" :help="row.help"
                   ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
                 /></GroupRow>
@@ -90,6 +100,7 @@ const PART_FIELDS: Record<Part, readonly string[]> = {
     "tasks",
     "timeZone",
     "schedules",
+    "heartbeat",
     "memory",
     "imageInput",
     "videoInput",
@@ -105,14 +116,14 @@ const FIELDS = PART_FIELDS[props.part];
 
 /**
  * A row without `unit` is a switch; numbers are shown in `unit` and stored divided by `scale`. `follow` only points
- * elsewhere; `limit` is a number that, cleared, means no limit (`null`); `zone` is a time zone.
+ * elsewhere; `limit` is a number that, cleared, means no limit (`null`); `zone` is a time zone, `time` a time of day.
  */
 interface Row {
   path: string[];
   label: string;
   /** What it does, for someone who never set it. */
   help: string;
-  kind?: "follow" | "limit" | "zone";
+  kind?: "follow" | "limit" | "zone" | "time";
   unit?: string;
   scale?: number;
   min?: number;
@@ -253,6 +264,28 @@ const sections: Section[] = [
       },
       { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", help: "重复执行的定时任务，两次之间至少隔这么久", unit: "分钟", min: 1 },
       { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", help: "一个会话里同时启用的定时任务数量，暂停的不算", unit: "个", min: 1 },
+    ],
+  },
+  {
+    part: "runtime",
+    card: "定时任务和心跳",
+    rows: [
+      { path: ["heartbeat", "quietStart"], kind: "time", label: "免打扰开始", help: "从这个时间起心跳不运行。和结束时间相同表示没有免打扰。定时任务照常执行" },
+      { path: ["heartbeat", "quietEnd"], kind: "time", label: "免打扰结束", help: "到这个时间心跳恢复运行" },
+      {
+        path: ["heartbeat", "dailyNotices"],
+        label: "心跳每天主动说话",
+        help: "一个会话里心跳每天最多主动说几次，到了以后照常做事，只有紧急的会马上告诉你。0 表示只说紧急的",
+        unit: "次",
+        min: 0,
+      },
+      {
+        path: ["heartbeat", "cooldownMinutes"],
+        label: "心跳说话间隔",
+        help: "心跳说过一次后至少隔这么久再说，紧急的不受限制",
+        unit: "分钟",
+        min: 0,
+      },
     ],
   },
   {
@@ -410,6 +443,12 @@ const zoneOptions = (current: string): PickerOption[] => [
   { value: "", label: "服务器时区" },
   ...[...new Set([...(current ? [current] : []), ...Intl.supportedValuesOf("timeZone")])].map((zone) => ({ value: zone, label: zone })),
 ];
+function setTime(row: Row, event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (input.value.trim() === "") return commit(row.label, [[row.path, undefined]]);
+  if (!input.checkValidity()) return void (input.value = String(value(row.path) ?? ""));
+  setText(row, input.value);
+}
 function setText(row: Row, text: string) {
   if (disposed || busy.value || !writable.value || !has(row.path)) return;
   commit(row.label, [[row.path, text]]);

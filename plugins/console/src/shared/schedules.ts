@@ -4,8 +4,8 @@ export interface ScheduledTask {
   revision: string;
   title: string;
   prompt: string;
-  /** The bot's own notes on how it did this task before (做法记录). */
-  notes: string | null;
+  /** What the heartbeats of its conversation look after; only on a heartbeat. */
+  watching?: { what: string; state: string }[];
   /** The 子 bot that does it in the background; null: the conversation's bot. */
   agent: string | null;
   /** The group it belongs to, where its bot's results go; null: its conversation. */

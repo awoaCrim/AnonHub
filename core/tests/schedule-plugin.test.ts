@@ -24,6 +24,8 @@ vi.mock("../src/schedule/table.js", async (importOriginal) => {
   };
 });
 
+import { backgroundProfile, CONVERSATION_PROFILE } from "../src/agents/profile.js";
+import { Heartbeats } from "../src/heartbeat/index.js";
 import { reject } from "../src/schedule/errors.js";
 import { ScheduleScheduler } from "../src/schedule/scheduler.js";
 import { ScheduleService } from "../src/schedule/service.js";
@@ -77,7 +79,13 @@ type FakeContext = ReturnType<typeof createContext>["ctx"];
  */
 function applySchedule(ctx: FakeContext): void {
   const service = new ScheduleService(
-    { table: sqliteScheduleTable(), host: ctx.yesimbot as never, timer: ctx.setTimeout, clock: systemClock() },
+    {
+      table: sqliteScheduleTable(),
+      host: ctx.yesimbot as never,
+      timer: ctx.setTimeout,
+      clock: systemClock(),
+      heartbeats: new Heartbeats({ quietStart: "23:00", quietEnd: "08:00", dailyNotices: 6, cooldownMinutes: 60 }, systemClock()),
+    },
     { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 },
   );
   let disposed = false;
@@ -164,7 +172,14 @@ describe("schedule service", () => {
     expect(agentUse).toHaveBeenCalledOnce();
     const agent = await plugins[0]?.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" }, { selfId: "bot" } as never);
     expect(agent).toBeDefined();
-    expect(await toolNames(agent!)).toEqual(["schedule_create", "schedule_list", "schedule_update"]);
+    expect(await toolNames(agent!)).toEqual(["schedule_create", "schedule_list", "schedule_update", "heartbeat_watch", "heartbeat_preferences"]);
+    const setup = async (runtime: object, scope: object = { type: "direct", platform: "web", channelId: "o", userId: "o", selfId: "bot-1" }) =>
+      (await toolNames((await plugins[0]!.setup(scope as never, { selfId: "bot-1", platform: "web" } as never, runtime as never))!)).slice(3);
+    // A heartbeat keeps its watchlist but never the person's preferences; other background work and a console group have neither.
+    expect(await setup({ profile: backgroundProfile("schedule", false, true) })).toEqual(["heartbeat_watch"]);
+    expect(await setup({ profile: backgroundProfile("schedule", false) })).toEqual([]);
+    expect(await setup({ profile: backgroundProfile("task", true) })).toEqual([]);
+    expect(await setup({ profile: CONVERSATION_PROFILE, group: { id: "g", agent: "运维" } })).toEqual([]);
   });
 
   it("leaves nothing registered when a startup finishes after the plugin was disposed", async () => {
@@ -208,13 +223,15 @@ describe("schedule service", () => {
       label: "QQ heartbeat changed to one-time",
       row: { purpose: "heartbeat", kind: "cron", at: null, cron: "*/30 * * * *" } satisfies Partial<ScheduleRow>,
       patch: { kind: "once", at: "2099-01-01T00:00:00Z" } satisfies ScheduleUpdateInput,
+      code: "heartbeat_requires_recurring",
     },
     {
       label: "web task changed to heartbeat",
       row: { platform: "web", kind: "cron", at: null, cron: "*/30 * * * *" } satisfies Partial<ScheduleRow>,
       patch: { purpose: "heartbeat" } satisfies ScheduleUpdateInput,
+      code: "heartbeat_unsupported",
     },
-  ])("maps a managed pre-write rejection to invalid_schedule: $label", async ({ row, patch }) => {
+  ])("refuses a managed change before writing, with its own code: $label", async ({ row, patch, code }) => {
     await seed(futureRow(row));
     const { ctx, ready } = createContext();
     applySchedule(ctx as never);
@@ -222,7 +239,8 @@ describe("schedule service", () => {
     const manager = ctx.set.mock.calls.find(([name]) => name === "schedules")![1] as ScheduleManager;
     const rearm = vi.spyOn(ScheduleScheduler.prototype, "rearm");
     const before = await manager.list();
-    await expect(manager.update(before[0].id, before[0].revision, patch)).rejects.toMatchObject({ code: "invalid_schedule", message: "invalid_schedule" });
+    vi.mocked(spies.set!).mockClear();
+    await expect(manager.update(before[0].id, before[0].revision, patch)).rejects.toMatchObject({ code, status: 400 });
     expect(spies.set).not.toHaveBeenCalled();
     expect(rearm).not.toHaveBeenCalled();
     expect(await manager.list()).toEqual(before);

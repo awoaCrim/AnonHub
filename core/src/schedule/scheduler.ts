@@ -1,9 +1,11 @@
-import { isOwnerChat } from "@yesimbot/contracts/platforms";
+import { channelStorageDirectory } from "@yesimbot/contracts";
 import { errorFields, logger, type Clock, type Logger } from "@yesimbot/foundation";
 
+import { contextFromRecord } from "../channels/index.js";
+import type { Heartbeats } from "../heartbeat/index.js";
+import { backgroundHeartbeat, conversationHeartbeat } from "../heartbeat/prompt.js";
 import { CHANNEL_TYPE, type EventRecord } from "../messages/index.js";
 import type { ScheduledRun, ScheduledRunResult } from "../tasks/manager.js";
-import { scheduleHostState } from "./host-state.js";
 import type { ScheduleRunReason } from "./run-history.js";
 import { directUserId, ScheduleStore } from "./store.js";
 import type { Schedule, ScheduleLastResult } from "./types.js";
@@ -13,34 +15,6 @@ export const MAX_CONCURRENT_TRIGGERS = 5;
 
 /** Node's largest reliable timeout delay; longer waits are re-evaluated in chunks. */
 const MAX_TIMER_DELAY = 0x7fffffff;
-
-const HEARTBEAT_PROMPT = `这是一次定时心跳，不是用户刚发来的消息：一段空闲时间，用来替对方照看事情——交给你还没了结的、你答应过的、对方明显在意的。
-先看本计划的内容、notes 里你记着在照看的事，以及对话里标着“之前的一次心跳检查”的经过，接着上次往下做，不从头重复。
-能推进的就直接做：查实际状态，补上没做完的，把出了问题的修好或绕过去，权限和平时一样。
-只有对方需要知道的结果或变化，或推进需要对方补充的信息，才以当前角色简短自然地说，先说结论，细节等对方追问；没有就用 finish 静默结束。不发“暂无更新”、问候或检查报告，不重复说过的，不因没人回应而催促，遵守对话里的免打扰和通知偏好。
-群聊里只用本群可见的信息，不检查或公开私人邮箱、其他会话或个人私密记忆。`;
-
-/** Outside the owner's web conversation a heartbeat stays inside its own conversation. */
-const LOCAL_HEARTBEAT = "本计划只属于当前会话：不读取其他会话的记录，不把别处的待办搬到这里，不替别的会话建计划或主动联系。";
-
-/** The owner's web conversation may look across the whole instance. */
-const INSTANCE_HEARTBEAT =
-  "这是主人的网页主对话，心跳照看的是整个实例：可以用 instance-admin 技能里的 instance_tasks 看各会话的后台任务，用 schedule_list（all=true）看各会话的定时任务，用 cross-chat 技能里的 list_conversations、read_conversation 看各群聊和私聊的近况，用已连接的服务（邮箱、日历等）看有没有要主人处理的事。失败、卡住的能接着做就接着做；只把需要主人知道或决定的事告诉主人，转述只带必要信息。不在别的会话里代主人发言，也不替别的会话创建计划或主动联系。";
-
-/** A heartbeat's notes: the things the bot looks after, kept by the bot itself (OpenClaw's HEARTBEAT.md). */
-const HEARTBEAT_NOTES = "你记着在照看的事";
-
-/** Explicit: the heartbeat wakes the conversation's bot, which acts in the conversation as usual. */
-const EXPLICIT_HEARTBEAT = "这是一次显式心跳：相当于在对话里把你叫醒，像平时一样在对话里活动。";
-
-/**
- * A silent heartbeat runs in the background on the task model. The worker cannot speak: what is worth telling it
- * reports with `notify`, and the conversation's bot tells it.
- */
-const BACKGROUND_HEARTBEAT = `这是一次定时心跳，在后台进行，对方看不到过程：一段空闲时间，用来替对方照看事情——交给你还没了结的、你答应过的、对方明显在意的。
-开头有这个会话最近的聊天记录，可能还有本计划上一次执行的报告，连同本计划的内容和 notes 里你记着在照看的事一起看。
-能推进的就直接做：查实际状态，补上没做完的，把出了问题的修好或绕过去。权限和平时一样；对外代表对方发言、难以撤销或要花钱的事，只有对方明确要求过才做。
-群聊里只用本群可见的信息，不检查或公开私人邮箱、其他会话或个人私密记忆。`;
 
 /** Starts a one-shot timer and returns its cancel; the host's timers go away with the plugin. */
 export type ScheduleTimer = (callback: () => void, milliseconds: number) => () => void;
@@ -65,8 +39,8 @@ export interface ScheduleSchedulerDeps {
   readonly tasks: BackgroundRunner;
   readonly timer: ScheduleTimer;
   readonly clock: Clock;
-  /** Outlives plugin reloads (the Core messenger): turns it admitted stay owned across a schedule-only reload. */
-  readonly triggerHost?: object;
+  /** When heartbeats run and speak. */
+  readonly heartbeats: Heartbeats;
   readonly logger?: Logger;
 }
 
@@ -96,7 +70,7 @@ interface LiveTrigger {
  * timer from the host.
  */
 export class ScheduleScheduler {
-  private readonly live: Map<string, LiveTrigger>;
+  private readonly live = new Map<string, LiveTrigger>();
   private readonly logger: Logger;
   private cancelTimer: (() => void) | null = null;
   private running = false;
@@ -106,19 +80,20 @@ export class ScheduleScheduler {
     private readonly deps: ScheduleSchedulerDeps,
   ) {
     this.logger = deps.logger ?? logger("yesimbot.schedule");
-    this.live = scheduleHostState(deps.triggerHost ?? deps.messenger, "triggers", () => new Map<string, LiveTrigger>());
   }
 
   /** Recovers persisted schedules, then arms the earliest due timer. */
   public async start(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    const repairs = await this.store.recover(new Date(this.deps.clock.now()), (id, occurrenceAt) => this.live.has(triggerKey(id, occurrenceAt)));
-    for (const repair of repairs ?? []) {
+    const repairs = await this.store.recover(new Date(this.deps.clock.now()));
+    for (const repair of repairs) {
       const detail = { id: repair.id, title: repair.title, occurrenceAt: repair.occurrenceAt };
       if (repair.status === "replay") this.logger.info("schedule.replay_late", detail);
       else this.logger.warn(`schedule.${repair.status}`, detail);
     }
+    // The quiet hours may have been changed in the settings since they moved a heartbeat.
+    await this.store.reviseHeartbeats();
     await this.arm();
   }
 
@@ -164,6 +139,11 @@ export class ScheduleScheduler {
       if (!this.running) break;
       const occurrenceAt = row.nextRunAt;
       if (occurrenceAt === null || Date.parse(occurrenceAt) > now) break;
+      const quiet = row.purpose === "heartbeat" ? this.deps.heartbeats.quietUntil(conversationOf(row)) : undefined;
+      if (quiet !== undefined) {
+        await this.store.postpone(row.id, occurrenceAt, quiet);
+        continue;
+      }
       const key = triggerKey(row.id, occurrenceAt);
       if (this.live.has(key)) continue;
       const owner: LiveTrigger = { admitted: false };
@@ -198,11 +178,21 @@ export class ScheduleScheduler {
   }
 
   private async runTrigger(row: Schedule, occurrenceAt: string): Promise<void> {
-    const event = buildDueEvent(row, occurrenceAt, this.deps.clock.now());
-    const detail = { id: row.id, title: row.title, occurrenceAt };
-    this.logger.info("schedule.fired", { ...detail, ...(row.delivery === "silent" ? { background: true } : {}) });
-    if (row.delivery === "silent") return this.runInBackground(row, occurrenceAt, event, detail);
     const heartbeat = row.purpose === "heartbeat";
+    const conversation = heartbeat ? conversationOf(row) : "";
+    const { heartbeats } = this.deps;
+    // A heartbeat that may not speak now does its work in the background, where only urgent findings are passed on.
+    const background = row.delivery === "silent" || (heartbeat && !heartbeats.gate(conversation).open);
+    const detail = { id: row.id, title: row.title, occurrenceAt };
+    this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}) });
+    const write = background ? backgroundHeartbeat : conversationHeartbeat;
+    const text = heartbeat
+      ? write(row, heartbeats.summary(conversation))
+      : background
+        ? `定时任务「${row.title}」\n${row.prompt}`
+        : `计划「${row.title}」到期了。\n${row.prompt}`;
+    const event = buildDueEvent(row, occurrenceAt, this.deps.clock.now(), text);
+    if (background) return this.runInBackground(row, occurrenceAt, event, detail);
     const options: DueOptions = {
       trigger: true,
       ifBusy: heartbeat ? "reject" : "defer",
@@ -225,6 +215,7 @@ export class ScheduleScheduler {
         : void (await messenger.post(event, options));
       status = outcomeOf(report, heartbeat);
       if (report?.outcome) notified = report.outcome.delivered;
+      if (heartbeat && notified) heartbeats.settled(conversation, undefined, true);
       if (status === "failed") {
         error = { name: "TurnFailed", message: "turn_failed" };
         reason = "turn_failed";
@@ -249,7 +240,7 @@ export class ScheduleScheduler {
     let why: string | undefined;
     try {
       const result = await this.deps.tasks.runScheduled(event, {
-        instruction: backgroundInstruction(row),
+        instruction: event.text,
         title: row.title,
         ...(row.agent ? { agent: row.agent } : {}),
         ...(row.groupId ? { group: row.groupId } : {}),
@@ -314,24 +305,18 @@ function outcomeOf(report: PostReport, heartbeat: boolean): Outcome {
   return report.outcome.delivered || heartbeat || !report.outcome.sendAttempted ? "completed" : "undelivered";
 }
 
-/** What a silent schedule's background run is told; its first line names the schedule (the console's task title). */
-function backgroundInstruction(row: Schedule): string {
-  const heartbeat = row.purpose === "heartbeat";
-  const scope = isOwnerChat(row.platform, row.type) ? INSTANCE_HEARTBEAT : LOCAL_HEARTBEAT;
-  const notes = row.notes ? `\n\n${heartbeat ? HEARTBEAT_NOTES : "你之前执行这个任务时记下的做法（先照着试）"}：\n${row.notes}` : "";
-  return heartbeat
-    ? `心跳检查「${row.title}」\n${BACKGROUND_HEARTBEAT}\n${scope}\n\n本计划的内容：\n${row.prompt}${notes}\n\n${heartbeatNotesRule(`schedule_update（id: ${row.id}）`)}`
-    : `定时任务「${row.title}」\n${row.prompt}${notes}\n\n做完后，如果这次摸清了有效做法或要避开的坑，用 schedule_update（id: ${row.id}）的 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`;
+/** The conversation a schedule belongs to, as heartbeats, memory and tasks name it. */
+export function conversationOf(row: Schedule): string {
+  return channelStorageDirectory(contextFromRecord(buildDueEvent(row, "", 0, ""))!);
 }
 
 function channelTypeOf(type: string) {
   return type === "direct" ? CHANNEL_TYPE.direct : CHANNEL_TYPE.text;
 }
 
-function buildDueEvent(row: Schedule, occurrenceAt: string, now: number): EventRecord<"schedule.due"> {
+function buildDueEvent(row: Schedule, occurrenceAt: string, now: number, text: string): EventRecord<"schedule.due"> {
   // A direct schedule names its private chat's user, so the run lands in that same conversation.
   const userId = row.type === "direct" ? directUserId(row.platform, row.channelId, row.userId) : undefined;
-  const notes = row.notes ? `\n\n${row.purpose === "heartbeat" ? HEARTBEAT_NOTES : "你之前执行这个任务时记下的做法（先照着试）"}：\n${row.notes}` : "";
   return {
     eventType: "schedule.due",
     platform: row.platform,
@@ -339,20 +324,11 @@ function buildDueEvent(row: Schedule, occurrenceAt: string, now: number): EventR
     timestamp: now,
     channel: { id: row.channelId, type: channelTypeOf(row.type) },
     ...(userId ? { user: { id: userId } } : {}),
-    text:
-      `${row.purpose === "heartbeat" ? HEARTBEAT_PROMPT + "\n" + (isOwnerChat(row.platform, row.type) ? INSTANCE_HEARTBEAT : LOCAL_HEARTBEAT) + "\n" + EXPLICIT_HEARTBEAT + "\n" : ""}Schedule "${row.title}" is due.\n${row.prompt}${notes}\n\n` +
-      (row.purpose === "heartbeat"
-        ? heartbeatNotesRule(`schedule-edit 技能里的 schedule_update（id: ${row.id}）`)
-        : `做完后，如果这次摸清了有效做法或要避开的坑，用 schedule-edit 技能里的 schedule_update（id: ${row.id}）把 notes 换成简短步骤：用哪个工具、点哪里、避开什么。不要记录密码、cookie、token 或验证码。`),
+    text,
     schedule: { id: row.id, title: row.title, kind: row.kind, scheduledFor: occurrenceAt },
     // Later heartbeats see this run's process and conclusions under this label, not the one-time prompt.
     ...(row.purpose === "heartbeat" ? { historyNote: `之前的一次心跳检查（计划「${row.title}」）` } : {}),
   };
-}
-
-/** How a heartbeat keeps its notes, the things it looks after. */
-function heartbeatNotesRule(tool: string): string {
-  return `你在照看的事有增减（新接下的、已经了结的），用 ${tool} 整段替换 notes，下次心跳接着用。`;
 }
 
 /** The first line of a run's result: the reason a failed one gives. */

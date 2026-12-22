@@ -56,8 +56,7 @@ export function executionKind(tool: ExecutionSubject): ToolExecutionKind {
  */
 export function executionAllowed(tool: ExecutionSubject, role: ExecutionRole): boolean {
   if (role === "main") return true;
-  if (executionKind(tool) === "communication") return false;
-  return tool.capability?.workers?.includes(role) ?? true;
+  return tool.capability?.workers?.includes(role) ?? executionKind(tool) !== "communication";
 }
 
 /** Gates the final catalog and executable closures, including tools added by extension hooks. */

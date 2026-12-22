@@ -4,6 +4,7 @@ import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
 import { defineModuleConfig, isTimeZone } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
+import { CLOCK_TIME } from "./heartbeat/gate.js";
 import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
 import { SECRET_NAME } from "./secrets/index.js";
 import { DEFAULT_TASK_LIMITS, MIN_TASK_MINUTES } from "./tasks/limits.js";
@@ -152,6 +153,15 @@ const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "定时任务" }),
+    heartbeat: z
+      .looseObject({
+        quietStart: z.string().regex(CLOCK_TIME).default("23:00").meta({ title: "免打扰开始；和结束相同表示没有免打扰" }),
+        quietEnd: z.string().regex(CLOCK_TIME).default("08:00").meta({ title: "免打扰结束" }),
+        dailyNotices: z.number().int().min(0).default(6).meta({ title: "每天最多主动说几次；0 表示只说紧急的", unit: "次" }),
+        cooldownMinutes: z.number().int().min(0).default(60).meta({ title: "两次主动说话的最短间隔", unit: "分钟" }),
+      })
+      .prefault({})
+      .meta({ title: "心跳" }),
     memory: z
       .looseObject({
         residentMaxChars: z.number().int().min(0).default(8000).meta({ title: "常驻记忆上限", unit: "字" }),

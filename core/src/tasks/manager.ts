@@ -15,6 +15,7 @@ import { ROLE_CARD_PICTURE_MAX_BYTES, ROLE_CARD_PICTURE_TYPES, type RoleCardPict
 import { isComputerTool } from "@yesimbot/contracts/tools";
 import {
   AppError,
+  dayKey,
   formatForModel,
   newId,
   readJson,
@@ -32,6 +33,7 @@ import { splitInstructions } from "../agents/instructions.js";
 import type { Approvals } from "../approvals/index.js";
 import type { ChannelContext } from "../channels/index.js";
 import { formatCompactTimestamp } from "../conversations/compact.js";
+import type { NoticeGate } from "../heartbeat/index.js";
 import { createEvent, type EventRecord } from "../messages/index.js";
 import { CORE_API, CORE_PROVIDER, transcriptOf } from "../pi/models.js";
 import type { PiModules } from "../pi/runtime.js";
@@ -185,7 +187,7 @@ const WORK_RULES =
 const PROFILES: Record<TaskKind, string> = {
   task: WORK_RULES,
   schedule:
-    "按计划在后台执行一项静默定时任务：主对话这时不会醒来，这次的事由你做完。你不能给任何人发消息，task_report 的 notify 决定主对话会不会知道：只有发现值得对方此时知道的事（真正新的、对方关心的进展，推进原事项需要对方处理或补充的，或者任务出了对方需要知道的问题）才填 true，并在 result 里写清要告诉对方什么、依据是什么，主对话会以它的身份转告；没有就填 false，结果只留在记录里，不打扰任何人。要发到别的会话或群的内容（比如早报）也由主对话转发，后台没有转发工具：把成稿和要发到哪个会话写进 result，notify 填 true。下次执行会先看到这份报告，写清做到哪一步。",
+    "按计划在后台做一件到期的事：对方看不到过程，你也不能给任何人发消息，做完用 task_report 交结果。对方此时需要知道的（新的结果或变化、要对方处理或补充的事、计划出了问题）notify 填 true，result 写成要告诉对方的内容和依据，由主对话转告；没有就填 false。要发到别的会话的成稿也写进 result，注明发到哪里，notify 填 true。下次执行会先看到这份报告，写清做到哪一步。",
 };
 
 /** How far back a group is read for what a member has not heard. */
@@ -205,6 +207,9 @@ type TaskOutcome = {
   pauseReason?: "context_budget";
   /** A schedule task's choice: whether the main conversation hears of this result. */
   notify?: boolean;
+  /** What a heartbeat has to tell, by a short name, and whether waiting would do harm. */
+  topic?: string;
+  urgent?: boolean;
 };
 
 /** `closed`: Core stopped before the run settled. Otherwise the task once it stopped and its result was told or kept back. */
@@ -284,6 +289,8 @@ export interface TaskHost {
   /** Reads a resource of the conversation a call comes from (`asset://`, `artifact://`). Without it no avatar can be set. */
   open?(origin: TaskOrigin, uri: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mediaType?: string }>;
   notify(record: TaskRecord): Promise<"delivered" | "obsolete" | "unknown">;
+  /** What a run's findings pass before the conversation hears of them; undefined for runs that pass nothing. */
+  notices?(record: TaskRecord): NoticeGate | undefined;
   canResumeHandoff?(record: TaskRecord): Promise<boolean>;
   changed(): void;
   /** AGENTS.md of a character, or without one the main bot's. Without it a 普通 bot has none, and neither has the main bot. */
@@ -548,6 +555,7 @@ export class Tasks {
       ...(options.heard === undefined ? {} : { heard: options.heard }),
       ...(options.privateTo ? { privateTo: options.privateTo } : {}),
       ...(options.title ? { title: options.title } : {}),
+      ...(options.heartbeat ? { heartbeat: true as const } : {}),
       ...(source ? { source } : {}),
       ...(modelRef ? { modelRef } : {}),
       ...(continues ? { continues } : {}),
@@ -1929,13 +1937,16 @@ export class Tasks {
           : [];
       let lessons = await learner.read();
       const conventions = role?.character ? splitInstructions((await this.host.instructions?.read(role.character)) ?? "").conventions : "";
-      const fields = ["status", "result", "handoff", "artifacts", ...(chooses ? ["notify"] : [])];
+      const notices = this.host.notices?.(record);
+      const fields = ["status", "result", "handoff", "artifacts", ...(chooses ? ["notify"] : []), ...(notices ? ["topic", "urgent"] : [])];
       const report: AgentTool<{
         status: "succeeded" | "failed" | "waiting";
         result: string;
         artifacts?: string[];
         handoff?: string | null;
         notify?: boolean;
+        topic?: string | null;
+        urgent?: boolean | null;
       }> = {
         name: "task_report",
         terminal: (_input, output) => output?.ok === true,
@@ -1957,6 +1968,19 @@ export class Tasks {
               handoff: { type: ["string", "null"], maxLength: 2000 },
               artifacts: { type: "array", items: { type: "string", maxLength: 2048 }, maxItems: 30 },
               ...(chooses ? { notify: { type: "boolean" } } : {}),
+              ...(notices
+                ? {
+                    topic: {
+                      type: ["string", "null"],
+                      maxLength: 120,
+                      description: "notify 为 true 时必填：这件事的短名，带上最新进展。同一个 topic 只会告诉对方一次",
+                    },
+                    urgent: {
+                      type: ["boolean", "null"],
+                      description: "true 只用于晚几小时就会造成损失的事：安全告警、扣款失败、服务即将停用。不受每日次数和间隔限制",
+                    },
+                  }
+                : {}),
             },
             required: ["status", "result", ...(chooses ? ["notify"] : [])],
             additionalProperties: false,
@@ -2000,6 +2024,17 @@ export class Tasks {
           const result = handoff && !waiting ? `${input.result}\n\n需要用户处理：${handoff}` : input.result;
           if (result.length > REPORT_RESULT_MAX)
             return reject("task_report_result_invalid", `result 加上 handoff 超过 ${REPORT_RESULT_MAX} 字符；请精简后重新调用 task_report。`);
+          const topic = typeof input.topic === "string" ? input.topic.replace(/\s+/g, " ").trim() : "";
+          if (notices && (input.notify || (handoff && waiting))) {
+            if (!topic || topic.length > 120)
+              return reject("task_report_topic_invalid", "要告诉对方时，topic 必须写明是哪件事（不超过 120 字）；请补上后重新调用 task_report。");
+            const told = notices.toldAt(topic);
+            if (told !== undefined)
+              return reject(
+                "task_report_repeated",
+                `「${topic}」${formatForModel(told, this.clock)} 已经告诉过对方。有新进展就把进展写进 topic，没有就 notify 填 false，再重新调用 task_report。`,
+              );
+          }
           rejectedReport = undefined;
           outcome = {
             status: input.status,
@@ -2007,6 +2042,7 @@ export class Tasks {
             artifacts: input.artifacts ?? [],
             ...(handoff && waiting ? { handoff } : {}),
             ...(chooses ? { notify: input.notify } : {}),
+            ...(notices ? { topic, urgent: input.urgent === true } : {}),
           };
           return { ok: true };
         },
@@ -2500,13 +2536,19 @@ export class Tasks {
       if (!outcome) throw taskError(TASK_ERRORS.task_worker_report_missing, { effect: "unknown" });
       const result = outcome as TaskOutcome;
       const handoffDevice = setup?.currentDeviceId?.() ?? setup?.deviceId;
+      // A schedule task's result reaches the main conversation, and a group's the group (`tellGroup` below), only when the
+      // worker chose so or needs the user's hand; a heartbeat's also passes the gate.
+      const wanted = !chooses || !!result.notify || (!!result.handoff && result.status === "waiting");
+      const gate = wanted ? this.host.notices?.(record) : undefined;
+      const notice = gate && { topic: result.topic!, urgent: result.urgent === true };
+      const heard = wanted && (!gate || gate.admit(notice!, result.result));
       // Saved before the result shows, so a task seen finished has its lessons in place.
       await this.store.update(id, (row) => {
         if (contextFill !== undefined) row.contextFill = contextFill;
         row.ranAt = this.clock.now();
         delete row.modelFailure;
         if (row.status !== "cancelled") {
-          const { handoff, notify, ...report } = result;
+          const { handoff, notify: _notify, topic: _topic, urgent: _urgent, ...report } = result;
           const earlier = row.artifacts ?? [];
           Object.assign(row, report);
           row.artifacts = [...new Set([...earlier, ...report.artifacts])];
@@ -2522,13 +2564,15 @@ export class Tasks {
               requestedAt: this.clock.now(),
             };
           else if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
-          // A schedule task's result reaches the main conversation, and a group's the group (`tellGroup` below), only when
-          // the worker chose so or needs the user's hand.
-          const heard = !chooses || notify || row.handoff?.state === "pending";
+          if (heard && notice) row.notice = notice;
           row.notification = !heard ? "skipped" : row.group ? "delivered" : "pending";
         }
       });
     } catch (error) {
+      // A heartbeat that could not finish says so once a day, when it may speak.
+      const gate = controller.signal.aborted || this.stopped ? undefined : this.host.notices?.(initial);
+      const notice = gate && { topic: `${dayKey(this.clock.now(), this.clock)} 心跳没有完成`, urgent: false };
+      const heard = !gate || (gate.toldAt(notice!.topic) === undefined && gate.admit(notice!, taskFailureReason(error)));
       await this.store.update(id, (row) => {
         if (contextFill !== undefined) row.contextFill = contextFill;
         row.ranAt = this.clock.now();
@@ -2559,7 +2603,8 @@ export class Tasks {
         if (row.handoff?.state === "pending") row.handoff.state = "cancelled";
         // A schedule's failed run reaches its conversation like any task's (preview, 2026-12-20: the heartbeat failed for
         // hours on a used-up model and nobody heard); only a cancelled one tells nobody.
-        row.notification = row.kind === "schedule" && controller.signal.aborted ? "skipped" : row.group ? "delivered" : "pending";
+        if (heard && notice) row.notice = notice;
+        row.notification = !heard || (row.kind === "schedule" && controller.signal.aborted) ? "skipped" : row.group ? "delivered" : "pending";
         delete row.followUp;
       });
       if (!controller.signal.aborted) this.host.diagnostic(error);

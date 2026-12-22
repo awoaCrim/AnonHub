@@ -423,7 +423,9 @@ it("opens scheduled task content and operations in a detail dialog without an in
     id: "schedule-1",
     title: "每日阅读",
     prompt: "阅读计划的完整正文",
-    notes: "计划的做法记录",
+    purpose: "heartbeat",
+    watching: [{ what: "域名续费", state: "等账单" }],
+    timeZone: "Asia/Shanghai",
     state: "enabled",
     kind: "cron",
     cron: "0 9 * * *",
@@ -442,12 +444,14 @@ it("opens scheduled task content and operations in a detail dialog without an in
     await vi.waitFor(() => expect(c.state.loading.value).toBe(false));
     const closed = await c.render();
     expect(closed.list).toContain("每日阅读");
-    expect(closed.list).not.toMatch(/完整正文|做法记录|<(details|summary)[\s>]/);
+    expect(closed.list).not.toMatch(/完整正文|域名续费|<(details|summary)[\s>]/);
     c.state.openTask(task);
     const opened = await c.render();
     expect(opened.list).not.toContain("完整正文");
     expect(opened.dialog).toContain("阅读计划的完整正文");
-    expect(opened.dialog).toContain("计划的做法记录");
+    expect(opened.dialog).toContain("在照看的事");
+    expect(opened.dialog).toContain("域名续费");
+    expect(opened.dialog).toContain("等账单");
     expect(opened.dialog).toContain("修改计划");
     expect(opened.dialog).toContain("删除");
     expect(opened.dialog).not.toMatch(/<(details|summary)[\s>]/);

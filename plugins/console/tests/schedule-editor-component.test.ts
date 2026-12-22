@@ -14,7 +14,6 @@ interface Bindings {
   form: {
     title: string;
     prompt: string;
-    notes: string;
     agent: string;
     groupId: string;
     delivery: "channel" | "silent";
@@ -130,20 +129,6 @@ it("gives a schedule to a 子 bot without sending a delivery, and gives it back"
   back.state.form.agent = "";
   await back.state.save();
   expect(back.api).toHaveBeenCalledWith("/yesimbot/api/v1/schedules/update", { id: "a", revision: "b".repeat(64), patch: { agent: "" } });
-});
-
-it("edits, trims and clears the bot's notes as their own field", () => {
-  const h = harness({ notes: "点签到按钮" });
-  expect(h.state.form.notes).toBe("点签到按钮");
-  expect(h.state.patch()).toEqual({});
-  h.state.form.notes = "  先关广告，再点签到  ";
-  expect(h.state.patch()).toEqual({ notes: "先关广告，再点签到" });
-  h.state.form.notes = "";
-  expect(h.state.patch()).toEqual({ notes: "" });
-  const none = harness();
-  expect(none.state.form.notes).toBe("");
-  none.state.form.notes = "  ";
-  expect(none.state.patch()).toEqual({});
 });
 
 it("keeps a conflicting draft until 取消, which drops it without asking, and ignores disposed success", async () => {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { configureLogging, systemClock, type LogRecord } from "@yesimbot/foundation";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { Heartbeats } from "../src/heartbeat/index.js";
 import { CHANNEL_TYPE } from "../src/kernel.js";
 import type { EventRecord } from "../src/messages/index.js";
 import { ScheduleService } from "../src/schedule/service.js";
@@ -40,7 +41,7 @@ async function createFixture(): Promise<Fixture> {
         return () => clearTimeout(handle);
       },
       clock: systemClock(),
-      stateHost: model,
+      heartbeats: new Heartbeats({ quietStart: "23:00", quietEnd: "08:00", dailyNotices: 6, cooldownMinutes: 60 }, systemClock()),
     },
     { minCronIntervalMinutes: 15, maxEnabledSchedules: 20 },
   );
@@ -111,7 +112,7 @@ describe("Schedule proactive trigger integration", () => {
     );
     const event = fixture.trigger.mock.calls[0][0] as EventRecord<"schedule.due">;
     expect(event).toMatchObject({
-      text: expect.stringMatching(/^Schedule "standup" is due\.\nPrepare the daily standup\.\n\n/),
+      text: "计划「standup」到期了。\nPrepare the daily standup.",
       schedule: { id: created.id, title: "standup", kind: "once", scheduledFor: dueIso },
     });
     expect(event.timestamp).toBe(Date.parse(dueIso));

@@ -9,8 +9,6 @@ export const MAX_TITLE_LENGTH = 120;
 
 export const MAX_PROMPT_LENGTH = 16_000;
 
-export const MAX_NOTES_LENGTH = 16_000;
-
 export const MAX_AGENT_LENGTH = 40;
 
 /** An occurrence that came due while the bot was down still runs once if it is at most this late. */

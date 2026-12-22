@@ -133,9 +133,13 @@
               <h4 class="text-sm font-medium">任务内容</h4>
               <p class="task-prompt">{{ selected.prompt }}</p>
             </section>
-            <section v-if="selected.notes" class="space-y-2">
-              <h4 class="text-sm font-medium">做法记录</h4>
-              <p class="task-prompt">{{ selected.notes }}</p>
+            <section v-if="selected.watching?.length" class="space-y-2">
+              <h4 class="text-sm font-medium">在照看的事</h4>
+              <ul class="grid gap-3 text-sm">
+                <li v-for="(item, index) in selected.watching" :key="index" class="[overflow-wrap:anywhere]">
+                  {{ item.what }}<span v-if="item.state" class="mt-1 block text-muted-foreground">{{ item.state }}</span>
+                </li>
+              </ul>
             </section>
           </template>
         </template>
