@@ -14,11 +14,11 @@
             </div>
             <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
               <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
-                <GroupRow v-if="row.kind === 'follow'" :title="row.label" value="辅助模型" :to="{ name: 'settings-models' }" />
-                <GroupRow v-else-if="row.unit === undefined" :title="row.label"
+                <GroupRow v-if="row.kind === 'follow'" :title="row.label" :help="row.help" value="辅助模型" :to="{ name: 'settings-models' }" />
+                <GroupRow v-else-if="row.unit === undefined" :title="row.label" :help="row.help"
                   ><Switch :aria-label="row.label" :model-value="flag(row.path)" @update:model-value="setFlag(row, $event)"
                 /></GroupRow>
-                <GroupRow v-else :title="row.label"
+                <GroupRow v-else :title="row.label" :help="row.help"
                   ><span class="flex w-44 max-w-full items-center gap-2 sm:w-52"
                     ><Input
                       class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
@@ -95,6 +95,8 @@ const FIELDS = PART_FIELDS[props.part];
 interface Row {
   path: string[];
   label: string;
+  /** What it does, for someone who never set it. */
+  help: string;
   kind?: "follow" | "limit";
   unit?: string;
   scale?: number;
@@ -115,9 +117,16 @@ const sections: Section[] = [
     part: "speaking",
     card: "发送节奏",
     rows: [
-      { path: ["pacing", "charactersPerSecond"], label: "打字速度", unit: "字 / 秒", min: 1 },
-      { path: ["pacing", "maxTotalDelayMs"], label: "最长发送延迟", unit: "秒", scale: 1000, min: 0.001 },
-      { path: ["customInnerThought"], label: "记录内部判断" },
+      { path: ["pacing", "charactersPerSecond"], label: "打字速度", help: "发消息前按这个速度停顿，像真人在打字。越大发得越快", unit: "字 / 秒", min: 1 },
+      {
+        path: ["pacing", "maxTotalDelayMs"],
+        label: "最长发送延迟",
+        help: "一次回复里打字停顿的总时间上限，到了以后剩下的消息很快发完",
+        unit: "秒",
+        scale: 1000,
+        min: 0.001,
+      },
+      { path: ["customInnerThought"], label: "记录内部判断", help: "每次说话或不说话时记下一句原因，只留在记录里，不会发出去" },
     ],
   },
   {
@@ -125,9 +134,23 @@ const sections: Section[] = [
     card: "上下文",
     requires: "session",
     rows: [
-      { path: ["session", "magicContext", "idleTriggerTokens"], label: "闲时整理阈值", unit: "Token", min: 8000, empty: "默认 100000" },
-      { path: ["session", "magicContext", "triggerTokens"], label: "运行时整理阈值", unit: "Token", min: 8000, empty: "默认 250000" },
-      { path: ["auxiliaryModel"], kind: "follow", label: "压缩模型" },
+      {
+        path: ["session", "magicContext", "idleTriggerTokens"],
+        label: "闲时整理阈值",
+        help: "主 bot 一次读入的内容达到这个长度后，等这一轮结束，把较早的对话整理成摘要。调小更省用量，早先的细节也更早变成摘要",
+        unit: "Token",
+        min: 8000,
+        empty: "默认 100000",
+      },
+      {
+        path: ["session", "magicContext", "triggerTokens"],
+        label: "运行时整理阈值",
+        help: "一轮还没结束就达到这个长度时，不等结束，马上整理。要比闲时整理阈值大",
+        unit: "Token",
+        min: 8000,
+        empty: "默认 250000",
+      },
+      { path: ["auxiliaryModel"], kind: "follow", label: "压缩模型", help: "写对话摘要的模型。没有设置辅助模型时用对话模型" },
     ],
   },
   {
@@ -135,54 +158,131 @@ const sections: Section[] = [
     card: "后台 bot",
     requires: "session",
     rows: [
-      { path: ["session", "backgroundCompaction", "reserveTokens"], label: "压缩预留空间", unit: "Token", min: 1, empty: "默认 32768" },
-      { path: ["session", "backgroundCompaction", "recentPercent"], label: "压缩后保留近期消息", unit: "%", min: 0, max: 100, empty: "默认 25" },
-      { path: ["session", "backgroundCompaction", "idleMinutes"], label: "闲置压缩时间", unit: "分钟", min: 0, empty: "默认 60" },
-      { path: ["session", "backgroundCompaction", "idlePercent"], label: "闲置压缩起点", unit: "%", min: 0, max: 100, empty: "默认 50" },
-      { path: ["session", "backgroundCompaction", "lessonsMergeChars"], label: "经验合并阈值", unit: "字", min: 0, empty: "默认 12000" },
+      {
+        path: ["session", "backgroundCompaction", "reserveTokens"],
+        label: "压缩预留空间",
+        help: "后台 bot 的上下文离模型窗口上限只剩这么多时，把较早的经过压缩成一份交接。调大压缩得更早",
+        unit: "Token",
+        min: 1,
+        empty: "默认 32768",
+      },
+      {
+        path: ["session", "backgroundCompaction", "recentPercent"],
+        label: "压缩后保留近期消息",
+        help: "压缩时原样保留的最近消息，按占模型窗口的比例算，更早的写进交接",
+        unit: "%",
+        min: 0,
+        max: 100,
+        empty: "默认 25",
+      },
+      {
+        path: ["session", "backgroundCompaction", "idleMinutes"],
+        label: "闲置压缩时间",
+        help: "后台 bot 的会话停了这么久再继续时，先压缩再接着做。没到闲置压缩起点就不压缩，0 表示从不",
+        unit: "分钟",
+        min: 0,
+        empty: "默认 60",
+      },
+      {
+        path: ["session", "backgroundCompaction", "idlePercent"],
+        label: "闲置压缩起点",
+        help: "闲置后再继续时，上下文占到模型窗口的这个比例才压缩",
+        unit: "%",
+        min: 0,
+        max: 100,
+        empty: "默认 50",
+      },
+      {
+        path: ["session", "backgroundCompaction", "lessonsMergeChars"],
+        label: "经验合并阈值",
+        help: "后台 bot 会记下做事的经验。超过这个字数后，下次压缩时合并重复的、删掉过时的，0 表示不合并",
+        unit: "字",
+        min: 0,
+        empty: "默认 12000",
+      },
     ],
   },
   {
     part: "runtime",
     card: "后台 bot",
     rows: [
-      { path: ["tasks", "maxMinutes"], label: "任务时限上限", unit: "分钟", min: 5 },
-      { path: ["tasks", "scheduleMinutes"], label: "定时任务时限", unit: "分钟", min: 1 },
-      { path: ["tasks", "maxContinuations"], label: "自动接续次数", unit: "次", min: 1 },
-      { path: ["tasks", "maxRunning"], label: "同时运行任务", unit: "个", min: 1 },
-      { path: ["tasks", "maxSubagents"], label: "每个任务同时运行子代理", unit: "个", min: 1 },
-      { path: ["tasks", "handoffHours"], label: "人工交接有效期", unit: "小时", min: 1 },
-      { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", unit: "分钟", min: 1 },
-      { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", unit: "个", min: 1 },
+      { path: ["tasks", "maxMinutes"], label: "任务时限上限", help: "主 bot 委派任务时最多能给多长时间。到时只提醒主 bot，不会停掉任务", unit: "分钟", min: 5 },
+      { path: ["tasks", "scheduleMinutes"], label: "定时任务时限", help: "在后台执行的定时任务和心跳，做到这么久还没完就停止", unit: "分钟", min: 1 },
+      {
+        path: ["tasks", "maxContinuations"],
+        label: "自动接续次数",
+        help: "一件事没做完时，主 bot 可以不等你开口就接着委派。连续到这个次数会停下来向你说明，你发消息后重新计数",
+        unit: "次",
+        min: 1,
+      },
+      { path: ["tasks", "maxRunning"], label: "同时运行任务", help: "同时进行的后台任务数量，超出的排队", unit: "个", min: 1 },
+      { path: ["tasks", "maxSubagents"], label: "每个任务同时运行子代理", help: "一个任务可以把工作分给几个子代理一起做，超出的排队", unit: "个", min: 1 },
+      {
+        path: ["tasks", "handoffHours"],
+        label: "人工交接有效期",
+        help: "任务需要你亲自处理（例如登录）时会停下来等你，超过这个时间没有处理就自动结束",
+        unit: "小时",
+        min: 1,
+      },
+      { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", help: "重复执行的定时任务，两次之间至少隔这么久", unit: "分钟", min: 1 },
+      { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", help: "一个会话里同时启用的定时任务数量，暂停的不算", unit: "个", min: 1 },
     ],
   },
   {
     part: "runtime",
     card: "长期记忆",
     rows: [
-      { path: ["memory", "maxActivePerScope"], label: "每范围记忆上限", unit: "条", min: 1 },
-      { path: ["memory", "residentMaxChars"], label: "常驻记忆上限", unit: "字", min: 0 },
-      { path: ["memory", "residentPeople"], label: "群聊常驻记忆人数", unit: "人", min: 0 },
-      { path: ["memory", "residentIdleMinutes"], label: "闲置后刷新常驻记忆", unit: "分钟", min: 1 },
+      {
+        path: ["memory", "maxActivePerScope"],
+        label: "每范围记忆上限",
+        help: "每个人、每个群各自最多保留的记忆条数，超出后先忘掉不重要的",
+        unit: "条",
+        min: 1,
+      },
+      {
+        path: ["memory", "residentMaxChars"],
+        label: "常驻记忆上限",
+        help: "每次请求都直接带上的记忆总字数，其余的在需要时再查。调大记得更全，用量也更高",
+        unit: "字",
+        min: 0,
+      },
+      { path: ["memory", "residentPeople"], label: "群聊常驻记忆人数", help: "群聊里只直接带上最近发言的这几个人的记忆", unit: "人", min: 0 },
+      {
+        path: ["memory", "residentIdleMinutes"],
+        label: "闲置后刷新常驻记忆",
+        help: "对话停了这么久后，才把新改动的记忆换进来。换得太勤会让模型缓存失效，用量变高",
+        unit: "分钟",
+        min: 1,
+      },
     ],
   },
   {
     part: "runtime",
     card: "输入和网络",
     rows: [
-      { path: ["imageInput"], label: "图片输入" },
-      { path: ["videoInput"], label: "视频输入" },
-      { path: ["inboundImages"], label: "单条消息图片上限", unit: "张", min: 1, max: 100 },
-      { path: ["inboundMediaMiB"], label: "单条消息附件总量", unit: "MiB", min: 1, max: 500 },
-      { path: ["modelRetries"], label: "模型请求重试", unit: "次", min: 0, max: 5 },
-      { path: ["modelStream"], label: "模型流式请求" },
-      { path: ["resourceReadTimeout"], label: "资源下载超时", unit: "秒", min: 1 },
+      { path: ["imageInput"], label: "图片输入", help: "让能看图的模型直接看到聊天里的图片" },
+      { path: ["videoInput"], label: "视频输入", help: "让模型直接看 MP4 视频，先确认对话模型支持视频" },
+      { path: ["inboundImages"], label: "单条消息图片上限", help: "一条消息最多读取多少张图片，合并转发的聊天记录算一条", unit: "张", min: 1, max: 100 },
+      { path: ["inboundMediaMiB"], label: "单条消息附件总量", help: "一条消息里的附件加起来最多接收多大", unit: "MiB", min: 1, max: 500 },
+      { path: ["modelRetries"], label: "模型请求重试", help: "模型服务限流、出错或断线时自动重试几次，已经做完的操作不会重复执行", unit: "次", min: 0, max: 5 },
+      { path: ["modelStream"], label: "模型流式请求", help: "边生成边接收。有些中转服务会拒绝或中断非流式的请求，一般保持开启" },
+      { path: ["resourceReadTimeout"], label: "资源下载超时", help: "下载聊天里的图片和文件最多等多久", unit: "秒", min: 1 },
     ],
   },
   {
     part: "runtime",
     card: "Bot 群聊",
-    rows: [{ path: ["groupRelays"], kind: "limit", label: "互相唤醒上限", unit: "次", min: 0, max: 200 }],
+    rows: [
+      {
+        path: ["groupRelays"],
+        kind: "limit",
+        label: "互相唤醒上限",
+        help: "网页群聊里，你每说一句话后 bot 之间最多互相叫起几次。0 表示不互相叫起，留空不限",
+        unit: "次",
+        min: 0,
+        max: 200,
+      },
+    ],
   },
 ];
 

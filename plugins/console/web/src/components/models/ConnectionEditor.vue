@@ -12,7 +12,7 @@
       <fieldset :disabled="!editable" class="panel">
         <template v-if="creating || tab === 'connection'">
           <SettingsGroup label="连接">
-            <GroupRow title="API 协议" :icon="Plug">
+            <GroupRow title="API 协议" help="模型服务使用的接口格式，按服务商的文档选择" :icon="Plug">
               <div class="control">
                 <PickerMenu
                   :model-value="connectionEndpoint(connection)"
@@ -23,7 +23,7 @@
                 />
               </div>
             </GroupRow>
-            <GroupRow title="服务地址" :icon="Link2">
+            <GroupRow title="服务地址" help="模型服务的接口地址，用官方服务时留空" :icon="Link2">
               <Input
                 :value="connection.baseURL"
                 :data-connection="connection.key"
@@ -81,24 +81,29 @@
         <ModelList v-else-if="['chat', 'embedding', 'image'].includes(tab)" :connection="connection" :probed-models="probe.result?.models ?? []" />
         <template v-else>
           <SettingsGroup label="高级">
-            <GroupRow title="内部连接标识" :icon="Fingerprint">
+            <GroupRow title="内部连接标识" help="模型 ID 里冒号前面的部分，用来区分不同的连接" :icon="Fingerprint">
               <Input :value="connection.id" class="control field-input mono-input" aria-label="内部连接标识" readonly />
             </GroupRow>
-            <GroupRow v-if="['openai-responses', 'anthropic'].includes(connectionEndpoint(connection))" title="启用原生网页搜索" :icon="Globe">
+            <GroupRow
+              v-if="['openai-responses', 'anthropic'].includes(connectionEndpoint(connection))"
+              title="启用原生网页搜索"
+              help="让模型使用服务商自带的联网搜索"
+              :icon="Globe"
+            >
               <Switch
                 :model-value="!!connection.options.webSearch"
                 aria-label="启用原生网页搜索"
                 @update:model-value="setOption(connection, '原生网页搜索', 'webSearch', $event || undefined)"
               />
             </GroupRow>
-            <GroupRow v-if="privacyOn" title="隐私保护" :icon="Lock">
+            <GroupRow v-if="privacyOn" title="隐私保护" help="内容发给这个连接之前，先把敏感信息打码" :icon="Lock">
               <Switch
                 :model-value="!!connection.options.privacy"
                 aria-label="隐私保护"
                 @update:model-value="setOption(connection, '隐私保护', 'privacy', $event || undefined)"
               />
             </GroupRow>
-            <GroupRow v-if="connection.type === 'openai'" title="图片工具结果能力" :icon="ImageIcon">
+            <GroupRow v-if="connection.type === 'openai'" title="图片工具结果能力" help="工具返回图片时，这个接口能不能直接收图片" :icon="ImageIcon">
               <div class="control">
                 <PickerMenu
                   :model-value="connection.options.imageToolResultSupport"
@@ -109,7 +114,12 @@
                 />
               </div>
             </GroupRow>
-            <GroupRow v-if="connectionEndpoint(connection) === 'openai-responses'" title="图片结果位置" :icon="Layers">
+            <GroupRow
+              v-if="connectionEndpoint(connection) === 'openai-responses'"
+              title="图片结果位置"
+              help="工具返回的图片放在工具结果里，还是另作一条消息发给模型"
+              :icon="Layers"
+            >
               <div class="control">
                 <PickerMenu
                   :model-value="connection.options.imageToolResultPlacement"
@@ -120,7 +130,7 @@
                 />
               </div>
             </GroupRow>
-            <GroupRow v-if="connection.type === 'google'" title="图片结果格式" :icon="FileImage">
+            <GroupRow v-if="connection.type === 'google'" title="图片结果格式" help="工具返回的图片里，可以直接发给模型的格式，用逗号分隔" :icon="FileImage">
               <Input
                 :value="connection.options.imageToolResultMediaTypes?.join(', ') ?? ''"
                 :data-connection="connection.key"

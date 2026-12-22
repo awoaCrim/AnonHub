@@ -18,6 +18,7 @@ import { createDraft } from "./legacy-draft-fixture";
 interface Row {
   path: string[];
   label: string;
+  help: string;
 }
 interface Bindings {
   busy: vue.ComputedRef<boolean>;
@@ -270,6 +271,13 @@ it("shows its controls in place: no dialog, no save bar, no guidance text", asyn
   const h = await harness("owner", "runtime");
   const view = await h.render();
   for (const label of ["图片输入", "视频输入", "单条消息图片上限", "单条消息附件总量", "模型请求重试", "资源下载超时"]) expect(view.list).toContain(label);
+  // What a setting does is behind its question mark, never on the page.
+  const rows = h.state.visibleSections.value.flatMap((section) => section.rows).filter((row) => view.list.includes(`>${row.label}<`));
+  expect(rows.length).toBeGreaterThan(5);
+  for (const row of rows) {
+    expect(view.list).toContain(`aria-label="${row.label}的说明"`);
+    expect(view.list).not.toContain(row.help);
+  }
   expect(view.list).not.toMatch(/<(dialog|small|footer|details)[\s>]/);
   expect(view.dialog).toBe("");
 });

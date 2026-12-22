@@ -43,7 +43,7 @@
           <GroupRow title="群或联系人" :icon="Users">
             <SuggestInput v-model="draft" class="control mono-input target" label="机器人所在的群和好友" :options="contactOptions" :placeholder="placeholder" />
           </GroupRow>
-          <GroupRow title="允许写工具" :icon="ShieldOff">
+          <GroupRow title="允许写工具" help="在这里也能改文件、用电脑、发邮件等" :icon="ShieldOff">
             <Switch v-model="draftSkip" aria-label="允许写工具" />
           </GroupRow>
         </SettingsGroup>
@@ -56,7 +56,7 @@
     </SettingsSubpage>
     <SettingsSubpage :open="!!editing" :title="editing ? nameOf(editing) || readableRule(editing) : ''" dialog-class="sm:max-w-md" @update:open="setEditing">
       <SettingsGroup v-if="editing">
-        <GroupRow title="允许写工具" :icon="ShieldOff">
+        <GroupRow title="允许写工具" help="在这里也能改文件、用电脑、发邮件等" :icon="ShieldOff">
           <Switch
             :model-value="!!editing.skipSensitiveCheck"
             :disabled="busy || !writable"

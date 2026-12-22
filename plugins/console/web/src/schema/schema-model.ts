@@ -28,6 +28,8 @@ export interface FieldRow {
   path: Path;
   /** Empty when the row's group or a segmented choice above it already names it. */
   title: string;
+  /** What it does, when its description goes on after the name. */
+  help?: string;
   node: Schema;
 }
 
@@ -57,6 +59,7 @@ export interface Collection {
 export interface Block {
   id: string;
   title: string;
+  help?: string;
   rows: Row[];
   collection?: Collection;
 }
@@ -73,8 +76,7 @@ export function description(v: unknown): string {
 }
 
 /**
- * A field's name: the first line of its description, up to the first 「；」. The lines after it explain the field to
- * whoever reads the plugin's source; the settings page shows only the name (user, 2026-11-21: no guidance text).
+ * A field's name: the first line of its description, up to the first 「；」. What follows is its `fieldHelp`.
  */
 export function fieldTitle(raw: Schema, key = "", dynamics: Dynamics = {}): string {
   const first = description(resolve(raw, dynamics).meta?.description).trim().split(/\n/)[0] ?? "";
@@ -84,6 +86,13 @@ export function fieldTitle(raw: Schema, key = "", dynamics: Dynamics = {}): stri
       .replace(/[。.，,：:]$/, "")
       .trim() || key
   );
+}
+
+/** What a field does: its description after the name, shown behind a question mark, never as text on the page. */
+export function fieldHelp(raw: Schema, dynamics: Dynamics = {}): string | undefined {
+  const text = description(resolve(raw, dynamics).meta?.description).trim();
+  const end = text.search(/[\n；;]/);
+  return (end >= 0 && text.slice(end + 1).trim()) || undefined;
 }
 
 /** Union options without a description are named after their const discriminator (e.g. kind: "local"). */
@@ -248,8 +257,8 @@ export function parsePath(text: string): string[] {
  */
 export function layout(raw: Schema | null | undefined, path: Path, read: (path: Path) => unknown, dynamics: Dynamics = {}): Block[] {
   const blocks: Block[] = [];
-  const open = (title: string, at: Path): Block => {
-    const block: Block = { id: `${at.join(".")}#${blocks.length}`, title, rows: [] };
+  const open = (title: string, at: Path, help?: string): Block => {
+    const block: Block = { id: `${at.join(".")}#${blocks.length}`, title, help, rows: [] };
     blocks.push(block);
     return block;
   };
@@ -267,7 +276,7 @@ export function layout(raw: Schema | null | undefined, path: Path, read: (path: 
       (node.list ?? []).forEach((part, index, list) => {
         const sibling = chosenBySibling(list, index, dynamics);
         const title = description(resolve(part, dynamics).meta?.description) ? fieldTitle(part, "", dynamics) : "";
-        shape(part, at, title && isShape(resolve(part, dynamics)) ? open(title, at) : block, sibling);
+        shape(part, at, title && isShape(resolve(part, dynamics)) ? open(title, at, fieldHelp(part, dynamics)) : block, sibling);
       });
     else if (node.type === "union") {
       const selected = branch(node, read(at), dynamics);
@@ -281,10 +290,11 @@ export function layout(raw: Schema | null | undefined, path: Path, read: (path: 
     const node = resolve(raw, dynamics);
     if (node.meta?.hidden || node.type === "const" || node.type === "never") return;
     const title = inShape ? "" : fieldTitle(raw, key, dynamics);
+    const help = inShape ? undefined : fieldHelp(raw, dynamics);
     const id = at.join(".");
-    const row = (kind: FieldKind) => block.rows.push({ kind, id, path: at, title, node });
+    const row = (kind: FieldKind) => block.rows.push({ kind, id, path: at, title, help, node });
     const collect = (kind: Collection["kind"], item: Schema) => {
-      const host = inShape ? block : open(title, at);
+      const host = inShape ? block : open(title, at, help);
       host.collection = { kind, path: at, title: title || block.title, node, item };
     };
     switch (node.type) {
@@ -297,7 +307,7 @@ export function layout(raw: Schema | null | undefined, path: Path, read: (path: 
       case "union": {
         if (isConstUnion(node, dynamics)) return void ((node.list?.length ?? 0) > 1 && row("select"));
         // A value of a few shapes: a group named after the field, the shapes as segments, then the chosen one.
-        const own = inShape ? block : open(title, at);
+        const own = inShape ? block : open(title, at, help);
         const selected = branch(node, read(at), dynamics);
         own.rows.push({ kind: "branch", id: `${id}|branch`, path: at, title: "", node, selected });
         const chosen = node.list?.[selected] ?? {};
@@ -306,7 +316,7 @@ export function layout(raw: Schema | null | undefined, path: Path, read: (path: 
       }
       case "object":
       case "intersect":
-        return description(node.meta?.description) ? shape(raw, at, open(title, at), false) : shape(raw, at, block, false);
+        return description(node.meta?.description) ? shape(raw, at, open(title, at, help), false) : shape(raw, at, block, false);
       case "array": {
         const item = resolve(node.inner ?? {}, dynamics);
         return collect(isConstUnion(item, dynamics) ? "choices" : isPrimitive(item) ? "items" : "records", item);

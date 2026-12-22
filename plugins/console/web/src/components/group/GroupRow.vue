@@ -6,8 +6,8 @@
       ></span>
       <span class="row-text">
         <span class="row-title"
-          ><span class="truncate">{{ title }}</span
-          ><slot name="title"
+          ><span :class="help ? 'min-w-0' : 'truncate'">{{ title }}</span
+          ><HelpTip v-if="help" :label="title" :text="help" /><slot name="title"
         /></span>
         <span v-if="detail || $slots.detail" class="row-detail"
           ><slot name="detail">{{ detail }}</slot></span
@@ -27,6 +27,8 @@ import { ChevronRight } from "reicon-vue";
 import { computed, useSlots, type Component } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 
+import HelpTip from "../HelpTip.vue";
+
 /**
  * One row of a SettingsGroup: an icon, a title with a line under it, then a value, a control or a chevron.
  * A row with `to` is a link and one with `clickable` opens something (`open`); either way the whole row is the
@@ -36,6 +38,8 @@ const props = withDefaults(
   defineProps<{
     title: string;
     detail?: string;
+    /** What the setting does, behind a question mark beside the title. */
+    help?: string;
     /** Shown on the right, before any control. */
     value?: string;
     /** Colours a value that needs attention. */

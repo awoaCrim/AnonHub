@@ -79,6 +79,9 @@ it("lays a schema out as groups of rows: named fields, a sibling-chosen shape, l
     { title: "备用 API Key", rows: [], collection: "items:tavily.apiKeys" },
     { title: "屏蔽网址", rows: [], collection: "items:blacklist" },
   ]);
+  // What follows a name explains it, behind a question mark.
+  const blocks = layout(search, [], () => undefined);
+  expect([blocks.find((block) => block.title === "屏蔽网址")!.help, blocks[0]!.help]).toEqual(["说明", undefined]);
   // The select picks the shape; no second picker for it.
   expect(outline({ provider: "searxng" }).map((block) => block.title)).toEqual(["搜索后端", "SearXNG 连接", "屏蔽网址"]);
 });

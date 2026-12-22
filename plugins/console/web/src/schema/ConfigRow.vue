@@ -1,6 +1,6 @@
 <template>
   <!-- A long text or a file: the name above, the field across the row; without a name (a shape's only content), just the field. -->
-  <GroupRow v-if="wide" :title="row.title" :class="{ untitled: !row.title }">
+  <GroupRow v-if="wide" :title="row.title" :help="row.help" :class="{ untitled: !row.title }">
     <template #below>
       <PathField
         v-if="row.kind === 'path'"
@@ -27,7 +27,7 @@
       <p v-if="error" class="row-error mt-2" role="alert">{{ error }}</p>
     </template>
   </GroupRow>
-  <GroupRow v-else :title="row.title || label" :class="{ 'field-row': row.kind !== 'switch' && row.kind !== 'number' }">
+  <GroupRow v-else :title="row.title || label" :help="row.help" :class="{ 'field-row': row.kind !== 'switch' && row.kind !== 'number' }">
     <Switch v-if="row.kind === 'switch'" :aria-label="label" :model-value="flag" :disabled="store.disabled" @update:model-value="change" />
     <div v-else-if="row.kind === 'select'" class="control">
       <PickerMenu

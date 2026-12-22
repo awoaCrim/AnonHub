@@ -58,14 +58,14 @@
           >
         </GroupRow>
         <template v-if="chat(activeModel)">
-          <GroupRow title="支持工具调用" :icon="Wrench">
+          <GroupRow title="支持工具调用" help="模型能不能使用工具。bot 发消息和做事都要用工具，对话和后台任务的模型必须支持" :icon="Wrench">
             <Switch
               :model-value="!!chat(activeModel)!.toolCall"
               aria-label="支持工具调用"
               @update:model-value="changeModel(activeModel, '工具调用', (model) => (model.toolCall = $event))"
             />
           </GroupRow>
-          <GroupRow title="支持推理" :icon="Brain">
+          <GroupRow title="支持推理" help="模型能不能先思考再回答。开启后思考等级才生效" :icon="Brain">
             <Switch
               :model-value="!!chat(activeModel)!.reasoning"
               aria-label="支持推理"
@@ -76,7 +76,7 @@
       </SettingsGroup>
       <template v-if="chat(activeModel)">
         <SettingsGroup title="思考">
-          <GroupRow title="思考等级" :icon="SlidersHorizontal" :detail="thinkingHint || undefined">
+          <GroupRow title="思考等级" help="回答前思考多少。越高越仔细，也更慢、用量更高" :icon="SlidersHorizontal" :detail="thinkingHint || undefined">
             <div class="picker">
               <PickerMenu
                 :model-value="chat(activeModel)!.thinkingLevel"
@@ -89,7 +89,7 @@
           </GroupRow>
         </SettingsGroup>
         <SettingsGroup title="参数">
-          <GroupRow v-for="item in MODEL_PARAMETERS" :key="item.key" :title="item.title" :detail="item.meaning">
+          <GroupRow v-for="item in MODEL_PARAMETERS" :key="item.key" :title="item.title" :help="item.meaning">
             <span class="unit-field" :class="{ unit: 'unit' in item }"
               ><Input
                 class="field-input mono-input"
@@ -107,7 +107,7 @@
           </GroupRow>
         </SettingsGroup>
         <p v-if="paramProblem" class="problem" role="alert">{{ paramProblem }}</p>
-        <SettingsGroup v-if="mapLevels.length" title="思考等级映射">
+        <SettingsGroup v-if="mapLevels.length" title="思考等级映射" help="把左边的等级换成这个模型的接口认识的写法">
           <GroupRow v-for="level in mapLevels" :key="level" :title="level">
             <Input
               class="picker field-input mono-input"
@@ -316,7 +316,7 @@ async function remove() {
 .unit-field.unit .field-input {
   width: 152px;
 }
-/* Phones: the meaning beside it keeps most of the row. */
+/* Phones: the name beside it keeps its room. */
 @media (max-width: 640px) {
   .unit-field .field-input,
   .unit-field.unit .field-input {

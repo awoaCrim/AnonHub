@@ -1,13 +1,16 @@
 <template>
   <section class="settings-group" :aria-labelledby="title ? id : undefined" :aria-label="title ? undefined : label">
     <div v-if="title || $slots.actions" class="group-head">
-      <h2 v-if="title" :id="id" class="group-title" :class="tone">
-        <button v-if="collapsible" type="button" class="group-toggle" :aria-expanded="open" :aria-controls="`${id}-body`" @click="open = !open">
-          {{ title }}<ChevronRight class="toggle-chevron" :class="{ open }" aria-hidden="true" />
-        </button>
-        <template v-else>{{ title }}</template>
-        <slot name="badge" />
-      </h2>
+      <div v-if="title" class="group-name">
+        <h2 :id="id" class="group-title" :class="tone">
+          <button v-if="collapsible" type="button" class="group-toggle" :aria-expanded="open" :aria-controls="`${id}-body`" @click="open = !open">
+            {{ title }}<ChevronRight class="toggle-chevron" :class="{ open }" aria-hidden="true" />
+          </button>
+          <template v-else>{{ title }}</template>
+          <slot name="badge" />
+        </h2>
+        <HelpTip v-if="help" :label="title" :text="help" />
+      </div>
       <div v-if="$slots.actions" class="group-actions"><slot name="actions" /></div>
     </div>
     <Transition name="group-fold">
@@ -22,6 +25,8 @@ let groups = 0;
 <script setup lang="ts">
 import { ChevronRight } from "reicon-vue";
 
+import HelpTip from "../HelpTip.vue";
+
 /**
  * A titled group of rows: a small heading, then the rows on the page itself — no surface, borders, lines or shadows
  * (前端界面设计规范, 2026-11-26: no box in a box; hierarchy from type and spacing).
@@ -30,6 +35,8 @@ defineProps<{
   title?: string;
   /** The group's accessible name when it has no visible title. */
   label?: string;
+  /** What the group sets, behind a question mark beside the title. */
+  help?: string;
   /** Content laid out by the caller (a chart, a log) rather than rows: the surface without row spacing. */
   plain?: boolean;
   /** A group of things that need attention. */
@@ -54,6 +61,12 @@ const id = `settings-group-${++groups}`;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  min-width: 0;
+}
+.group-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 .group-title {

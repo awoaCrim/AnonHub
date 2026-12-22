@@ -304,7 +304,7 @@ describe("model settings saved in place", () => {
       expect(api.saved().roles.chatModel).toBe(fullId);
       expect(api.saved().connections[0]!.chatModels).toEqual([{ id: "first-chat", toolCall: true, reasoning: false }]);
       const html = await rendered(api.view);
-      expect(html).toMatch(/class="truncate"[^>]*>对话</);
+      expect(html).toMatch(/>对话</);
       expect(html).toMatch(/class="value truncate"[^>]*>first-chat · models\.example</);
       expect(html).not.toMatch(/有未保存的修改|>\s*保存\s*</);
       const registry = new ModelService({ baseDir: "/", emit: () => {} }, { basePath: "unused-fixture", logLevel: 0 });

@@ -1,6 +1,6 @@
 <template>
   <div class="config-form">
-    <SettingsGroup v-for="block in blocks" :key="block.id" :title="block.title || undefined" :label="block.title || label">
+    <SettingsGroup v-for="block in blocks" :key="block.id" :title="block.title || undefined" :help="block.help" :label="block.title || label">
       <template v-if="choice(block)" #actions>
         <Segmented
           :model-value="String(choice(block)!.selected)"

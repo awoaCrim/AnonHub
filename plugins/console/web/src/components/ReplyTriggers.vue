@@ -1,7 +1,7 @@
 <template>
   <SettingsGroup id="reply-triggers" class="scroll-mt-6" title="回复触发">
     <fieldset v-if="editor.state.config" class="contents" :disabled="busy || !editable">
-      <GroupRow title="触发条件">
+      <GroupRow title="触发条件" help="收到选中的这几类消息时一定会处理，其余消息由 bot 自己判断要不要回">
         <template #below>
           <div class="chips" role="group" aria-label="一定回复的消息">
             <button v-for="key in keys" :key="key" type="button" class="chip" :aria-pressed="on(key)" @click="rule(key, !on(key))">
@@ -10,14 +10,14 @@
           </div>
         </template>
       </GroupRow>
-      <GroupRow title="适用平台">
+      <GroupRow title="适用平台" help="触发条件在哪些平台生效">
         <span class="chips" role="group" aria-label="规则用于的平台">
           <button v-for="p in platforms" :key="p.id" type="button" class="chip" :aria-pressed="config.platforms.includes(p.id)" @click="select(p)">
             {{ p.label }}
           </button>
         </span>
       </GroupRow>
-      <GroupRow v-if="debounce.entry" :title="DEBOUNCE_LABEL">
+      <GroupRow v-if="debounce.entry" :title="DEBOUNCE_LABEL" help="群里来消息后先等这么久，把接连发来的几条合在一起处理">
         <span v-if="debounce.entry.enabled" class="flex w-32 items-center gap-2"
           ><Input
             class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
