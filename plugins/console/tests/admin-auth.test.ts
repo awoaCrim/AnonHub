@@ -1,5 +1,5 @@
 import { scryptSync } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -40,7 +40,7 @@ describe("single administrator sessions", () => {
     const first = await auth.login(undefined, "correct");
     const second = await auth.login("owner", "correct");
     expect(auth.sessionFromCookie(`yesimbot_admin=${first}`)?.username).toBe("owner");
-    auth.logout(`yesimbot_admin=${first}`);
+    await auth.logout(`yesimbot_admin=${first}`);
     expect(auth.sessionFromCookie(`yesimbot_admin=${first}`)).toBeUndefined();
     expect(auth.sessionFromCookie(`yesimbot_admin=${second}`)).toBeDefined();
     now = 3600_000;
@@ -54,6 +54,76 @@ describe("single administrator sessions", () => {
     expect(auth.sameOrigin(http("https://evil.example") as never)).toBe(false);
     expect(auth.sameOrigin(http("https://bot.example", "cross-site") as never)).toBe(false);
     expect(auth.sameOrigin(http("https://bot.example") as never)).toBe(true);
+  });
+});
+
+describe("sessions across restarts", () => {
+  const cookie = (token: string | undefined) => `yesimbot_admin=${token}`;
+
+  it("keeps a sign-in until it expires, with only the token's hash on disk", async () => {
+    const { dir, path, config } = await fixture();
+    let now = 0;
+    const clock = { now: () => now, timeZone: "Asia/Shanghai" };
+    const before = new AdminAuth(config, path, clock);
+    const token = await before.login("owner", "correct");
+    before.close();
+    expect(await readFile(join(dir, "sessions.json"), "utf8")).not.toContain(token);
+    expect((await stat(join(dir, "sessions.json"))).mode & 0o777).toBe(0o600);
+
+    now = 3599_999;
+    expect(new AdminAuth(config, path, clock).sessionFromCookie(cookie(token))).toMatchObject({ username: "owner", role: "owner", expiresAt: 3600_000 });
+    now = 3600_000;
+    expect(new AdminAuth(config, path, clock).sessionFromCookie(cookie(token))).toBeUndefined();
+  });
+
+  it("does not bring back a signed-out session", async () => {
+    const { path, config } = await fixture();
+    const before = new AdminAuth(config, path);
+    const [left, kept] = [await before.login("owner", "correct"), await before.login("owner", "correct")];
+    await before.logout(cookie(left));
+    before.close();
+    const after = new AdminAuth(config, path);
+    expect(after.sessionFromCookie(cookie(left))).toBeUndefined();
+    expect(after.sessionFromCookie(cookie(kept))).toBeDefined();
+  });
+
+  it("ends the owner's sessions when the password was changed or removed", async () => {
+    const { path, config } = await fixture();
+    const token = await new AdminAuth(config, path).login("owner", "correct");
+    const salt = Buffer.alloc(16, 8);
+    await writeFile(
+      path,
+      JSON.stringify({ version: 1, username: "owner", salt: salt.toString("base64"), hash: scryptSync("another", salt, 64).toString("base64") }),
+    );
+    expect(new AdminAuth(config, path).sessionFromCookie(cookie(token))).toBeUndefined();
+    await rm(path);
+    expect(new AdminAuth(config, path).sessionFromCookie(cookie(token))).toBeUndefined();
+  });
+
+  it("keeps a member's sign-in only while the account is as it was", async () => {
+    const { path, config } = await fixture();
+    const member = { id: "member-1", username: "friend", enabled: true, version: 1 };
+    const accounts = { authenticate: async () => member, get: () => member as typeof member | undefined };
+    const before = new AdminAuth(config, path);
+    before.accounts = accounts as never;
+    const token = await before.login("friend", "password");
+    before.close();
+
+    const after = new AdminAuth(config, path);
+    after.accounts = { ...accounts, get: () => undefined } as never;
+    // The accounts are still loading: refused now, not forgotten.
+    expect(after.sessionFromCookie(cookie(token))).toBeUndefined();
+    after.accounts = accounts as never;
+    expect(after.sessionFromCookie(cookie(token))).toMatchObject({ accountId: "member-1", role: "member" });
+    after.accounts = { ...accounts, get: () => ({ ...member, version: 2 }) } as never;
+    expect(after.sessionFromCookie(cookie(token))).toBeUndefined();
+  });
+
+  it("stops at a sessions file it cannot read, leaving it as it is", async () => {
+    const { dir, path, config } = await fixture();
+    await writeFile(join(dir, "sessions.json"), "{");
+    expect(() => new AdminAuth(config, path)).toThrow(expect.objectContaining({ code: "data_invalid" }));
+    expect(await readFile(join(dir, "sessions.json"), "utf8")).toBe("{");
   });
 });
 

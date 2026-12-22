@@ -55,6 +55,11 @@ export class WebChatClient {
     return !(await this.snapshot()).typing;
   }
 
+  /** The HTTP status the web chat answers this session with. */
+  async status(): Promise<number> {
+    return (await fetch(`${this.url}/yesimbot/api/v1/chat`, { headers: { cookie: this.cookie } })).status;
+  }
+
   private async snapshot(): Promise<{ messages: WebChatMessage[]; typing?: boolean; failure?: { text: string } }> {
     const response = await fetch(`${this.url}/yesimbot/api/v1/chat`, { headers: { cookie: this.cookie } });
     if (!response.ok) throw new Error(`snapshot failed: ${response.status} ${await response.text()}`);

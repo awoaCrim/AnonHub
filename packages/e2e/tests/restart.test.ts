@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { currentMessage, FakeModel, replyOnce } from "../src/fake-model.js";
 import { FakeNapcat } from "../src/fake-napcat.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
+import { WebChatClient } from "../src/web-client.js";
 
 // Each file boots a whole host; also holds when the repository-wide run uses its shorter defaults.
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -50,4 +51,12 @@ it("answers, once the host is back and the account online again, a message a res
   const recovered = model.turnsFor("重启前的问题").at(-1)!;
   expect(currentMessage(recovered)).toContain("重启前的问题");
   expect(recovered.prompt.split("重启前的问题")).toHaveLength(2);
+});
+
+// Production, 2026-12: every deploy signed the owner out of the phone app and the console.
+it("keeps the owner signed in to the console and the web chat", async () => {
+  const owner = await WebChatClient.login(host.url, host.admin.username, host.admin.password);
+  await host.restart();
+  await waitUntil(async () => (await owner.status()) !== 503, 20_000, debug);
+  expect(await owner.status()).toBe(200);
 });

@@ -227,7 +227,7 @@ export function installAccountRoutes(ctx: Host, auth: AdminAuth, store: AccountS
       `/yesimbot/admin/accounts/:id/${action}`,
       write(async (http, body) => {
         const account = await store.update(http.params.id, action === "enabled" ? { enabled: body.enabled as boolean } : { password: body.password as string });
-        auth.revokeAccount(account.id);
+        await auth.revokeAccount(account.id);
         let stopFailed = false;
         if (!account.enabled) {
           try {
@@ -250,7 +250,7 @@ export function installAccountRoutes(ctx: Host, auth: AdminAuth, store: AccountS
       // The manager goes first: if it cannot take the deletion, the friend stays as they were.
       await manager.remove(account.id);
       await store.remove(account.id);
-      auth.revokeAccount(account.id);
+      await auth.revokeAccount(account.id);
       http.body = { deleted: true };
     }),
   );

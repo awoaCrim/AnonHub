@@ -291,7 +291,7 @@ it("bridges only a member session to its fixed runtime and immediately closes on
   await closed;
   expect(ws.readyState).toBe(WebSocket.CLOSED);
   function authRevoke() {
-    f.auth.revokeAccount(f.a.id);
+    void f.auth.revokeAccount(f.a.id);
   }
 });
 
@@ -318,7 +318,7 @@ it("gives a member the console's own pages and scripts and relays only data, whi
 
 it("expired or revoked member cookies cannot fall through to parent private handlers", async () => {
   const f = await fixture();
-  f.auth.revokeAccount(f.a.id);
+  await f.auth.revokeAccount(f.a.id);
   const response = await fetch(f.parentUrl + "/yesimbot/api/v1/configuration", { headers: { Cookie: f.cookie } });
   expect(response.status).toBe(401);
   expect(await response.text()).not.toContain("owner:");
@@ -331,9 +331,9 @@ it("revocation terminates an already-streaming member HTTP response", async () =
   const response = await fetch(f.parentUrl + "/yesimbot/api/v1/stream", { headers: { Cookie: f.cookie } });
   const reader = response.body!.getReader();
   expect(new TextDecoder().decode((await reader.read()).value)).toBe("initial-private-chunk");
-  const pending = reader.read();
-  f.auth.revokeAccount(f.a.id);
-  await expect(pending).rejects.toThrow();
+  const pending = expect(reader.read()).rejects.toThrow();
+  await f.auth.revokeAccount(f.a.id);
+  await pending;
 });
 
 it("rejects raw and encoded traversal before URL normalization can escape the session runtime", async () => {
@@ -408,7 +408,7 @@ it("relays a desktop only to the session runtime, preserving binary frames and r
   expect(await received).toEqual(payload);
   expect(f.wsRoutes).toEqual([`/v1/runtimes/${f.a.id}/desktop`]);
   const closed = new Promise((resolve) => ws.once("close", resolve));
-  f.auth.revokeAccount(f.a.id);
+  await f.auth.revokeAccount(f.a.id);
   await closed;
 });
 

@@ -243,7 +243,7 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
   ctx.on("dispose", () => {
     removeMiddleware();
     unsubscribe();
-    auth.clear();
+    auth.close();
     for (const check of bridges) check();
   });
   return (async (socket, request) => {

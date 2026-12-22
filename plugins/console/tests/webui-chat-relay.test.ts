@@ -47,7 +47,7 @@ it("selects each member's child for chat HTTP and SSE without trusting URL/heade
     sessionFromCookie: () => active,
     sameOrigin: (http: { get(name: string): string }) => http.get("origin") === "https://console.test",
     onRevocation: () => () => {},
-    clear: vi.fn(),
+    close: vi.fn(),
   };
   const manager = {
     endpoint: new URL("http://manager.test"),

@@ -165,7 +165,7 @@ it("recovers self setup after registration failed during account creation and re
       if (action === "register") {
         if (registered.get(id) && registered.get(id) !== qq) throw new Error("qq-account-immutable");
         registered.set(id, qq);
-        if (revokeDuringRegister) auth.revokeAccount(id);
+        if (revokeDuringRegister) await auth.revokeAccount(id);
       }
       if (!registered.has(id)) throw new Error("not_found");
       return { id, state: action === "start" ? "starting" : "stopped", qqAccount: registered.get(id) };

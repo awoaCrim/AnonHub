@@ -898,7 +898,7 @@ it("accepts 4000 Unicode characters and rechecks authentication after asynchrono
   const locate = f.core.conversation.locate;
   vi.spyOn(f.core.conversation, "locate").mockImplementation(async (context) => {
     const result = await locate(context);
-    f.auth.logout(f.cookie);
+    await f.auth.logout(f.cookie);
     return result;
   });
   const response = await f.call(CHAT_PATH, undefined, {}, "GET");

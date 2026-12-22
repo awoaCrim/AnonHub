@@ -197,7 +197,7 @@ it("offers memory management in every chat, to the main agent and every task", a
   const qqGroup = { type: "guild", platform: "onebot", guildId: "room", channelId: "room", selfId: "bot" } as never;
   expect(f.tools("main", qqGroup, { platform: "onebot", selfId: "bot" } as never).map((tool) => tool.name)).toContain("instance_config_write");
   const read = f.tools("main").find((tool) => tool.name === "instance_memory_read")!;
-  f.auth.logout(f.cookie);
+  await f.auth.logout(f.cookie);
   expect(await read.execute({ action: "read", id: "a" }, {} as never)).toMatchObject({ id: "a" });
 });
 
@@ -268,7 +268,7 @@ it("shares the real owner service with the HTTP API while rejecting member cooki
   expect((await request("GET", memberCookie)).status).toBe(403);
   expect((await request("POST", memberCookie)).status).toBe(403);
   expect((await request("POST", f.cookie, "http://foreign.test")).status).toBe(403);
-  f.auth.logout(f.cookie);
+  await f.auth.logout(f.cookie);
   expect((await request("POST", f.cookie)).status).toBe(401);
   expect(await f.store.get("a")).toMatchObject({ revision: 1 });
   expect(await f.evidence.read("a")).toHaveLength(1);

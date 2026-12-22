@@ -219,7 +219,7 @@ it("streams a snapshot then coalesced updates, heartbeats, and closes when the s
   await new Promise((resolve) => setTimeout(resolve, 250));
   expect(live.events.filter((e) => e.event === "update")).toHaveLength(1);
 
-  auth.logout(cookie);
+  await auth.logout(cookie);
   await vi.waitFor(() => expect(live.ended()).toBe(true));
   expect(live.events.at(-1)).toEqual({ event: "closed", data: JSON.stringify({ code: "session_ended" }) });
   expect(signal.size).toBe(0);
