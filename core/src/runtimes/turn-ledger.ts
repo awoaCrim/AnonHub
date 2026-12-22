@@ -3,7 +3,6 @@ import { AppError, errorFields, retry, type Logger } from "@yesimbot/foundation"
 
 import type { WillEngine, WillReservationOutcome } from "../agents/will.js";
 import type { MessageBatchInput } from "../message-batches/index.js";
-import type { Message } from "../messages/index.js";
 import { RUNTIME_ERRORS } from "./errors.js";
 import type { RuntimeResult } from "./types.js";
 
@@ -13,10 +12,10 @@ export interface TurnDeliveryTracker {
   readonly acceptsUserInput: boolean;
   turnId?: string;
   delivered: boolean;
-  /** User input that joined the running turn and no model request that saw it has delivered a reply to yet. */
-  readonly awaiting: Set<string>;
-  /** The inputs the turn's latest model request saw, while some joined input awaits a reply. */
-  seen?: ReadonlySet<string>;
+  /** User input that joined the running turn since its latest model request. */
+  readonly unread: Set<string>;
+  /** Its reply passed the last check and is on its way to the platform. */
+  sending: boolean;
   /** A tool that posts to the channel was called, whether or not it got through. */
   sendAttempted?: boolean;
   active: boolean;
@@ -94,15 +93,14 @@ export class TurnLedger {
     if (this.trackers.get(tracker.turnId) === tracker) this.trackers.delete(tracker.turnId);
   }
 
-  /** Whether the turn owes a reply: it delivered nothing, or input that joined it has not been answered. */
-  public unanswered(tracker: TurnDeliveryTracker): boolean {
-    return !tracker.delivered || tracker.awaiting.size > 0;
+  /** Whether newer input still belongs to the turn: once its reply is on its way, what comes next is another turn's. */
+  public open(tracker: TurnDeliveryTracker): boolean {
+    return tracker.active && !tracker.sending && !tracker.delivered;
   }
 
-  /** Records a delivered message: it answers the joined input its request saw; the first one commits the Will reservation. */
+  /** Records a delivered message; the first one commits the Will reservation. */
   public recordDelivered(turnId: string, messageId: string): void {
     const tracker = this.trackers.get(turnId);
-    for (const id of tracker?.seen ?? []) tracker?.awaiting.delete(id);
     if (!tracker?.active || tracker.settled || tracker.delivered) return;
     tracker.delivered = true;
     tracker.deliveredMessageId = messageId;
@@ -162,27 +160,16 @@ export class TurnLedger {
    * Makes a newer ordinary chat input the queued turn's current one, its earlier inputs kept as context, so the turn
    * starts on the latest message; undefined when no queued turn took it.
    */
-  public async joinPending(input: Message, batchInputs: readonly MessageBatchInput[], reservationId?: string): Promise<RuntimeResult | undefined> {
+  public async joinPending(input: MessageBatchInput, batchInputs: readonly MessageBatchInput[], reservationId?: string): Promise<RuntimeResult | undefined> {
     const pending = this.pending;
     if (pending && this.deps.agent().replaceQueued(pending.turnId, input, { contextMessages: batchInputs.filter((candidate) => candidate !== input) })) {
       if (reservationId) {
         await this.settleReservation(reservationId, { kind: "release", turnId: pending.turnId, reason: "coalesced-pending-turn" });
       }
-      return { kind: "join", eventId: input.id, turnId: pending.turnId };
+      return { kind: "join", eventId: input.id, turnId: pending.turnId, queued: true };
     }
     this.pending = undefined;
     return undefined;
-  }
-
-  /** Notes which inputs each model request saw, so a delivery answers only the joined input its request had. */
-  public joinedInputPlugin(): AgentPlugin {
-    return {
-      name: "core.joined-input",
-      prepareStep: (_messages, context) => {
-        const tracker = this.trackers.get(context.turnId);
-        if (tracker?.awaiting.size && context.messages) tracker.seen = new Set(context.messages.map((message) => message.id));
-      },
-    };
   }
 
   /** Silent posts must not reach the channel, so `send_message` is refused for their turns. */

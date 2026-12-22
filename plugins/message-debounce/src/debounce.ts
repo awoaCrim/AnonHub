@@ -37,10 +37,11 @@ export class MessageDebounceController implements MessageBatchController {
     private readonly onStop: () => void,
   ) {}
 
-  public enqueue(input: Message): void {
-    if (this.stopped) return;
+  public enqueue(input: Message): boolean {
+    if (this.stopped) return false;
     this.inputs.push(input);
     this.refreshTimer();
+    return true;
   }
 
   public enqueueEvent(input: Event): boolean {
@@ -50,13 +51,12 @@ export class MessageDebounceController implements MessageBatchController {
     return true;
   }
 
+  /** Hands back what it holds: a runtime outlives the plugin until its turn ends, and a stopped runtime ignores them. */
   public stop(): void {
     if (this.stopped) return;
-    this.stopped = true;
-    this.generation += 1;
     this.timerDisposer?.();
-    this.timerDisposer = undefined;
-    this.inputs.length = 0;
+    this.expire(this.generation);
+    this.stopped = true;
     this.onStop();
   }
 

@@ -17,7 +17,8 @@ export interface MessageBatchSetupExtensions {
 }
 
 export interface MessageBatchController {
-  enqueue(input: Message): void;
+  /** False: it takes no more inputs, so this one goes on at once. */
+  enqueue(input: Message): boolean;
   enqueueEvent?(input: Event): boolean;
   stop?(): Awaitable<void>;
 }

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { createAgent } from "../src/agent.js";
 import { AgentEntry } from "../src/entry.js";
-import { AgentBusyError } from "../src/errors.js";
+import { AgentBusyError, AgentJoinClosedError } from "../src/errors.js";
 import { createUserMessage } from "../src/message.js";
 import { AgentStorage } from "../src/storage.js";
 
@@ -97,7 +97,7 @@ describe("busy behavior", () => {
     expect(messages.map((entry) => entry.data)).toEqual(expect.arrayContaining([joinedMessage]));
   });
 
-  it("starts its own turn for a join that arrives after the active turn took its last inputs", async () => {
+  it("refuses a join once the active turn took its last inputs, storing nothing, so the caller decides", async () => {
     const model = createBlockingModel();
     const prompts: unknown[] = [];
     const doStream = model.doStream.bind(model);
@@ -105,7 +105,7 @@ describe("busy behavior", () => {
       prompts.push(options.prompt);
       return doStream(options);
     };
-    let late: { turnId: string; canJoin: boolean } | undefined;
+    let late: { turnId: string; refused: unknown } | undefined;
     const agent = createAgent({
       model,
       plugins: [
@@ -114,8 +114,14 @@ describe("busy behavior", () => {
           init: ({ channel }) => {
             channel.subscribe("internal", (event) => {
               if (event.type !== "turn.done" || late) return;
-              const canJoin = agent.canJoin();
-              late = { canJoin, turnId: agent.send(createUserMessage("LATE"), { ifBusy: "join" }) };
+              const message = createUserMessage("LATE");
+              let refused: unknown;
+              try {
+                agent.send(message, { ifBusy: "join" });
+              } catch (cause) {
+                refused = cause;
+              }
+              late = { refused, turnId: agent.send(message) };
             });
           },
         },
@@ -124,10 +130,10 @@ describe("busy behavior", () => {
     const firstTurnId = agent.send(createUserMessage("FIRST"));
     await agent.wait();
 
-    expect(late?.canJoin).toBe(false);
+    expect(late?.refused).toBeInstanceOf(AgentJoinClosedError);
     expect(late?.turnId).not.toBe(firstTurnId);
     expect(prompts).toHaveLength(2);
-    expect(JSON.stringify(prompts[1])).toContain("LATE");
+    expect(JSON.stringify(prompts[1]).split("LATE")).toHaveLength(2);
   });
 
   it("defaults to defer with a new top-level turn", async () => {

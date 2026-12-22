@@ -23,6 +23,14 @@ export class AgentBusyError extends AgentRuntimeError {
   }
 }
 
+/** The active turn already took its last inputs, so nothing can join it; `canJoin()` tells beforehand. */
+export class AgentJoinClosedError extends AgentRuntimeError {
+  constructor() {
+    super("Agent turn no longer takes inputs");
+    this.name = "AgentJoinClosedError";
+  }
+}
+
 export class ToolConflictError extends AgentRuntimeError {
   constructor(toolName: string) {
     super(`Tool conflict: ${toolName}`);

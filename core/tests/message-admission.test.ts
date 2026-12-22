@@ -95,6 +95,7 @@ it.each(["direct", "guild"] as const)("admits a busy %s batch once, after flushi
         return {
           enqueue(input) {
             queued.push(input);
+            return true;
           },
         };
       },

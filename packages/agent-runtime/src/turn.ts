@@ -1,7 +1,7 @@
 import { systemClock } from "@yesimbot/foundation";
 import type { LanguageModelUsage } from "ai";
 
-import { AgentBusyError } from "./errors.js";
+import { AgentBusyError, AgentJoinClosedError } from "./errors.js";
 import { createRandomId } from "./id.js";
 import type { AgentMessage } from "./message.js";
 
@@ -123,7 +123,8 @@ export function createTurnQueue(options: TurnQueueOptions) {
         throw new AgentBusyError();
       }
 
-      if (active && behavior === "join" && active.request.joinable) {
+      if (active && behavior === "join") {
+        if (!active.request.joinable) throw new AgentJoinClosedError();
         active.request.addJoined(messages, persistence);
         return active.request.turnId;
       }

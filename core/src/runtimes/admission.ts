@@ -1,23 +1,29 @@
-import type { Agent } from "@yesimbot/agent-runtime";
+import type { Agent, AgentPlugin } from "@yesimbot/agent-runtime";
 import { createEventEntry, createInternalEvent } from "@yesimbot/agent-runtime";
 import type { Part } from "@yesimbot/contracts/parts";
-import { errorFields, type Logger } from "@yesimbot/foundation";
+import { replyChannelId } from "@yesimbot/contracts/platforms";
+import { errorFields, isRecord, type Logger } from "@yesimbot/foundation";
 
 import type { WillBatchDecision, WillState } from "../agents/will.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { MessageBatchController, MessageBatchInput } from "../message-batches/index.js";
 import { isEvent, isMessage, type Event, type Message } from "../messages/index.js";
 import { partView } from "../messages/parts.js";
-import type { TurnLedger } from "./turn-ledger.js";
+import type { TurnDeliveryTracker, TurnLedger } from "./turn-ledger.js";
 import type { ChannelRuntimeOptions, RuntimeResult } from "./types.js";
 
 /**
- * Decides which inputs start a turn: asks Will, collects inputs the message-batch plugin holds back, and picks the
- * input a batch answers. Starting the turn itself stays with the runtime (`startAdmitted`).
+ * Decides what becomes of each input: asks Will, collects inputs the message-batch plugin holds back, picks the input a
+ * batch answers, says which turn takes it (`route`), and keeps a reply from leaving before the inputs that came while it
+ * was written are part of it. Starting the turn itself stays with the runtime (`startAdmitted`).
+ *
+ * Until a turn's reply is on its way, newer input belongs to that turn; from then on it waits for the next one.
  */
 export class AdmissionGate {
   private controller: MessageBatchController | undefined;
   private readonly pendingInputs = new Map<string, MessageBatchInput>();
+  /** Replies waiting for the held inputs to be let through. */
+  private readonly waiting = new Set<() => void>();
 
   public constructor(
     private readonly deps: {
@@ -58,6 +64,7 @@ export class AdmissionGate {
     const controller = this.controller;
     this.controller = undefined;
     this.pendingInputs.clear();
+    this.released();
     return Promise.resolve(controller?.stop?.()).catch((cause) => this.deps.logger.warn("runtime.message_batch_stop_failed", { cause }));
   }
 
@@ -67,11 +74,7 @@ export class AdmissionGate {
     if (!isMessage(input) && (!this.deps.options.will.decideBatch || !controller.enqueueEvent)) return false;
     this.pendingInputs.set(input.id, input);
     try {
-      if (isMessage(input)) {
-        controller.enqueue(input);
-        return true;
-      }
-      const accepted = controller.enqueueEvent!(input);
+      const accepted = isMessage(input) ? controller.enqueue(input) : controller.enqueueEvent!(input);
       if (!accepted) this.pendingInputs.delete(input.id);
       return accepted;
     } catch (cause) {
@@ -79,6 +82,69 @@ export class AdmissionGate {
       this.deps.observe(input);
       throw cause;
     }
+  }
+
+  /**
+   * Which turn takes an admitted input: the running one while its reply has not gone out, else one of its own. A
+   * background or event turn keeps its history and delivery to itself and never takes the user's input.
+   */
+  public route(ifBusy: "defer" | "join" | "reject", userInput: boolean): { readonly join: string; readonly tracker?: TurnDeliveryTracker } | undefined {
+    const agent = this.deps.agent();
+    const turnId = agent.getActiveTurnId();
+    if (ifBusy !== "join" || turnId === null || !agent.canJoin()) return undefined;
+    const tracker = this.deps.ledger.trackerOf(turnId);
+    if (tracker ? !this.deps.ledger.open(tracker) || (userInput && !tracker.acceptsUserInput) : userInput) return undefined;
+    return { join: turnId, ...(tracker ? { tracker } : {}) };
+  }
+
+  /** Holds a conversation turn's first reply until everything said meanwhile is in it. */
+  public plugin(): AgentPlugin {
+    return {
+      name: "core.admission",
+      prepareStep: (_messages, { turnId, messages }) => {
+        const tracker = this.deps.ledger.trackerOf(turnId);
+        if (!tracker) return;
+        for (const message of messages ?? []) tracker.unread.delete(message.id);
+        // A reply that did not get through leaves the turn open again.
+        tracker.sending = false;
+      },
+      beforeToolCall: async (call, { turnId, signal }) => {
+        const tracker = this.deps.ledger.trackerOf(turnId);
+        if (call.toolName !== "send_message" || !tracker?.acceptsUserInput || !this.deps.ledger.open(tracker) || !this.repliesHere(call.args)) return;
+        await this.settled(signal);
+        if (tracker.unread.size > 0) {
+          this.deps.logger.info("runtime.reply_held", { turnId, unreadCount: tracker.unread.size });
+          return { type: "block", reason: "这条回复还没有发出：写它的时候又来了新消息。把前后几条当成一次说的话，看完再发一份完整的回复。" };
+        }
+        tracker.sending = true;
+      },
+    };
+  }
+
+  /** Resolves once no input is on its way in or held back, or the turn is cut off. */
+  private async settled(signal?: AbortSignal): Promise<void> {
+    const cut = new Promise<void>((resolve) => {
+      if (signal?.aborted) resolve();
+      else signal?.addEventListener("abort", () => resolve(), { once: true });
+    });
+    const over = () => signal?.aborted === true || this.deps.stopped();
+    do {
+      if (this.pendingInputs.size > 0) await Promise.race([new Promise<void>((resolve) => this.waiting.add(resolve)), cut]);
+      // The runtime's queue: an input being stored is not held yet, and a batch being let through has not reached its turn.
+      if (!over()) await Promise.race([this.deps.schedule(async () => undefined), cut]);
+    } while (this.pendingInputs.size > 0 && !over());
+  }
+
+  private released(): void {
+    if (this.pendingInputs.size > 0) return;
+    for (const resolve of this.waiting) resolve();
+    this.waiting.clear();
+  }
+
+  private repliesHere(args: unknown): boolean {
+    const channel = isRecord(args) ? args.channel : undefined;
+    const { platform, channelId } = this.deps.context;
+    return typeof channel !== "string" || replyChannelId(platform, channel) === replyChannelId(platform, channelId);
   }
 
   public async decide(input: Message | Event): Promise<"wait" | "trigger"> {
@@ -135,6 +201,8 @@ export class AdmissionGate {
         this.pendingInputs.delete(input.id);
         pending.push(input);
       }
+      // Those waiting go on after this batch, whose turn is settled in this same task.
+      this.released();
       if (pending.length === 0) return;
       const latest = pending.at(-1)!;
 
@@ -183,8 +251,8 @@ export class AdmissionGate {
         return;
       }
       const selected = this.selectBatchRequest(pending, triggering);
-      this.logBatchRequest(pending, selected.reason, selected.input);
       const result = await this.deps.startAdmitted(selected.input, undefined, pending);
+      this.logBatchRequest(pending, selected.reason, selected.input, result);
       this.deps.logger.debug("runtime.message_batch_flush", {
         size: pending.length,
         trigger: true,
@@ -208,7 +276,8 @@ export class AdmissionGate {
     return { input: inputs.at(-1)!, reason: this.deps.context.type === "direct" ? "direct-latest" : "latest-fallback" };
   }
 
-  private logBatchRequest(inputs: readonly MessageBatchInput[], reason: string, selected?: MessageBatchInput): void {
+  /** One line per batch let through: what was in it, which input it answers and the turn that took it. */
+  private logBatchRequest(inputs: readonly MessageBatchInput[], reason: string, selected?: MessageBatchInput, result?: RuntimeResult): void {
     this.deps.logger.info("runtime.message_batch_request", {
       platform: this.deps.context.platform.slice(0, 128),
       channelId: this.deps.context.channelId.slice(0, 128),
@@ -217,6 +286,7 @@ export class AdmissionGate {
       inputCount: inputs.length,
       selectedInputId: selected?.id.slice(0, 128),
       reason,
+      ...(result && result.kind !== "wait" ? { route: result.queued ? "queue" : result.kind, turnId: result.turnId } : {}),
     });
   }
 
@@ -244,7 +314,6 @@ export class AdmissionGate {
       }
       return { kind: "wait", eventId: inputs.at(-1)!.id };
     }
-    this.logBatchRequest(inputs, selected.reason, selected.input);
     let result: RuntimeResult;
     try {
       result = await this.deps.startAdmitted(selected.input, decision.reservationId, inputs);
@@ -256,6 +325,7 @@ export class AdmissionGate {
       }
       throw cause;
     }
+    this.logBatchRequest(inputs, selected.reason, selected.input, result);
     return result;
   }
 }

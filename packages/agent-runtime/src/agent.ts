@@ -19,7 +19,7 @@ import {
 import { AgentChannel, createAgentChannel } from "./channel.js";
 import type { AgentEntry } from "./entry.js";
 import { createEventEntry, createMessageEntry } from "./entry.js";
-import { formatErrorCause, ToolConflictError, AgentProtocolError, type AgentProtocolViolation } from "./errors.js";
+import { AgentJoinClosedError, formatErrorCause, ToolConflictError, AgentProtocolError, type AgentProtocolViolation } from "./errors.js";
 import type { AgentInternalEvent, AgentInternalEventInit } from "./event.js";
 import { createDiagnostic, createInternalEvent } from "./event.js";
 import { sanitizeAgentEntriesForPersistence } from "./media.js";
@@ -231,7 +231,7 @@ export interface Agent {
   setModel(model: LanguageModel): void;
   clear(): Promise<void>;
   getActiveTurnId(): string | null;
-  /** An input sent now with `ifBusy: "join"` reaches the active turn's next model request. */
+  /** An input sent now with `ifBusy: "join"` reaches the active turn's next model request; otherwise that send throws `AgentJoinClosedError`. */
   canJoin(): boolean;
   isIdle(): boolean;
 }
@@ -1151,8 +1151,9 @@ export function createAgent(config: AgentConfig): Agent {
     },
     send(message, options = {}) {
       const activeTurnId = turnQueue.activeTurnId;
-      // A turn that already took its last inputs cannot answer a join; the input waits for its own turn.
-      const ifBusy = options.ifBusy === "join" && !turnQueue.canJoin() ? "defer" : (options.ifBusy ?? "defer");
+      const ifBusy = options.ifBusy ?? "defer";
+      // Said to the caller, before anything is stored: whether the input waits for its own turn is its decision.
+      if (activeTurnId && ifBusy === "join" && !turnQueue.canJoin()) throw new AgentJoinClosedError();
       let persistence: Promise<void> | undefined;
 
       if (options.contextMessages)

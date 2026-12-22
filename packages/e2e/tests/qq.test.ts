@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FakeModel, replyOnce } from "../src/fake-model.js";
+import { currentMessage, FakeModel, replyOnce } from "../src/fake-model.js";
 import { FakeNapcat } from "../src/fake-napcat.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 
@@ -12,6 +12,8 @@ const FRIEND = "20002";
 const STRANGER = "20009";
 const GROUP = "30003";
 const OTHER_GROUP = "30009";
+/** How long group messages wait for the next one. */
+const QUIET_SECONDS = 1;
 const QUIET_MS = 1500;
 
 let model: FakeModel;
@@ -20,6 +22,14 @@ let napcat: FakeNapcat;
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, QUIET_MS));
 const sendsTo = (target: string) => napcat.sends.filter((send) => (send.target.kind === "group" ? send.target.groupId : send.target.userId) === target);
+/** What Core let through as one batch, by its log since `from`. */
+const batches = (from: number) =>
+  host
+    .output()
+    .slice(from)
+    .split("\n")
+    .filter((line) => line.includes('"runtime.message_batch_request"'))
+    .map((line) => JSON.parse(line) as { inputCount: number; route: string; turnId: string });
 const debug = () =>
   `${host.output().slice(-3000)}\nmodel requests: ${model.requests.length}\nonebot calls: ${napcat.calls.map((call) => call.action).join(", ")}`;
 
@@ -28,6 +38,7 @@ beforeAll(async () => {
   host = await startHost({
     model,
     qq: { account: BOT },
+    modules: { "yesimbot-message-debounce": { quietSeconds: QUIET_SECONDS } },
     allowedChannels: [
       { platform: "onebot", channelId: `private:${FRIEND}` },
       { platform: "onebot", channelId: GROUP },
@@ -84,6 +95,53 @@ describe("QQ through NapCat", () => {
     await settle();
     expect(sendsTo(GROUP)).toEqual([expect.objectContaining({ target: { kind: "group", groupId: GROUP }, text: "群里收到" })]);
     expect(model.turns()[0]!.prompt).toContain("机器人你好");
+  });
+
+  it("answers two group messages sent in a row once, as one batch", async () => {
+    const from = host.output().length;
+    model.script = replyOnce("两句都看到了");
+    napcat.groupMessage(GROUP, FRIEND, "连发第一句", { atSelf: true });
+    napcat.groupMessage(GROUP, FRIEND, "连发第二句", { atSelf: true });
+    await waitUntil(() => sendsTo(GROUP).length > 0, 20_000, debug);
+    await settle();
+    expect(batches(from)).toEqual([expect.objectContaining({ inputCount: 2, route: "run" })]);
+    expect(sendsTo(GROUP).map((send) => send.text)).toEqual(["两句都看到了"]);
+    for (const text of ["连发第一句", "连发第二句"]) expect(model.turns()[0]!.prompt).toContain(text);
+  });
+
+  it("takes group messages sent before its reply went out into that reply, and later ones into the next turn", async () => {
+    const from = host.output().length;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const reply = replyOnce((request) =>
+      currentMessage(request).includes("补充二") ? "一起回答" : currentMessage(request).includes("回答之后") ? "下一轮" : "只看到第一句",
+    );
+    model.script = async (request) => {
+      if (model.turns().length === 1) await held;
+      return reply(request);
+    };
+    try {
+      napcat.groupMessage(GROUP, FRIEND, "先问一句", { atSelf: true });
+      await waitUntil(() => model.turns().length === 1, 20_000, debug);
+      napcat.groupMessage(GROUP, FRIEND, "补充一", { atSelf: true });
+      napcat.groupMessage(GROUP, FRIEND, "补充二", { atSelf: true });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    } finally {
+      release();
+    }
+    await waitUntil(() => sendsTo(GROUP).length === 1, 20_000, debug);
+    napcat.groupMessage(GROUP, FRIEND, "回答之后", { atSelf: true });
+    await waitUntil(() => sendsTo(GROUP).length === 2, 20_000, debug);
+    await settle();
+    expect(sendsTo(GROUP).map((send) => send.text)).toEqual(["一起回答", "下一轮"]);
+    const [first, second, third] = batches(from);
+    expect([first, second]).toMatchObject([
+      { inputCount: 1, route: "run" },
+      { inputCount: 2, route: "join" },
+    ]);
+    expect(second!.turnId).toBe(first!.turnId);
+    expect(third).toMatchObject({ inputCount: 1 });
+    expect(third!.turnId).not.toBe(first!.turnId);
   });
 
   it("never reaches the model for a stranger or a group that is not allowed", async () => {

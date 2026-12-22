@@ -259,7 +259,7 @@ export class ChannelRuntime {
       ),
       plugins: [
         createReplyJournalHistoryPlugin(),
-        this.ledger.joinedInputPlugin(),
+        this.admission.plugin(),
         this.replies.plugin(),
         {
           name: "core.context-workspace",
@@ -475,11 +475,12 @@ export class ChannelRuntime {
   }
 
   /**
-   * A new message never cuts the running model request. It reaches the running conversation turn's next request; behind a
-   * background or event turn it waits in one queued turn, which later messages update so it starts on the latest ones.
+   * A new message never cuts the running model request. While the running conversation turn has not replied, it becomes
+   * part of that turn; after the reply, or behind a background or event turn, it waits in one queued turn, which later
+   * messages update so it starts on the latest ones.
    */
   private async startAdmitted(input: MessageBatchInput, reservationId?: string, batchInputs: readonly MessageBatchInput[] = []): Promise<RuntimeResult> {
-    const message = isMessage(input);
+    const message = [input, ...batchInputs].some(isMessage);
     const inputIds = [...new Set([...batchInputs, input].map((candidate) => candidate.id))];
     const coalesced = message ? await this.ledger.joinPending(input, batchInputs, reservationId) : undefined;
     if (coalesced) {
@@ -570,18 +571,13 @@ export class ChannelRuntime {
     const batchOptions = contextMessages.length ? { contextMessages } : {};
     const hasUserInput = isMessage(input) || contextMessages.some(isMessage);
     const turnHistoryMode = historyMode ?? (hasUserInput ? "conversation" : "event");
-    const activeTurnId = this.agent.getActiveTurnId();
-    const activeTracker = activeTurnId === null ? undefined : this.ledger.trackerOf(activeTurnId);
-    // A background/event turn owns its history and delivery policy. Keep user input out of it,
-    // including while its finish hooks are still running after the output consumer has closed.
-    // A turn that already took its last inputs cannot answer either; the input gets its own turn.
-    const canJoin = this.agent.canJoin() && (!hasUserInput || (activeTracker?.active && activeTracker.acceptsUserInput));
+    const route = this.admission.route(ifBusy, hasUserInput);
     let stream: AgentTurnStream;
     try {
-      if (ifBusy === "join" && activeTurnId !== null && canJoin) {
+      if (route) {
         this.agent.send(input, { ifBusy: "join", ...batchOptions });
-        for (const joined of [input, ...contextMessages]) if (isMessage(joined)) activeTracker?.awaiting.add(joined.id);
-        return { kind: "join", eventId: input.id, turnId: activeTurnId };
+        for (const joined of [input, ...contextMessages]) if (isMessage(joined)) route.tracker?.unread.add(joined.id);
+        return { kind: "join", eventId: input.id, turnId: route.join };
       }
       stream = this.agent.run(input, {
         ifBusy: ifBusy === "join" ? "defer" : ifBusy,
@@ -595,20 +591,22 @@ export class ChannelRuntime {
     const tracker: TurnDeliveryTracker = {
       acceptsUserInput: hasUserInput && !silent && turnHistoryMode === "conversation",
       delivered: false,
-      awaiting: new Set(),
+      unread: new Set(),
+      sending: false,
       active: true,
       settled: false,
       ...(reservationId ? { reservationId } : {}),
     };
+    const queued = this.agent.getActiveTurnId() !== stream.turnId;
     if (stream.turnId) {
       this.ledger.bind(tracker, stream.turnId);
-      if (ordinaryChat && this.agent.getActiveTurnId() !== stream.turnId) this.ledger.setPending(stream.turnId, tracker);
+      if (ordinaryChat && queued) this.ledger.setPending(stream.turnId, tracker);
     }
     const outcome = this.consume(stream, passive, silent, tracker, onTurnStart, quiet);
     const task = outcome.then(() => undefined);
     this.streams.add(task);
     void task.finally(() => this.streams.delete(task));
-    return { kind: "run", eventId: input.id, turnId: stream.turnId, done: task, outcome };
+    return { kind: "run", eventId: input.id, turnId: stream.turnId, done: task, outcome, ...(queued ? { queued } : {}) };
   }
 
   private async consume(
@@ -717,7 +715,7 @@ export class ChannelRuntime {
       this.logger.warn("runtime.turn.consume_failed", { turnId, cause });
     } finally {
       for (const id of started) {
-        this.announcer.announce(id, false, undefined, id === failure?.turnId && this.ledger.unanswered(tracker) ? failure.text : undefined);
+        this.announcer.announce(id, false, undefined, id === failure?.turnId && !tracker.delivered ? failure.text : undefined);
         this.announcer.clearQuiet(id);
       }
       tracker.active = false;

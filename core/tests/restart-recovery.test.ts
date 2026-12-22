@@ -134,7 +134,7 @@ it("answers a message whose turn a restart cut off, from the stored input, and l
 
 it("decides again on messages the message batch still held, and keeps what Will let pass", async () => {
   const root = await conversation();
-  const held: MessageBatchPlugin = { setup: async () => ({ enqueue: () => {} }) };
+  const held: MessageBatchPlugin = { setup: async () => ({ enqueue: () => true }) };
   const first = await boot(root, { stream: () => finish(), batch: held });
   await first.runtime.handle(input("HELD_QUESTION"));
   await first.runtime.stop();

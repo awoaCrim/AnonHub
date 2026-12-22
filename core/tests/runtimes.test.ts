@@ -112,7 +112,7 @@ function batchPlugin(options: { acceptEvents?: boolean } = {}) {
   let flushInputs: ((inputs: readonly MessageBatchInput[]) => Promise<void>) | undefined;
   const queuedEvents: Event[] = [];
   const controller = {
-    enqueue: vi.fn(),
+    enqueue: vi.fn((_input: unknown) => true),
     enqueueEvent: options.acceptEvents
       ? vi.fn((input: Event) => {
           queuedEvents.push(input);

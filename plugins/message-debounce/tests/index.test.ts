@@ -205,7 +205,7 @@ describe("message debounce extension", () => {
     plugin.stop();
   });
 
-  it("cancels pending work when the plugin is disposed", async () => {
+  it("hands back what it holds when the plugin is disposed, and takes no more", async () => {
     const { controller, disposeRegistration, flush, plugin } = await setupController();
     controller.enqueue(message("pending", "user-1"));
 
@@ -213,7 +213,9 @@ describe("message debounce extension", () => {
     await vi.advanceTimersByTimeAsync(15_000);
 
     expect(disposeRegistration).toHaveBeenCalledOnce();
-    expect(flush).not.toHaveBeenCalled();
+    expect(flush).toHaveBeenCalledOnce();
+    expect(flush.mock.calls[0]?.[0].map((input) => input.data.messageId)).toEqual(["pending"]);
+    expect(controller.enqueue(message("late", "user-1"))).toBe(false);
   });
 
   it("rejects stale timer callbacks and cannot flush one snapshot twice", async () => {

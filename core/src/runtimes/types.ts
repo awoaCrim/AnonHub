@@ -16,10 +16,18 @@ import type { Tasks } from "../tasks/manager.js";
 
 export type RuntimeResult =
   | { readonly kind: "wait"; readonly eventId: string }
-  | { readonly kind: "join"; readonly eventId: string; readonly turnId: string }
+  /** `queued`: the turn it is part of has not started yet. */
+  | { readonly kind: "join"; readonly eventId: string; readonly turnId: string; readonly queued?: true }
   /** `done` settles when the turn finishes; delivery already happened inside `send_message`. `outcome`
    * settles at the same time with how it ended. */
-  | { readonly kind: "run"; readonly eventId: string; readonly turnId: string; readonly done: Promise<void>; readonly outcome?: Promise<TurnOutcome> };
+  | {
+      readonly kind: "run";
+      readonly eventId: string;
+      readonly turnId: string;
+      readonly done: Promise<void>;
+      readonly outcome?: Promise<TurnOutcome>;
+      readonly queued?: true;
+    };
 
 export type PostOptions = {
   readonly trigger?: boolean;

@@ -58,11 +58,11 @@ describe("WeChat through agent-wechat", () => {
     expect(daemon.unauthorized).toBe(0);
   });
 
-  it("finishes the reply it is writing, then answers a message sent meanwhile in its next request", async () => {
+  it("sends one reply to both when a second message arrives while the first is being answered", async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const reply = replyOnce((request) => (currentMessage(request).includes("第二句") ? "两句都收到" : "只收到第一句"));
-    // The first reply is still being written when the second message arrives; it is not cut off.
+    // The first reply is still being written when the second message arrives; the request is not cut off, but its reply is not sent.
     model.script = async (request) => {
       if (model.turns().length === 1) await held;
       return reply(request);
@@ -75,9 +75,9 @@ describe("WeChat through agent-wechat", () => {
     } finally {
       release();
     }
-    await waitUntil(() => sendsTo(FRIEND).length > 1, 20_000, debug);
+    await waitUntil(() => sendsTo(FRIEND).length > 0, 20_000, debug);
     await settle();
-    expect(sendsTo(FRIEND).map((send) => send.text)).toEqual(["只收到第一句", "两句都收到"]);
+    expect(sendsTo(FRIEND).map((send) => send.text)).toEqual(["两句都收到"]);
     expect(model.promptFor("第二句")).toContain("第一句");
   });
 
