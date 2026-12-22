@@ -210,6 +210,13 @@ const sections: Section[] = [
         unit: "字",
         min: 0,
       },
+      {
+        path: ["pins", "maxItems"],
+        label: "钉住清单条数",
+        help: "每个会话最多记这么多条待办和口径，记满后 bot 要先划掉或合并旧的才能再记",
+        unit: "条",
+        min: 1,
+      },
       { path: ["auxiliaryModel"], kind: "follow", label: "压缩模型", help: "写对话摘要的模型。没有设置辅助模型时用对话模型" },
     ],
   },

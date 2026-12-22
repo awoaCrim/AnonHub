@@ -44,6 +44,12 @@ export class PinStore {
       .all(channel) as unknown as Pin[];
   }
 
+  /** How many the conversation's bot noted itself; what is still to be told is a heartbeat's. */
+  public count(channel: string): number {
+    const row = this.db().prepare("SELECT count(*) AS count FROM pins_items WHERE channel = ? AND kind != 'untold'").get(channel);
+    return (row as { count: number }).count;
+  }
+
   public add(channel: string, item: { kind: PinKind; what: string; state: string }): void {
     this.db()
       .prepare("INSERT INTO pins_items (id, channel, kind, what, state, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -73,9 +79,14 @@ export class PinStore {
   }
 
   private item(channel: string, id: string): Pin {
-    const found = id.length < SHORT_ID_LENGTH ? [] : this.list(channel).filter((item) => item.id.startsWith(id));
+    const found =
+      id.length < SHORT_ID_LENGTH
+        ? []
+        : this.db()
+            .prepare("SELECT id, kind, what, state, updated_at AS updatedAt FROM pins_items WHERE channel = ? AND substr(id, 1, length(?)) = ? LIMIT 2")
+            .all(channel, id, id);
     if (found.length !== 1) throw new AppError(PIN_ERRORS.pin_missing, { effect: "none" });
-    return found[0]!;
+    return found[0] as unknown as Pin;
   }
 
   private db() {

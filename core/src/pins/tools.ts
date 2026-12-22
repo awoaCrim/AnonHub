@@ -1,7 +1,8 @@
 import type { AgentTool } from "@yesimbot/agent-runtime";
-import { formatForModel, type Clock } from "@yesimbot/foundation";
+import { AppError, formatForModel, type Clock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
+import { PIN_ERRORS } from "./errors.js";
 import { SHORT_ID_LENGTH, type PinStore } from "./store.js";
 
 const PIN_SCHEMA = z
@@ -16,8 +17,8 @@ const PIN_SCHEMA = z
     message: "没有 id 时要写 what",
   });
 
-/** The bot's own list of what must not slip out of sight. */
-export function createPinTool(store: PinStore, channel: string, clock: Clock): AgentTool<z.infer<typeof PIN_SCHEMA>> {
+/** The bot's own list of what must not slip out of sight, up to `maxItems`. */
+export function createPinTool(store: PinStore, channel: string, clock: Clock, maxItems: number): AgentTool<z.infer<typeof PIN_SCHEMA>> {
   return {
     name: "pin",
     description:
@@ -25,7 +26,10 @@ export function createPinTool(store: PinStore, channel: string, clock: Clock): A
     inputSchema: PIN_SCHEMA,
     execute: async ({ id, kind, what, state, done }) => {
       if (id === undefined) {
-        if (what !== undefined) store.add(channel, { kind: kind ?? "todo", what, state: state ?? "" });
+        if (what !== undefined) {
+          if (store.count(channel) >= maxItems) throw new AppError(PIN_ERRORS.pin_full, { effect: "none" });
+          store.add(channel, { kind: kind ?? "todo", what, state: state ?? "" });
+        }
       } else if (done) store.remove(channel, id);
       else store.change(channel, id, { kind, what, state });
       return {

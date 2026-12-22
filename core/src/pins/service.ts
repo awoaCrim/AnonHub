@@ -16,6 +16,8 @@ import { createPinTool } from "./tools.js";
 export interface PinSettings {
   /** What the list may take of each request, in characters; what does not fit is counted and read with the tool. */
   readonly residentMaxChars: number;
+  /** How many items one conversation's bot may keep. */
+  readonly maxItems: number;
 }
 
 /** Each conversation's pinned list: the `pin` tool, and the list itself in every request of the conversation's bot. */
@@ -54,7 +56,7 @@ export class PinService implements ChannelPlugin {
     return protectPluginTools(
       {
         name: "pins",
-        tools: () => [createPinTool(store, channel, clock)],
+        tools: () => [createPinTool(store, channel, clock, this.config.maxItems)],
         // A heartbeat in the background reads the list in its instruction instead.
         ...(profile.speaks ? { context: [{ slot: "pinned", text: () => pinnedPart(store.list(channel), this.config.residentMaxChars, clock) }] } : {}),
       } satisfies SkillfulPlugin,

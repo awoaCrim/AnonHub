@@ -21,7 +21,7 @@ const call = (tool: AgentTool<never>, input: object) => tool.execute(input as ne
 describe("the pin tool", () => {
   it("adds, changes and strikes off, each conversation to itself", async () => {
     const store = new PinStore(clock);
-    const tool = createPinTool(store, "a", clock) as AgentTool<never>;
+    const tool = createPinTool(store, "a", clock, 2) as AgentTool<never>;
     const { items } = (await call(tool, { what: "域名续费", state: "等账单" })) as { items: { id: string }[] };
     expect(items).toEqual([
       { id: expect.stringMatching(/^.{8}$/), kind: "todo", what: "域名续费", state: "等账单", updatedAt: "2026-12-22 周二 12:00（UTC+8）" },
@@ -30,12 +30,27 @@ describe("the pin tool", () => {
     expect(await call(tool, { what: "金额都写含税价", kind: "rule" })).toMatchObject({ items: [{ kind: "todo" }, { kind: "rule", state: "" }] });
     expect(store.list("b")).toEqual([]);
     await expect(call(tool, { id: "00000000", done: true })).rejects.toMatchObject({ code: "pin_missing", effect: "none" });
-    await expect(call(createPinTool(store, "b", clock) as AgentTool<never>, { id: items[0]!.id, done: true })).rejects.toMatchObject({ code: "pin_missing" });
+    await expect(call(createPinTool(store, "b", clock, 2) as AgentTool<never>, { id: items[0]!.id, done: true })).rejects.toMatchObject({
+      code: "pin_missing",
+    });
     expect(await call(tool, { id: items[0]!.id, done: true })).toMatchObject({ items: [{ kind: "rule" }] });
   });
 
+  it("takes no more than the list may hold until one is struck off; what a heartbeat has still to tell does not count", async () => {
+    const store = new PinStore(clock);
+    const tool = createPinTool(store, "a", clock, 2) as AgentTool<never>;
+    store.keepUntold("a", "开票了", "经过");
+    await call(tool, { what: "一" });
+    const { items } = (await call(tool, { what: "二" })) as { items: { id: string; what: string }[] };
+    await expect(call(tool, { what: "三" })).rejects.toMatchObject({ code: "pin_full", effect: "none" });
+    await call(tool, { id: items.find((item) => item.what === "一")!.id, done: true });
+    expect(await call(tool, { what: "三" })).toMatchObject({ items: [{ kind: "untold" }, { what: "二" }, { what: "三" }] });
+    // Signs that mean anything to a search are only signs here.
+    await expect(call(tool, { id: "________", done: true })).rejects.toMatchObject({ code: "pin_missing" });
+  });
+
   it("lists without arguments, and refuses a change that names nothing", () => {
-    const schema = createPinTool(new PinStore(clock), "a", clock).inputSchema as { safeParse(value: unknown): { success: boolean } };
+    const schema = createPinTool(new PinStore(clock), "a", clock, 2).inputSchema as { safeParse(value: unknown): { success: boolean } };
     expect(schema.safeParse({}).success).toBe(true);
     for (const input of [{ done: true }, { state: "x" }, { kind: "rule" }, { what: "x", kind: "untold" }]) expect(schema.safeParse(input).success).toBe(false);
   });
@@ -64,7 +79,7 @@ describe("the pinned list in a conversation", () => {
       host: { agent: { use: () => () => {} }, identity: { conversation: async () => ({ platform: "web", kind: "direct" }) } } as never,
       clock,
     },
-    { residentMaxChars: 4000 },
+    { residentMaxChars: 4000, maxItems: 100 },
   );
   const setup = (runtime: object) => service.setup(scope, { selfId: "bot", platform: "web" } as never, runtime as never);
 

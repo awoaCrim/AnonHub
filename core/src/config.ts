@@ -174,6 +174,7 @@ const moduleConfig = defineModuleConfig(
     pins: z
       .looseObject({
         residentMaxChars: z.number().int().min(0).default(4000).meta({ title: "钉住清单上限", unit: "字" }),
+        maxItems: z.number().int().min(1).default(100).meta({ title: "钉住清单条数", unit: "条" }),
       })
       .prefault({})
       .meta({ title: "钉住清单" }),
