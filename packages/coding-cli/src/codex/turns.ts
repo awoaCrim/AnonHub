@@ -37,15 +37,22 @@ export async function stopAsked(session: string): Promise<boolean> {
 /** Ends a turn this script started, with everything the turn runs. */
 export async function stopTurn(session: string, running: boolean): Promise<StopResult> {
   const turn = await read(session);
-  if (!turn || (await startedAt(turn.pid)) !== turn.started) {
-    if (turn) await forgetTurn(session);
-    return running
-      ? { stopped: false, reason: "not_ours", detail: "这一轮不是从这里发起的，不能从这里停止。" }
-      : { stopped: false, reason: "not_running", detail: "会话没有在运行。" };
+  if (turn) {
+    // First, so that the script running the turn reads it when the turn ends.
+    await write(session, { ...turn, stopping: true });
+    const ending = await terminate(turn.pid, turn.started);
+    if (ending.state === "ended") return { stopped: true };
+    if (ending.state === "running")
+      return {
+        stopped: false,
+        reason: "still_running",
+        detail: `Codex 进程 ${turn.pid} 收到停止信号后仍在运行${ending.detail ? `（${ending.detail}）` : ""}。`,
+      };
+    await forgetTurn(session);
   }
-  await write(session, { ...turn, stopping: true });
-  if (await terminate(turn.pid)) return { stopped: true };
-  return { stopped: false, reason: "still_running", detail: `Codex 进程 ${turn.pid} 收到停止信号后仍在运行。` };
+  return running
+    ? { stopped: false, reason: "not_ours", detail: "这一轮不是从这里发起的，不能从这里停止。" }
+    : { stopped: false, reason: "not_running", detail: "会话没有在运行。" };
 }
 
 function fileOf(session: string): string {

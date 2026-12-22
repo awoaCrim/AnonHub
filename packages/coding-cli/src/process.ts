@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { win32 } from "node:path";
 
 import { now } from "./clock.js";
@@ -103,6 +103,7 @@ export function startError(name: string, error: NodeJS.ErrnoException): Error {
  * another by now. Undefined when there is no such process.
  */
 export async function startedAt(pid: number): Promise<string | undefined> {
+  if (process.platform === "linux") return linuxProcess(pid, bootId())?.started;
   if (process.platform !== "win32") return (await processTable()).get(pid)?.started;
   const { stdout } = await run("powershell", [
     "-NoProfile",
@@ -113,20 +114,67 @@ export async function startedAt(pid: number): Promise<string | undefined> {
   return stdout.trim() || undefined;
 }
 
-/** Ends a process and everything it started: asked first, killed after a grace period. Whether it is gone. */
-export async function terminate(pid: number): Promise<boolean> {
-  if (process.platform === "win32") {
-    await run("taskkill", ["/pid", String(pid), "/t", "/f"]);
-    return goneWithin([pid], STOP_GRACE_MS);
-  }
-  const tree = descendants(pid, await processTable());
-  for (const each of tree) signal(each, "SIGTERM");
-  if (await goneWithin(tree, STOP_GRACE_MS)) return true;
-  for (const each of tree) signal(each, "SIGKILL");
-  return goneWithin(tree, STOP_GRACE_MS);
+/** `other`: there is no such process, or the ID belongs to another one by now; nothing was signalled. */
+export type Ending = { readonly state: "ended" | "other" } | { readonly state: "running"; readonly detail?: string };
+
+/**
+ * Ends a process and everything it started: asked first, killed after a grace period. `started` tells which process is
+ * meant (`startedAt`); without it, a child of this script, whose ID stays its own until the script has seen it end.
+ */
+export async function terminate(pid: number, started?: string): Promise<Ending> {
+  if (process.platform === "win32") return started === undefined ? taskkill(pid) : terminateWindows(pid, started);
+  const table = await processTable();
+  const root = table.get(pid);
+  if (!root || (started !== undefined && root.started !== started)) return { state: "other" };
+  const tree = descendants(pid, table).map((each) => ({ pid: each, started: table.get(each)!.started }));
+  const pids = tree.map((each) => each.pid);
+  for (const each of pids) signal(each, "SIGTERM");
+  if (await goneWithin(pids, STOP_GRACE_MS)) return { state: "ended" };
+  // An ID that came free meanwhile may already be another program's.
+  const now = await processTable();
+  for (const each of tree) if (now.get(each.pid)?.started === each.started) signal(each.pid, "SIGKILL");
+  return { state: (await goneWithin(pids, STOP_GRACE_MS)) ? "ended" : "running" };
 }
 
+async function taskkill(pid: number): Promise<Ending> {
+  const { code } = await run("taskkill", ["/pid", String(pid), "/t", "/f"]);
+  return (await goneWithin([pid], STOP_GRACE_MS)) ? { state: "ended" } : { state: "running", detail: `taskkill 退出码 ${code}` };
+}
+
+/** One PowerShell looks and ends: the handle it holds keeps the ID from going to another process in between. */
+async function terminateWindows(pid: number, started: string): Promise<Ending> {
+  if (!Number.isSafeInteger(pid) || !/^\d+$/.test(started)) return { state: "other" };
+  const { code, stdout, stderr } = await run("powershell", [
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue
+if (!$p) { 'other'; exit 0 }
+$handle = $p.Handle
+if (!$handle) { exit 1 }
+if ($p.StartTime.ToFileTimeUtc() -ne ${started}) { 'other'; exit 0 }
+taskkill.exe /pid ${pid} /t /f *> $null
+$code = $LASTEXITCODE
+if ($p.WaitForExit(${STOP_GRACE_MS})) { 'ended' } else { "running $code" }
+exit 0`,
+  ]);
+  const [state, detail] = stdout.trim().split(" ");
+  if (code !== 0 || (state !== "other" && state !== "ended" && state !== "running"))
+    throw new Error(`没能停止进程 ${pid}：${stderr.trim() || `退出码 ${code}`}`);
+  return state === "running" ? { state, detail: `taskkill 退出码 ${detail}` } : { state };
+}
+
+/** Every process with its parent and when it started. Linux tells in /proc; elsewhere `ps` does. */
 async function processTable(): Promise<Map<number, { parent: number; started: string }>> {
+  if (process.platform === "linux") {
+    const boot = bootId();
+    return new Map(
+      readdirSync("/proc").flatMap((name) => {
+        const row = /^\d+$/.test(name) ? linuxProcess(Number(name), boot) : undefined;
+        return row ? [[Number(name), row] as const] : [];
+      }),
+    );
+  }
   const { code, stdout, stderr } = await run("ps", ["-A", "-o", "pid=,ppid=,lstart="]);
   if (code !== 0) throw new Error(`ps 失败：${stderr.trim()}`);
   const rows = stdout.split("\n").flatMap((line) => {
@@ -134,6 +182,25 @@ async function processTable(): Promise<Map<number, { parent: number; started: st
     return started ? [[Number(pid), { parent: Number(parent), started }] as const] : [];
   });
   return new Map(rows);
+}
+
+/** Ticks since the machine started say when a process did, so the start of the machine is part of it. */
+function bootId(): string {
+  return readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+}
+
+function linuxProcess(pid: number, boot: string): { parent: number; started: string } | undefined {
+  let stat: string;
+  try {
+    stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+  } catch (error) {
+    // It ended: before the file was opened, or while it was read.
+    if (["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    throw error;
+  }
+  // The name, in brackets, may hold spaces and brackets itself; the fields after it start with the state (proc(5), 3).
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return { parent: Number(fields[1]), started: `${boot}:${fields[19]}` };
 }
 
 function descendants(pid: number, table: Map<number, { parent: number }>): number[] {
