@@ -7,6 +7,7 @@ import type { ScheduleRow } from "./types.js";
 /** Scheduled tasks in the shared SQLite database (convention 08). */
 export const SCHEDULE_TABLE = "schedule_tasks";
 
+/** `time_zone`: schedules kept before they had one were read in Asia/Shanghai, so that is what they get. */
 const DDL = [
   `CREATE TABLE IF NOT EXISTS ${SCHEDULE_TABLE} (
     id TEXT NOT NULL PRIMARY KEY,
@@ -24,7 +25,7 @@ const DDL = [
     kind TEXT NOT NULL,
     at TEXT,
     cron TEXT,
-    time_zone TEXT NOT NULL,
+    time_zone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
     state TEXT NOT NULL,
     next_run_at TEXT,
     last_result TEXT,

@@ -133,11 +133,14 @@ export function closeStateDb(): void {
 
 /**
  * Creates a module's tables and indexes if missing. Every name starts with the owner (`memory` → `memory_items`); only
- * `CREATE TABLE/INDEX IF NOT EXISTS` statements are accepted, one per string. Layout changes are one-time scripts.
+ * `CREATE TABLE/INDEX IF NOT EXISTS` statements are accepted, one per string. A table from an earlier release gets the
+ * columns it lacks, filled with their declared default: a NOT NULL column added later has to declare one. Any other
+ * layout change is a one-time script.
  */
 export function ensureTables(owner: string, ddl: readonly string[]): void {
   if (!OWNER.test(owner)) throw new Error(`table owner must be lowercase: ${owner}`);
   const prefix = owner.replace(/-/g, "_") + "_";
+  const tables = new Map<string, string>();
   for (const statement of ddl) {
     const body = statement.trim().replace(/;\s*$/, "");
     if (body.includes(";")) throw new Error("one statement per DDL string");
@@ -146,11 +149,45 @@ export function ensureTables(owner: string, ddl: readonly string[]): void {
     const names = table ? [table[1]!] : index ? [index[1]!, index[2]!] : undefined;
     if (!names) throw new Error(`only CREATE TABLE/INDEX IF NOT EXISTS: ${body.slice(0, 60)}`);
     for (const name of names) if (!name.startsWith(prefix)) throw new Error(`table and index names start with ${prefix}: ${name}`);
+    if (table) tables.set(statement, table[1]!);
   }
   const db = stateDb();
   transaction(db, () => {
-    for (const statement of ddl) db.exec(statement);
+    for (const statement of ddl) {
+      db.exec(statement);
+      const table = tables.get(statement);
+      if (table) addMissingColumns(db, table, statement);
+    }
   });
+}
+
+interface Column {
+  readonly name: string;
+  readonly type: string;
+  readonly notnull: number;
+  readonly dflt_value: string | null;
+}
+
+/** What the statement declares is read from SQLite itself, by running it in an empty database. */
+function addMissingColumns(db: DatabaseSync, table: string, statement: string): void {
+  const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
+  const empty = new Database(":memory:");
+  let declared: Column[];
+  try {
+    empty.exec(statement);
+    declared = columnsOf(empty, table);
+  } finally {
+    empty.close();
+  }
+  const present = new Set(columnsOf(db, table).map((column) => column.name));
+  const missing = declared.filter((column) => !present.has(column.name));
+  for (const { name, type, notnull, dflt_value } of missing)
+    db.exec(`ALTER TABLE "${table}" ADD COLUMN "${name}" ${type}${notnull ? " NOT NULL" : ""}${dflt_value === null ? "" : ` DEFAULT ${dflt_value}`}`);
+  if (missing.length) storageLog.info("storage.columns_added", { table, columns: missing.map((column) => column.name) });
+}
+
+function columnsOf(db: DatabaseSync, table: string): Column[] {
+  return db.prepare(`PRAGMA table_info("${table}")`).all() as unknown as Column[];
 }
 
 export function transaction<T>(db: DatabaseSync, operation: () => T): T {

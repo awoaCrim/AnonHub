@@ -100,6 +100,18 @@ describe("JSONL", () => {
 });
 
 describe("stateDb", () => {
+  it("gives a table of an earlier release the columns it lacks, with their declared default", () => {
+    ensureTables("memory", ["CREATE TABLE IF NOT EXISTS memory_items (id TEXT PRIMARY KEY, dropped TEXT)"]);
+    stateDb().exec("INSERT INTO memory_items VALUES ('a', 'kept')");
+    const ddl = [
+      "CREATE TABLE IF NOT EXISTS memory_items (id TEXT PRIMARY KEY, zone TEXT NOT NULL DEFAULT 'Asia/Shanghai', note TEXT, count INTEGER NOT NULL DEFAULT 0)",
+      "CREATE INDEX IF NOT EXISTS memory_items_by_zone ON memory_items (zone)",
+    ];
+    ensureTables("memory", ddl);
+    ensureTables("memory", ddl);
+    expect({ ...stateDb().prepare("SELECT * FROM memory_items").get() }).toEqual({ id: "a", dropped: "kept", zone: "Asia/Shanghai", note: null, count: 0 });
+  });
+
   it("is one WAL database where each module creates only its own prefixed tables", () => {
     const db = stateDb();
     expect(stateDb()).toBe(db);
