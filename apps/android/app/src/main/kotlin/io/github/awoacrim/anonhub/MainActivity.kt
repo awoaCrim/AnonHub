@@ -1,5 +1,6 @@
 package io.github.awoacrim.anonhub
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -36,6 +37,8 @@ class MainActivity : ComponentActivity() {
         else
           ChatScreen(
             chat,
+            // The site's own side panel: its home page with the panel open, for the private chat or the open group.
+            onPanel = { group -> WebActivity.open(this, "$connected/?panel=tasks" + if (group.isEmpty()) "" else "&g=${Uri.encode(group)}") },
             onConsole = { WebActivity.open(this, "$connected/settings") },
             onSignIn = { WebActivity.open(this, connected, signIn = true) },
             onDisconnect = { lifecycleScope.launch { site.disconnect() } },

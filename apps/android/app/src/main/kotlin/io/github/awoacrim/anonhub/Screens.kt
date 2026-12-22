@@ -187,7 +187,7 @@ fun ConnectScreen(site: Site, onSignIn: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(model: ChatModel, onConsole: () -> Unit, onSignIn: () -> Unit, onDisconnect: () -> Unit) {
+fun ChatScreen(model: ChatModel, onPanel: (String) -> Unit, onConsole: () -> Unit, onSignIn: () -> Unit, onDisconnect: () -> Unit) {
   val chat by model.chat.collectAsStateWithLifecycle()
   val context = LocalContext.current
   LaunchedEffect(model) { model.notes.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
@@ -203,6 +203,7 @@ fun ChatScreen(model: ChatModel, onConsole: () -> Unit, onSignIn: () -> Unit, on
         onNewGroup = { editing = "" },
         onNewConversation = { confirmNew = true },
         onManageGroup = { editing = chat.channel },
+        onPanel = { onPanel(chat.channel) },
         onConsole = onConsole,
         onDisconnect = onDisconnect,
       )
@@ -249,7 +250,7 @@ fun ChatScreen(model: ChatModel, onConsole: () -> Unit, onSignIn: () -> Unit, on
   }
 }
 
-/** The title opens the list of chats (the private one with the bot, then the groups); the dots hold the rest. */
+/** The title opens the list of chats (the private one with the bot, then the groups), then the open chat's side panel; the dots hold the rest. */
 @Composable
 private fun TopBar(
   chat: ChatState,
@@ -257,6 +258,7 @@ private fun TopBar(
   onNewGroup: () -> Unit,
   onNewConversation: () -> Unit,
   onManageGroup: () -> Unit,
+  onPanel: () -> Unit,
   onConsole: () -> Unit,
   onDisconnect: () -> Unit,
 ) {
@@ -297,6 +299,8 @@ private fun TopBar(
         }
       }
     }
+    if (chat.loaded && !chat.signedOut && !chat.noChat)
+      IconButton(onClick = onPanel) { Icon(painterResource(R.drawable.ic_sidebar), "展开右栏", Modifier.size(20.dp)) }
     Box {
       IconButton(onClick = { more = true }) { Icon(painterResource(R.drawable.ic_more), "更多", Modifier.size(24.dp)) }
       DropdownMenu(expanded = more, onDismissRequest = { more = false }, shape = RoundedCornerShape(16.dp)) {
@@ -529,8 +533,8 @@ private fun Composer(chat: ChatState, model: ChatModel) {
     )
     Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
       if (direct) IconButton(onClick = { pick.launch("*/*") }, enabled = !chat.uploading) { Icon(painterResource(R.drawable.ic_add), "添加文件", Modifier.size(24.dp)) }
-      if (direct && chat.conversation != null && chat.models.isNotEmpty()) ModelPicker(chat, model::chooseModel)
-      Spacer(Modifier.weight(1f))
+      // The model's name takes what the buttons leave and is cut short there: a long one must not push 发送 out of the row.
+      Box(Modifier.weight(1f)) { if (direct && chat.conversation != null && chat.models.isNotEmpty()) ModelPicker(chat, model::chooseModel) }
       dictation?.let {
         IconButton(onClick = it.toggle) {
           Icon(

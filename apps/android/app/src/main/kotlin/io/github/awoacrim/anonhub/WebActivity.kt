@@ -41,7 +41,8 @@ import org.json.JSONObject
 import kotlin.concurrent.thread
 
 /**
- * One of the website's own pages in a full-screen WebView: its sign-in page while connecting ([SIGN_IN]), or the console.
+ * One of the website's own pages in a full-screen WebView: its sign-in page while connecting ([SIGN_IN]), the chat's side
+ * panel, or the console.
  * The site's pages load here; every other address opens in the phone's browser, which also keeps Google sign-in out of
  * the WebView (Google refuses it there). Signing in finishes the connection and returns to the app.
  */
@@ -153,8 +154,9 @@ class WebActivity : ComponentActivity() {
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
           back.isEnabled = view.canGoBack()
           if (signingIn) lifecycleScope.launch { checkSignedIn() }
-          // The site's own chat is its home page: the app's chat is the native one, so it goes back there instead.
-          else if (url.toUri().path.isNullOrEmpty() || url.toUri().path == "/") finish()
+          // The site's own chat is its home page: the app's chat is the native one, so it goes back there instead, also
+          // when the side panel opened over it (`?panel=`) is closed.
+          else if (url.toUri().let { (it.path.isNullOrEmpty() || it.path == "/") && it.getQueryParameter("panel") == null }) finish()
         }
 
         override fun onPageFinished(view: WebView, url: String) {
