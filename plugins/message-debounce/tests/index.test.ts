@@ -43,7 +43,7 @@ function event(eventType: string, overrides: Record<string, unknown> = {}): Even
   } as Event;
 }
 
-function createHarness(config: { quietSeconds?: number } = {}) {
+function createHarness(config: { quietSeconds?: number; maxWaitSeconds?: number } = {}) {
   const registered: MessageBatchPlugin[] = [];
   const disposeRegistration = vi.fn();
   const use = vi.fn((plugin: MessageBatchPlugin) => {
@@ -66,7 +66,7 @@ function createHarness(config: { quietSeconds?: number } = {}) {
 
 async function setupController(
   context: ChannelContext = groupContext,
-  config: { quietSeconds?: number } = {},
+  config: { quietSeconds?: number; maxWaitSeconds?: number } = {},
   flush = vi.fn(async (_messages: readonly Message[]) => undefined),
 ) {
   const harness = createHarness(config);
@@ -98,8 +98,32 @@ describe("message debounce extension", () => {
     plugin.stop();
   });
 
-  it("refreshes the trailing edge on every message and can extend waiting indefinitely", async () => {
+  it("hands a batch over once its first message has waited the longest allowed, and starts the next one anew", async () => {
     const { controller, flush, plugin } = await setupController();
+    expect(controller.maxWaitMs).toBe(30_000);
+    for (let index = 0; index < 4; index += 1) {
+      controller.enqueue(message(String(index), "user"));
+      await vi.advanceTimersByTimeAsync(index < 3 ? 9_000 : 2_999);
+    }
+    expect(flush).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(flush.mock.calls.map(([batch]) => batch.map((input) => input.data.messageId))).toEqual([["0", "1", "2", "3"]]);
+    controller.enqueue(message("next", "user"));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(flush).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(flush).toHaveBeenCalledTimes(2);
+    plugin.stop();
+  });
+
+  it("always waits out one quiet period, also when the longest wait is set shorter", async () => {
+    const { controller, plugin } = await setupController(groupContext, { quietSeconds: 60 });
+    expect(controller.maxWaitMs).toBe(60_000);
+    plugin.stop();
+  });
+
+  it("refreshes the trailing edge on every message", async () => {
+    const { controller, flush, plugin } = await setupController(groupContext, { maxWaitSeconds: 600 });
     controller.enqueue(message("one", "user-1"));
 
     for (let index = 2; index <= 4; index += 1) {
@@ -117,7 +141,7 @@ describe("message debounce extension", () => {
   });
 
   it("batches a typed targeted poke with surrounding messages and refreshes the same trailing edge", async () => {
-    const harness = createHarness();
+    const harness = createHarness({ maxWaitSeconds: 600 });
     const flushInputs = vi.fn(async (_inputs: readonly MessageBatchInput[]) => undefined);
     const controller = await harness.registered[0]!.setup(groupContext, vi.fn(), { flushInputs });
 

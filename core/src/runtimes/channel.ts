@@ -112,6 +112,7 @@ export class ChannelRuntime {
       options,
       context: this.context,
       selfId: this.selfId,
+      clock: this.clock,
       logger: this.logger,
       ledger: this.ledger,
       agent: () => this.agent,

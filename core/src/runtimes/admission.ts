@@ -2,7 +2,7 @@ import type { Agent, AgentPlugin } from "@yesimbot/agent-runtime";
 import { createEventEntry, createInternalEvent } from "@yesimbot/agent-runtime";
 import type { Part } from "@yesimbot/contracts/parts";
 import { replyChannelId } from "@yesimbot/contracts/platforms";
-import { errorFields, isRecord, type Logger } from "@yesimbot/foundation";
+import { errorFields, isRecord, type Clock, type Logger } from "@yesimbot/foundation";
 
 import type { WillBatchDecision, WillState } from "../agents/will.js";
 import type { ChannelContext } from "../channels/index.js";
@@ -30,6 +30,7 @@ export class AdmissionGate {
       readonly options: ChannelRuntimeOptions;
       readonly context: ChannelContext;
       readonly selfId: string;
+      readonly clock: Clock;
       readonly logger: Logger;
       readonly ledger: TurnLedger;
       readonly agent: () => Agent;
@@ -97,7 +98,10 @@ export class AdmissionGate {
     return { join: turnId, ...(tracker ? { tracker } : {}) };
   }
 
-  /** Holds a conversation turn's first reply until everything said meanwhile is in it. */
+  /**
+   * Holds a conversation turn's first reply until everything said meanwhile is in it, for as long as the message-batch
+   * plugin allows; what comes after that is answered next.
+   */
   public plugin(): AgentPlugin {
     return {
       name: "core.admission",
@@ -111,8 +115,10 @@ export class AdmissionGate {
       beforeToolCall: async (call, { turnId, signal }) => {
         const tracker = this.deps.ledger.trackerOf(turnId);
         if (call.toolName !== "send_message" || !tracker?.acceptsUserInput || !this.deps.ledger.open(tracker) || !this.repliesHere(call.args)) return;
-        await this.settled(signal);
-        if (tracker.unread.size > 0) {
+        const now = this.deps.clock.now();
+        const left = (tracker.heldSince ??= now) + (this.controller?.maxWaitMs ?? Number.POSITIVE_INFINITY) - now;
+        if (left > 0) await this.settled(left, signal);
+        if (left > 0 && tracker.unread.size > 0) {
           this.deps.logger.info("runtime.reply_held", { turnId, unreadCount: tracker.unread.size });
           return { type: "block", reason: "这条回复还没有发出：写它的时候又来了新消息。把前后几条当成一次说的话，看完再发一份完整的回复。" };
         }
@@ -121,18 +127,35 @@ export class AdmissionGate {
     };
   }
 
-  /** Resolves once no input is on its way in or held back, or the turn is cut off. */
-  private async settled(signal?: AbortSignal): Promise<void> {
-    const cut = new Promise<void>((resolve) => {
-      if (signal?.aborted) resolve();
-      else signal?.addEventListener("abort", () => resolve(), { once: true });
-    });
-    const over = () => signal?.aborted === true || this.deps.stopped();
-    do {
-      if (this.pendingInputs.size > 0) await Promise.race([new Promise<void>((resolve) => this.waiting.add(resolve)), cut]);
-      // The runtime's queue: an input being stored is not held yet, and a batch being let through has not reached its turn.
-      if (!over()) await Promise.race([this.deps.schedule(async () => undefined), cut]);
-    } while (this.pendingInputs.size > 0 && !over());
+  /** Resolves once no input is on its way in or held back, the time is up, or the turn is cut off. */
+  private async settled(maxMs: number, signal?: AbortSignal): Promise<void> {
+    let ended = signal?.aborted === true;
+    let resume: () => void = () => {};
+    const end = () => {
+      ended = true;
+      resume();
+    };
+    /** Waits for one thing, or the end. */
+    const until = (start: (resolve: () => void) => void) =>
+      new Promise<void>((resolve) => {
+        resume = resolve;
+        start(resolve);
+      });
+    const over = () => ended || this.deps.stopped();
+    const release = () => resume();
+    const timer = Number.isFinite(maxMs) ? setTimeout(end, maxMs) : undefined;
+    signal?.addEventListener("abort", end, { once: true });
+    try {
+      do {
+        if (this.pendingInputs.size > 0 && !over()) await until(() => this.waiting.add(release));
+        // The runtime's queue: an input being stored is not held yet, and a batch being let through has not reached its turn.
+        if (!over()) await until((resolve) => void this.deps.schedule(async () => resolve()));
+      } while (this.pendingInputs.size > 0 && !over());
+    } finally {
+      this.waiting.delete(release);
+      signal?.removeEventListener("abort", end);
+      clearTimeout(timer);
+    }
   }
 
   private released(): void {

@@ -79,6 +79,7 @@ async function fixture() {
             return () => clearTimeout(timer);
           },
           15_000,
+          30_000,
           flush,
           extensions &&
             ((inputs) => {

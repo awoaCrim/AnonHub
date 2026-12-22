@@ -14,6 +14,8 @@ export interface TurnDeliveryTracker {
   delivered: boolean;
   /** User input that joined the running turn since its latest model request. */
   readonly unread: Set<string>;
+  /** When its reply first had to wait for newer input. */
+  heldSince?: number;
   /** Its reply passed the last check and is on its way to the platform. */
   sending: boolean;
   /** A tool that posts to the channel was called, whether or not it got through. */

@@ -26,10 +26,10 @@
             max="3600"
             step="any"
             aria-label="等待秒数"
-            :value="quietSeconds"
-            :placeholder="quietDefault"
+            :value="seconds('quietSeconds')"
+            :placeholder="secondsDefault('quietSeconds')"
             :disabled="busy || !debounceEditable"
-            @change="setQuiet($event)"
+            @change="setSeconds('quietSeconds', $event)"
           /><span class="text-sm text-muted-foreground">秒</span></span
         >
         <Switch
@@ -38,6 +38,25 @@
           :disabled="busy || !debounceEditable"
           @update:model-value="setDebounce($event)"
         />
+      </GroupRow>
+      <GroupRow
+        v-if="debounce.entry?.enabled"
+        title="最多等待"
+        help="消息一直不停时，从第一条算起最多等这么久就处理；写好的回复最多也为新消息等这么久。比上面的等待时间短时按上面的算"
+        ><span class="flex w-32 items-center gap-2"
+          ><Input
+            class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"
+            type="number"
+            min="0.1"
+            max="3600"
+            step="any"
+            aria-label="最多等待秒数"
+            :value="seconds('maxWaitSeconds')"
+            :placeholder="secondsDefault('maxWaitSeconds')"
+            :disabled="busy || !debounceEditable"
+            @change="setSeconds('maxWaitSeconds', $event)"
+          /><span class="text-sm text-muted-foreground">秒</span></span
+        >
       </GroupRow>
     </fieldset>
     <div v-else-if="!editor.state.error" class="grid gap-2 p-2" aria-busy="true"><Skeleton v-for="n in 3" :key="n" class="h-10" /></div>
@@ -75,7 +94,7 @@ import { Switch } from "./ui/switch";
 const props = defineProps<{ entry?: PluginConfigEntry; writable: boolean }>();
 const DEBOUNCE_LABEL = "群聊合并等待";
 const editor = createConfigFieldsEditor(["replyTriggers"]);
-const quiet = createConfigFieldsEditor(["quietSeconds"]);
+const quiet = createConfigFieldsEditor(["quietSeconds", "maxWaitSeconds"]);
 const plugins = useTopic<PluginsSnapshot>("plugins");
 let disposed = false;
 const saving = ref(false);
@@ -126,16 +145,17 @@ function select(platform: { id: string; label: string }) {
   });
 }
 
-const quietSeconds = computed(() => {
-  const value = quiet.state.value.quietSeconds;
+type SecondsKey = "quietSeconds" | "maxWaitSeconds";
+function seconds(key: SecondsKey) {
+  const value = quiet.state.value[key];
   return typeof value === "number" ? String(value) : "";
-});
+}
 /** An unset wait uses the plugin's default, shown in the box as 默认 N like the other numbers on this page. */
 const quietSchema = ref<PluginSchemaSnapshot["schema"]>();
-const quietDefault = computed(() => {
-  const fallback = schemaDefault(quietSchema.value, ["quietSeconds"]);
+function secondsDefault(key: SecondsKey) {
+  const fallback = schemaDefault(quietSchema.value, [key]);
   return typeof fallback === "number" ? `默认 ${fallback}` : "默认";
-});
+}
 void api<PluginSchemaSnapshot>("/yesimbot/api/v1/plugins/schema?name=yesimbot-message-debounce")
   .then((result) => {
     if (!disposed) quietSchema.value = result.schema;
@@ -160,15 +180,15 @@ async function setDebounce(enabled: boolean, undo = false) {
     if (!disposed) saving.value = false;
   }
 }
-async function setQuiet(event: Event, undoValue?: number) {
+async function setSeconds(key: SecondsKey, event: Event, undoValue?: number) {
   const input = event.target as HTMLInputElement | null;
   const next = undoValue ?? Number(input?.value);
   if (disposed || busy.value || !debounceEditable.value || !Number.isFinite(next) || next < 0.1 || next > 3600) {
-    if (input) input.value = quietSeconds.value;
+    if (input) input.value = seconds(key);
     return;
   }
-  const before = quiet.state.value.quietSeconds;
-  quiet.set(["quietSeconds"], next);
+  const before = quiet.state.value[key];
+  quiet.set([key], next);
   if (!quiet.dirty.value) return;
   saving.value = true;
   try {
@@ -178,10 +198,10 @@ async function setQuiet(event: Event, undoValue?: number) {
     }
     if (!disposed && typeof before === "number")
       toast(
-        `已保存：等待 ${next} 秒`,
+        `已保存：${key === "quietSeconds" ? "等待" : "最多等待"} ${next} 秒`,
         "ok",
         undefined,
-        undoValue === undefined ? { label: "撤销", run: () => void setQuiet(new Event("change"), before) } : undefined,
+        undoValue === undefined ? { label: "撤销", run: () => void setSeconds(key, new Event("change"), before) } : undefined,
       );
   } finally {
     if (!disposed) saving.value = false;

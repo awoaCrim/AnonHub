@@ -20,6 +20,8 @@ export interface MessageBatchController {
   /** False: it takes no more inputs, so this one goes on at once. */
   enqueue(input: Message): boolean;
   enqueueEvent?(input: Event): boolean;
+  /** How long a written reply may wait for the inputs held back, over a whole turn; absent: as long as it takes. */
+  readonly maxWaitMs?: number;
   stop?(): Awaitable<void>;
 }
 

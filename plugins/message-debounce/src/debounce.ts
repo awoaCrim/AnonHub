@@ -25,12 +25,15 @@ type FlushInputs = (inputs: readonly MessageBatchInput[]) => Promise<void>;
 export class MessageDebounceController implements MessageBatchController {
   private readonly inputs: MessageBatchInput[] = [];
   private timerDisposer: (() => void) | undefined;
+  private deadlineDisposer: (() => void) | undefined;
   private generation = 0;
   private stopped = false;
 
   public constructor(
     private readonly schedule: ScheduleTimer,
     private readonly quietMilliseconds: number,
+    /** The longest a batch is held, counted from its first input, and a written reply is kept back for newer ones. */
+    public readonly maxWaitMs: number,
     private readonly flushMessages: FlushMessages,
     private readonly flushInputs: FlushInputs | undefined,
     private readonly logger: Logger,
@@ -39,28 +42,27 @@ export class MessageDebounceController implements MessageBatchController {
 
   public enqueue(input: Message): boolean {
     if (this.stopped) return false;
-    this.inputs.push(input);
-    this.refreshTimer();
+    this.hold(input);
     return true;
   }
 
   public enqueueEvent(input: Event): boolean {
     if (this.stopped || !this.flushInputs || !isTargetedPoke(input)) return false;
-    this.inputs.push(input);
-    this.refreshTimer();
+    this.hold(input);
     return true;
   }
 
   /** Hands back what it holds: a runtime outlives the plugin until its turn ends, and a stopped runtime ignores them. */
   public stop(): void {
     if (this.stopped) return;
-    this.timerDisposer?.();
     this.expire(this.generation);
     this.stopped = true;
     this.onStop();
   }
 
-  private refreshTimer(): void {
+  private hold(input: MessageBatchInput): void {
+    this.inputs.push(input);
+    if (this.inputs.length === 1) this.deadlineDisposer = this.schedule(() => this.expire(this.generation), this.maxWaitMs);
     this.timerDisposer?.();
     const generation = ++this.generation;
     this.timerDisposer = this.schedule(() => this.expire(generation), this.quietMilliseconds);
@@ -68,7 +70,10 @@ export class MessageDebounceController implements MessageBatchController {
 
   private expire(generation: number): void {
     if (this.stopped || generation !== this.generation) return;
+    this.timerDisposer?.();
+    this.deadlineDisposer?.();
     this.timerDisposer = undefined;
+    this.deadlineDisposer = undefined;
     const snapshot = this.inputs.splice(0);
     if (snapshot.length === 0) return;
     const task = this.flushInputs ? this.flushInputs(snapshot) : this.flushMessages(snapshot as readonly Message[]);
@@ -85,6 +90,7 @@ export class MessageDebounce implements MessageBatchPlugin {
   private readonly controllers = new Set<MessageDebounceController>();
   private readonly logger: Logger = logger("yesimbot.message-debounce");
   private readonly quietMilliseconds: number;
+  private readonly maxWaitMs: number;
   private stopped = false;
 
   public constructor(
@@ -92,6 +98,8 @@ export class MessageDebounce implements MessageBatchPlugin {
     private readonly schedule: ScheduleTimer,
   ) {
     this.quietMilliseconds = config.quietSeconds * 1_000;
+    // One quiet period is always waited out.
+    this.maxWaitMs = Math.max(config.quietSeconds, config.maxWaitSeconds) * 1_000;
   }
 
   public match(context: ChannelContext): boolean {
@@ -101,7 +109,7 @@ export class MessageDebounce implements MessageBatchPlugin {
   public setup(context: ChannelContext, flushMessages: FlushMessages, extensions?: MessageBatchSetupExtensions): MessageBatchController {
     if (this.stopped) throw new AppError(DEBOUNCE_ERRORS.debounce_stopped, { effect: "none" });
     let controller!: MessageDebounceController;
-    controller = new MessageDebounceController(this.schedule, this.quietMilliseconds, flushMessages, extensions?.flushInputs, this.logger, () =>
+    controller = new MessageDebounceController(this.schedule, this.quietMilliseconds, this.maxWaitMs, flushMessages, extensions?.flushInputs, this.logger, () =>
       this.controllers.delete(controller),
     );
     this.controllers.add(controller);
@@ -110,6 +118,7 @@ export class MessageDebounce implements MessageBatchPlugin {
       platform: context.platform,
       channelId: context.channelId,
       quietMilliseconds: this.quietMilliseconds,
+      maxWaitMs: this.maxWaitMs,
       eventBatching: extensions !== undefined,
     });
     return controller;

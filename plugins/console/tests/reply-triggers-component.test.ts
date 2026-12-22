@@ -66,7 +66,14 @@ async function harness(options: { writable?: boolean; locked?: boolean } = {}) {
           createConfigFieldsEditor: (keys: string[]) => fields.createConfigFieldsEditor(keys, { request: request as typeof api }),
           schemaDefault: fields.schemaDefault,
         },
-        "../lib/api": { api: async () => ({ schema: { type: "object", dict: { quietSeconds: { type: "number", meta: { default: 15 } } } } }) },
+        "../lib/api": {
+          api: async () => ({
+            schema: {
+              type: "object",
+              dict: { quietSeconds: { type: "number", meta: { default: 15 } }, maxWaitSeconds: { type: "number", meta: { default: 30 } } },
+            },
+          }),
+        },
       })[name] ?? ui(name),
   });
   const template = compileTemplate({
@@ -136,12 +143,15 @@ it("changes a rule or a platform in place, saves at once and offers 撤销", asy
 it("turns the group wait on or off and saves its seconds in place", async () => {
   const h = await harness();
   await vi.waitFor(() => expect(h.state.quiet.state.config).toBeDefined());
-  await vi.waitFor(() => expect(h.state.quietDefault.value).toBe("默认 15"));
-  await h.state.setQuiet({ target: { value: "5" } } as unknown as Event);
+  await vi.waitFor(() => expect(h.state.secondsDefault("quietSeconds")).toBe("默认 15"));
+  await h.state.setSeconds("quietSeconds", { target: { value: "5" } } as unknown as Event);
   expect(h.writes().at(-1)).toEqual([
     "/yesimbot/api/v1/plugins/update",
     { path: "yesimbot-message-debounce:d", revision: "revision", config: { quietSeconds: 5 } },
   ]);
+  expect(h.state.secondsDefault("maxWaitSeconds")).toBe("默认 30");
+  await h.state.setSeconds("maxWaitSeconds", { target: { value: "20" } } as unknown as Event);
+  expect(h.writes().at(-1)?.[1]).toMatchObject({ config: { maxWaitSeconds: 20 } });
   await h.state.setDebounce(false);
   expect(h.setFeatureEnabled).toHaveBeenCalledWith("plugins", h.plugins.data.tree[0], false);
 });
