@@ -209,6 +209,10 @@ it("recovers a child login after a local restart only for bodyless reads, withou
   ).toBe(401);
   expect(f.requests).toHaveLength(3);
 });
+it("answers speech here for members: their runtimes cannot reach the service", async () => {
+  const f = await fixture();
+  expect(await (await fetch(f.parentUrl + "/yesimbot/api/v1/speech", { headers: { cookie: f.cookie } })).text()).toBe("owner:/yesimbot/api/v1/speech");
+});
 it("routes the owner's bot to its configured local instance while keeping account administration on the server", async () => {
   const f = await fixture(true);
   const cookie = `yesimbot_admin=${await f.auth.login("owner", "owner-password-123")}`;

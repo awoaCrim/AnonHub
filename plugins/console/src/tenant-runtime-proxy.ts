@@ -10,6 +10,7 @@ import type { AdminAuth } from "./admin-auth.js";
 import type { Host, HttpContext } from "./host.js";
 import { GOOGLE_CALLBACK_PATH } from "./shared/google.js";
 import type { TenantManagerClient } from "./tenant-manager-client.js";
+import { SPEECH_PATH } from "./webui/speech.js";
 
 const blockedHeaders =
   /^(cookie|authorization|proxy-authorization|host|connection|upgrade|keep-alive|te|trailer|transfer-encoding|set-cookie|forwarded|x-forwarded-.*|x-real-ip|x-yesimbot-.*|x-internal-.*)$/i;
@@ -39,6 +40,7 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
     path === "/yesimbot/account" ||
     /^\/yesimbot\/account\/runtime(?:\/|$)/.test(path) ||
     path === "/yesimbot/api/v1/bootstrap" ||
+    path === SPEECH_PATH ||
     path === "/yesimbot/accounts";
   // A runtime answers data only; a runtime's own code is not trusted with the console's origin. Pages, scripts and
   // the Google callback document (whose script posts on through the relay) come from this server.

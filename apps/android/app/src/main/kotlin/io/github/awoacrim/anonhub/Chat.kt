@@ -4,9 +4,11 @@ import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.sse.EventSource
@@ -59,6 +62,9 @@ data class Group(val id: String, val title: String, val members: List<String>, v
 /** A reply model a conversation can choose; the site labels it "name · service". */
 data class ModelChoice(val id: String, val name: String, val service: String)
 
+/** The mic of the message box: the site turns no speech into text, or it can, is being spoken to, or is working on it. */
+enum class Voice { Unavailable, Ready, Recording, Transcribing }
+
 /** What the chat shows: the open channel's latest snapshot with this phone's unconfirmed sends after it. */
 data class ChatState(
   val loaded: Boolean = false,
@@ -90,6 +96,7 @@ data class ChatState(
   /** Files chosen for the next message, and whether more are still uploading. */
   val picked: List<Picked> = emptyList(),
   val uploading: Boolean = false,
+  val voice: Voice = Voice.Unavailable,
   /** A change (model, new conversation, group) is on its way. */
   val changing: Boolean = false,
 ) {
@@ -129,6 +136,7 @@ class ChatModel(application: Application) : AndroidViewModel(application) {
   private val picked = mutableListOf<Picked>()
   private var uploading = false
   private var changing = false
+  private var recording: Pair<String, Recorder>? = null
   private var events: EventSource? = null
   private var reconnect: Job? = null
 
@@ -142,6 +150,8 @@ class ChatModel(application: Application) : AndroidViewModel(application) {
       agents = null
       pending.clear()
       picked.clear()
+      recording?.second?.discard()
+      recording = null
       state.value = ChatState()
     }
     if (events != null) return
@@ -150,11 +160,85 @@ class ChatModel(application: Application) : AndroidViewModel(application) {
     listen(origin)
   }
 
-  /** The app went to the background: the live stream closes until it comes back. */
+  /** The app went to the background: the live stream closes until it comes back, and Android takes the microphone. */
   fun pause() {
+    finishRecording()
     reconnect?.cancel()
     events?.cancel()
     events = null
+  }
+
+  /** Starts recording speech for the open chat's draft; the app has the permission by now. */
+  fun record() {
+    if (state.value.voice != Voice.Ready) return
+    val recorder = Recorder(getApplication())
+    try {
+      recorder.start()
+    } catch (_: Exception) {
+      recorder.discard()
+      toasts.tryEmit("麦克风用不了，可能正被其他应用占用")
+      return
+    }
+    recording = channel to recorder
+    state.update { it.copy(voice = Voice.Recording) }
+  }
+
+  /** Ends the recording and has the site turn it into text, which joins the draft it was spoken for; nothing is sent. */
+  fun finishRecording() {
+    val (target, recorder) = recording ?: return
+    val origin = origin ?: return
+    recording = null
+    if (!recorder.stop()) {
+      recorder.file.delete()
+      toasts.tryEmit(NOTHING_HEARD)
+      state.update { it.copy(voice = Voice.Ready) }
+      return
+    }
+    state.update { it.copy(voice = Voice.Transcribing) }
+    viewModelScope.launch {
+      try {
+        val bytes = withContext(Dispatchers.IO) { recorder.file.readBytes() }
+        val heard = JSONObject(site.transcribe(origin, bytes)).optString("text")
+        if (heard.isEmpty()) toasts.tryEmit(NOTHING_HEARD)
+        else {
+          val draft = drafts[target]?.text.orEmpty()
+          // Only words written with spaces are kept apart by one.
+          val apart = draft.lastOrNull()?.isLatin() == true && heard.first().isLatin()
+          val text = if (apart) "$draft $heard" else draft + heard
+          drafts[target] = TextFieldValue(text, TextRange(text.length))
+        }
+      } catch (error: Site.SiteError) {
+        if (error.code == "login_required") state.update { it.copy(signedOut = true) }
+        toasts.tryEmit(
+          when (error.code) {
+            "login_required" -> "登录已过期，请重新登录"
+            "recording_too_large" -> "这段录音太长了，请分几次说"
+            else -> "语音没有识别成功，请重新说一次"
+          },
+        )
+      } catch (_: IOException) {
+        toasts.tryEmit("网络连接不上，语音没有识别，请重新说一次")
+      } finally {
+        recorder.file.delete()
+        // Connected to another site meanwhile: that one's mic is its own.
+        state.update { if (it.voice == Voice.Transcribing) it.copy(voice = Voice.Ready) else it }
+      }
+    }
+  }
+
+  private fun Char.isLatin() = code < 128 && isLetterOrDigit()
+
+  /** Whether the site turns speech into text; asked each time it is connected to. */
+  private suspend fun askVoice(origin: String) {
+    val available =
+      try {
+        JSONObject(site.get(origin, "/yesimbot/api/v1/speech")).optBoolean("available")
+      } catch (_: IOException) {
+        return
+      }
+    state.update {
+      if (available && it.voice == Voice.Unavailable) it.copy(voice = Voice.Ready) else if (!available && it.voice == Voice.Ready) it.copy(voice = Voice.Unavailable) else it
+    }
   }
 
   /** Opens the private chat ("") or a group. */
@@ -419,6 +503,7 @@ class ChatModel(application: Application) : AndroidViewModel(application) {
         object : EventSourceListener() {
           override fun onOpen(eventSource: EventSource, response: Response) {
             state.update { it.copy(offline = false) }
+            viewModelScope.launch { askVoice(origin) }
           }
 
           override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
@@ -515,6 +600,8 @@ class ChatModel(application: Application) : AndroidViewModel(application) {
   }
 
   override fun onCleared() {
+    recording?.second?.discard()
+    recording = null
     pause()
   }
 
@@ -528,6 +615,7 @@ class ChatModel(application: Application) : AndroidViewModel(application) {
     /** The images the site keeps in the conversation itself; anything else needs its computer. */
     val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
 
+    const val NOTHING_HEARD = "没有听到说话"
     const val COMPUTER_FOR_FILES = "发送图片以外的文件需要先连接电脑"
 
     /** How a bot's work ended, as the web chat words it. */

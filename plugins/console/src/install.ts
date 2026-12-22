@@ -21,6 +21,7 @@ import { installAccountsUsage } from "./webui/accounts-usage.js";
 import { installGoogleAppPublisher } from "./webui/google.js";
 import { installWebUI } from "./webui/index.js";
 import { installInstanceOps } from "./webui/instance-ops.js";
+import { installSpeech } from "./webui/speech.js";
 import { readSummary } from "./webui/summary.js";
 import { installWechatConnection } from "./wechat-connection.js";
 import { installWechatLogin } from "./wechat-login.js";
@@ -106,6 +107,7 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
       },
       excludedPrefixes: [config.webui.koishiPath ?? "/koishi", ...(process.env.YESIMBOT_LOCAL_INSTANCE_ID ? ["/yesimbot/local/"] : [])],
     });
+    installSpeech(host, auth, config.speech.endpoint);
     if (accounts) installAccountsUsage(host, auth, accounts.store, accounts.manager);
     if (accounts) installAccountsHealth(host, auth, accounts.store, accounts.manager, (session) => readSummary(topics, session, calls));
   }

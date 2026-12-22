@@ -1,12 +1,7 @@
 package io.github.awoacrim.anonhub
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -63,7 +58,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +73,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.TextFieldValue
@@ -468,7 +464,6 @@ private fun Composer(chat: ChatState, model: ChatModel) {
   val text = field.text
   val setField = { value: TextFieldValue -> model.drafts[channel] = value }
   val setText = { value: String -> setField(TextFieldValue(value, TextRange(value.length))) }
-  val dictation = rememberDictation { change -> setText(change(model.drafts[channel]?.text.orEmpty())) }
   val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { model.attach(it) }
   val direct = channel.isEmpty()
   val members = chat.group?.members?.filter { it in chat.bots }.orEmpty()
@@ -535,27 +530,18 @@ private fun Composer(chat: ChatState, model: ChatModel) {
       if (direct) IconButton(onClick = { pick.launch("*/*") }, enabled = !chat.uploading) { Icon(painterResource(R.drawable.ic_add), "添加文件", Modifier.size(24.dp)) }
       // The model's name takes what the buttons leave and is cut short there: a long one must not push 发送 out of the row.
       Box(Modifier.weight(1f)) { if (direct && chat.conversation != null && chat.models.isNotEmpty()) ModelPicker(chat, model::chooseModel) }
-      dictation?.let {
-        IconButton(onClick = it.toggle) {
-          Icon(
-            painterResource(R.drawable.ic_mic),
-            if (it.listening) "停止语音输入" else "语音输入",
-            Modifier.size(24.dp),
-            tint = if (it.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-          )
-        }
-      }
+      if (chat.voice != Voice.Unavailable) Mic(chat.voice, model)
       val stop = direct && chat.typing && text.isBlank() && chat.picked.isEmpty()
       Button(
         onClick = {
           if (stop) model.stop()
           else {
-            dictation?.stop?.invoke()
             model.send(text)
             setText("")
           }
         },
-        enabled = stop || (!chat.uploading && (text.isNotBlank() || chat.picked.isNotEmpty())),
+        // Speech still on its way belongs to this message.
+        enabled = stop || (!chat.uploading && chat.voice != Voice.Recording && chat.voice != Voice.Transcribing && (text.isNotBlank() || chat.picked.isNotEmpty())),
         modifier = Modifier.padding(4.dp).size(40.dp),
         shape = CircleShape,
         contentPadding = PaddingValues(0.dp),
@@ -716,98 +702,37 @@ private fun PickedFile(file: Picked, onRemove: () -> Unit) {
   }
 }
 
-/** The mic's state and its one action; `stop` ends listening before a send. */
-private class Dictation(val listening: Boolean, val toggle: () -> Unit, val stop: () -> Unit)
-
 /**
- * Dictation into the message box, as on the website: the phone's speech recognition turns speech into text that lands in
- * the draft for review; nothing is sent by itself. Null (no mic) where the phone has no speech recognition.
- * `update` receives a function from the draft as it is to the draft with the speech so far.
+ * Speech for the draft: one tap records, the next has the site turn it into text, which lands in the message box for
+ * review; nothing is sent by itself.
  */
 @Composable
-private fun rememberDictation(update: ((String) -> String) -> Unit): Dictation? {
+private fun Mic(voice: Voice, model: ChatModel) {
   val context = LocalContext.current
-  if (!remember { SpeechRecognizer.isRecognitionAvailable(context) }) return null
-  var listening by remember { mutableStateOf(false) }
-  var failure by remember { mutableStateOf<String?>(null) }
-  val recognizer = remember { SpeechRecognizer.createSpeechRecognizer(context) }
-  DisposableEffect(recognizer) { onDispose { recognizer.destroy() } }
-  val start = {
-    // What was typed stays; speech is added after it, the unfinished part replaced as it firms up.
-    var before: String? = null
-    var heard = ""
-    val apply = { partial: String ->
-      update { draft ->
-        val base = before ?: (if (draft.isEmpty() || draft.endsWith(" ")) draft else "$draft ").also { before = it }
-        base + heard + partial
-      }
-    }
-    recognizer.setRecognitionListener(
-      object : RecognitionListener {
-        override fun onReadyForSpeech(params: Bundle?) = Unit
-
-        override fun onBeginningOfSpeech() = Unit
-
-        override fun onRmsChanged(rmsdB: Float) = Unit
-
-        override fun onBufferReceived(buffer: ByteArray?) = Unit
-
-        override fun onEndOfSpeech() = Unit
-
-        override fun onEvent(eventType: Int, params: Bundle?) = Unit
-
-        override fun onPartialResults(partialResults: Bundle?) {
-          apply(partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty())
-        }
-
-        override fun onResults(results: Bundle?) {
-          heard += results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-          apply("")
-          listening = false
-        }
-
-        override fun onError(error: Int) {
-          listening = false
-          failure =
-            when (error) {
-              SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_CLIENT -> null
-              SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "没有允许使用麦克风"
-              SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "语音识别服务连不上，请稍后重试"
-              else -> "语音识别失败，请重试"
-            }
-        }
-      },
-    )
-    recognizer.startListening(
-      Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-        .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true),
-    )
-    listening = true
+  val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) model.record() else Toast.makeText(context, "没有允许使用麦克风", Toast.LENGTH_SHORT).show()
   }
-  val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) start() else failure = "没有允许使用麦克风" }
-  failure?.let { message ->
-    LaunchedEffect(message) {
-      android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-      failure = null
-    }
+  if (voice == Voice.Transcribing) {
+    Box(Modifier.size(48.dp).semantics { contentDescription = "正在识别语音" }, Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 1.5.dp) }
+    return
   }
-  val stop = {
-    if (listening) recognizer.stopListening()
-    listening = false
-  }
-  return Dictation(
-    listening,
-    toggle = {
+  val recording = voice == Voice.Recording
+  IconButton(
+    onClick = {
       when {
-        listening -> stop()
-        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> start()
+        recording -> model.finishRecording()
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> model.record()
         else -> permission.launch(Manifest.permission.RECORD_AUDIO)
       }
     },
-    stop = stop,
-  )
+  ) {
+    Icon(
+      painterResource(R.drawable.ic_mic),
+      if (recording) "停止录音" else "语音输入",
+      Modifier.size(24.dp),
+      tint = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+    )
+  }
 }
 
 /** A bot message's Markdown in the bubble's own text size and colours, code on a slightly lighter ground. */

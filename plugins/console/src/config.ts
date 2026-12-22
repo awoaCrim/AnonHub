@@ -41,6 +41,16 @@ export const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "微信接入" }),
+    speech: z
+      .looseObject({
+        endpoint: z
+          .string()
+          .trim()
+          .default("")
+          .meta({ title: "语音识别服务的地址（OpenAI 的 /v1/audio/transcriptions 接口），只能在本机或内网；留空时 App 不显示麦克风" }),
+      })
+      .prefault({})
+      .meta({ title: "语音输入" }),
     webui: z
       .looseObject({
         enabled: z.boolean().default(false).meta({ title: "启用独立 WebUI（接管根路径 /），需要单管理员登录" }),

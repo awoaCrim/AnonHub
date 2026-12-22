@@ -92,9 +92,16 @@ class Site private constructor(context: Context) {
   suspend fun postBytes(origin: String, path: String, bytes: ByteArray): String =
     call(Request.Builder().url(origin + path).post(bytes.toRequestBody(BYTES)).build())
 
-  private suspend fun call(request: Request): String =
+  /** A recording's words, as `{ text }`. The site answers once it has heard all of it, which takes a while for a long one. */
+  suspend fun transcribe(origin: String, recording: ByteArray): String =
+    call(
+      Request.Builder().url("$origin/yesimbot/api/v1/speech").post(recording.toRequestBody(BYTES)).build(),
+      http.newBuilder().readTimeout(5, TimeUnit.MINUTES).build(),
+    )
+
+  private suspend fun call(request: Request, client: OkHttpClient = http): String =
     withContext(Dispatchers.IO) {
-      http.newCall(request).execute().use { response ->
+      client.newCall(request).execute().use { response ->
         val text = response.body.string()
         if (!response.isSuccessful) throw SiteError(response.code, runCatching { JSONObject(text).optString("message") }.getOrNull().orEmpty())
         text

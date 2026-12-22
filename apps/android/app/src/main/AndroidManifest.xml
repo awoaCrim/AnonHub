@@ -4,15 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The app installs its own updates (Updater.kt); Android still asks the user once and shows its installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Dictation into the message box (the system's speech recognition); asked for the first time the mic is tapped. -->
+    <!-- Speech for the message box, which the site turns into text; asked for the first time the mic is tapped. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-
-    <!-- Lets the app see whether the phone has a speech recognition service at all (Android 11+ hides other apps). -->
-    <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-    </queries>
 
     <!-- No backup: the WebView's data is the signed-in session. -->
     <application
