@@ -242,7 +242,15 @@ const sections: Section[] = [
         min: 1,
       },
       { path: ["tasks", "maxRunning"], label: "同时运行任务", help: "同时进行的后台任务数量，超出的排队", unit: "个", min: 1 },
-      { path: ["tasks", "maxSubagents"], label: "每个任务同时运行子代理", help: "一个任务可以把工作分给几个子代理一起做，超出的排队", unit: "个", min: 1 },
+      { path: ["tasks", "maxSubagents"], label: "同时运行子代理", help: "一个任务或一个会话可以把工作分给几个子代理一起做，超出的排队", unit: "个", min: 1 },
+      {
+        path: ["tasks", "lookupSteps"],
+        label: "当场查证步数",
+        help: "对话里的 bot 可以当场派只读的子代理去查资料，查到这么多步就要给出回答",
+        unit: "步",
+        min: 1,
+      },
+      { path: ["tasks", "lookupSeconds"], label: "当场查证时间", help: "对话最多等子代理这么久，到时用已经查到的回答", unit: "秒", min: 10 },
       {
         path: ["tasks", "handoffHours"],
         label: "人工交接有效期",

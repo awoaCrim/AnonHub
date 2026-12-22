@@ -12,8 +12,12 @@ export interface TaskLimits {
   readonly maxContinuations: number;
   /** Background tasks run side by side, at most this many at once; more wait for a free slot. */
   readonly maxRunning: number;
-  /** Subagents one task runs side by side, at most this many at once; more wait for a free slot. */
+  /** Subagents one task, or one conversation's main bot, runs side by side, at most this many at once; more wait for a free slot. */
   readonly maxSubagents: number;
+  /** The main bot's own subagent, which its turn waits for: the most model requests it makes. */
+  readonly lookupSteps: number;
+  /** The longest the turn waits for it (seconds). */
+  readonly lookupSeconds: number;
   /**
    * A handoff nobody handled for this long ends its task (SakuraFrp check-ins waited 2.5–4.6 days while the daily
    * schedule kept creating new tasks).
@@ -35,6 +39,8 @@ export const DEFAULT_TASK_LIMITS: TaskLimits = {
   maxContinuations: 5,
   maxRunning: 4,
   maxSubagents: 3,
+  lookupSteps: 15,
+  lookupSeconds: 120,
   handoffHours: 24,
   outageMinutes: 30,
   codingSkipPermissions: true,

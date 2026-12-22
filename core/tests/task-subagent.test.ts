@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { LanguageModelV3CallOptions } from "@ai-sdk/provider";
+import type { AgentTool } from "@yesimbot/agent-runtime";
 import { convertArrayToReadableStream } from "ai/test";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod/v4";
 
+import { DEFAULT_TASK_LIMITS, type TaskLimits } from "../src/tasks/limits.js";
 import { Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
 import { SubagentSlots } from "../src/tasks/subagent.js";
 import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
@@ -122,4 +125,93 @@ it("stops waiting for a slot once the task is cancelled", async () => {
   await expect(second).rejects.toThrow("cancelled");
   release();
   await first;
+});
+
+describe("the main bot's subagent, within its turn", () => {
+  const read = vi.fn(async () => "价格 42 元");
+  const write = vi.fn(async () => "ok");
+  const tool = (name: string, executionKind: "read" | "service" | "content", execute: () => Promise<unknown>) => ({
+    name,
+    description: name,
+    inputSchema: z.strictObject({}),
+    capability: { platforms: ["web"], executionKind },
+    execute,
+  });
+
+  async function lookup(model: MockLanguageModelV3, limits: Partial<TaskLimits> = {}, signal = new AbortController().signal) {
+    const root = await mkdtemp(join(tmpdir(), "yib-task-lookup-"));
+    directories.push(root);
+    const release = vi.fn(async () => {});
+    const toolBoundary = runtimeToolBoundary({ platform: "web", kind: "direct" }, "task", WORKER_TOOLS);
+    const tools = [tool("look", "read", read), tool("publish", "service", write), tool("save", "content", write)];
+    const manager = new Tasks(root, {
+      limits: { ...DEFAULT_TASK_LIMITS, ...limits },
+      prepare: async () => ({ config: { model, toolBoundary, tools }, release }),
+      notify: async () => "delivered",
+      diagnostic: vi.fn(),
+      changed() {},
+    });
+    await manager.start();
+    try {
+      const subagent = (manager.plugin(origin).tools as AgentTool<never>[]).find((item) => item.name === "subagent")!;
+      return await subagent.execute({ instruction: "查一下现在的价格" } as never, { messages: [], abortSignal: signal } as never);
+    } finally {
+      expect(release).toHaveBeenCalledOnce();
+      expect(await manager.store.list()).toEqual([]);
+      await manager.stop();
+    }
+  }
+
+  it("is offered only what reads, and hands back its answer", async () => {
+    const requests: LanguageModelV3CallOptions[] = [];
+    const model = new MockLanguageModelV3({
+      doStream: async (options) => {
+        requests.push(options);
+        return requests.length === 1 ? toolStream("look", {}, "look-1") : textStream("现在是 42 元。");
+      },
+    });
+    expect(await lookup(model)).toEqual({ result: "现在是 42 元。" });
+    expect(callableTools(requests[0]!)).toContain("look");
+    for (const name of ["publish", "save", "subagent", "task_report"]) expect(callableTools(requests[0]!)).not.toContain(name);
+    expect(system(requests[0]!)).toContain("最多 15 步、120 秒");
+    expect(JSON.stringify(requests[1]!.prompt)).toContain("价格 42 元");
+    expect(JSON.stringify(requests)).not.toContain("现在直接写出回答");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("is told to answer at its last step, and cut off if it goes on instead", async () => {
+    const requests: LanguageModelV3CallOptions[] = [];
+    const answering = new MockLanguageModelV3({
+      doStream: async (options) => {
+        requests.push(options);
+        return JSON.stringify(options.prompt.at(-1)).includes("现在直接写出回答")
+          ? textStream("只查到一半。")
+          : toolStream("look", {}, `look-${requests.length}`);
+      },
+    });
+    expect(await lookup(answering, { lookupSteps: 3 })).toEqual({ result: "只查到一半。" });
+    expect(requests).toHaveLength(3);
+    let calls = 0;
+    const stubborn = new MockLanguageModelV3({ doStream: async () => toolStream("look", {}, `look-${++calls}`) });
+    expect(await lookup(stubborn, { lookupSteps: 2 })).toEqual({ result: expect.any(String), unfinished: expect.stringContaining("2 步") });
+    expect(calls).toBe(2);
+  });
+
+  it("stops a tool that takes too long, in time to write its answer", async () => {
+    read.mockImplementationOnce(() => new Promise(() => {}));
+    let calls = 0;
+    const model = new MockLanguageModelV3({ doStream: async () => (++calls === 1 ? toolStream("look", {}, "look-1") : textStream("没有等到结果。")) });
+    expect(await lookup(model, { lookupSeconds: 1 })).toEqual({ result: "没有等到结果。" });
+  });
+
+  it("does not hold the turn past its time when the model itself hangs, and ends with the turn", async () => {
+    const hanging = () =>
+      new MockLanguageModelV3({
+        doStream: ({ abortSignal }) => new Promise((_, reject) => abortSignal?.addEventListener("abort", () => reject(new Error("aborted")))),
+      });
+    expect(await lookup(hanging(), { lookupSeconds: 1 })).toMatchObject({ unfinished: expect.stringContaining("1 秒") });
+    const turn = new AbortController();
+    setTimeout(() => turn.abort(new Error("stopped")), 100);
+    await expect(lookup(hanging(), {}, turn.signal)).rejects.toThrow("stopped");
+  });
 });

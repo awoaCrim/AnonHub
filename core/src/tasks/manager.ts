@@ -86,13 +86,14 @@ import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell }
 import { outageFailure, rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
+import { lookUp } from "./lookup.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
 import { mergeSteps, StepLog, TranscriptSteps, type WorkStep } from "./steps.js";
 import { finishedTask, TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
-import { runSubagent, SUBAGENT_TOOL, SubagentSlots } from "./subagent.js";
+import { runSubagent, SUBAGENT_TOOL, SubagentSlots, WORKER_SUBAGENT_BRIEF } from "./subagent.js";
 import { THREAD_TITLE_MAX, ThreadStore, type TaskThread } from "./threads.js";
 import { executionBoundary } from "./tool-execution.js";
 import { isTaskRecord, shownUpdates, taskDetail, taskReceipt, threadLine, type ThreadLine } from "./view.js";
@@ -244,6 +245,9 @@ export interface TaskOrigin {
   session: string;
 }
 
+/** What a worker is set up from: a task, or the main bot's lookup, which has no record. */
+export type WorkerSubject = Pick<TaskRecord, "id" | "channel" | "session" | "kind" | "source" | "agent" | "group" | "heartbeat" | "modelRef">;
+
 export interface WorkerSetup {
   deviceId?: string;
   /** The computer in use when the worker asks for a handoff; a worker may switch computers mid-task. */
@@ -279,7 +283,7 @@ export interface TaskHost {
   groupRelays?: number | null;
   /** Read-only validation before an update/continuation can mutate its record. */
   validateModel?(record: Pick<TaskRecord, "channel" | "kind" | "modelRef">, origin?: TaskOrigin): Promise<void> | void;
-  prepare(record: TaskRecord, signal: AbortSignal): Promise<WorkerSetup>;
+  prepare(record: WorkerSubject, signal: AbortSignal): Promise<WorkerSetup>;
   /** The computers a 子 bot can be given. Without it none can. */
   computers?(): Promise<readonly { id: string; name: string }[]>;
   /** The computer a conversation's bot uses now (the owner's choice, or the one it switched to). Without it there is none. */
@@ -1368,6 +1372,17 @@ export class Tasks {
     this.changed();
     return removed;
   }
+  /** The main bot's read-only subagent, on a worker's setup in the conversation as it is now. */
+  private async lookUp(origin: TaskOrigin, instruction: string, messages: readonly AgentMessage[], signal: AbortSignal) {
+    const { pi } = this;
+    if (!pi) throw taskError(TASK_ERRORS.task_service_stopping);
+    const id = newId();
+    const { channel, session } = (await this.host.origin?.(origin.channel)) ?? origin;
+    const setup = await this.host.prepare({ id, channel, session, kind: "task" }, signal);
+    const failed = (tool: string, message: string) => this.host.toolFailed?.(id, tool, message);
+    const directory = join(this.directory, "outputs");
+    return lookUp({ id, pi, setup, directory, limits: this.limits, clock: this.clock, messages, signal, failed }, instruction);
+  }
   plugin(origin: TaskOrigin): AgentPlugin {
     const idSchema = z.string().min(36).max(36);
     const limits = this.limits;
@@ -1378,7 +1393,22 @@ export class Tasks {
     const models = this.host.modelChoices?.(origin);
     const profiles = this.host.modelProfiles?.(origin) ?? {};
     const modelLines = (models ?? []).map((model) => `\n- ${model}${profiles[model] ? `：${profiles[model]}` : ""}`).join("");
+    const slots = new SubagentSlots(() => this.limits.maxSubagents);
     const tools: AgentTool[] = [
+      {
+        name: SUBAGENT_TOOL,
+        executionKind: "communication",
+        // Several in one step run side by side, as far as the slots go.
+        concurrent: true,
+        description:
+          "当场派一个一次性子代理去查一件事，这一轮等它的回答。它只能查看，不能改动任何东西；从空白上下文开始，只看到 instruction，查的过程不进你的上下文，只交回结论和依据。" +
+          `最多查 ${limits.lookupSteps} 步、${limits.lookupSeconds} 秒，到了上限就交回已经查到的（带 unfinished）。互不相干的几件事可以同时各派一个。instruction 写清要查什么、已知线索和要它交回什么；回答核实后再用。`,
+        inputSchema: z.strictObject({ instruction: z.string().min(1).max(MAX_TASK_INSTRUCTION) }),
+        execute: async ({ instruction }: { instruction: string }, execution) => {
+          const signal = execution.abortSignal ?? new AbortController().signal;
+          return slots.run(signal, () => this.lookUp(origin, instruction, execution.messages, signal));
+        },
+      },
       {
         name: "task_create",
         executionKind: "communication",
@@ -1693,8 +1723,9 @@ export class Tasks {
         "## 自己做还是交给后台\n" +
         "先估计这件事要几步，再决定谁来做。你是负责交流的那一个，长活交给后台，你才能一直接得住话。\n" +
         "- 自己直接做：一两次工具调用就能完成的事，例如查一条资料、读一个文件、写或改工作目录里的一个文件、渲染一张图、记一条记忆、建或改一个计划、跑一条命令、看一眼屏幕或页面、点一两下。\n" +
-        "- 交给后台（task_create）：预计要三次以上工具调用、要等待或反复核对、或者要花一分钟以上的事，例如多来源检索整理、写代码并测试、安装或配置软件、部署服务、批量处理文件、登录网站或在网页里走多步流程。拿不准时交给后台。\n" +
-        "- 自己已经开始做，到第三次工具调用还没做完，就停下来，把已经查明的情况和剩余步骤写进委派说明交给后台，不要一路自己做下去。\n" +
+        "- 当场派子代理（subagent）：对方等着答案，要看好几处才能回答，但只查不改、一两分钟内查得完的事，例如对照几个来源核对一个说法、在一批文件或邮件里找出答案。\n" +
+        "- 交给后台（task_create）：其余预计要三次以上工具调用的事，要改动东西、要等待或反复核对，或者要花更久，例如大范围检索整理、写代码并测试、安装或配置软件、部署服务、批量处理文件、登录网站或在网页里走多步流程。拿不准时交给后台。\n" +
+        "- 自己已经开始做，到第三次工具调用还没做完，就停下来，把已经查明的情况和剩余步骤写进说明，按上面两条派子代理或交给后台，不要一路自己做下去。\n" +
         "委派后用一句话告诉对方交给后台在做什么，然后继续聊；不要自己再同时做同一件事。" +
         "后台任务正在用电脑时，不要同时操作同一个页面或窗口。电脑工具返回 computer_user_controlled 表示用户正在接管电脑，不要重试或绕过，等用户交还。\n" +
         "委派成功只表示任务已受理，不代表完成。\n" +
@@ -2293,7 +2324,10 @@ export class Tasks {
         execute: (input, execution) => {
           const signal = execution.abortSignal ? AbortSignal.any([execution.abortSignal, controller.signal]) : controller.signal;
           return subagentSlots.run(signal, () =>
-            runSubagent({ pi, modelKey, tools: core, hidden: WORKER_TOOLS, compaction: compactionTokens, signal }, input.instruction),
+            runSubagent(
+              { brief: WORKER_SUBAGENT_BRIEF, pi, modelKey, tools: core, hidden: WORKER_TOOLS, compaction: compactionTokens, signal },
+              input.instruction,
+            ),
           );
         },
       };
