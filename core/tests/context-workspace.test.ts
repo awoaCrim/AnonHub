@@ -552,6 +552,14 @@ describe("folding tool results of finished turns", () => {
     await vi.waitFor(async () => expect(await foldedEvents(f)).toEqual([Array.from({ length: 15 }, (_, index) => `tool_${index * 2 + 1}`)]));
   });
 
+  it("keeps as many whole as configured", async () => {
+    const f = await fixture(undefined, { config: { keptToolResults: 3 } });
+    await f.workspace.guard(withTools(f, 25, "turn"));
+    f.workspace.observeUsage("turn", 0, 100_000);
+    f.workspace.finish({ turnId: "turn" } as never);
+    expect(notes(await f.workspace.guard(withTools(f, 25, "next")))).toBe(22);
+  });
+
   it("summarizes too when folding does not make enough room", async () => {
     const aux = historian();
     const f = await fixture(many(), { historianModel: aux.model });

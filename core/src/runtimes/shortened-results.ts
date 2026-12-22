@@ -1,13 +1,13 @@
 import type { ModelMessage } from "ai";
 
 /**
- * How the main bot's requests shed older tool results: every one but the latest `KEPT_TOOL_RESULTS` that is larger than a
+ * How the main bot's requests shed older tool results: every one but the latest `session.magicContext.keptToolResults` that is larger than a
  * few KB becomes a one-line note. A long turn does it to its own results once its actual input reaches the running trigger
  * (`long-turn.ts`); between turns the idle layer does it to those of finished turns (`ContextWorkspace`).
  * Request only: the conversation record keeps every result. Background tasks never shorten (no Magic Context there).
  */
 
-/** The latest tool results, which the next steps build on, are never shortened. */
+/** Default `session.magicContext.keptToolResults`: the latest tool results, which the next steps build on, are never shortened. */
 export const KEPT_TOOL_RESULTS = 10;
 /** A tool result this small stays whole. */
 const SMALL_TOOL_RESULT_BYTES = 2 * 1024;
@@ -24,8 +24,8 @@ export interface ShortenToolResultsOptions {
  * How many of the oldest tool results to show shortened, out of `count`. It only grows, so the start of each request stays
  * the same from one step to the next and the provider's prompt cache keeps working until the next shortening.
  */
-export function shortenedCount(previous: number, count: number): number {
-  return Math.max(previous, count - KEPT_TOOL_RESULTS);
+export function shortenedCount(previous: number, count: number, kept: number): number {
+  return Math.max(previous, count - kept);
 }
 
 /**

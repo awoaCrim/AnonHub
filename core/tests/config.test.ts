@@ -100,10 +100,10 @@ describe("Core config", () => {
     expect(resolved.session.magicContext).toEqual({});
   });
 
-  it("exposes only the two triggers under Magic Context", () => {
+  it("exposes the triggers and what each part of the request may take under Magic Context", () => {
     const magic = field("session", "magicContext");
     // History summaries follow the auxiliary model; no section selects one (user, 2026-11-21).
-    expect(Object.keys(magic?.properties ?? {})).toEqual(["idleTriggerTokens", "triggerTokens"]);
+    expect(Object.keys(magic?.properties ?? {})).toEqual(["idleTriggerTokens", "triggerTokens", "keptToolResults", "summaryPercent", "recentPercent"]);
     expect(magic?.properties?.triggerTokens?.hidden).not.toBe(true);
   });
 

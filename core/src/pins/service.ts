@@ -12,6 +12,12 @@ import { pinnedPart } from "./render.js";
 import { PinStore } from "./store.js";
 import { createPinTool } from "./tools.js";
 
+/** Core's `pins` settings. */
+export interface PinSettings {
+  /** What the list may take of each request, in characters; what does not fit is counted and read with the tool. */
+  readonly residentMaxChars: number;
+}
+
 /** Each conversation's pinned list: the `pin` tool, and the list itself in every request of the conversation's bot. */
 export class PinService implements ChannelPlugin {
   public readonly id = "core";
@@ -19,7 +25,10 @@ export class PinService implements ChannelPlugin {
   private readonly store: PinStore;
   private disposeAgentPlugin?: () => void;
 
-  public constructor(private readonly deps: { readonly host: Pick<CoreService, "agent" | "identity">; readonly clock: Clock }) {
+  public constructor(
+    private readonly deps: { readonly host: Pick<CoreService, "agent" | "identity">; readonly clock: Clock },
+    private readonly config: PinSettings,
+  ) {
     this.store = new PinStore(deps.clock);
   }
 
@@ -47,7 +56,7 @@ export class PinService implements ChannelPlugin {
         name: "pins",
         tools: () => [createPinTool(store, channel, clock)],
         // A heartbeat in the background reads the list in its instruction instead.
-        ...(profile.speaks ? { context: [{ slot: "pinned", text: () => pinnedPart(store.list(channel), clock) }] } : {}),
+        ...(profile.speaks ? { context: [{ slot: "pinned", text: () => pinnedPart(store.list(channel), this.config.residentMaxChars, clock) }] } : {}),
       } satisfies SkillfulPlugin,
       conversation,
       this.id,

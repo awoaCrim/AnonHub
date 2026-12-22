@@ -25,13 +25,20 @@ describe("Magic context policy", () => {
     expect(DEFAULT_CONTEXT_THRESHOLDS.target).toBe(80000);
   });
   it("uses the configured triggers and works toward 80% of the idle one, leaving the defaults unchanged when unset", () => {
-    expect(contextThresholds()).toBe(DEFAULT_CONTEXT_THRESHOLDS);
-    expect(contextThresholds({})).toBe(DEFAULT_CONTEXT_THRESHOLDS);
-    expect(contextThresholds({ idleTriggerTokens: 50000 })).toEqual({ idle: 50000, trigger: 250000, target: 40000 });
-    expect(contextThresholds({ idleTriggerTokens: 50000, triggerTokens: 120000 })).toEqual({ idle: 50000, trigger: 120000, target: 40000 });
+    expect(contextThresholds()).toEqual(DEFAULT_CONTEXT_THRESHOLDS);
+    expect(contextThresholds({})).toEqual(DEFAULT_CONTEXT_THRESHOLDS);
+    expect(contextThresholds({ idleTriggerTokens: 50000 })).toEqual({ idle: 50000, trigger: 250000, target: 40000, summary: 8000, recent: 8000 });
+    expect(contextThresholds({ idleTriggerTokens: 50000, triggerTokens: 120000 })).toEqual({
+      idle: 50000,
+      trigger: 120000,
+      target: 40000,
+      summary: 8000,
+      recent: 8000,
+    });
+    expect(contextThresholds({ summaryPercent: 10, recentPercent: 0 })).toEqual({ ...DEFAULT_CONTEXT_THRESHOLDS, summary: 8000, recent: 0 });
     // An idle trigger at or above the running one adds nothing: the running one is both.
     const configured = contextThresholds({ triggerTokens: 14000 });
-    expect(configured).toEqual({ idle: 14000, trigger: 14000, target: 11200 });
+    expect(configured).toEqual({ idle: 14000, trigger: 14000, target: 11200, summary: 2240, recent: 2240 });
     expect(contextPressure(13999, configured).ordinary).toBe(false);
     expect(contextPressure(14000, configured)).toEqual({ idle: true, ordinary: true });
     expect(contextThresholds({ idleTriggerTokens: 140000, triggerTokens: 140000 }).target).toBe(112000);

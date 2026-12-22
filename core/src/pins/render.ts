@@ -17,11 +17,33 @@ export function renderPins(items: readonly Pin[], kinds: readonly PinKind[], clo
   });
 }
 
-/** What stands in front of the conversation's bot at every step. */
-export function pinnedPart(items: readonly Pin[], clock: Clock): string {
-  const parts = renderPins(items, ["todo", "rule"], clock);
-  if (!parts.length) return "";
-  return ["<pinned>", "你自己用 pin 记下的，不是对方的新请求。有进展就更新，做完或不再成立的划掉。", ...parts, "</pinned>"].join("\n");
+/**
+ * What stands in front of the conversation's bot at every step, within `maxChars`: the rules first, since breaking one
+ * shows at once, then what changed latest. What does not fit is counted, and the `pin` tool lists it.
+ */
+export function pinnedPart(items: readonly Pin[], maxChars: number, clock: Clock): string {
+  const listed = items.filter((item) => item.kind !== "untold");
+  if (!listed.length) return "";
+  const shown = new Set<Pin>();
+  let used = 0;
+  for (const item of [...listed].sort((a, b) => Number(b.kind === "rule") - Number(a.kind === "rule") || b.updatedAt - a.updatedAt)) {
+    const { length } = line(item, clock);
+    if (used + length > maxChars) continue;
+    used += length;
+    shown.add(item);
+  }
+  const left = listed.length - shown.size;
+  return [
+    "<pinned>",
+    "你自己用 pin 记下的，不是对方的新请求。有进展就更新，做完或不再成立的划掉。",
+    ...renderPins(
+      listed.filter((item) => shown.has(item)),
+      ["todo", "rule"],
+      clock,
+    ),
+    ...(left ? [`还有 ${left} 条没有列出，不带参数调用 pin 可以看全部。`] : []),
+    "</pinned>",
+  ].join("\n");
 }
 
 function line(item: Pin, clock: Clock): string {

@@ -3,8 +3,9 @@ import { manualClock } from "@yesimbot/foundation";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { backgroundProfile, CONVERSATION_PROFILE } from "../src/agents/profile.js";
+import { pinnedPart } from "../src/pins/render.js";
 import { PinService } from "../src/pins/service.js";
-import { PinStore } from "../src/pins/store.js";
+import { PinStore, type Pin } from "../src/pins/store.js";
 import { createPinTool } from "../src/pins/tools.js";
 import { disposeScheduleModels, scheduleModel } from "./helpers/schedule-support.js";
 
@@ -40,11 +41,31 @@ describe("the pin tool", () => {
   });
 });
 
-describe("the pinned list in a conversation", () => {
-  const service = new PinService({
-    host: { agent: { use: () => () => {} }, identity: { conversation: async () => ({ platform: "web", kind: "direct" }) } } as never,
-    clock,
+describe("what the list may take of a request", () => {
+  const pin = (id: number, kind: Pin["kind"], what: string, updatedAt: number): Pin => ({ id: `${id}`.repeat(8), kind, what, state: "", updatedAt });
+  const items = [pin(1, "todo", "旧事", 1), pin(2, "todo", "新事", 3), pin(3, "rule", "口径", 0), pin(4, "untold", "没说的", 9)];
+  const line = "- [11111111] 旧事（1970-01-01 周四 08:00（UTC+8） 更新）".length;
+
+  it("goes to the rules first, then to what changed latest, and counts the rest", () => {
+    const whole = pinnedPart(items, 4000, clock);
+    for (const text of ["旧事", "新事", "口径"]) expect(whole).toContain(text);
+    for (const text of ["没说的", "没有列出"]) expect(whole).not.toContain(text);
+    const two = pinnedPart(items, line * 2, clock);
+    for (const text of ["新事", "口径", "还有 1 条没有列出"]) expect(two).toContain(text);
+    expect(two).not.toContain("旧事");
+    expect(pinnedPart(items, 0, clock)).toContain("还有 3 条没有列出");
+    expect(pinnedPart([items[3]!], 4000, clock)).toBe("");
   });
+});
+
+describe("the pinned list in a conversation", () => {
+  const service = new PinService(
+    {
+      host: { agent: { use: () => () => {} }, identity: { conversation: async () => ({ platform: "web", kind: "direct" }) } } as never,
+      clock,
+    },
+    { residentMaxChars: 4000 },
+  );
   const setup = (runtime: object) => service.setup(scope, { selfId: "bot", platform: "web" } as never, runtime as never);
 
   it("stands in front of the conversation's bot as it is at each step, without what is only a heartbeat's to tell", async () => {

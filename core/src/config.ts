@@ -171,6 +171,12 @@ const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "长期记忆" }),
+    pins: z
+      .looseObject({
+        residentMaxChars: z.number().int().min(0).default(4000).meta({ title: "钉住清单上限", unit: "字" }),
+      })
+      .prefault({})
+      .meta({ title: "钉住清单" }),
     workspace: z
       .looseObject({
         computer: z
@@ -225,6 +231,9 @@ const moduleConfig = defineModuleConfig(
               title:
                 "运行时整理的长度（Token）；主 bot 实际输入达到它时运行中也整理，整理目标同上；这是上下文的唯一上限，与模型的上下文窗口无关；留空为 250000",
             }),
+            keptToolResults: z.number().int().min(0).optional().meta({ title: "整理时保留原样的最近工具结果（条）；留空为 10" }),
+            summaryPercent: z.number().int().min(0).max(50).optional().meta({ title: "全部摘要最多占整理目标的比例（%）；留空为 20" }),
+            recentPercent: z.number().int().min(0).max(50).optional().meta({ title: "最近对话保留原文的比例（%）；占整理目标，留空为 20" }),
           })
           .prefault({})
           .meta({ title: "Magic Context" }),

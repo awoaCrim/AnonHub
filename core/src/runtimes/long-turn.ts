@@ -1,7 +1,7 @@
 import type { AgentMessage } from "@yesimbot/agent-runtime";
 
 import type { SkillfulPlugin } from "../skills/index.js";
-import { shortenedCount, shortenToolResults } from "./shortened-results.js";
+import { KEPT_TOOL_RESULTS, shortenedCount, shortenToolResults } from "./shortened-results.js";
 
 /** From this many tool calls in one turn, the request reminds the main agent that long work belongs in a background task. */
 export const LONG_TURN_TOOL_CALLS = 10;
@@ -23,7 +23,7 @@ export interface LongTurnPlugin extends SkillfulPlugin {
  * - From 10 tool calls in the turn, a note at the end suggests handing what is left to a background task. Nothing is
  *   enforced: the main agent keeps every tool.
  */
-export function createLongTurnPlugin(options: { readonly trigger: number; readonly delegation: boolean }): LongTurnPlugin {
+export function createLongTurnPlugin(options: { readonly trigger: number; readonly keptResults?: number; readonly delegation: boolean }): LongTurnPlugin {
   let turn: { id: string; inputTokens: number; shortened: number } | undefined;
   const state = (id: string) => (turn?.id === id ? turn : (turn = { id, inputTokens: 0, shortened: 0 }));
   return {
@@ -37,7 +37,7 @@ export function createLongTurnPlugin(options: { readonly trigger: number; readon
       const calls = turnToolCalls(context.messages ?? []);
       if (calls.length === 0) return undefined;
       const ids = new Set(calls.map((call) => call.id));
-      if (current.inputTokens >= options.trigger) current.shortened = shortenedCount(current.shortened, calls.length);
+      if (current.inputTokens >= options.trigger) current.shortened = shortenedCount(current.shortened, calls.length, options.keptResults ?? KEPT_TOOL_RESULTS);
       const result = shortenToolResults(messages, current.shortened, { include: (part) => ids.has(part.toolCallId) });
       if (result !== messages && context.projection)
         result.forEach((message, index) => {

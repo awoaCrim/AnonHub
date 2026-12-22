@@ -161,6 +161,7 @@ const CONSTRUCTION_FIELDS = [
   "schedules",
   "heartbeat",
   "memory",
+  "pins",
   "workspace",
 ] as const satisfies readonly (keyof Config)[];
 
@@ -272,7 +273,7 @@ export class YesImBotCore implements CoreService {
       },
       this.config.schedules,
     );
-    this.pins = new PinService({ host: this, clock: SYSTEM_CLOCK });
+    this.pins = new PinService({ host: this, clock: SYSTEM_CLOCK }, this.config.pins);
     this.memories = new MemoryService(
       {
         host: this,

@@ -155,6 +155,7 @@ export class ChannelRuntime {
     const channelKey = deriveChannelKey(this.context);
     this.longTurn = createLongTurnPlugin({
       trigger: contextThresholds(options.config.session.magicContext).trigger,
+      keptResults: options.config.session.magicContext.keptToolResults,
       delegation: options.tasks !== undefined,
     });
     const projection = new AgentRequestProjection();

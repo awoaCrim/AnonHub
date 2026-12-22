@@ -18,10 +18,15 @@ export const CONTEXT_REGION_SOURCE_BYTES = 48_000;
 /** How far the summaries last sent may run over their allowance before they are chosen again (`contextTiersToSend`). */
 export const CONTEXT_SUMMARY_SLACK = 1.25;
 
+/** Default `session.magicContext.summaryPercent` and `recentPercent`: the shares of the target. */
+export const CONTEXT_SHARE_PERCENT = 20;
+
 export const DEFAULT_CONTEXT_THRESHOLDS: ContextThresholds = {
   idle: CONTEXT_IDLE_TRIGGER_TOKENS,
   trigger: CONTEXT_TRIGGER_TOKENS,
   target: CONTEXT_TARGET_TOKENS,
+  summary: (CONTEXT_TARGET_TOKENS * CONTEXT_SHARE_PERCENT) / 100,
+  recent: (CONTEXT_TARGET_TOKENS * CONTEXT_SHARE_PERCENT) / 100,
 };
 
 const tiers: readonly ContextTier[] = ["P1", "P2", "P3", "P4"];
@@ -37,20 +42,30 @@ export interface TierRegion {
  * Two layers, and nothing beyond them. `idle`: summaries start once the main bot's turn has ended, and never change its
  * context while it runs. `trigger` (larger): summaries start and commit while it runs, so a conversation that never goes
  * idle stays bounded; it is the only upper line, whatever the model's window. Both work toward `target`, 80% of the idle trigger.
+ *
+ * What gives way, in this order: the tool results of finished turns but the latest few, folded to a line; the older
+ * dialogue, summarized; the summaries' detail, the least important and oldest first, down to `summary`. The latest
+ * dialogue (`recent`), the turn under way and the prompt never do. Notes and the pinned list have their own caps
+ * (`memory.residentMaxChars`, `pins.residentMaxChars`) and are never summarized.
  */
 export interface ContextThresholds {
   readonly idle: number;
   readonly trigger: number;
   readonly target: number;
+  /** What all summaries together may take. */
+  readonly summary: number;
+  /** The latest dialogue that stays as it was said. */
+  readonly recent: number;
 }
 
 /** The configured triggers, or the defaults (100k idle, 250k running); an unusable value never silently becomes a tiny trigger. */
-export function contextThresholds(config: Partial<Pick<MagicContextConfig, "idleTriggerTokens" | "triggerTokens">> = {}): ContextThresholds {
-  if (config.idleTriggerTokens === undefined && config.triggerTokens === undefined) return DEFAULT_CONTEXT_THRESHOLDS;
+export function contextThresholds(config: Partial<MagicContextConfig> = {}): ContextThresholds {
   const trigger = validTrigger(config.triggerTokens ?? CONTEXT_TRIGGER_TOKENS);
   // An idle trigger above the running one would never come first.
   const idle = Math.min(validTrigger(config.idleTriggerTokens ?? CONTEXT_IDLE_TRIGGER_TOKENS), trigger);
-  return { idle, trigger, target: Math.floor(idle * 0.8) };
+  const target = Math.floor(idle * 0.8);
+  const share = (percent = CONTEXT_SHARE_PERCENT) => Math.floor((target * percent) / 100);
+  return { idle, trigger, target, summary: share(config.summaryPercent), recent: share(config.recentPercent) };
 }
 
 /** Which layer the main model's actual input has reached. */
@@ -87,7 +102,7 @@ export function contextCandidates(
       .filter((unit) => unit.mandatory || [...unit.sourceEntryIds].some((id) => current.has(id)))
       .reduce((sum, unit) => sum + unit.indices.reduce((total, index) => total + tokenCost(index), 0), 0);
   // A turn that alone nears the running trigger leaves no recent history protected.
-  const protectedTokens = Math.max(0, Math.floor(Math.min(thresholds.target * 0.2, thresholds.trigger * 0.9 - mandatoryTokens)));
+  const protectedTokens = Math.max(0, Math.floor(Math.min(thresholds.recent, thresholds.trigger * 0.9 - mandatoryTokens)));
   let tailTokens = 0;
   const eligible = new Set<(typeof historical)[number]>();
   for (const unit of [...historical].reverse()) {

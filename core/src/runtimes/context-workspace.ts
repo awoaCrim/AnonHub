@@ -315,18 +315,19 @@ export class ContextWorkspace {
   }
 
   /**
-   * The first thing the idle layer does: finished turns' tool results, but for the latest `KEPT_TOOL_RESULTS`, are folded
+   * The first thing the idle layer does: finished turns' tool results, but for the latest few, are folded
    * at once. They take the most room and are the first to be of no more use, and the request's start is about to change
    * anyway. Returns the estimated input afterwards, or undefined when nothing was left to fold.
    */
   private foldToolResults(context: AgentModelRequestContext, input: number): number | undefined {
     const entryIds: string[] = [];
+    const kept = this.options.config.keptToolResults ?? KEPT_TOOL_RESULTS;
     let newer = 0;
     for (const message of [...context.messages].reverse()) {
       if (message.role !== "tool") continue;
       const results = message.content.filter((part) => part.type === "tool-result");
       const ids = this.projection.origin(message)?.sourceEntryIds ?? [];
-      if (newer >= KEPT_TOOL_RESULTS && results.some(isShortenable)) entryIds.push(...ids.filter((id) => !this.folded.has(id)));
+      if (newer >= kept && results.some(isShortenable)) entryIds.push(...ids.filter((id) => !this.folded.has(id)));
       newer += results.length;
     }
     if (!entryIds.length) return undefined;
@@ -384,7 +385,7 @@ export class ContextWorkspace {
   /** Shared projection arithmetic; background estimates never mutate the latest guard/view. */
   private summaryView(regions: readonly ContextRegionEntry[], protectedIds: ReadonlySet<string>, retainedCost: ContextCost, multiplier: number) {
     const retainedTokens = contextCostTokens(retainedCost, multiplier);
-    const allowance = this.thresholds.target * 0.2;
+    const allowance = this.thresholds.summary;
     // The same regions keep the tiers last sent while those still fit, so the start of the request stays the same.
     const key = JSON.stringify(regions.map((region) => [region.id, region.data.sourceFingerprint]));
     const previous = this.sentTiers?.regions === key ? this.sentTiers.tiers : undefined;
@@ -932,7 +933,7 @@ export class ContextWorkspace {
     return {
       idleTriggerTokens: this.thresholds.idle,
       triggerTokens: this.thresholds.trigger,
-      historyBudget: this.thresholds.target * 0.2,
+      historyBudget: this.thresholds.summary,
       estimatedInputTokens: this.lastEstimate,
       estimatedHistoryTokens: this.lastHistoryEstimate,
       ...(this.providerInputTokens === undefined ? {} : { providerInputTokens: this.providerInputTokens }),
