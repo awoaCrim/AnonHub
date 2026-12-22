@@ -25,6 +25,7 @@ import {
 } from "../conversations/historian.js";
 import type { Conversation } from "../conversations/index.js";
 import { replyHistoryContent, resolveReplyHistory } from "../conversations/reply-receipt.js";
+import { alsoInput } from "../conversations/text-rank.js";
 import { DEFAULT_OUTPUT_TOKENS } from "../models/config.js";
 import { estimateContextBase, estimateContextMessage, requestUnits } from "./context-budget.js";
 import { contextCostTokens, measureContextMessages, type ContextCost } from "./context-estimator.js";
@@ -34,6 +35,7 @@ import { isShortenable, KEPT_TOOL_RESULTS, shortenToolResults } from "./shortene
 
 export const contextBlocksInput = z.strictObject({
   query: z.string().max(1024).optional(),
+  also: alsoInput,
   cursor: z.string().max(256).optional(),
   limit: z.int().min(1).max(20).optional(),
 });

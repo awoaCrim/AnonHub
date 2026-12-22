@@ -58,6 +58,8 @@ export { normalizeReplyParts, validateReplyParts, createReplyTools, ReplyCoordin
 
 export { replyPlatformIds } from "./conversations/reply-receipt.js";
 
+export { alsoInput, textRanker } from "./conversations/text-rank.js";
+
 export type { ChannelContext, ChannelKey } from "./channels/index.js";
 
 export { listSessionFiles, readChannelManifestFile, readFileTailLines, readSessionPage } from "./conversations/session-files.js";

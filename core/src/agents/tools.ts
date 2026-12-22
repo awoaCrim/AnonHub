@@ -448,7 +448,7 @@ export function createContextWorkspaceTools(workspace: ContextWorkspace): AgentT
     {
       name: "ctx_search",
       description:
-        "只读分页浏览当前会话可访问的历史块及加载状态。query 是词法搜索，同时匹配摘要和摘要背后的原文（单字也可以），最相关的在前；命中原文时 hits 给出命中的原句、时间和说话人，需要前后文再用 ctx_expand。无 query 可浏览。摘要不是原文证据，summary-only 无原文边界。",
+        "只读分页浏览当前会话可访问的历史块及加载状态。query 按字面匹配摘要和摘要背后的原文（单字也可以），不认识同义词，换个叫法要写进 also；最相关的在前；命中原文时 hits 给出命中的原句、时间和说话人，需要前后文再用 ctx_expand。无 query 可浏览。摘要不是原文证据，summary-only 无原文边界。",
       inputSchema: contextBlocksInput,
       execute: (input: ContextBlocksInput) => run(() => workspace.blocks(input)),
     },

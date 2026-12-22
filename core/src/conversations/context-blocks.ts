@@ -8,13 +8,12 @@ import { CONVERSATION_ERRORS, conversationError } from "./errors.js";
 import { MAX_CONTEXT_REGION_SOURCE_BYTES, renderContextRegionSource, validateContextRegionData, type ContextRegionEntry } from "./historian.js";
 import { collectAssistantSourceProofs, collectDeliveredSourceRecords } from "./internal-history.js";
 import { replySourceEntryIds, resolveReplyHistory, type ReplyHistoryProof } from "./reply-receipt.js";
+import { textRanker } from "./text-rank.js";
 
 const log = logger("yesimbot.conversations");
 
 /** Total bytes of original text one ctx_search page may carry as hits. */
 const MAX_SEARCH_HIT_BYTES = 8000;
-
-const SEARCH_HIT_POINTS = 120;
 
 type Cursor =
   | { kind: "page"; blockId: string; fingerprint: string; record: number; offset: number }
@@ -88,18 +87,19 @@ export class ContextBlockStore {
     this.sessionId = undefined;
   }
 
-  public async list(input: { query?: string; cursor?: string; limit?: number }, excludeIds: ReadonlySet<string> = new Set()) {
+  public async list(input: { query?: string; also?: readonly string[]; cursor?: string; limit?: number }, excludeIds: ReadonlySet<string> = new Set()) {
     const pendingEpoch = this.epoch;
     const snapshot = await this.snapshot();
     this.checkEpoch(pendingEpoch);
     this.syncSession(snapshot.sessionId);
-    const query = input.query ?? "";
-    if (query.length > 1024) throw conversationError(CONVERSATION_ERRORS.context_query_too_long);
+    const wordings = [input.query ?? "", ...(input.also ?? [])].filter((wording) => wording.trim());
+    const query = JSON.stringify(wordings);
+    if (wordings.some((wording) => wording.length > 1024)) throw conversationError(CONVERSATION_ERRORS.context_query_too_long);
     const limit = boundedLimit(input.limit, 10, 20);
     const sourceEpoch = this.epoch;
     const descriptors = await this.catalogue(snapshot, excludeIds);
     this.checkEpoch(sourceEpoch);
-    const candidates: ContextSearchBlock[] = query ? await this.search(snapshot, descriptors, query, excludeIds) : descriptors;
+    const candidates: ContextSearchBlock[] = wordings.length ? await this.search(snapshot, descriptors, wordings, excludeIds) : descriptors;
     this.checkEpoch(sourceEpoch);
     const fingerprint = contentHash(JSON.stringify(candidates.map((entry) => [entry.id, entry.summary, entry.sourceState, entry.matchedIn, entry.hits])));
     let offset = 0;
@@ -121,34 +121,26 @@ export class ContextBlockStore {
 
   /**
    * Matches the summary and the verified original records behind each block, so what a lossy
-   * summary dropped is still found. Best matches first; equal scores keep newest-first order.
+   * summary dropped is still found. `wordings` are ways to say one thing. Best matches first; equal scores keep newest-first order.
    */
   private async search(
     snapshot: ContextSourceSnapshot,
     descriptors: readonly ContextBlockDescriptor[],
-    query: string,
+    wordings: readonly string[],
     excludeIds: ReadonlySet<string>,
   ): Promise<ContextSearchBlock[]> {
-    const terms = [...new Set(recallTerms(query))];
-    const phrase = query.toLowerCase().replace(/\s+/g, " ").trim();
-    const score = (text: string) => {
-      const lower = text.toLowerCase();
-      const matched = terms.filter((term) => lower.includes(term)).length;
-      return matched + (phrase && lower.includes(phrase) ? terms.length + 1 : 0);
-    };
     const cached = cachedSessions(snapshot);
     const indexes = new Map<
       readonly AgentEntry[],
       { proof: ReplyHistoryProof; delivered: ReadonlyMap<string, readonly CompressionRecord[]>; byId: ReadonlyMap<string, AgentEntry> }
     >();
-    let hitBytes = 0;
-    const found: Array<{ block: ContextSearchBlock; score: number; order: number }> = [];
+    const sources: Array<{ block: ContextBlockDescriptor; order: number; summary: string; records: CompressionRecord[] }> = [];
     for (const [order, block] of descriptors.entries()) {
       const region =
         block.kind === "context-region"
           ? snapshot.entries.find((candidate): candidate is ContextRegionEntry => candidate.type === "context-region" && candidate.id === block.id)
           : undefined;
-      const summaryScore = score(region ? Object.values(region.data.tiers).join(" ") : (block.summary ?? block.id));
+      const summary = region ? Object.values(region.data.tiers).join(" ") : (block.summary ?? block.id);
       let records: CompressionRecord[] = [];
       if (block.sourceState === "raw") {
         try {
@@ -175,12 +167,29 @@ export class ContextBlockStore {
           /* An unverifiable source is searched by its summary only. */
         }
       }
-      const scored = records.map((record) => ({ record, score: score(`${record.speaker ?? ""} ${record.text}`) })).filter((entry) => entry.score > 0);
-      const sourceScore = scored.length ? score(records.map((record) => `${record.speaker ?? ""} ${record.text}`).join("\n")) : 0;
+      sources.push({ block, order, summary, records });
+    }
+    const said = (record: CompressionRecord) => `${record.speaker ?? ""} ${record.text}`;
+    const ranker = textRanker(
+      wordings,
+      sources.flatMap((source) => [source.summary, ...source.records.map(said)]),
+    );
+    let hitBytes = 0;
+    const found: Array<{ block: ContextSearchBlock; score: number; order: number }> = [];
+    for (const { block, order, summary, records } of sources) {
+      const summaryScore = ranker.score(summary);
+      const scored = records.map((record) => ({ record, score: ranker.score(said(record)) })).filter((entry) => entry.score > 0);
+      const sourceScore = scored.length ? ranker.score(records.map(said).join("\n")) : 0;
       if (!summaryScore && !sourceScore) continue;
       const hits: ContextSearchHit[] = [];
       for (const { record } of [...scored].sort((left, right) => right.score - left.score).slice(0, 3)) {
-        const hit = searchHit(record, terms, phrase);
+        const hit: ContextSearchHit = {
+          entryId: record.entryId,
+          time: formatCompactTimestamp(record.timestamp),
+          role: record.role,
+          ...(record.speaker ? { speaker: record.speaker } : {}),
+          text: ranker.excerpt(record.text),
+        };
         const bytes = Buffer.byteLength(JSON.stringify(hit), "utf8");
         if (hitBytes + bytes > MAX_SEARCH_HIT_BYTES) break;
         hitBytes += bytes;
@@ -409,22 +418,6 @@ export class ContextBlockStore {
   }
 }
 
-/** Bigram/word terms of a query, for lexical matching against summaries and source text. */
-export function recallTerms(text: string): string[] {
-  const terms: string[] = [];
-  const normalized = text.toLowerCase();
-  for (const match of normalized.matchAll(/[a-z0-9_]{2,}/g)) terms.push(match[0]);
-  for (const match of normalized.matchAll(/[\u3400-\u9fff]+/g)) {
-    const run = match[0];
-    if (run.length === 1) {
-      terms.push(run);
-      continue;
-    }
-    for (let index = 0; index < run.length - 1; index += 1) terms.push(run.slice(index, index + 2));
-  }
-  return terms;
-}
-
 export function normalizedSessionId(value: string): string {
   const id = value.replace(/\.jsonl$/, "");
   if (id.length > 256 || !/^[0-9A-Za-zTZ_-]+$/.test(id)) throw conversationError(CONVERSATION_ERRORS.context_source_session_invalid);
@@ -618,24 +611,6 @@ function cachedSessions(snapshot: ContextSourceSnapshot): ContextSourceSnapshot 
       if (!entries) sessions.set(id, (entries = snapshot.readSession(id)));
       return entries;
     },
-  };
-}
-
-/** The matched sentence, cut around its first hit, with when and who said it. */
-function searchHit(record: CompressionRecord, terms: readonly string[], phrase: string): ContextSearchHit {
-  const lower = record.text.toLowerCase();
-  const at =
-    lower.length !== record.text.length ? 0 : Math.max(0, [phrase, ...terms].map((term) => (term ? lower.indexOf(term) : -1)).find((index) => index >= 0) ?? 0);
-  const points = Array.from(record.text);
-  const center = Array.from(record.text.slice(0, at)).length;
-  const from = Math.max(0, Math.min(center - 40, points.length - SEARCH_HIT_POINTS));
-  const to = Math.min(points.length, from + SEARCH_HIT_POINTS);
-  return {
-    entryId: record.entryId,
-    time: formatCompactTimestamp(record.timestamp),
-    role: record.role,
-    ...(record.speaker ? { speaker: record.speaker } : {}),
-    text: `${from > 0 ? "…" : ""}${points.slice(from, to).join("")}${to < points.length ? "…" : ""}`,
   };
 }
 

@@ -1,5 +1,7 @@
+import { createReadStream } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
 
 import type { Part } from "@yesimbot/contracts/parts";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
@@ -24,6 +26,9 @@ const COMPLETE_ASSET_ID = /^[a-f0-9]{32}$/;
 const TAIL_BYTES = 64 * 1024;
 
 const PREVIEW_CHARS = 60;
+
+/** The records someone could have read: what people wrote, and what the bot sent with its receipts. Most of a session file is other tools' results. */
+const SPOKEN = /"yesimbot\.message"|"send_message"|"reply_owner"/;
 
 const tailCache = new Map<string, { size: number; mtime: number; tail: SessionTail }>();
 
@@ -225,6 +230,35 @@ export async function readConversationDetail(
     nextCursor: parsed.nextCursor,
     summary: summarizeConversationEntries(parsed.entries, info.size),
   };
+}
+
+/** What was said in one whole session, oldest first; the file is streamed, and records that hold no words are not parsed. */
+export async function readSpokenEntries(
+  ctx: Host,
+  request: { channel: string; session: string },
+  filter: (manifest: ChannelManifest) => boolean,
+  signal?: AbortSignal,
+): Promise<ConversationEntryView[]> {
+  const channelPath = safeJoin(resolveChannelsPath(ctx), request.channel);
+  const manifest = channelPath && (await readChannelManifestFile(join(channelPath, "channel.json"), true));
+  if (!channelPath || !manifest || !filter(manifest)) throw new Error("Invalid channel");
+  const path = safeJoin(join(channelPath, "sessions"), request.session);
+  if (!path) throw new Error("Invalid session");
+  const entries: ConversationEntryView[] = [];
+  let sequence = 0;
+  for await (const line of createInterface({ input: createReadStream(path, { signal }), crlfDelay: Number.POSITIVE_INFINITY })) {
+    sequence += 1;
+    if (!SPOKEN.test(line)) continue;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      // The line being written right now.
+      continue;
+    }
+    entries.push(...(await parseRawEntry(raw, request.session, sequence, channelPath, 0, false)));
+  }
+  return entries;
 }
 
 /** Whose conversation a channel directory holds, to name it by; none without a readable manifest. */

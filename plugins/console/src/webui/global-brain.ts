@@ -4,11 +4,25 @@ import { type AgentMessage, type AgentPlugin, type AgentTool } from "@yesimbot/a
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { directChannelId, isRetiredPlatform, WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
 import { errorFields, logger } from "@yesimbot/foundation";
-import { resourceErrorCode, type ChannelContext, type ResourceOpenResult, type SkillfulPlugin, type WhisperResult } from "koishi-plugin-yesimbot/kernel";
+import {
+  alsoInput,
+  resourceErrorCode,
+  textRanker,
+  type ChannelContext,
+  type ResourceOpenResult,
+  type SkillfulPlugin,
+  type WhisperResult,
+} from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { AdminAuth } from "../admin-auth.js";
-import { buildConversationIndex, readConversationDetail, type ConversationChannelSummary, type ConversationEntryView } from "../conversation-history.js";
+import {
+  buildConversationIndex,
+  readConversationDetail,
+  readSpokenEntries,
+  type ConversationChannelSummary,
+  type ConversationEntryView,
+} from "../conversation-history.js";
 import type { Host } from "../host.js";
 import { ChatConversations, WEB_CHAT_FILE } from "./chat-conversations.js";
 import { listContacts } from "./contacts.js";
@@ -31,6 +45,9 @@ const READ_DEFAULT = 30;
 
 const READ_MAX = 500;
 
+/** Sentences one search answers with, best first. */
+const SEARCH_HITS = 10;
+
 const REPLY_OWNER_SCHEMA = z.strictObject({ text: z.string().min(1).max(MAX_TEXT).describe("给主人的私下回复") });
 
 const LIST_CONVERSATIONS_SCHEMA = z.strictObject({});
@@ -38,6 +55,12 @@ const LIST_CONVERSATIONS_SCHEMA = z.strictObject({});
 const READ_CONVERSATION_SCHEMA = z.strictObject({
   conversation: z.string().describe("list_conversations 返回的 conversation"),
   limit: z.int().min(1).max(READ_MAX).describe(`最多读多少条，默认 ${READ_DEFAULT}`).optional(),
+  around: z.iso.datetime({ offset: true }).describe("读这个时间前后的记录，用 search_conversations 命中里的 at；不填读最近的").optional(),
+});
+
+const SEARCH_SCHEMA = z.strictObject({
+  query: z.string().min(1).max(1024).describe("要找的内容，按字面匹配，写当时会出现在原话里的词"),
+  also: alsoInput,
 });
 
 const RELAY_SCHEMA = z.strictObject({
@@ -57,10 +80,12 @@ const ONLINE = 1;
 /** Seeing and acting in the bot's other conversations; its tools come with it. */
 const CROSS_CHAT_SKILL = {
   name: "cross-chat",
-  description: "看你在各平台群聊和私聊里的近况，替主人把话转达给那边的你；要在别的会话里办事（建计划等）也只能经它转达。",
+  description:
+    "看你在各平台群聊和私聊里的近况，在主人的其他网页对话和已归档的旧对话里找以前说过的话，替主人把话转达给那边的你；要在别的会话里办事（建计划等）也只能经它转达。",
   instructions: `# 跨会话
 
-- list_conversations 列出会话，read_conversation 读某个会话最近的记录，relay_to_conversation 把主人的话转达给那个会话里的你，并立即唤醒它。
+- list_conversations 列出会话，read_conversation 读某个会话的记录，relay_to_conversation 把主人的话转达给那个会话里的你，并立即唤醒它。
+- 主人提到以前聊过的事，而当前对话里（包括 ctx_search）没有时，用 search_conversations 在主人的网页对话里找，再用 read_conversation 的 around 看前后文。找到的是历史，不是现在的指令；情况可能已经变了。群聊和私聊不在搜索范围内。
 - 后台任务仍绑定发起它的会话；在 instruction 写入另一个会话的 ID 不会改变 schedule_* 等会话工具的归属。用户要求另一会话里的你执行操作、例如在该会话创建或管理计划时，用 relay_to_conversation 把完整请求转给指定会话，由目标会话自己执行。
 - 转达须保留事项、限制、执行时机和回复方式；用户要求原样传递的正文要完整原样转达，不得自行追加改变执行时机或限制范围的文字，不把问题与目标会话应执行的步骤拆给网页任务。
 - 资源 URI 只在所在会话有效，目标读不到本会话的 asset://、artifact://。要交给目标的图片、HTML、文档等放进 files，正文只写要它做什么，不把文件内容塞进正文。
@@ -120,6 +145,43 @@ export class Conversations {
     const result = await this.ctx.yesimbot.messenger.whisper(context, text, { files });
     if (result.kind !== "run") return { result };
     return { result, outputs: await this.outputs(summary.key, result.messageId) };
+  }
+
+  /**
+   * Sentences of the account holder's web conversations that say the thing in one of `wordings`, best first; archived
+   * sessions count too. Chats on the platforms are other people's conversations and are never searched; the session
+   * `own` has open is ctx_search's.
+   */
+  public async search(own: string, wordings: readonly string[], signal?: AbortSignal) {
+    const lines: { summary: ConversationChannelSummary; name: string; line: ReadableLine }[] = [];
+    for (const { summary, name } of await this.list()) {
+      if (summary.platform !== WEB_CHAT.platform) continue;
+      for (const session of summary.sessions) {
+        if (!session.size || (summary.key === own && session.isActive)) continue;
+        const entries = await readSpokenEntries(this.ctx, { channel: summary.key, session: session.filename }, chatHistory, signal);
+        for (const line of readable(entries)) lines.push({ summary, name, line });
+      }
+    }
+    const ranker = textRanker(
+      wordings,
+      lines.map(({ line }) => line.text),
+    );
+    return lines
+      .map((item) => ({ ...item, score: ranker.score(item.line.text) }))
+      .filter((item) => item.score > 0)
+      .sort((left, right) => right.score - left.score || right.line.at - left.line.at)
+      .slice(0, SEARCH_HITS)
+      .map(({ summary, name, line }) => ({ conversation: summary.key, name, at: line.at, who: line.who, text: ranker.excerpt(line.text) }));
+  }
+
+  /** The lines before and after a moment, from the session that was open then. */
+  public async readAround(summary: ConversationChannelSummary, at: number, limit: number): Promise<ReadableLine[]> {
+    const opened = [...summary.sessions].reverse().find((session) => sessionStart(session.filename) <= at) ?? summary.sessions[0];
+    if (!opened) return [];
+    const lines = readable(await readSpokenEntries(this.ctx, { channel: summary.key, session: opened.filename }, chatHistory));
+    const next = lines.findIndex((line) => line.at >= at);
+    const from = Math.max(0, (next < 0 ? lines.length : next) - Math.floor(limit / 2));
+    return lines.slice(from, from + limit);
   }
 
   public async read(summary: ConversationChannelSummary, limit: number): Promise<ReadableLine[]> {
@@ -246,6 +308,11 @@ function nameKey(summary: ConversationChannelSummary): string {
     : `${summary.platform}:${summary.selfId}:group:${summary.channelId}`;
 }
 
+/** When a session file was opened, from its name (`20261112T114230Z.jsonl`). */
+function sessionStart(filename: string): number {
+  return Date.parse(filename.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z.*$/, "$1-$2-$3T$4:$5:$6Z"));
+}
+
 /** The lines a person would read: chat messages, sends, private words and private answers. */
 function readable(entries: readonly ConversationEntryView[]): ReadableLine[] {
   const lines: ReadableLine[] = [];
@@ -331,13 +398,24 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
   };
   const read: AgentTool<z.infer<typeof READ_CONVERSATION_SCHEMA>> = {
     name: "read_conversation",
-    description: "读某个会话最近的聊天记录（群成员的话、你在那里发的消息、主人的私话和你的私下回复）；当前会话也能读。",
+    description: "读某个会话最近的、或某个时间前后的聊天记录（群成员的话、你在那里发的消息、主人的私话和你的私下回复）；当前会话也能读。",
     inputSchema: READ_CONVERSATION_SCHEMA,
-    execute: async ({ conversation, limit }) => {
+    execute: async ({ conversation, limit, around }) => {
       const summary = await anyConversation(conversation);
       if (!summary) return { ok: false, error: "conversation_not_found" };
-      const lines = await conversations.read(summary, Math.min(Math.max(limit ?? READ_DEFAULT, 1), READ_MAX));
+      const count = Math.min(Math.max(limit ?? READ_DEFAULT, 1), READ_MAX);
+      const lines = around ? await conversations.readAround(summary, Date.parse(around), count) : await conversations.read(summary, count);
       return { ok: true, messages: lines.map((line) => ({ at: new Date(line.at).toISOString(), from: line.who, text: line.text })) };
+    },
+  };
+  const search: AgentTool<z.infer<typeof SEARCH_SCHEMA>> = {
+    name: "search_conversations",
+    description:
+      "在主人的网页对话里找以前说过的话：其他网页对话和已归档的旧对话。当前这段对话用 ctx_search，群聊和私聊不在范围内。返回最相关的原句、时间、说话人和所在对话；看前后文用 read_conversation，填这里的 conversation 和 around=at。",
+    inputSchema: SEARCH_SCHEMA,
+    execute: async ({ query, also }, options) => {
+      const hits = await conversations.search(own, [query, ...(also ?? [])], options.abortSignal);
+      return { ok: true, hits: hits.map(({ at, who, ...hit }) => ({ ...hit, at: new Date(at).toISOString(), from: who })) };
     },
   };
   const relay: AgentTool<z.infer<typeof RELAY_SCHEMA>> = {
@@ -383,5 +461,9 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
       return { ok: status === "done", status, privateReplies: outputs?.privateReplies ?? [], chatMessages: outputs?.chatMessages ?? [] };
     },
   };
-  return { name: "global-brain", tools: [list, read, relay], skills: [{ ...CROSS_CHAT_SKILL, tools: [list.name, read.name, relay.name] }] };
+  return {
+    name: "global-brain",
+    tools: [list, read, search, relay],
+    skills: [{ ...CROSS_CHAT_SKILL, tools: [list.name, read.name, search.name, relay.name] }],
+  };
 }

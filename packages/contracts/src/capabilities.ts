@@ -122,7 +122,7 @@ register("yesimbot-image-tools", ["generate_image", "edit_image"], "content");
 register("yesimbot-sticker-manager", ["sticker_preview", "sticker_search"], "read");
 register("yesimbot-sticker-manager", ["sticker_send"], "communication");
 register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "service");
-register("yesimbot-console", ["list_conversations", "read_conversation"], "read", ["web"], ["direct"]);
+register("yesimbot-console", ["list_conversations", "read_conversation", "search_conversations"], "read", ["web"], ["direct"]);
 register("yesimbot-console", ["relay_to_conversation"], "service", ["web"], ["direct"]);
 register("yesimbot-console", ["reply_owner"], "communication");
 register("yesimbot-web-chat", ["web_create_reaction"], "communication", ["web"], ["direct"]);

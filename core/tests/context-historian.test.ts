@@ -476,6 +476,11 @@ describe("Magic archive and history access", () => {
     expect((await store.list({ query: "新消息" })).blocks[0]).toMatchObject({ kind: "raw", matchedIn: "source" });
     const ranked = await store.list({ query: "冠军 最近" });
     expect(ranked.blocks).toHaveLength(2);
+    // Called something else now: found by the other wordings given with the query.
+    expect((await store.list({ query: "第一名" })).blocks).toEqual([]);
+    const renamed = await store.list({ query: "第一名", also: ["冠军", "头名"] });
+    expect(renamed.blocks.map((block) => block.id)).toEqual([entry.id]);
+    expect(renamed.blocks[0]!.hits!.map((hit) => hit.text)).toEqual(["冠军一扣四"]);
   });
   it("locates an original record inside a summarized block, also after its session was archived", async () => {
     const { conversation } = await fixture();

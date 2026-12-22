@@ -32,6 +32,7 @@ const LABELS: Record<string, string> = {
   edit_image: "修改图片",
   list_conversations: "查看对话列表",
   read_conversation: "读取对话",
+  search_conversations: "搜索对话",
   relay_to_conversation: "转告对话",
   schedule_list: "查看定时任务",
   schedule_create: "新建定时任务",

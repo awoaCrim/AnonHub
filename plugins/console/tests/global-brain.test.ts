@@ -183,7 +183,7 @@ it("gives web conversations tools to list, read and relay, returning the other t
   const web = { type: "direct" as const, platform: "web", channelId: "owner", selfId: "bot", userId: "owner" };
   const brain = await consolePlugin.setup(web, {} as never);
   const tools = new Map(((brain!.tools as AgentTool[]) ?? []).map((tool) => [tool.name, tool]));
-  expect([...tools.keys()]).toEqual(["list_conversations", "read_conversation", "relay_to_conversation"]);
+  expect([...tools.keys()]).toEqual(["list_conversations", "read_conversation", "search_conversations", "relay_to_conversation"]);
   // A chat conversation gets only reply_owner, never the brain tools.
   const chat = await consolePlugin.setup(group, f.bot as never);
   expect(((chat!.tools as AgentTool[]) ?? []).map((tool) => tool.name)).toEqual(["reply_owner"]);
@@ -243,6 +243,81 @@ it("lists the account holder's other web conversations by title, never the one i
   // never relay to it: that would wait on its own turn.
   expect(await execute("read_conversation", { conversation: own })).toMatchObject({ ok: true });
   expect(await execute("relay_to_conversation", { conversation: own, text: "x" })).toMatchObject({ ok: false, error: "conversation_is_current" });
+});
+
+it("searches the account holder's web conversations and archived sessions by other wordings too, never the platform chats", async () => {
+  const f = await fixture();
+  const web = (channelId: string) => ({ type: "direct" as const, platform: "web", channelId, selfId: "bot", userId: channelId });
+  const channels = f.core.resource as Channels;
+  await channels.resolve(web("owner"));
+  await channels.resolve(web("owner.0000abcd"));
+  const index = (await buildConversationIndex(f.ctx, chatHistory, false)).channels;
+  const key = (channelId: string) => index.find((channel) => channel.channelId === channelId)!.key;
+  const at = (minute: number) => Date.UTC(2026, 10, 12, 11, minute);
+  const heard = (id: string, minute: number, text: string) => ({
+    id,
+    timestamp: at(minute),
+    type: "message",
+    data: { id, role: "custom", type: "yesimbot.message", data: { messageId: id, user: { id: "owner", name: "主人" }, parts: [{ type: "text", text }] } },
+  });
+  const said = (id: string, minute: number, text: string, ok: boolean) => [
+    {
+      id,
+      timestamp: at(minute),
+      type: "message",
+      data: {
+        id,
+        role: "assistant",
+        content: [{ type: "tool-call", toolCallId: id, toolName: "send_message", input: { parts: [{ kind: "text", text }] } }],
+      },
+    },
+    {
+      id: `${id}-result`,
+      timestamp: at(minute),
+      type: "message",
+      data: {
+        id: `${id}-result`,
+        role: "tool",
+        content: [{ type: "tool-result", toolCallId: id, toolName: "send_message", output: { type: "json", value: { ok } } }],
+      },
+    },
+  ];
+  const session = (channelId: string, name: string, records: unknown[]) =>
+    writeFile(join(f.root, "channels", key(channelId), "sessions", name), records.map((record) => JSON.stringify(record)).join("\n") + "\n");
+  await rm(join(f.root, "channels", key("owner"), "sessions"), { recursive: true, force: true });
+  await rm(join(f.root, "channels", key("owner.0000abcd"), "sessions"), { recursive: true, force: true });
+  await mkdir(join(f.root, "channels", key("owner"), "sessions"), { recursive: true });
+  await mkdir(join(f.root, "channels", key("owner.0000abcd"), "sessions"), { recursive: true });
+  await session("owner", "20261112T110000Z.jsonl", [
+    heard("a1", 1, "GPU 报价多少"),
+    ...said("a2", 2, "GPU 报价六千八", true),
+    ...said("a3", 3, "GPU 报价没发出去", false),
+  ]);
+  await session("owner", "20261112T120000Z.jsonl", [heard("b1", 70, "GPU 报价在当前对话里")]);
+  await session("owner.0000abcd", "20261112T110000Z.jsonl", [heard("c1", 5, "GPU 用二手的行不行"), heard("c2", 6, "周报明天交")]);
+  await session("room-1", "20261112T110000Z.jsonl", [heard("d1", 7, "群里也在说 GPU 报价")]);
+
+  const consolePlugin = f.plugins.find((plugin) => (plugin as { id?: string }).id === "yesimbot-console")!;
+  const brain = await consolePlugin.setup(web("owner"), {} as never);
+  const tools = new Map(((brain!.tools as AgentTool[]) ?? []).map((tool) => [tool.name, tool]));
+  const execute = (name: string, input: unknown) => tools.get(name)!.execute(input, { abortSignal: new AbortController().signal } as never);
+  expect(await execute("search_conversations", { query: "显卡价格" })).toEqual({ ok: true, hits: [] });
+  const found = (await execute("search_conversations", { query: "显卡价格", also: ["GPU 报价", "GPU"] })) as {
+    hits: { conversation: string; at: string; from: string; text: string }[];
+  };
+  // Not the open session (ctx_search has it), not a message that never went out, not the group.
+  expect(found.hits.map((hit) => [hit.conversation, hit.from, hit.text])).toEqual([
+    [key("owner"), "你", "GPU 报价六千八"],
+    [key("owner"), "主人 (owner)", "GPU 报价多少"],
+    [key("owner.0000abcd"), "主人 (owner)", "GPU 用二手的行不行"],
+  ]);
+  const around = (await execute("read_conversation", { conversation: found.hits[2]!.conversation, around: found.hits[2]!.at, limit: 2 })) as {
+    messages: { text: string }[];
+  };
+  expect(around.messages.map((line) => line.text)).toEqual(["GPU 用二手的行不行", "周报明天交"]);
+  // The moment picks the archived session, not the newest one.
+  const archived = (await execute("read_conversation", { conversation: key("owner"), around: found.hits[0]!.at })) as { messages: { text: string }[] };
+  expect(archived.messages.map((line) => line.text)).toEqual(["GPU 报价多少", "GPU 报价六千八"]);
 });
 
 it.each(["web-first", "chat-first"])("isolates web guidance across real platform runtimes (%s)", async (order) => {
@@ -541,7 +616,7 @@ it("carries the relay rules in the cross-chat skill, which brings the conversati
   expect(brain.skills).toEqual([
     expect.objectContaining({
       name: "cross-chat",
-      tools: ["list_conversations", "read_conversation", "relay_to_conversation"],
+      tools: ["list_conversations", "read_conversation", "search_conversations", "relay_to_conversation"],
       instructions: expect.stringContaining("status=done 只表示目标本轮结束"),
     }),
   ]);
