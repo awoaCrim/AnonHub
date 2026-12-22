@@ -98,7 +98,7 @@ function onlyFor(plugin: string, names: readonly string[], workers: readonly Tas
 register("core", ["send_message", "finish", "reply_owner", "task_create", "task_status", "task_control"], "communication");
 // What a worker keeps whatever its kind of work (Core's WORKER_TOOLS): undeclared, the host's boundary took all but
 // task_report away (preview, 2026-12-07).
-register("core", ["task_report", "task_plan", "task_lessons", "group_say"], "communication");
+register("core", ["task_report", "task_plan", "task_lessons", "group_say", "subagent"], "communication");
 register("core", ["task_history", "group_history"], "read");
 // Configuring 子 bots, driving coding sessions and rewriting AGENTS.md change things: writes, kept to the main conversation.
 register("core", ["task_agent", "task_session", "coding_session_send", "update_instructions", "update_role_card"], "service");

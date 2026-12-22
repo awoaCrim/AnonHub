@@ -6,8 +6,9 @@ import type { LanguageModelV3CallOptions } from "@ai-sdk/provider";
 import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { Tasks } from "../src/tasks/manager.js";
+import { Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
 import { SubagentSlots } from "../src/tasks/subagent.js";
+import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
 import { callableTools, MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { waitForTask } from "./helpers/wait.js";
 
@@ -60,7 +61,14 @@ it("lets a worker send out a one-off subagent on its own model and tools, and us
   });
   const root = await mkdtemp(join(tmpdir(), "yib-task-subagent-"));
   directories.push(root);
-  const manager = new Tasks(root, { prepare: async () => ({ config: { model } }), notify: async () => "delivered", diagnostic: vi.fn(), changed() {} });
+  // The host's own boundary, which keeps out every tool without a declaration.
+  const toolBoundary = runtimeToolBoundary({ platform: "web", kind: "direct" }, "task", WORKER_TOOLS);
+  const manager = new Tasks(root, {
+    prepare: async () => ({ config: { model, toolBoundary } }),
+    notify: async () => "delivered",
+    diagnostic: vi.fn(),
+    changed() {},
+  });
   await manager.start();
   try {
     const task = await manager.create(origin, "content", "看看磁盘", "subagent");
