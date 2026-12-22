@@ -41,9 +41,9 @@ const log = logger("device-gateway");
 /** How often each device is pinged. */
 const PING_MS = 15_000;
 /**
- * How long a device may go unheard (no pong, ping or frame) before its connection counts as gone: three pings. A busy
- * device's pong can wait behind megabytes of screenshots on a slow uplink; the frames it is sending meanwhile show it
- * is there.
+ * How long nothing at all may arrive from a device before its connection counts as gone: three pings. Every byte counts,
+ * not only whole frames: on a slow uplink a pong waits behind the screenshot being sent, and a frame of megabytes takes
+ * longer than this to arrive (production 2026-12-22: a computer was cut off 56 s into sending one).
  */
 const SILENT_MS = 45_000;
 /**
@@ -420,7 +420,7 @@ export class DeviceGateway {
       const version = parseDeviceVersion(request.headers[DEVICE_VERSION_HEADER]);
       const projectRoots = parseDeviceRoots(request.headers[DEVICE_ROOTS_HEADER]);
       const workspaceRoot = parseDeviceRoots(request.headers[DEVICE_WORKSPACE_HEADER])?.[0];
-      this.sockets.handleUpgrade(request, socket, head, (ws) => this.connected(ws, device, features, version, projectRoots, workspaceRoot));
+      this.sockets.handleUpgrade(request, socket, head, (ws) => this.connected(ws, socket, device, features, version, projectRoots, workspaceRoot));
     } catch {
       deny();
     }
@@ -505,6 +505,8 @@ export class DeviceGateway {
 
   private connected(
     socket: WebSocket,
+    /** The TCP connection under `socket`. */
+    transport: Duplex,
     device: DeviceRecord,
     features: DeviceFeature[],
     version?: string,
@@ -538,12 +540,9 @@ export class DeviceGateway {
       if (!connection.ready) socket.terminate();
     }, 5000);
     timer.unref();
-    const heard = () => {
+    transport.on("data", () => {
       connection.heard = this.clock.now();
-    };
-    socket.on("pong", heard);
-    socket.on("ping", heard);
-    socket.on("message", heard);
+    });
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
       clearTimeout(timer);

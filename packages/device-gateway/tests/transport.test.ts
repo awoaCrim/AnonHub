@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 
 import type { DeviceInvocation } from "@yesimbot/contracts";
 import { manualClock, type Clock } from "@yesimbot/foundation";
@@ -163,6 +164,81 @@ describe("real WebSocket device transport", () => {
       }
       await closed;
       expect(online()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a device while one large frame is still arriving, and drops it once the rest stops coming", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const clock = manualClock(Date.parse("2026-12-22T08:07:12Z"));
+      const { gateway, url, enroll } = await fixture(clock);
+      const { client, credential } = await enroll(tenant, [driver()]);
+      await client.close();
+      const socket = new WebSocket(`${url.replace("http", "ws")}/v1/connect`, {
+        headers: { authorization: `Device ${credential.deviceId}:${credential.secret}` },
+        autoPong: false,
+      });
+      let transport!: Duplex;
+      socket.once("upgrade", (response) => (transport = response.socket));
+      const welcome = new Promise((resolve) => socket.once("message", resolve));
+      socket.once("open", () => socket.send(JSON.stringify({ type: "hello", version: 1, deviceId: credential.deviceId, capabilities: ["computer.shell"] })));
+      await welcome;
+      const online = () => gateway.list(tenant).find((device) => device.deviceId === credential.deviceId)?.online;
+      const tick = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        clock.set(clock.now() + 15_000);
+        vi.advanceTimersByTime(15_000);
+      };
+      // A masked text frame of 1 MiB whose body comes a little at a time: no frame completes, no pong gets through.
+      const header = Buffer.alloc(14);
+      header.writeUInt8(0x81, 0);
+      header.writeUInt8(0x80 | 127, 1);
+      header.writeBigUInt64BE(1024n * 1024n, 2);
+      transport.write(header);
+      for (let count = 0; count < 8; count++) {
+        transport.write(Buffer.alloc(1024));
+        await tick();
+      }
+      expect(online()).toBe(true);
+      const closed = new Promise((resolve) => socket.once("close", resolve));
+      for (let count = 0; count < 4; count++) await tick();
+      await closed;
+      expect(online()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the client online while one large frame from the gateway is still arriving, and reconnects once it stops coming", async () => {
+    const { enroll } = await fixture();
+    const wait = globalThis.setTimeout;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let transport!: Duplex;
+      servers[0]!.prependListener("upgrade", (_request: unknown, socket: Duplex) => (transport = socket));
+      const { client } = await enroll(tenant, [driver()]);
+      const offline = vi.fn();
+      client.on("offline", offline);
+      const later = async (milliseconds: number) => {
+        await new Promise<void>((resolve) => wait(resolve, 20));
+        vi.advanceTimersByTime(milliseconds);
+      };
+      // An unmasked text frame of 1 MiB, a little at a time.
+      const header = Buffer.alloc(10);
+      header.writeUInt8(0x81, 0);
+      header.writeUInt8(127, 1);
+      header.writeBigUInt64BE(1024n * 1024n, 2);
+      transport.write(header);
+      for (let count = 0; count < 5; count++) {
+        transport.write(Buffer.alloc(1024));
+        await later(20_000);
+      }
+      expect(client.online).toBe(true);
+      await later(36_000);
+      await new Promise<void>((resolve) => wait(resolve, 20));
+      expect(offline).toHaveBeenCalledWith("disconnected", { route: "public", cause: "closed_1006" });
     } finally {
       vi.useRealTimers();
     }
