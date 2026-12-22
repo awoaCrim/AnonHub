@@ -73,9 +73,8 @@ export const clientConfigSchema = z
           .optional(),
         desktop: z.object({ endpoint: z.string().url() }).strict().optional(),
         /**
-         * agent-desktop; the copy shipped beside the client unless `command` names another. `physicalInput`: an
-         * action the desktop refuses without real input is repeated once with the real pointer and keyboard.
-         * Unset, only Linux does that (the bots' own virtual screens); a person's Mac or PC keeps its mouse.
+         * agent-desktop; the copy shipped beside the client unless `command` names another. It uses the real
+         * mouse and keyboard where an action needs them, on every system, unless `physicalInput` is set to false here.
          */
         agentDesktop: z
           .object({

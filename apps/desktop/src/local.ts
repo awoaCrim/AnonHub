@@ -52,7 +52,8 @@ export function localPaths(root: string): LocalPaths {
 
 /**
  * Sets up the instance on first start and keeps its ports usable on later ones. The host's settings are written once;
- * afterwards the console owns them, except where the host listens, which the app sets at each start.
+ * afterwards the console owns them, except where the host listens and what the bot may do on this computer, which the
+ * app sets at each start.
  */
 export async function prepareLocal(paths: LocalPaths, tools: LocalTools): Promise<LocalInstance> {
   const existing = await readInstance(paths.root);
@@ -60,10 +61,8 @@ export async function prepareLocal(paths: LocalPaths, tools: LocalTools): Promis
   let instance = existing;
   if (!(await portFree(instance.port, LISTEN_HOST))) instance = { ...instance, port: await freePort() };
   await writeConsoleAccess(paths.state, instance);
-  if (!(await portFree(instance.browserPort, "127.0.0.1"))) {
-    instance = { ...instance, browserPort: await freePort() };
-    await moveBrowserPort(paths.state, instance.browserPort);
-  }
+  if (!(await portFree(instance.browserPort, "127.0.0.1"))) instance = { ...instance, browserPort: await freePort() };
+  await writeCapabilities(paths.state, tools, instance.browserPort);
   if (instance !== existing) await writePrivate(join(paths.root, INSTANCE_FILE), instance);
   return instance;
 }
@@ -114,8 +113,7 @@ export function deviceCapabilities(tools: LocalTools, browserPort: number) {
   return {
     files: true,
     shell: true,
-    // A person's own computer: the driver never takes over the real mouse and keyboard, on Linux either.
-    ...(tools.agentDesktop ? { agentDesktop: { command: tools.agentDesktop, physicalInput: false } } : {}),
+    ...(tools.agentDesktop ? { agentDesktop: { command: tools.agentDesktop } } : {}),
     browser: { endpoint: `http://127.0.0.1:${browserPort}/` },
   };
 }
@@ -208,10 +206,10 @@ async function writeConsoleAccess(state: string, instance: LocalInstance): Promi
   }));
 }
 
-async function moveBrowserPort(state: string, port: number): Promise<void> {
+async function writeCapabilities(state: string, tools: LocalTools, browserPort: number): Promise<void> {
   await updateJson(join(state, "local-device.json"), (device: { capabilities?: Record<string, unknown> }) => ({
     ...device,
-    capabilities: { ...device.capabilities, browser: { endpoint: `http://127.0.0.1:${port}/` } },
+    capabilities: { ...device.capabilities, ...deviceCapabilities(tools, browserPort) },
   }));
 }
 

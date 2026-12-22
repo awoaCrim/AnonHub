@@ -43,3 +43,22 @@ it("opens the bot on the network like a website, signed in with the password the
   expect(await prepareLocal(paths, {})).toEqual(chosen);
   expect((await read(app)).server).toEqual({ host: "0.0.0.0", port: instance.port });
 });
+
+it("lets the bot use the real mouse and keyboard, on computers set up before that too", async () => {
+  const root = await mkdtemp(join(tmpdir(), "anonhub-local-"));
+  directories.push(root);
+  const paths = localPaths(root);
+  const device = join(paths.state, "local-device.json");
+  const tools = { agentDesktop: "/app/agent-desktop" };
+  await prepareLocal(paths, tools);
+  const made = await read(device);
+  expect(made.capabilities.agentDesktop).toEqual({ command: "/app/agent-desktop" });
+
+  // An instance of an older version refused real input; what else its settings hold stays.
+  const capabilities = { ...made.capabilities, projectRoots: ["/work"], agentDesktop: { command: "/old/agent-desktop", physicalInput: false } };
+  await writeFile(device, JSON.stringify({ ...made, capabilities }));
+  await prepareLocal(paths, tools);
+  const next = await read(device);
+  expect(next).toEqual({ ...made, capabilities: { ...next.capabilities, projectRoots: ["/work"] } });
+  expect(next.capabilities.agentDesktop).toEqual({ command: "/app/agent-desktop" });
+});

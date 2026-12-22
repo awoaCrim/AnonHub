@@ -33,9 +33,7 @@ export class AgentDesktopDriver implements DeviceDriver {
       options.command && isAbsolute(options.command) ? bundledAgentDesktop(dirname(options.command)) : options.command ? undefined : bundledAgentDesktop();
     const command = options.command ?? bundled?.command;
     this.command = command && isAbsolute(command) ? command : "";
-    this.client = this.command
-      ? new AgentDesktopClient(this.command, { physicalInput: options.physicalInput ?? process.platform === "linux", env: bundled?.env })
-      : undefined;
+    this.client = this.command ? new AgentDesktopClient(this.command, { physicalInput: options.physicalInput, env: bundled?.env }) : undefined;
     if (this.client) this.check();
     else this.ready = false;
   }

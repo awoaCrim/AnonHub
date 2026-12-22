@@ -80,6 +80,22 @@ it("repeats a refused quiet attempt once with real input, unless real input is o
   await careful.close();
 });
 
+it("uses the real mouse at once for mouse gestures, unless real input is off", async () => {
+  mock.calls.length = 0;
+  mock.answers.clear();
+  mock.answers.set("desktop_mouse_click", [text({ ok: true, command: "mouse-click" })]);
+  mock.answers.set("desktop_screenshot", [shot]);
+  const client = new AgentDesktopClient("/x/agent-desktop");
+  expect(await client.call("mouse_click", { xy: "10,20" }, signal)).toMatchObject({ isError: false, physical: true });
+  expect(mock.calls.map((c) => `${c.mode}:${c.name}`)).toEqual(["physical:desktop_mouse_click", "quiet:desktop_screenshot"]);
+  await client.close();
+  mock.calls.length = 0;
+  const careful = new AgentDesktopClient("/x/agent-desktop", { physicalInput: false });
+  await careful.call("mouse_click", { xy: "10,20" }, signal);
+  expect(mock.calls.every((c) => c.mode === "quiet")).toBe(true);
+  await careful.close();
+});
+
 it("treats only safe, undelivered refusals as worth a real-input retry", () => {
   expect(refusedQuietly(JSON.stringify({ ok: false, error: { code: "TIMEOUT", disposition: { delivery: "not_delivered", retry: "safe" } } }))).toBe(true);
   expect(refusedQuietly(JSON.stringify({ ok: false, error: { code: "INVALID_ARGS", disposition: { delivery: "not_delivered", retry: "safe" } } }))).toBe(false);

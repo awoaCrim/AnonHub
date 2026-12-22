@@ -56,6 +56,9 @@ export const MAX_DESKTOP_SEQUENCE_ACTIONS = 8;
 /** Commands that look without changing anything: no screenshot is taken after them. */
 const READS = new Set<string>(["snapshot", "find", "get", "is", "screenshot", "list_apps", "list_windows", "list_displays", "clipboard_get", "wait"]);
 
+/** Gestures of the real mouse: agent-desktop has no quiet way to do them. */
+const POINTER = new Set<string>(["double_click", "triple_click", "hover", "drag", "mouse_move", "mouse_click", "mouse_wheel"]);
+
 export type AgentDesktopTool = (typeof AGENT_DESKTOP_TOOLS)[number];
 
 export interface AgentDesktopOutput {
@@ -68,9 +71,9 @@ export interface AgentDesktopOutput {
 }
 
 /**
- * agent-desktop over MCP. Every command is first tried without moving the pointer or taking focus; one the
- * desktop refuses that way (typing into a web page, the wheel, drags) is repeated once with real input when
- * `physicalInput` allows it. Refs are scoped to their snapshot, so conversations need no sessions of their own.
+ * agent-desktop over MCP. Mouse gestures go straight to the real pointer. Every other command acts on its element
+ * without the pointer or focus, which also reaches a covered window; one the desktop refuses that way (typing into
+ * a web page) is repeated once with real input. `physicalInput: false` keeps to the quiet way throughout. Refs are scoped to their snapshot, so conversations need no sessions of their own.
  */
 export class AgentDesktopClient {
   private readonly clients = new Map<"quiet" | "physical", Client>();
@@ -150,11 +153,11 @@ export class AgentDesktopClient {
     signal.throwIfAborted();
     // Snapshots are for finding things to act on: interactive elements, collapsed, unless asked otherwise.
     const input = tool === "snapshot" ? { interactive_only: true, compact: true, ...args } : args;
-    let output = await this.run("quiet", tool, input, signal);
-    if (output.isError && this.options.physicalInput !== false && refusedQuietly(output.text)) {
-      output = { ...(await this.run("physical", tool, input, signal)), physical: true };
-    }
-    return output;
+    const physical = async () => ({ ...(await this.run("physical", tool, input, signal)), physical: true });
+    if (this.options.physicalInput === false) return this.run("quiet", tool, input, signal);
+    if (POINTER.has(tool)) return physical();
+    const output = await this.run("quiet", tool, input, signal);
+    return output.isError && refusedQuietly(output.text) ? physical() : output;
   }
   private async withScreenshot(output: AgentDesktopOutput, signal: AbortSignal): Promise<AgentDesktopOutput> {
     signal.throwIfAborted();
@@ -222,7 +225,7 @@ export function desktopSequenceProblem(args: Record<string, unknown>): string | 
 
 /**
  * The quiet attempt never reached the app and may safely be repeated with real input: refused by policy
- * (headless typing into a web page, the wheel), or reported as not delivered with a safe retry.
+ * (headless typing into a web page), or reported as not delivered with a safe retry.
  */
 export function refusedQuietly(text: string): boolean {
   try {
