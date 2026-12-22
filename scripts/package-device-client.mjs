@@ -26,6 +26,7 @@ await mkdir(output, { recursive: true });
 const dependencyRoots = new Set();
 for (const [entry, name] of [
   ["packages/device-client/src/cli.ts", "client.cjs"],
+  ["packages/device-client/src/screenshot-worker.ts", "screenshot-worker.cjs"],
   ["packages/device-gateway/src/cli.ts", "gateway.cjs"],
   ["scripts/migrate-device-state.mjs", "migrate-state.cjs"],
 ]) {

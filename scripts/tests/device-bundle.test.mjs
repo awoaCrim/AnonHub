@@ -14,7 +14,7 @@ const bundle = resolve(process.env.YESIMBOT_DEVICE_BUNDLE_DIR ?? ".release-local
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-portable-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const name of ["client.cjs", "gateway.cjs", "migrate-state.cjs"]) await copyFile(join(bundle, name), join(root, name));
+  for (const name of ["client.cjs", "screenshot-worker.cjs", "gateway.cjs", "migrate-state.cjs"]) await copyFile(join(bundle, name), join(root, name));
   return root;
 }
 test("device CLI rejects an untrusted gateway even when its parent disables TLS checks", async (t) => {

@@ -5,7 +5,7 @@ import jpeg from "jpeg-js";
 import { PNG } from "pngjs";
 import { expect, it } from "vitest";
 
-import { compactScreenshot } from "../src/drivers/screenshot.js";
+import { compactScreenshot } from "../src/screenshot.js";
 
 /** A picture of flat blocks with `noise` of its rows random, as photos and video are to a PNG. */
 function desktop(width: number, height: number, noise: number) {
@@ -18,28 +18,45 @@ function desktop(width: number, height: number, noise: number) {
 }
 const size = (output: { data?: string }) => Buffer.from(output.data!, "base64").length;
 
-it("sends a large desktop picture as a much smaller JPEG of the same size in pixels", () => {
+it("sends a large desktop picture as a much smaller JPEG of the same size in pixels", async () => {
   const shot = desktop(2560, 1440, 0.12);
   expect(size(shot)).toBeGreaterThan(1_000_000);
-  const sent = compactScreenshot(shot);
+  const sent = await compactScreenshot(shot);
   expect(sent).toMatchObject({ mediaType: "image/jpeg", text: "ok" });
   expect(size(sent)).toBeLessThanOrEqual(768 * 1024);
   expect(jpeg.decode(Buffer.from(sent.data!, "base64"), { useTArray: true })).toMatchObject({ width: 2560, height: 1440 });
 });
 
-it("leaves small pictures, other formats and results without one as they are", () => {
+it("leaves small pictures, other formats and results without one as they are", async () => {
   const small = desktop(640, 360, 0);
-  expect(compactScreenshot(small)).toBe(small);
+  expect(await compactScreenshot(small)).toBe(small);
   const photo = { data: "/9j/AAAA", mediaType: "image/jpeg" };
-  expect(compactScreenshot(photo)).toBe(photo);
+  expect(await compactScreenshot(photo)).toBe(photo);
   const none = { text: "clicked" };
-  expect(compactScreenshot(none)).toBe(none);
+  expect(await compactScreenshot(none)).toBe(none);
 });
 
-it("still hands over the result of an action whose picture cannot be read", () => {
+it("still hands over the result of an action whose picture cannot be read", async () => {
   const records: LogRecord[] = [];
   configureLogging({ sink: (record) => records.push(record) });
   const broken = { data: randomBytes(300 * 1024).toString("base64"), mediaType: "image/png", text: "clicked" };
-  expect(compactScreenshot(broken)).toBe(broken);
+  expect(await compactScreenshot(broken)).toBe(broken);
   expect(records).toEqual([expect.objectContaining({ event: "device_screenshot.not_compacted" })]);
+});
+
+it("lets the client go on with everything else while a 4K picture is encoded", async () => {
+  const shot = desktop(3840, 2160, 0.12);
+  let longest = 0;
+  let last = performance.now();
+  const beat = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 5);
+  const started = performance.now();
+  try {
+    expect(await compactScreenshot(shot)).toMatchObject({ mediaType: "image/jpeg" });
+  } finally {
+    clearInterval(beat);
+  }
+  expect(longest).toBeLessThan((performance.now() - started) / 2);
 });

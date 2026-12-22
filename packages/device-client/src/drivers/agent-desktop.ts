@@ -8,8 +8,8 @@ import { errorFields, logger } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import type { DeviceDriver } from "../driver.js";
+import { compactScreenshot } from "../screenshot.js";
 import { ownBundle } from "../updater.js";
-import { compactScreenshot } from "./screenshot.js";
 
 const desktopLog = logger("yesimbot.device-agent-desktop");
 
@@ -69,7 +69,7 @@ export class AgentDesktopDriver implements DeviceDriver {
         if (this.busy || this.stopped || signal.aborted) return { status: "rejected", code: "desktop_unavailable" };
         this.busy = true;
         try {
-          const output = compactScreenshot(await this.client.call(input.data.tool, input.data.args, signal));
+          const output = await compactScreenshot(await this.client.call(input.data.tool, input.data.args, signal));
           // A permission problem shows up here first; the next health report says so.
           if (output.isError && /PERMISSION|accessibility/i.test(output.text)) this.check();
           return { status: "succeeded", output };

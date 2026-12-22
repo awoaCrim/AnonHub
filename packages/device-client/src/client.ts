@@ -231,6 +231,7 @@ export class DeviceClient extends EventEmitter {
     });
     socket.on("close", (code) => {
       clearTimeout(welcomeTimer);
+      transport?.off("data", refreshHeartbeat);
       clearTimeout(heartbeat);
       clearInterval(this.healthTimer);
       clearTimeout(this.localCheck);
