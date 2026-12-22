@@ -250,6 +250,11 @@ const sections: Section[] = [
         unit: "小时",
         min: 1,
       },
+      {
+        path: ["tasks", "codingSkipPermissions"],
+        label: "编程会话免确认",
+        help: "bot 发给 Claude Code 和 Codex 的工作不逐项请求许可，直接执行。关闭后按你在电脑上给它们设的权限执行，需要许可的操作会停下来或被拒绝",
+      },
     ],
   },
   {

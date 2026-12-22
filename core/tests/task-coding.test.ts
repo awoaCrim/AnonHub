@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type AgentTool } from "@yesimbot/agent-runtime";
+import { codingScript } from "@yesimbot/coding-cli";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { CODING_SCRIPT } from "../src/tasks/coding-script.js";
 import { ExecutorStream, followJob, scriptCommand, type ComputerShell, type ShellJob } from "../src/tasks/executor.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { waitForTask } from "./helpers/wait.js";
@@ -46,7 +46,12 @@ class FakeShell implements ComputerShell {
   respond: (args: Record<string, unknown>) => { output: string; exitCode?: number } = () => ({ output: "", exitCode: 0 });
   /** The arguments of every job started, in order. */
   runs: Record<string, unknown>[] = [];
+  written: string[] = [];
+  async has(name: string) {
+    return this.files.has(name);
+  }
   async write(path: string, text: string) {
+    this.written.push(path);
     this.files.set(path, text);
   }
   async start(command: string) {
@@ -98,6 +103,7 @@ async function harness(shell = new FakeShell(), options: { computer?: string } =
       // Calls of an aborted run fail, as the computer's do.
       shell: async (_on: unknown, _device: string, signal: AbortSignal): Promise<ComputerShell> => ({
         platform: shell.platform,
+        has: (name) => shell.has(name),
         write: (path, content) => shell.write(path, content),
         start: (command) => shell.start(command),
         read: async (job, offset, waitMs) => {
@@ -160,9 +166,11 @@ it("lists sessions of both CLIs through the script on the computer, with states 
     expect(listed.sessions[1]).not.toHaveProperty("cacheExpiresAt");
     expect(listed.quota).toEqual({ claude: "Current session: 2% used", codex: "没有额度数据" });
     expect(h.shell.runs[0]).toEqual({ cmd: "list", project: "/work/app" });
-    // The script file is the one Core ships, run through the client's own Node.
-    expect([...h.shell.files.values()]).toContain(CODING_SCRIPT);
-    expect(h.shell.commands[0]).toMatch(/^ELECTRON_RUN_AS_NODE=1 "\$YESIMBOT_NODE" yesimbot-coding\.mjs yesimbot-coding-[\w-]+\.json$/);
+    // The script file is the one Core ships, run through the client's own Node, and written once.
+    expect([...h.shell.files.values()]).toContain(codingScript());
+    expect(h.shell.commands[0]).toMatch(/^ELECTRON_RUN_AS_NODE=1 "\$YESIMBOT_NODE" yesimbot-coding-[0-9a-f]{12}\.mjs yesimbot-coding-[\w-]+\.json$/);
+    await h.sessions.execute({}, execution("l2"));
+    expect(h.shell.written.filter((name) => name.endsWith(".mjs"))).toHaveLength(1);
   } finally {
     await h.manager.stop();
   }
@@ -223,7 +231,7 @@ it("sends a message into a session as a task whose steps and report come from th
     const task = await sendNew(h, { name: "新会话" });
     await waitForTask(async () => expect(await h.status(task.id)).toBe("succeeded"));
     const record = (await h.manager.store.get(task.id))!;
-    expect(h.shell.runs[0]).toEqual({ cmd: "run", cli: "claude", project: "/work/app", name: "新会话", message: "做点事" });
+    expect(h.shell.runs[0]).toEqual({ cmd: "run", cli: "claude", project: "/work/app", name: "新会话", message: "做点事", skipPermissions: true });
     expect(record.coding).toMatchObject({ cli: "claude", project: "/work/app", session: SESSION, deviceId: COMPUTER });
     expect(record.codingJob).toBeUndefined();
     expect(record.result).toContain("Claude Code 会话「新会话」（/work/app）这一轮完成了");
@@ -305,7 +313,7 @@ it("reports a question the session waits on with its options, then answers it wi
     const watching = await h.send.execute({ id: SESSION, cli: "claude" }, execution("w"));
     await waitForTask(async () => expect(await h.status((watching as { id: string }).id)).toBe("succeeded"));
     const report = (await h.manager.store.get((watching as { id: string }).id))!.result!;
-    expect(h.shell.runs[0]).toEqual({ cmd: "run", cli: "claude", id: SESSION });
+    expect(h.shell.runs[0]).toEqual({ cmd: "run", cli: "claude", id: SESSION, skipPermissions: true });
     expect(report).toContain("在等主人回答");
     expect(report).toContain("1. 用哪个数据库？（选项：SQLite / Postgres）");
     expect(report).toContain("2. 要不要迁移？");
@@ -313,7 +321,7 @@ it("reports a question the session waits on with its options, then answers it wi
     // The answer is a message to the same session; its task follows the turn on from there.
     const answer = await sendTo(h, { message: "SQLite" }, "a");
     await waitForTask(async () => expect(await h.status(answer.id)).toBe("succeeded"));
-    expect(h.shell.runs[1]).toEqual({ cmd: "run", cli: "claude", id: SESSION, message: "SQLite" });
+    expect(h.shell.runs[1]).toEqual({ cmd: "run", cli: "claude", id: SESSION, message: "SQLite", skipPermissions: true });
     expect((await h.manager.store.get(answer.id))!.result).toContain("用 SQLite 做完了。");
   } finally {
     await h.manager.stop();
@@ -350,25 +358,44 @@ it("refuses what cannot be sent, and a computer that is not there", async () => 
   }
 });
 
-it("stops the job and a Claude turn it sent when the task is cancelled, but only the job of a watch", async () => {
+it.each(["claude", "codex"])("stops the %s turn it sent and then its job when the task is cancelled, but only the job of a watch", async (cli) => {
   const h = await harness();
   h.shell.respond = (args) => (args.cmd === "stop" ? { output: lines({ yesimbot: "result", stopped: true }), exitCode: 0 } : { output: lines(text("在做")) });
   try {
-    const sent = await sendTo(h);
+    const sent = await sendTo(h, { cli });
     await waitForTask(async () => expect((await h.manager.store.get(sent.id))?.codingJob).toBeDefined());
     const job = (await h.manager.store.get(sent.id))!.codingJob!;
     await h.manager.cancel(sent.id);
     await waitForTask(() => expect(h.shell.stopped).toEqual([job]));
-    await waitForTask(() => expect(h.shell.runs.at(-1)).toEqual({ cmd: "stop", cli: "claude", id: SESSION }));
+    expect(h.shell.runs.at(-1)).toEqual({ cmd: "stop", cli, id: SESSION });
     expect(await h.status(sent.id)).toBe("cancelled");
+    expect((await h.manager.store.get(sent.id))!.result).not.toContain("没有停下");
 
     const before = h.shell.runs.length;
-    const watched = (await h.send.execute({ id: SESSION, cli: "claude" }, execution("w"))) as { id: string };
+    const watched = (await h.send.execute({ id: SESSION, cli }, execution("w"))) as { id: string };
     await waitForTask(async () => expect((await h.manager.store.get(watched.id))?.codingJob).toBeDefined());
     await h.manager.cancel(watched.id);
     await waitForTask(() => expect(h.shell.stopped).toHaveLength(2));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(h.shell.runs).toHaveLength(before + 1);
+  } finally {
+    await h.manager.stop();
+  }
+});
+
+// A cancelled task whose turn goes on keeps changing files: its result must not read as if it had stopped.
+it.each([
+  ["it still runs", { yesimbot: "result", stopped: false, reason: "still_running", detail: "进程 7 仍在运行。" }, "进程 7 仍在运行。"],
+  ["the stop itself failed", { yesimbot: "result", error: "failed", detail: "boom" }, "不确定它是否还在运行"],
+])("says so when the cancelled turn may not have stopped: %s", async (_name, answer, said) => {
+  const h = await harness();
+  h.shell.respond = (args) => (args.cmd === "stop" ? { output: lines(answer), exitCode: 1 } : { output: lines(text("在做")) });
+  try {
+    const sent = await sendTo(h, { cli: "codex" });
+    await waitForTask(async () => expect((await h.manager.store.get(sent.id))?.codingJob).toBeDefined());
+    await h.manager.cancel(sent.id);
+    await waitForTask(async () => expect((await h.manager.store.get(sent.id))!.result).toContain("Codex 会话可能没有停下"));
+    expect((await h.manager.store.get(sent.id))!.result).toContain(said);
   } finally {
     await h.manager.stop();
   }

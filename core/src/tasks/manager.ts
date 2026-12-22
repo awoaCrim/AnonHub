@@ -1606,7 +1606,9 @@ export class Tasks {
         name: "coding_session_send",
         executionKind: "communication",
         description:
-          "给电脑上的 Claude Code 或 Codex 会话发消息，让它接着做；不带 id 就新开一个会话（要写 cli 和 project）。权限全开，用主人自己的设置、MCP 和技能。后台进行，立即返回任务编号；这一轮结束、被中止、出错、额度用完、或它向主人提问时，结果会自己回到这里，不用轮询。" +
+          "给电脑上的 Claude Code 或 Codex 会话发消息，让它接着做；不带 id 就新开一个会话（要写 cli 和 project）。用主人自己的设置、MCP 和技能" +
+          (this.limits.codingSkipPermissions ? "，权限全开" : "，权限按主人在电脑上的设置") +
+          "。后台进行，立即返回任务编号；这一轮结束、被中止、出错、额度用完、或它向主人提问时，结果会自己回到这里，不用轮询。" +
           "不写 message 只监视：跟着会话正在做的这一轮（比如主人在终端里开的），结束时报告；会话没在运行就立刻告知。开在主人终端里或正在运行的会话不能发消息，只能监视。会话在等主人回答它的问题时，把主人的回答写成 message 发给它。task_control 的 cancel 会停下发出去的这一轮。",
         inputSchema: z.strictObject({
           id: z.string().min(1).max(80).optional().describe("接着哪个会话；不写是新会话"),
@@ -1806,6 +1808,7 @@ export class Tasks {
           ...(target.project ? { project: target.project } : {}),
           ...(target.name ? { name: target.name } : {}),
           ...(target.message ? { message: target.message } : {}),
+          skipPermissions: this.limits.codingSkipPermissions,
         });
         const started = job;
         record = await this.store.update(id, (row) => {
@@ -1859,18 +1862,28 @@ export class Tasks {
     }
     await this.notifyPending(id);
   }
-  /** Cancelled: the script's job stops, and a message that was sent stops the turn it started (Claude `claude stop`; Codex ends with the job). */
+  /**
+   * Cancelled: the turn a message started is stopped first, then the job that follows it. A turn that is only watched is
+   * someone else's and goes on. A turn that did not stop is said in the task's result: it goes on changing things.
+   */
   private async stopCoding(record: TaskRecord, stream: ExecutorStream, shell: ComputerShell | undefined, job: string | undefined) {
     const target = record.coding!;
-    if (shell && job) await shell.stop(job).catch((cause) => this.host.diagnostic(cause));
     const session = stream.session ?? target.session;
-    if (target.cli !== "claude" || !target.message || !session || !this.host.shell) return;
-    try {
-      const fresh = await this.host.shell(record, target.deviceId, AbortSignal.timeout(60_000));
-      await scriptResult(fresh, { cmd: "stop", cli: "claude", id: session });
-    } catch (cause) {
-      this.host.diagnostic(cause);
-    }
+    let going: string | undefined;
+    if (job && target.message && session && this.host.shell)
+      try {
+        const fresh = await this.host.shell(record, target.deviceId, AbortSignal.timeout(60_000));
+        const result = await scriptResult(fresh, { cmd: "stop", cli: target.cli, id: session });
+        if (!result.stopped && result.reason !== "not_running") going = String(result.detail);
+      } catch (cause) {
+        this.host.diagnostic(cause);
+        going = "停止命令没有执行成功，不确定它是否还在运行。";
+      }
+    if (shell && job) await shell.stop(job).catch((cause) => this.host.diagnostic(cause));
+    if (going)
+      await this.store.update(record.id, (row) => {
+        row.result = `${row.result ?? ""}\n电脑上的 ${CLI_NAMES[target.cli]} 会话可能没有停下：${going}`.trim();
+      });
   }
   private executorStepsPath(id: string) {
     return join(this.directory, `${id}.steps.json`);

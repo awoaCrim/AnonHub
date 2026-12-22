@@ -1,12 +1,12 @@
 import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import type { CodingCli } from "@yesimbot/coding-cli";
 import type { RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { AppError, newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
 import { mergeLessons } from "../agents/instructions.js";
 import { splitLists, type ResultList } from "./changes.js";
-import type { CodingCli } from "./executor.js";
 
 /** How long a 子 bot's persona may be. */
 export const AGENT_PERSONA_MAX = 16000;

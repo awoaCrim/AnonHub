@@ -529,6 +529,10 @@ export class YesImBotCore implements CoreService {
         };
         return {
           platform: device.platform,
+          has: async (name) => {
+            const entries = succeeded(await call("workspace.files", "list", { path: "" }, 0)) as unknown as { name: string }[];
+            return entries.some((entry) => entry.name === name);
+          },
           write: async (path, text) => void succeeded(await call("workspace.files", "write", { path, data: Buffer.from(text, "utf8").toString("base64") }, 0)),
           start: async (command) => String(succeeded(await call("computer.shell", "start", { command }, 0)).jobId),
           read: async (job, offset, waitMs) => {

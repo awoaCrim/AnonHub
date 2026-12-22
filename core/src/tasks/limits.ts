@@ -1,4 +1,4 @@
-/** The configurable bounds of background tasks (`tasks` in the config); the config's defaults are these. */
+/** The settings of background tasks (`tasks` in the config); the config's defaults are these. */
 export interface TaskLimits {
   /** The longest time limit the main conversation may give a task (minutes); it only reminds, never stops. */
   readonly maxMinutes: number;
@@ -25,6 +25,8 @@ export interface TaskLimits {
    * all: 500s and network drops that outlasted it failed tasks that had not run a single tool.
    */
   readonly outageMinutes: number;
+  /** Claude Code / Codex turns the bot sends run without asking for permission; off: under the user's own settings of that CLI. */
+  readonly codingSkipPermissions: boolean;
 }
 
 export const DEFAULT_TASK_LIMITS: TaskLimits = {
@@ -35,6 +37,7 @@ export const DEFAULT_TASK_LIMITS: TaskLimits = {
   maxSubagents: 3,
   handoffHours: 24,
   outageMinutes: 30,
+  codingSkipPermissions: true,
 };
 
 /** The longest work a bot is handed in one go: a delegation to a 子 bot, or a subagent's instruction. */

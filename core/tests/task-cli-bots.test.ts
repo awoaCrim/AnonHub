@@ -35,6 +35,9 @@ class FakeShell implements ComputerShell {
   respond: (args: Record<string, unknown>) => { output: string; exitCode?: number } = () => ({ output: "", exitCode: 0 });
   /** The arguments of every job started, in order. */
   runs: Record<string, unknown>[] = [];
+  async has(name: string) {
+    return this.files.has(name);
+  }
   async write(path: string, text: string) {
     this.files.set(path, text);
   }

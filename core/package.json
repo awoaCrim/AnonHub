@@ -58,6 +58,7 @@
     "@earendil-works/pi-durable": "1.10.0",
     "@earendil-works/pi-schema": "1.10.0",
     "@yesimbot/agent-runtime": "workspace:^",
+    "@yesimbot/coding-cli": "workspace:^",
     "@yesimbot/computer-driver": "workspace:^",
     "@yesimbot/contracts": "workspace:^",
     "@yesimbot/device-client": "workspace:^",

@@ -1,12 +1,9 @@
-import { newId } from "@yesimbot/foundation";
+import { codingScript, parseObject, type CodingCli, type ScriptArgs } from "@yesimbot/coding-cli";
+import { contentHash, newId } from "@yesimbot/foundation";
 
 import { formatCompactTimestamp } from "../conversations/compact.js";
-import { CODING_SCRIPT } from "./coding-script.js";
-import { CLI_NAMES, followJob, scriptCommand, type CodingCli, type ComputerShell, type ExecutorStream } from "./executor.js";
+import { CLI_NAMES, followJob, scriptCommand, type ComputerShell, type ExecutorStream } from "./executor.js";
 import type { TaskStatus } from "./store.js";
-
-/** The file of the script in the computer's workspace; every run writes it again, so a newer Core is never held back by an older copy. */
-const SCRIPT_FILE = "yesimbot-coding.mjs";
 
 const STATES: Record<string, string> = { running: "运行中", terminal: "开在主人的终端里", idle: "后台空闲", asking: "在等主人回答", closed: "已关闭" };
 
@@ -25,35 +22,36 @@ export interface CodingTarget {
 }
 
 /** Starts the script on the computer as a background job and returns the job's ID. */
-export async function startScript(shell: ComputerShell, args: Json): Promise<string> {
+export async function startScript(shell: ComputerShell, args: ScriptArgs): Promise<string> {
+  const source = codingScript();
+  // Named by its content: a computer that has this version keeps it, and another version never runs in its place.
+  const script = `yesimbot-coding-${contentHash(source).slice(0, 12)}.mjs`;
+  if (!(await shell.has(script))) await shell.write(script, source);
   const argsFile = `yesimbot-coding-${newId()}.json`;
-  await shell.write(SCRIPT_FILE, CODING_SCRIPT);
   await shell.write(argsFile, JSON.stringify(args));
-  return shell.start(scriptCommand(shell.platform, SCRIPT_FILE, argsFile));
+  return shell.start(scriptCommand(shell.platform, script, argsFile));
 }
 
 /** Runs a short command of the script (`list`, `read`, `stop`) and returns its one result. */
-export async function scriptResult(shell: ComputerShell, args: Json): Promise<Json> {
-  const lines: Json[] = [];
-  const tail: string[] = [];
+export async function scriptResult(shell: ComputerShell, args: ScriptArgs): Promise<Json> {
+  let result: Json | undefined;
+  const rest: string[] = [];
   const view = await followJob(
     shell,
     await startScript(shell, args),
     {
       feed(line: string) {
-        try {
-          lines.push(JSON.parse(line) as Json);
-        } catch {
-          if (line.trim()) tail.push(line.trim().slice(0, 300));
-        }
+        const row = parseObject(line);
+        if (row?.yesimbot === "result") result = row;
+        else if (line.trim()) rest.push(line.trim().slice(0, 300));
       },
     },
     1000,
   );
-  const result = lines.find((line) => line.yesimbot === "result");
-  if (!result) throw new Error(`脚本没有给出结果（${view.state}，退出码 ${String(view.exitCode)}）${tail.length ? `：${tail.slice(-3).join(" ")}` : ""}`);
-  const { yesimbot: _marker, ...rest } = result;
-  return rest;
+  if (!result) throw new Error(`脚本没有给出结果（${view.state}，退出码 ${String(view.exitCode)}）${rest.length ? `：${rest.slice(-3).join(" ")}` : ""}`);
+  if (result.error === "failed") throw new Error(String(result.detail));
+  const { yesimbot: _marker, ...fields } = result;
+  return fields;
 }
 
 /** The script's list for the model: the times in the one display format, the states in words. */

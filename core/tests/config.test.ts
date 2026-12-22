@@ -74,6 +74,11 @@ describe("Core config", () => {
     expect(accepts({ tasks: { maxSubagents: 0 } })).toBe(false);
   });
 
+  it("runs coding sessions without permission prompts unless that is turned off", () => {
+    expect(parse({ chatModel: "test:model" }).tasks.codingSkipPermissions).toBe(true);
+    expect(parse({ chatModel: "test:model", tasks: { codingSkipPermissions: false } }).tasks.codingSkipPermissions).toBe(false);
+  });
+
   it("streams model requests by default", () => {
     expect(parse({ chatModel: "test:model" }).modelStream).toBe(true);
     expect(parse({ chatModel: "test:model", modelStream: false }).modelStream).toBe(false);

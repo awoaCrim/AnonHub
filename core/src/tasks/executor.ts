@@ -1,3 +1,5 @@
+import { parseObject, type CodingCli, type Outcome, type ScriptLine } from "@yesimbot/coding-cli";
+
 import type { WorkStep } from "./steps.js";
 import { workValue } from "./steps.js";
 
@@ -12,12 +14,6 @@ export const EXECUTOR_STEPS_MAX = 1000;
 
 /** How long one read of a job waits for it to end when nothing is waiting to be read. */
 export const EXECUTOR_POLL_MS = 5000;
-
-/** A coding CLI on the owner's computer, whose sessions the main bot manages. */
-export type CodingCli = "claude" | "codex";
-
-/** How a turn ended, as the script on the computer says. `refused`: nothing was sent. */
-export type CodingEnd = "completed" | "stopped" | "failed" | "asking" | "idle" | "refused";
 
 /** One question a session asked through AskUserQuestion. */
 export interface CodingQuestion {
@@ -45,6 +41,8 @@ export interface ShellJob {
 /** What a run needs of a computer: files in its workspace and background shell jobs, through the devices Core already drives. */
 export interface ComputerShell {
   readonly platform: "win32" | "darwin" | "linux";
+  /** Whether a file of that name is in the computer's workspace. */
+  has(name: string): Promise<boolean>;
   /** Writes a text file at a path relative to the computer's workspace. */
   write(path: string, text: string): Promise<void>;
   /** Starts a command in the workspace as a background job and returns its ID. */
@@ -56,7 +54,7 @@ export interface ComputerShell {
 
 /**
  * One run's JSONL output as it arrives: the CLI's session, its calls as the console's steps, the latest words and the final
- * message. Lines that are no JSON (stderr shares the job's output) only feed `tail`.
+ * message. Lines that are no event (what the CLI logs, or the script's own Node when it could not run) only feed `tail`.
  */
 export class ExecutorStream {
   readonly steps: WorkStep[] = [];
@@ -67,7 +65,7 @@ export class ExecutorStream {
   /** The latest error event, which may be only a retry. */
   lastError?: string;
   /** How the script says the turn ended; absent while it runs. */
-  ended?: { reason: CodingEnd; detail?: string };
+  ended?: Outcome;
   /** What a session waits on, when it asked. */
   questions: CodingQuestion[] = [];
   /** When the prompt cache of the session runs out, and the quota the CLI shows. */
@@ -91,19 +89,16 @@ export class ExecutorStream {
   feed(line: string) {
     const text = line.trim();
     if (!text) return;
-    let event: Json;
-    try {
-      const parsed = JSON.parse(text) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an event");
-      event = parsed as Json;
-    } catch {
-      this.lines.push(text.slice(0, 500));
-      if (this.lines.length > TAIL_LINES) this.lines.shift();
-      return;
-    }
-    if (typeof event.yesimbot === "string") this.control(event);
+    const event = parseObject(text);
+    if (!event) this.note(text);
+    else if (typeof event.yesimbot === "string") this.control(event as ScriptLine);
     else if (this.cli === "codex") this.codex(event);
     else this.claude(event);
+  }
+
+  private note(text: string) {
+    this.lines.push(text.slice(0, 500));
+    if (this.lines.length > TAIL_LINES) this.lines.shift();
   }
 
   /** What a running task has done so far, for the main conversation's overtime notice. */
@@ -117,24 +112,24 @@ export class ExecutorStream {
   }
 
   /** The script's own lines: how the turn ended, the questions it waits on, the session, cache and quota. */
-  private control(event: Json) {
-    switch (event.yesimbot) {
+  private control(line: ScriptLine) {
+    switch (line.yesimbot) {
       case "end":
-        this.ended = { reason: event.reason as CodingEnd, ...(typeof event.detail === "string" ? { detail: event.detail } : {}) };
+        this.ended = { reason: line.reason, ...(line.detail ? { detail: line.detail } : {}) };
         return;
       case "ask":
-        this.questions = (Array.isArray(event.questions) ? (event.questions as Json[]) : []).map((item) => ({
-          question: String(item.question ?? ""),
-          options: (Array.isArray(item.options) ? (item.options as Json[]) : []).map((option) => String(option.label ?? option)),
-        }));
+        this.questions = line.questions.map((item) => ({ question: item.question, options: item.options.map((option) => option.label) }));
         return;
       case "session":
-        if (typeof event.id === "string") this.session = event.id;
+        this.session = line.id;
         return;
       case "info":
-        if (typeof event.cacheExpiresAt === "number") this.cacheExpiresAt = event.cacheExpiresAt;
-        if (typeof event.quota === "string") this.quota = event.quota;
-        if (typeof event.project === "string") this.project = event.project;
+        this.cacheExpiresAt = line.cacheExpiresAt ?? this.cacheExpiresAt;
+        this.quota = line.quota ?? this.quota;
+        this.project = line.project ?? this.project;
+        return;
+      case "diagnostic":
+        this.note(line.text);
         return;
     }
   }

@@ -3535,6 +3535,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@yesimbot/coding-cli@workspace:^, @yesimbot/coding-cli@workspace:packages/coding-cli":
+  version: 0.0.0-use.local
+  resolution: "@yesimbot/coding-cli@workspace:packages/coding-cli"
+  dependencies:
+    vitest: "npm:^4.0.18"
+  languageName: unknown
+  linkType: soft
+
 "@yesimbot/computer-driver@workspace:^, @yesimbot/computer-driver@workspace:packages/computer-driver":
   version: 0.0.0-use.local
   resolution: "@yesimbot/computer-driver@workspace:packages/computer-driver"
@@ -7408,6 +7416,7 @@ __metadata:
     "@earendil-works/pi-schema": "npm:1.10.0"
     "@types/json-schema": "npm:^7"
     "@yesimbot/agent-runtime": "workspace:^"
+    "@yesimbot/coding-cli": "workspace:^"
     "@yesimbot/computer-driver": "workspace:^"
     "@yesimbot/contracts": "workspace:^"
     "@yesimbot/device-client": "workspace:^"

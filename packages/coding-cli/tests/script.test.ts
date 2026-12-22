@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { afterAll, afterEach, expect, it } from "vitest";
 
-import { CODING_SCRIPT } from "../src/tasks/coding-script.js";
+// The built script, as it runs on the user's computer.
+const SCRIPT = fileURLToPath(new URL("../dist/coding.mjs", import.meta.url));
 
 // Owner's decision: Core reads and drives the owner's Claude Code and Codex sessions through one script on the computer.
 const dirs: string[] = [];
@@ -75,6 +77,10 @@ const FAKE_CODEX = `#!/usr/bin/env node
 const fs = require("fs");
 const a = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_STATE + "/calls.log", JSON.stringify({ args: a, cwd: process.cwd() }) + "\\n");
+if (process.env.FAKE_CODEX_ARGS_REFUSED) {
+  console.error("error: unexpected argument '--json' found");
+  process.exit(2);
+}
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
@@ -83,6 +89,19 @@ process.stdin.on("end", () => {
     console.error("2026-12-18T07:40:41.475418Z ERROR codex_login::auth::manager: Failed to refresh token: Your access token could not be refreshed. Please log out and sign in again.");
     console.log(JSON.stringify({ type: "turn.failed", error: { message: "stream disconnected before completion" } }));
     process.exit(1);
+  }
+  if (process.env.FAKE_CODEX_LONG) {
+    // A turn with a command of its own under it, as Codex runs them.
+    const child = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", detached: true });
+    fs.writeFileSync(process.env.FAKE_STATE + "/pids.json", JSON.stringify([process.pid, child.pid]));
+    if (process.env.FAKE_CODEX_LONG === "deaf") process.on("SIGTERM", () => {});
+    console.log(JSON.stringify({ type: "thread.started", thread_id: "thread-1" }));
+    setInterval(() => {}, 1000);
+    return;
+  }
+  if (process.env.FAKE_CODEX_NOISE) {
+    process.stderr.write('{"type":"turn.failed","error":{"message":"only a log line"}}\\n');
+    process.stdout.write("not an event\\n");
   }
   for (const event of [
     { type: "thread.started", thread_id: "thread-1" },
@@ -144,7 +163,7 @@ async function sandbox() {
   await writeFile(join(paths.bin, "codex"), FAKE_CODEX);
   await chmod(join(paths.bin, "claude"), 0o755);
   await chmod(join(paths.bin, "codex"), 0o755);
-  await writeFile(join(root, "coding.mjs"), CODING_SCRIPT);
+  await copyFile(SCRIPT, join(root, "coding.mjs"));
   /** Replaced whole: the script may be asking the fake CLI meanwhile, which must never read half a file. */
   const replaceFile = async (path: string, value: unknown) => {
     await writeFile(`${path}.tmp`, JSON.stringify(value));
@@ -152,6 +171,7 @@ async function sandbox() {
   };
   const setAgents = (rows: object[]) => replaceFile(paths.agents, rows);
   let count = 0;
+  const last: { code: number | null; kill(signal: NodeJS.Signals): void } = { code: null, kill() {} };
   /**
    * Runs the script; `during` plays the CLI's side while it runs, and may first wait for the script to print a line
    * holding `text` (a fixed wait raced a slow start on CI: the line was written before the script began to watch).
@@ -159,7 +179,7 @@ async function sandbox() {
   const script = async (args: object, during?: (printed: (text: string) => Promise<void>) => Promise<void> | void, env: Record<string, string> = {}) => {
     await rm(join(paths.state, "calls.log"), { force: true });
     const file = join(root, `args-${count++}.json`);
-    await writeFile(file, JSON.stringify({ pollMs: 30, settleMs: 250, askSettleMs: 250, startGraceMs: 4000, ...args }));
+    await writeFile(file, JSON.stringify({ pollMs: 30, settleMs: 250, askSettleMs: 250, startGraceMs: 4000, skipPermissions: true, ...args }));
     const child = spawn(process.execPath, [join(root, "coding.mjs"), file], {
       env: {
         ...process.env,
@@ -172,11 +192,17 @@ async function sandbox() {
         ...env,
       },
     });
+    last.kill = (signal) => void child.kill(signal);
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     let stderr = "";
     child.stderr.on("data", (chunk) => (stderr += chunk));
-    const closed = new Promise<void>((resolve) => child.on("close", () => resolve()));
+    const closed = new Promise<void>((resolve) =>
+      child.on("close", (code) => {
+        last.code = code;
+        resolve();
+      }),
+    );
     const printed = async (text: string) => {
       for (let i = 0; i < 500 && !output.includes(text); i++) await new Promise((resolve) => setTimeout(resolve, 20));
       expect(output).toContain(text);
@@ -186,10 +212,10 @@ async function sandbox() {
     if (during) await during(printed);
     await closed;
     if (stderr) throw new Error(stderr);
-    // What the CLI logs besides its events is passed on as it is; ExecutorStream keeps it as the tail.
+    // Every line is JSON, whatever the CLI printed.
     return output
       .split("\n")
-      .filter((line) => line.startsWith("{"))
+      .filter(Boolean)
       .map((line) => JSON.parse(line) as Record<string, unknown>);
   };
   const waitFor = async (file: string) => {
@@ -203,7 +229,7 @@ async function sandbox() {
           .filter(Boolean)
           .map((line) => JSON.parse(line) as { args: string[]; cwd: string })
       : [];
-  return { ...paths, replaceFile, setAgents, script, waitFor, calls };
+  return { ...paths, replaceFile, setAgents, script, waitFor, calls, last };
 }
 
 const lastOf = (lines: Record<string, unknown>[]) => lines.at(-1) as Record<string, unknown>;
@@ -270,6 +296,7 @@ it("reads the latest messages and pages back from the end", async () => {
   expect((earlier as { messages: { text: string }[] }).messages.map((m) => m.text)).toEqual(["two", "three"]);
   const [missing] = await box.script({ cmd: "read", cli: "claude", id: "nope" });
   expect(missing).toMatchObject({ error: "not_found" });
+  expect(box.last.code).toBe(2);
 });
 
 it("reads a long message whole, and refuses a transcript with a damaged line instead of skipping it", async () => {
@@ -279,7 +306,9 @@ it("reads a long message whole, and refuses a transcript with a damaged line ins
   const [whole] = await box.script({ cmd: "read", cli: "claude", id: SESSION });
   expect((whole as { messages: { text: string }[] }).messages.at(-1)!.text).toBe(long);
   await writeFile(box.transcript, `${jsonl(userLine("one"))}{"type":"assi\n${jsonl(assistantLine("two"))}`);
-  await expect(box.script({ cmd: "read", cli: "claude", id: SESSION })).rejects.toThrow("不是 JSON");
+  const [damaged] = await box.script({ cmd: "read", cli: "claude", id: SESSION });
+  expect(damaged).toMatchObject({ error: "failed", detail: expect.stringContaining("第 2 行不是 JSON") });
+  expect(box.last.code).toBe(1);
   // The last line may be one the session is still writing.
   await writeFile(box.transcript, `${jsonl(userLine("one"))}{"type":"assi`);
   const [partial] = await box.script({ cmd: "read", cli: "claude", id: SESSION });
@@ -475,58 +504,177 @@ it("reports a background session's question kept in its job, and answers it by s
   expect(endOf(answered)).toMatchObject({ reason: "completed" });
 });
 
-it("starts a new session in an untrusted directory after marking it trusted", async () => {
+// The user's own Claude Code settings are theirs to change: what has to be confirmed is said, and nothing is written.
+it.each([
+  ["a directory that is not trusted", { FAKE_UNTRUSTED: "1" }, ["还没有信任这个目录", PROJECT]],
+  ["the bypass-mode disclaimer", { FAKE_NO_BYPASS: "1" }, ["claude --dangerously-skip-permissions", "编程会话免确认"]],
+])("refuses to start over %s, and leaves the CLI's settings alone", async (_name, env, said) => {
   const box = await sandbox();
   await box.setAgents([]);
-  await writeFile(join(box.home, ".claude.json"), JSON.stringify({ numStartups: 3, projects: { "/work/other": { allowedTools: [] } } }));
-  const lines = await box.script(
-    { cmd: "run", cli: "claude", project: PROJECT, name: "新会话", message: "做点事" },
-    async () => {
+  const files = { [join(box.home, ".claude.json")]: '{"projects":{}}', [join(box.home, ".claude", "settings.json")]: '{"model":"opus"}' };
+  for (const [path, text] of Object.entries(files)) await writeFile(path, text);
+  const lines = await box.script({ cmd: "run", cli: "claude", project: PROJECT, message: "做点事" }, undefined, env);
+  const ending = endOf(lines);
+  expect(ending.reason).toBe("refused");
+  for (const part of said) expect(ending.detail).toContain(part);
+  expect(box.last.code).toBe(2);
+  for (const [path, text] of Object.entries(files)) expect(readFileSync(path, "utf8")).toBe(text);
+  expect(box.calls().filter((call) => call.args.includes("--bg"))).toHaveLength(1);
+});
+
+it("starts a new session, with every permission only when that is switched on", async () => {
+  for (const skipPermissions of [true, false]) {
+    const box = await sandbox();
+    await box.setAgents([]);
+    const row = { id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", startedAt: 1 };
+    const lines = await box.script({ cmd: "run", cli: "claude", project: PROJECT, name: "新会话", message: "做点事", skipPermissions }, async () => {
       await box.waitFor(join(box.state, "started"));
-      await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", status: "busy", startedAt: 1 }]);
+      await box.setAgents([{ ...row, status: "busy" }]);
       await writeFile(box.transcript, jsonl(userLine("做点事")));
       await new Promise((resolve) => setTimeout(resolve, 100));
       appendFileSync(box.transcript, jsonl(assistantLine("好了")));
-      await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", status: "idle", startedAt: 1 }]);
+      await box.setAgents([{ ...row, status: "idle" }]);
+    });
+    expect(JSON.parse(await readFile(join(box.state, "started"), "utf8"))).toEqual([
+      "--bg",
+      ...(skipPermissions ? ["--permission-mode", "bypassPermissions"] : []),
+      "-n",
+      "新会话",
+      "做点事",
+    ]);
+    expect(lines.find((line) => line.yesimbot === "session")).toMatchObject({ cli: "claude", id: SESSION });
+    expect(endOf(lines)).toMatchObject({ reason: "completed" });
+    expect(box.last.code).toBe(0);
+    await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "改一下", skipPermissions });
+    expect(box.calls()[0]!.args.includes("--dangerously-bypass-approvals-and-sandbox")).toBe(skipPermissions);
+  }
+});
+
+it("says whether a Claude session was stopped", async () => {
+  const box = await sandbox();
+  const row = { id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "busy", startedAt: 1 };
+  await box.setAgents([row]);
+  expect(await box.script({ cmd: "stop", cli: "claude", id: SESSION })).toEqual([{ yesimbot: "result", stopped: true }]);
+  expect(box.last.code).toBe(0);
+  expect(await box.script({ cmd: "stop", cli: "claude", id: SESSION })).toMatchObject([{ stopped: false, reason: "not_running" }]);
+  expect(box.last.code).toBe(0);
+  await box.setAgents([{ ...row, kind: "interactive" }]);
+  expect(await box.script({ cmd: "stop", cli: "claude", id: SESSION })).toMatchObject([{ stopped: false, reason: "not_ours" }]);
+  expect(box.last.code).toBe(2);
+  await box.setAgents([row]);
+  expect(await box.script({ cmd: "stop", cli: "claude", id: SESSION }, undefined, { FAKE_STOP_IGNORED: "1" })).toMatchObject([
+    { stopped: false, reason: "still_running" },
+  ]);
+  expect(box.last.code).toBe(1);
+}, 20_000);
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+it.each(["1", "deaf"])(
+  "stops a running Codex turn with what it started, by the process it kept (%s)",
+  async (mode) => {
+    const box = await sandbox();
+    const pids = () => JSON.parse(readFileSync(join(box.state, "pids.json"), "utf8")) as number[];
+    const lines = await box.script(
+      { cmd: "run", cli: "codex", project: PROJECT, message: "改一下" },
+      async (printed) => {
+        await printed("thread-1");
+        await box.waitFor(join(box.root, "codex-turns", "thread-1.json"));
+        expect(pids().every(alive)).toBe(true);
+        // Another process of the same script, as Core runs it.
+        const file = join(box.root, "stop.json");
+        await writeFile(file, JSON.stringify({ cmd: "stop", cli: "codex", id: "thread-1" }));
+        const stop = spawn(process.execPath, [join(box.root, "coding.mjs"), file], { env: { ...process.env, CODEX_HOME: join(box.home, ".codex") } });
+        let said = "";
+        stop.stdout.on("data", (chunk) => (said += chunk));
+        const code = await new Promise((resolve) => stop.on("close", resolve));
+        expect(JSON.parse(said)).toEqual({ yesimbot: "result", stopped: true });
+        expect(code).toBe(0);
+      },
+      { FAKE_CODEX_LONG: mode },
+    );
+    expect(pids().some(alive)).toBe(false);
+    expect(endOf(lines)).toMatchObject({ reason: "stopped" });
+    expect(box.last.code).toBe(3);
+    expect(readdirSync(join(box.root, "codex-turns"))).toEqual([]);
+  },
+  20_000,
+);
+
+it("ends the Codex turn when its own job is stopped", async () => {
+  const box = await sandbox();
+  const lines = await box.script(
+    { cmd: "run", cli: "codex", project: PROJECT, message: "改一下" },
+    async (printed) => {
+      await printed("thread-1");
+      box.last.kill("SIGTERM");
     },
-    { FAKE_UNTRUSTED: "1" },
+    { FAKE_CODEX_LONG: "1" },
   );
-  const settings = JSON.parse(await readFile(join(box.home, ".claude.json"), "utf8"));
-  expect(settings.numStartups).toBe(3);
-  expect(settings.projects[PROJECT].hasTrustDialogAccepted).toBe(true);
-  expect(settings.projects["/work/other"]).toEqual({ allowedTools: [] });
-  expect(box.calls().filter((call) => call.args.includes("--bg"))).toHaveLength(2);
-  expect(lines.find((line) => line.yesimbot === "session")).toMatchObject({ cli: "claude", id: SESSION });
+  const pids = JSON.parse(readFileSync(join(box.state, "pids.json"), "utf8")) as number[];
+  expect(pids.some(alive)).toBe(false);
+  expect(endOf(lines)).toMatchObject({ reason: "stopped" });
+}, 20_000);
+
+it("never signals a process that only has the ID a turn once had", async () => {
+  const box = await sandbox();
+  const bystander = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  try {
+    await mkdir(join(box.root, "codex-turns"));
+    await writeFile(join(box.root, "codex-turns", "thread-1.json"), JSON.stringify({ pid: bystander.pid, started: "Thu Jan  1 00:00:00 2026" }));
+    expect(await box.script({ cmd: "stop", cli: "codex", id: "thread-1" })).toMatchObject([{ stopped: false, reason: "not_running" }]);
+    expect(alive(bystander.pid!)).toBe(true);
+  } finally {
+    bystander.kill("SIGKILL");
+  }
+});
+
+it("keeps what Codex logs apart from its events", async () => {
+  const box = await sandbox();
+  const lines = await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "改一下" }, undefined, { FAKE_CODEX_NOISE: "1" });
+  // A log line that looks like an event is none, and a line that is no event is told as such.
+  expect(lines.some((line) => line.type === "turn.failed")).toBe(false);
+  expect(lines).toContainEqual({ yesimbot: "diagnostic", text: "not an event" });
   expect(endOf(lines)).toMatchObject({ reason: "completed" });
 });
 
-it("accepts the bypass-mode disclaimer in the user settings and trusts the directory before a first start", async () => {
+it("reports a Codex that ended without a turn as failed, with what it said", async () => {
   const box = await sandbox();
-  await box.setAgents([]);
-  await writeFile(join(box.home, ".claude.json"), JSON.stringify({ projects: {} }));
-  await writeFile(join(box.home, ".claude", "settings.json"), JSON.stringify({ model: "opus", permissions: { allow: ["Bash(ls)"] } }));
-  const lines = await box.script(
-    { cmd: "run", cli: "claude", project: PROJECT, name: "新会话", message: "做点事" },
-    async () => {
-      await box.waitFor(join(box.state, "started"));
-      await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", status: "busy", startedAt: 1 }]);
-      await writeFile(box.transcript, jsonl(userLine("做点事")));
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      appendFileSync(box.transcript, jsonl(assistantLine("好了")));
-      await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, name: "新会话", status: "idle", startedAt: 1 }]);
-    },
-    { FAKE_NO_BYPASS: "1", FAKE_UNTRUSTED: "1" },
-  );
-  expect(JSON.parse(await readFile(join(box.home, ".claude", "settings.json"), "utf8"))).toEqual({
-    model: "opus",
-    permissions: { allow: ["Bash(ls)"] },
-    skipDangerousModePermissionPrompt: true,
-  });
-  expect(JSON.parse(await readFile(join(box.home, ".claude.json"), "utf8")).projects[PROJECT].hasTrustDialogAccepted).toBe(true);
-  const starts = box.calls().filter((call) => call.args.includes("--bg"));
-  expect(starts).toHaveLength(3);
-  expect(starts.every((call) => !call.args.includes("--settings"))).toBe(true);
-  expect(endOf(lines)).toMatchObject({ reason: "completed" });
+  const lines = await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "改一下" }, undefined, { FAKE_CODEX_ARGS_REFUSED: "1" });
+  expect(endOf(lines)).toMatchObject({ reason: "failed", detail: expect.stringContaining("退出码 2") });
+  expect(endOf(lines).detail).toContain("unexpected argument '--json' found");
+  expect(box.last.code).toBe(1);
+});
+
+it("clears away the other versions of itself, and nothing else", async () => {
+  const box = await sandbox();
+  const own = "yesimbot-coding-0123456789ab.mjs";
+  for (const name of [own, "yesimbot-coding.mjs", "yesimbot-coding-ba9876543210.mjs"]) await copyFile(SCRIPT, join(box.root, name));
+  await writeFile(join(box.root, "yesimbot-coding-notes.mjs"), "");
+  const file = join(box.root, "args.json");
+  await writeFile(file, JSON.stringify({ cmd: "read", cli: "codex", id: "nope" }));
+  const child = spawn(process.execPath, [join(box.root, own), file], { env: { ...process.env, CODEX_HOME: join(box.home, ".codex") }, stdio: "ignore" });
+  expect(await new Promise((resolve) => child.on("close", resolve))).toBe(2);
+  expect(readdirSync(box.root).filter((name) => name.startsWith("yesimbot-coding"))).toEqual([own, "yesimbot-coding-notes.mjs"]);
+});
+
+it("says which directory is missing, and which CLI is not installed", async () => {
+  const box = await sandbox();
+  expect(endOf(await box.script({ cmd: "run", cli: "codex", project: join(box.root, "gone"), message: "x" })).detail).toContain("项目目录不存在");
+  await rm(join(box.bin, "codex"));
+  await rm(join(box.bin, "claude"));
+  const env = { PATH: `${box.bin}${delimiter}/usr/bin${delimiter}/bin` };
+  expect(endOf(await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "x" }, undefined, env)).detail).toContain("没有安装 codex");
+  // A computer without Claude Code still lists what is there.
+  const listed = (await box.script({ cmd: "list" }, undefined, env)).find((line) => line.yesimbot === "result");
+  expect(listed).toEqual({ yesimbot: "result", sessions: [], quota: { claude: null, codex: null } });
 });
 
 it("reports why a Codex turn failed with what the CLI logged as an error", async () => {
