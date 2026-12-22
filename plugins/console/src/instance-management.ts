@@ -27,9 +27,7 @@ const MEMORY_ERRORS = new Map([
   ["memory_unavailable", 503],
   ["memory_not_found", 404],
   ["memory_revision_conflict", 409],
-  ["invalid_memory_page", 400],
   ["invalid_memory_content", 400],
-  ["invalid_memory_visibility", 400],
 ]);
 const SAFE_ERRORS = new Set<string>([...WORK_ERRORS, ...GROUP_ERRORS, ...MCP_SCRIPT_ERRORS, "invalid_instance_request", "schema_unavailable"]);
 const INSTANCE_ADMIN_SKILL = {
@@ -48,7 +46,7 @@ instance_* 工具查看和管理这个实例：配置、扩展、连接、长期
 - 连接要用户在浏览器里授权，不得声称已连接。
 
 ## 长期记忆
-recall 只检索当前会话获授权的相关记忆，空结果不代表全库为空。盘点全库用 instance_memory_read 的 action=list 并跟进 nextCursor，正文按需用 action=read。长期记忆与聊天历史、摘要、归档相互独立，删改记忆不会清空聊天记录。
+每个会话只有自己的记忆，互相看不到，你在这里的 recall 也只读本会话的。盘点或删改别的会话的，用 instance_memory_read 和 instance_memory_write；要让那边的你记住一件事，用 cross-chat 技能的 relay_to_conversation 告诉它，由它自己记。
 
 ## 工具
 工具能否使用由代码决定，配置里没有工具开关。网页、私聊和回复范围里开了「允许写工具」的群什么工具都能用，其他群只有只读工具；要让一个群也能写，在回复范围里给它开「允许写工具」（allowedChannels 规则的 skipSensitiveCheck）。
@@ -133,37 +131,20 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
   const reads: AgentTool[] = [
     tool(
       "instance_memory_read",
-      "读取当前实例的长期记忆（只读）。action=list 分页列出全部有效长期记忆（含待审阅旧记忆）的摘要、id、visibility 和 revision，不按关键词筛选，可选 limit（默认 50，最多 200）和 cursor；有 nextCursor 时需继续分页，读完才能判断全库为空。action=read 按目录中的 id 读取一条记忆的完整正文、visibility 与 revision，需要 id，不返回原始证据、聊天记录或文件路径。此目录不是聊天历史，recall 为空也不代表全库为空。修改或删除用 instance_memory_write，携带刚读取的 revision。",
+      "读长期记忆（只读），按会话分开。不填 conversation 列出每个会话有哪些主题；填了返回那个会话的全部段落，带 id 和 revision。",
       false,
-      {
-        action: z.enum(["list", "read"]),
-        id: z.string().max(256).optional(),
-        limit: z.int().min(1).max(200).optional(),
-        cursor: z.string().max(512).optional(),
-      },
+      { conversation: z.string().max(512).describe("上次列出的 conversation，与 list_conversations 的相同").optional() },
       async (value) => {
-        if (value.action === "read") return need(value, "id") ?? memory().read(memoryId(value.id));
-        const limit = value.limit ?? 50;
-        if (
-          !Number.isInteger(limit) ||
-          (limit as number) < 1 ||
-          (limit as number) > 200 ||
-          (value.cursor !== undefined && (typeof value.cursor !== "string" || value.cursor.length > 512))
-        )
-          throw Error("invalid_instance_request");
-        const page = await memory().list({ limit: limit as number, ...(value.cursor !== undefined ? { cursor: value.cursor as string } : {}) });
-        return {
-          memories: page.memories.map(({ id, content, type, visibility, revision, updatedAt, source }) => ({
-            id,
-            summary: Array.from(content).slice(0, 160).join(""),
-            type,
-            visibility,
-            revision,
-            updatedAt,
-            source,
-          })),
-          ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
-        };
+        const all = await memory().list();
+        if (value.conversation !== undefined)
+          return {
+            entries: all
+              .filter((entry) => entry.channel === value.conversation)
+              .map(({ id, topic, text, revision, updatedAt }) => ({ id, topic, text, revision, updatedAt })),
+          };
+        const conversations = new Map<string, Set<string>>();
+        for (const { channel, topic } of all) conversations.set(channel, (conversations.get(channel) ?? new Set()).add(topic));
+        return { conversations: [...conversations].map(([conversation, topics]) => ({ conversation, topics: [...topics] })) };
       },
     ),
     tool(
@@ -280,30 +261,18 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     ...(role === "main" ? createGroupTools(ctx, tool, groups) : []),
     tool(
       "instance_memory_write",
-      "按用户明确要求修改或删除本实例已选中的长期记忆；先用 instance_memory_read 读取，并携带最新 revision，冲突时重新读取。action=update 修改正文，需要 id、revision、content；只编辑正文时省略 visibility，保留原范围，改变范围须显式选择，visibility=shared 会向本实例其他会话公开正文，必须是用户明确选择。action=delete 删除记忆及其记忆证据文件，需要 id、revision；删除不会删除聊天历史、会话摘要或归档，也不能代替清空聊天记录。聊天历史和原始证据不由此编辑。",
+      "改或删长期记忆里的一段，任一会话的都行：先用 instance_memory_read 拿到 id 和 revision。action=update 用 text 替换正文，action=delete 删掉这一段；聊天记录不受影响。",
       true,
       {
         action: z.enum(["update", "delete"]),
         id: z.string().max(256),
-        revision: z.int().min(0).optional(),
-        content: z.string().max(16000).optional(),
-        visibility: z.enum(["owner", "conversation", "shared"]).optional(),
+        revision: z.int().min(0),
+        text: z.string().optional(),
       },
-      (value, authorize) => {
-        const missing = need(value, "revision", ...(value.action === "update" ? ["content"] : []));
-        if (missing) return missing;
-        if (value.action === "delete") return memory().delete({ id: memoryId(value.id), revision: memoryRevision(value.revision) }, authorize);
-        if (typeof value.content !== "string" || (value.visibility !== undefined && !["owner", "conversation", "shared"].includes(String(value.visibility))))
-          throw Error("invalid_instance_request");
-        return memory().update(
-          {
-            id: memoryId(value.id),
-            revision: memoryRevision(value.revision),
-            content: value.content,
-            ...(value.visibility !== undefined ? { visibility: value.visibility as "owner" | "conversation" | "shared" } : {}),
-          },
-          authorize,
-        );
+      (value) => {
+        const target = { id: value.id as string, revision: value.revision as number };
+        if (value.action === "delete") return memory().delete(target);
+        return need(value, "text") ?? memory().update({ ...target, text: value.text as string });
       },
     ),
     tool(
@@ -516,16 +485,4 @@ function string(value: unknown): string {
 function revision(value: unknown): string {
   if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw Error("invalid_instance_request");
   return value;
-}
-
-function memoryId(value: unknown): string {
-  const id = string(value);
-  if (id.length > 256 || id.includes("/") || id.includes("\\") || Array.from(id).some((character) => character.codePointAt(0)! < 32))
-    throw Error("invalid_instance_request");
-  return id;
-}
-
-function memoryRevision(value: unknown): number {
-  if (!Number.isSafeInteger(value) || (value as number) < 0) throw Error("invalid_instance_request");
-  return value as number;
 }

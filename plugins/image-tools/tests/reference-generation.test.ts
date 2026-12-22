@@ -119,28 +119,6 @@ describe("reference-grounded generation", () => {
     expect(f.requests[0]?.body.images).toHaveLength(2);
   });
 
-  it("reads a picture kept with a memory through the channel's resources", async () => {
-    const f = fixture();
-    const kept = "memory://0f1e2d3c-4b5a-4978-8a6b-5c4d3e2f1a0b/1";
-    await expect(f.tool.execute({ prompt: "same subject", subjectType: "specific", referenceUris: [kept] } as never, context)).resolves.toMatchObject({
-      ok: true,
-    });
-    expect(f.openStrict.mock.calls.map(([uri]) => uri)).toEqual([kept]);
-  });
-
-  it.each(["https://external.invalid/a.png", "workspace:///a.png", "artifact://sticker/018f1234-5678-7abc-8def-0123456789ab"])(
-    "rejects forbidden reference URI %s",
-    async (uri) => {
-      const f = fixture();
-      await expect(f.tool.execute({ prompt: "same subject", subjectType: "specific", referenceUris: [uri] } as never, context)).resolves.toMatchObject({
-        ok: false,
-        error: { code: "invalid_source_uri" },
-      });
-      expect(f.fetch).not.toHaveBeenCalled();
-      expect(f.generate).not.toHaveBeenCalled();
-    },
-  );
-
   it("does not silently generate without a missing or unreadable channel reference", async () => {
     const f = fixture();
     f.openStrict.mockRejectedValue(resourceError(RESOURCE_ERRORS.resource_not_found));

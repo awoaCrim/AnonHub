@@ -19,8 +19,7 @@ import type { ConversationReadOptions } from "./conversations/index.js";
 import { Devices, RuntimeIdentity, type OperationResult } from "./devices.js";
 import type { CoreEventBus } from "./events.js";
 import type { MemoryLibrary } from "./memory/library.js";
-import { MemorizerService } from "./memory/service.js";
-import { sqliteMemoryTable } from "./memory/store/sqlite.js";
+import { MemoryService } from "./memory/service.js";
 import { MessageBatchRegistry } from "./message-batches/index.js";
 import { CHANNEL_TYPE, type MessageRecord } from "./messages/index.js";
 import { formatParts } from "./messages/parts.js";
@@ -143,7 +142,6 @@ export interface CoreService {
 /** Config fields Core builds its parts from once: changing one needs a new Core. */
 const CONSTRUCTION_FIELDS = [
   "basePath",
-  "embeddingModel",
   "auxiliaryModel",
   "visionModel",
   "chatModel",
@@ -190,8 +188,8 @@ export class YesImBotCore implements CoreService {
   public readonly roleplay: Roleplay;
   /** Schedules and heartbeats: the table, the timer and the schedule tools. */
   private readonly schedule: ScheduleService;
-  /** Long-term memory: the table, its evidence files, the recall and remember tools and the resident list. */
-  private readonly memorizer: MemorizerService;
+  /** Long-term memory: each conversation's notes, the recall and remember tools and the daily tidying. */
+  private readonly memories: MemoryService;
   private disposeModelWatch?: () => void;
   /** The sandboxed bash and files, the bound computer's tools, rendering and the `workspace://` reader. */
   private readonly workspace: WorkspaceService;
@@ -262,17 +260,15 @@ export class YesImBotCore implements CoreService {
       },
       this.config.schedules,
     );
-    this.memorizer = new MemorizerService(
+    this.memories = new MemoryService(
       {
         host: this,
-        table: sqliteMemoryTable(),
-        root: resolve(dataRoot, "memorizer"),
+        conversations: () => this.channels.contexts(),
         clock: SYSTEM_CLOCK,
         interval: (callback, milliseconds) => {
           const timer = setInterval(callback, milliseconds);
           return () => clearInterval(timer);
         },
-        isOwner: (context) => this.isOwnerContext(context),
       },
       this.config.memory,
     );
@@ -297,9 +293,9 @@ export class YesImBotCore implements CoreService {
     await this.tasks.start();
     await this.roleplay.start();
     await this.schedule.start();
-    await this.memorizer.start();
+    this.memories.start();
     await this.workspace.start();
-    this.disposeModelWatch = this.host.events.on("yesimbot/model-registry-changed", () => this.memorizer.modelsChanged());
+    this.disposeModelWatch = this.host.events.on("yesimbot/model-registry-changed", () => this.memories.modelsChanged());
   }
 
   public get schedules(): ScheduleManager {
@@ -307,7 +303,7 @@ export class YesImBotCore implements CoreService {
   }
 
   public get memory(): MemoryLibrary {
-    return this.memorizer.library;
+    return this.memories.library;
   }
 
   public isOwnerContext(context: ChannelContext): boolean {
@@ -351,7 +347,7 @@ export class YesImBotCore implements CoreService {
     this.stopped = true;
     await this.workspace.stop();
     this.disposeModelWatch?.();
-    await this.memorizer.stop();
+    this.memories.stop();
     this.schedule.stop();
     await this.roleplay.stop();
     await this.tasks.stop();

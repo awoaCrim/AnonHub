@@ -90,7 +90,6 @@ export interface ModelSettingsRoles {
   chatModel: string;
   auxiliaryModel: string;
   visionModel: string;
-  embeddingModel: string;
   /** An empty value disables generation. */
   imageModel: string;
   /** Empty follows imageModel. */

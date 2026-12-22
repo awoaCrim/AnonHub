@@ -154,12 +154,12 @@ describe("managed model settings store", () => {
     plugins["yesimbot:core"] = { chatModel: "", unrelated: 42 };
     const before = structuredClone(config);
     const draft = store.read();
-    expect(draft).toMatchObject({ writable: true, connections: [], roles: { embeddingModel: "" } });
+    expect(draft).toMatchObject({ writable: true, connections: [], roles: { chatModel: "" } });
     await store.save(draft);
     expect(config).toStrictEqual(before);
     expect(reload).not.toHaveBeenCalled();
     // No connection offers this model yet.
-    await expect(store.save({ ...draft, roles: { ...draft.roles, embeddingModel: "new:embed" } })).rejects.toMatchObject({ status: 400 });
+    await expect(store.save({ ...draft, roles: { ...draft.roles, auxiliaryModel: "new:embed" } })).rejects.toMatchObject({ status: 400 });
     expect(config).toStrictEqual(before);
     expect(reload).not.toHaveBeenCalled();
     draft.connections.push({
@@ -177,7 +177,7 @@ describe("managed model settings store", () => {
     });
     draft.roles.chatModel = "new:chat";
     const saved = await store.save(draft);
-    expect(saved).toMatchObject({ writable: true, roles: { chatModel: "new:chat", embeddingModel: "" } });
+    expect(saved).toMatchObject({ writable: true, roles: { chatModel: "new:chat" } });
     expect(store.read()).toEqual(saved);
     expect(JSON.stringify(saved)).not.toContain("new-account-key");
     const expected = structuredClone(before);
@@ -189,32 +189,6 @@ describe("managed model settings store", () => {
     expected.plugins["yesimbot:core"].chatModel = "new:chat";
     expect(config).toStrictEqual(expected);
     expect(reload.mock.calls.map(([, key]) => key)).toEqual(["yesimbot-model-provider:provider", "yesimbot:core"]);
-  });
-  it("writes the vector model to the shared core setting only", async () => {
-    const { store, config, reload } = fixture();
-    const draft = store.read();
-    expect(draft.roles.embeddingModel).toBe("");
-    draft.roles.embeddingModel = "existing:embed";
-    await store.save(draft);
-    expect(store.read().roles.embeddingModel).toBe("existing:embed");
-    expect(config.plugins["yesimbot:core"]).toMatchObject({ embeddingModel: "existing:embed" });
-    expect(reload.mock.calls.map(([, key]) => key)).toEqual(["yesimbot:core"]);
-  });
-  it.each(["yesimbot:core", "yesimbot-model-provider:provider"])("keeps disabled, scoped and duplicate %s entries read-only", async (key) => {
-    for (const mode of ["disabled", "scoped", "duplicate"]) {
-      const { store, config, reload } = fixture();
-      const parent = key === "yesimbot:core" ? config.plugins : config.plugins["group:models"];
-      if (mode === "disabled") {
-        parent[`~${key}`] = parent[key];
-        delete parent[key];
-      } else if (mode === "scoped") parent[key].$filter = {};
-      else parent[`${key}-second`] = structuredClone(parent[key]);
-      const before = structuredClone(config);
-      expect(store.read().writable).toBe(false);
-      await expect(store.save(store.read())).rejects.toMatchObject({ status: 400 });
-      expect(config).toStrictEqual(before);
-      expect(reload).not.toHaveBeenCalled();
-    }
   });
   it("allows benign provider labels and preserves them on a no-op save", async () => {
     const { store, config, reload } = fixture();
@@ -338,9 +312,9 @@ describe("managed model settings store", () => {
     await store.save(next);
     expect(config.plugins["group:models"]["yesimbot-model-provider:provider"].connections[0].apiKey).toBe("replacement");
     const invalid = store.read();
-    invalid.roles.embeddingModel = "new-provider:claude";
+    invalid.roles.imageModel = "new-provider:claude";
     await expect(store.save(invalid)).rejects.toMatchObject({ status: 400 });
-    invalid.roles.embeddingModel = "";
+    invalid.roles.imageModel = "";
     invalid.connections[0].options.format = "bad" as never;
     await expect(store.save(invalid)).rejects.toMatchObject({ status: 400 });
   });

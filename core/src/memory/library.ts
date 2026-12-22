@@ -1,42 +1,40 @@
-import { RESOURCE_MAX_BYTES } from "../resources/index.js";
+import { channelStorageDirectory } from "@yesimbot/contracts";
+
+import type { ChannelContext } from "../channels/index.js";
 import { refuse } from "./errors.js";
-import type { EvidenceStore } from "./store/evidence.js";
-import type { MemoryStore } from "./store/memory.js";
-import type { ManagedMemory, MemoryDeleteInput, MemoryEditInput, MemoryListOptions } from "./types.js";
+import { containsCredential } from "./evidence.js";
+import type { NoteStore } from "./store.js";
+import type { ManagedMemory, MemoryEntry } from "./types.js";
 
-/** Server-side instance owner API. Mutations recheck the caller's live grant inside the store queue. */
+/** Every conversation's notes for the account holder; callers authenticate them first. */
 export class MemoryLibrary {
-  private readonly store: MemoryStore;
-  private readonly evidence: EvidenceStore;
+  public constructor(
+    private readonly store: NoteStore,
+    private readonly conversations: () => Promise<readonly ChannelContext[]>,
+  ) {}
 
-  public constructor(options: { store: MemoryStore; evidence: EvidenceStore }) {
-    this.store = options.store;
-    this.evidence = options.evidence;
-  }
-  public async list(options: MemoryListOptions = {}) {
-    const result = await this.store.listManaged(options);
-    return { ...result, memories: await Promise.all(result.memories.map((memory) => this.withAttachments(memory))) };
-  }
-  public async read(id: string) {
-    return this.withAttachments(await this.store.readManaged(id));
-  }
-  public async update(input: MemoryEditInput, authorize: () => void) {
-    return this.withAttachments(await this.store.editManaged(input, authorize));
-  }
-  /** One kept picture or file of a memory in this instance; `memory_not_found` otherwise. */
-  public async attachment(id: string, index: number) {
-    await this.store.readManaged(id);
-    const file = Number.isSafeInteger(index) && index > 0 ? await this.evidence.openAttachment(id, index, RESOURCE_MAX_BYTES) : undefined;
-    if (!file) throw refuse("memory_not_found");
-    return file;
-  }
-  public delete(input: MemoryDeleteInput, authorize: () => void) {
-    return this.store.deleteManaged(input, (id) => this.evidence.remove(id), authorize);
+  public async list(): Promise<ManagedMemory[]> {
+    const sources = await this.sources();
+    return this.store.all().map((entry) => managed(entry, sources));
   }
 
-  private async withAttachments(memory: ManagedMemory): Promise<ManagedMemory> {
-    const kept = await this.evidence.attachments(memory.id);
-    if (!kept.length) return memory;
-    return { ...memory, attachments: kept.map(({ index, name, mediaType, byteLength }) => ({ index, ...(name ? { name } : {}), mediaType, byteLength })) };
+  public async update(input: { id: string; revision: number; text: string }): Promise<ManagedMemory> {
+    if (!input.text.trim() || containsCredential(input.text)) throw refuse("invalid_memory_content");
+    const sources = await this.sources();
+    return managed(this.store.edit(input.id, input.revision, input.text), sources);
   }
+
+  public delete(input: { id: string; revision: number }): { deleted: true } {
+    this.store.remove(input.id, input.revision);
+    return { deleted: true };
+  }
+
+  private async sources(): Promise<Map<string, ChannelContext>> {
+    return new Map((await this.conversations()).map((context) => [channelStorageDirectory(context), context]));
+  }
+}
+
+function managed({ id, channel, topic, text, revision, updatedAt }: MemoryEntry, sources: ReadonlyMap<string, ChannelContext>): ManagedMemory {
+  const source = sources.get(channel);
+  return { id, channel, topic, text, revision, updatedAt, ...(source ? { source } : {}) };
 }

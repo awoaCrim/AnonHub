@@ -28,7 +28,7 @@ describe("model purpose availability", () => {
       revision: "fresh",
       writable: true,
       connections: [],
-      roles: { chatModel: "", auxiliaryModel: "", visionModel: "", embeddingModel: "" },
+      roles: { chatModel: "", auxiliaryModel: "", visionModel: "" },
     };
     const state = reactive({ draft, selectedKey: "roles", loading: false, saving: false, query: "", error: "" });
     fixture.view = {
@@ -49,15 +49,14 @@ describe("model purpose availability", () => {
     );
     const html = await renderToString(app);
     const pickers = [...html.matchAll(/<button([^>]*data-slot="select-trigger"[^>]*)>/g)].map((match) => match[1]);
-    // 对话, 辅助, 生图; then 看图, 改图, 检索记忆 (user, 2026-11-21: three models, the rest follow).
-    expect(pickers).toHaveLength(6);
+    // 对话, 辅助, 生图; then 看图, 改图 (user, 2026-11-21: three models, the rest follow).
+    expect(pickers).toHaveLength(5);
     expect(pickers.every((attributes) => !/(?:^|\s)disabled(?:=|\s|$)/.test(attributes))).toBe(true);
     expect(html).not.toMatch(/<fieldset[^>]*disabled/);
     expect(html).not.toMatch(/<button[^>]*aria-label="新建连接"[^>]*disabled/);
     expect(html).toContain("其余用途");
     expect(html).not.toContain("其他模型用途");
     expect(html).not.toContain('data-slot="collapsible"');
-    expect(state.draft.roles).toHaveProperty("embeddingModel", "");
     // Each choice saves at once (user, 2026-11-26): no save bar.
     expect(html).not.toMatch(/>\s*保存\s*</);
     expect(html).not.toContain("有未保存的修改");

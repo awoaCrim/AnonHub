@@ -32,7 +32,7 @@ function snapshot(models: string[] = [], chatModel = ""): ModelSettingsSnapshot 
   return {
     revision: "initial",
     writable: true,
-    roles: { chatModel, auxiliaryModel: "", visionModel: "", embeddingModel: "", imageModel: "", imageEditModel: "" },
+    roles: { chatModel, auxiliaryModel: "", visionModel: "", imageModel: "", imageEditModel: "" },
     connections: models.length
       ? [
           {

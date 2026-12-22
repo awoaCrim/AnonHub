@@ -233,26 +233,11 @@ const sections: Section[] = [
     card: "长期记忆",
     rows: [
       {
-        path: ["memory", "maxActivePerScope"],
-        label: "每范围记忆上限",
-        help: "每个人、每个群各自最多保留的记忆条数，超出后先忘掉不重要的",
-        unit: "条",
-        min: 1,
-      },
-      {
         path: ["memory", "residentMaxChars"],
         label: "常驻记忆上限",
-        help: "每次请求都直接带上的记忆总字数，其余的在需要时再查。调大记得更全，用量也更高",
+        help: "每次请求直接带上的记忆正文总字数，最近改过的主题优先，其余的只列出主题、需要时再打开。调大用量也更高",
         unit: "字",
         min: 0,
-      },
-      { path: ["memory", "residentPeople"], label: "群聊常驻记忆人数", help: "群聊里只直接带上最近发言的这几个人的记忆", unit: "人", min: 0 },
-      {
-        path: ["memory", "residentIdleMinutes"],
-        label: "闲置后刷新常驻记忆",
-        help: "对话停了这么久后，才把新改动的记忆换进来。换得太勤会让模型缓存失效，用量变高",
-        unit: "分钟",
-        min: 1,
       },
     ],
   },

@@ -60,7 +60,7 @@ it.each(["rename", "delete"] as const)("模型 %s 后刷新读取已保存模型
   const baseline: ModelSettingsSnapshot = {
     revision: "original",
     writable: true,
-    roles: { chatModel: "", auxiliaryModel: "", visionModel: "", embeddingModel: "" },
+    roles: { chatModel: "", auxiliaryModel: "", visionModel: "" },
     connections: [
       {
         key: "a",

@@ -2,73 +2,60 @@
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
     <LoadingRows v-if="loading && !loaded" class="px-5" label="正在读取记忆" />
     <p v-if="loaded && !items.length" class="px-5 py-1 font-mono text-[13px] text-muted-foreground">暂无记忆</p>
-    <section v-for="item in items" :key="item.id" class="entry" :data-memory-id="item.id">
-      <div class="entry-text" :data-text="`${drafts[item.id]} `">
-        <textarea v-model="drafts[item.id]" rows="1" spellcheck="false" :aria-label="documentTitle(item.content)" :disabled="busy"></textarea>
-      </div>
-      <ChatAttachments v-if="item.attachments?.length" class="mt-2" :attachments="attachmentsOf(item)" @open="viewing = $event" />
-      <div class="entry-meta">
-        <span class="truncate"
-          >{{ sourceOf(item) }}<template v-if="item.updatedAt"> · {{ formatTime(item.updatedAt) }}</template></span
-        >
-        <PickerMenu v-model="ranges[item.id]" class="ml-auto" label="可见范围" :options="RANGES" :disabled="busy"
-          ><span class="text-xs">{{ LABELS[ranges[item.id]!] }}</span></PickerMenu
-        >
-        <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="删除这条记忆" :disabled="busy" @click="remove(item)"
-          ><Trash2 class="size-4"
-        /></Button>
-      </div>
-    </section>
-    <AttachmentViewer :attachment="viewing" @close="viewing = undefined" />
+    <template v-for="(item, index) in items" :key="item.id">
+      <h3 v-if="item.channel !== items[index - 1]?.channel" class="heading font-semibold"># {{ sourceOf(item) }}</h3>
+      <h4 v-if="item.channel !== items[index - 1]?.channel || item.topic !== items[index - 1]?.topic" class="heading font-medium">## {{ item.topic }}</h4>
+      <section class="entry" :data-memory-id="item.id">
+        <div class="entry-text" :data-text="`${drafts[item.id]} `">
+          <textarea v-model="drafts[item.id]" rows="1" spellcheck="false" :aria-label="documentTitle(item.text)" :disabled="busy"></textarea>
+        </div>
+        <div class="entry-meta">
+          <span class="truncate">{{ formatTime(item.updatedAt) }}</span>
+          <Button variant="ghost" size="icon-sm" class="ml-auto rounded-full" aria-label="删除这段记忆" :disabled="busy" @click="remove(item)"
+            ><Trash2 class="size-4"
+          /></Button>
+        </div>
+      </section>
+    </template>
   </div>
 </template>
 <script setup lang="ts">
 import { Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
-import type { ChatAttachment } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { documentTitle } from "../lib/document-summary";
 import { formatTime } from "../lib/format";
-import { platformName } from "../lib/terms";
 import { toast, toastErrors } from "../lib/toast";
-import AttachmentViewer from "./AttachmentViewer.vue";
-import ChatAttachments from "./ChatAttachments.vue";
+import { useConversationNames } from "../lib/use-conversation-names";
+import type { ConversationChannelSummary } from "../state/history-types";
 import LoadingRows from "./LoadingRows.vue";
-import PickerMenu from "./PickerMenu.vue";
 import { Button } from "./ui/button";
-
-type Visibility = "owner" | "conversation" | "shared";
 
 interface Memory {
   id: string;
-  content: string;
-  visibility: Visibility;
+  channel: string;
+  topic: string;
+  text: string;
   revision: number;
-  updatedAt?: number;
-  source?: { platform?: string; channelId?: string };
-  attachments?: { index: number; name?: string; mediaType: string; byteLength: number }[];
+  updatedAt: number;
+  source?: Pick<ConversationChannelSummary, "type" | "platform" | "channelId" | "guildId" | "userId" | "selfId">;
 }
 
 /**
- * The main bot's MEMORY.md (user, 2026-12-02): every memory one after another as one text, each edited in place. They
- * stay separate records underneath, with their own source, range and revision, so `save` writes only the changed ones.
+ * The main bot's MEMORY.md (user, 2026-12-02): every conversation's notes by topic, as one text, each entry edited in
+ * place. They stay separate records underneath, with their own revision, so `save` writes only the changed ones.
  */
 const emit = defineEmits<{ state: [value: { dirty: boolean; text: string }] }>();
-const LABELS: Record<Visibility, string> = { owner: "主人私有", conversation: "原会话", shared: "公开共享" };
-const RANGES = (["owner", "conversation", "shared"] as const).map((value) => ({ value, label: LABELS[value] }));
-/** Pictures a browser shows in place; anything else opens as a file. */
-const SHOWN_IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const conversationName = useConversationNames();
 const items = ref<Memory[]>([]),
   drafts = reactive<Record<string, string>>({}),
-  ranges = reactive<Record<string, Visibility>>({}),
-  viewing = ref<ChatAttachment>(),
   loaded = ref(false),
   loading = ref(false),
   busy = ref(false),
   error = ref("");
-const changed = computed(() => items.value.filter((item) => drafts[item.id] !== item.content || ranges[item.id] !== item.visibility));
+const changed = computed(() => items.value.filter((item) => drafts[item.id] !== item.text));
 watch(
   [
     () => changed.value.length > 0,
@@ -93,28 +80,17 @@ let disposed = false;
 onBeforeUnmount(() => (disposed = true));
 
 function accept(item: Memory) {
-  drafts[item.id] = item.content;
-  ranges[item.id] = item.visibility;
+  drafts[item.id] = item.text;
 }
 
-/** Reads every memory, page by page. What was typed into one stays, except in `fresh`. */
+/** Reads every memory. What was typed into one stays, except in `fresh`. */
 async function load(fresh?: string) {
   if (loading.value) return;
   loading.value = true;
   error.value = "";
   const typed = new Set(changed.value.map((item) => item.id).filter((id) => id !== fresh));
   try {
-    const all: Memory[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await api<{ memories: Memory[]; nextCursor?: string }>(
-        `/yesimbot/api/v1/memory${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
-        undefined,
-        { fresh: true },
-      );
-      all.push(...page.memories);
-      cursor = page.nextCursor;
-    } while (cursor && !disposed);
+    const { memories: all } = await api<{ memories: Memory[] }>("/yesimbot/api/v1/memory", undefined, { fresh: true });
     if (disposed) return;
     for (const item of all) if (!typed.has(item.id)) accept(item);
     items.value = all;
@@ -133,8 +109,8 @@ async function save(): Promise<boolean> {
   error.value = "";
   try {
     for (const item of changed.value) {
-      const content = drafts[item.id]!;
-      if (!content.trim()) {
+      const text = drafts[item.id]!;
+      if (!text.trim()) {
         error.value = "记忆正文不能为空，不要的请删除。";
         return false;
       }
@@ -142,8 +118,7 @@ async function save(): Promise<boolean> {
         action: "update",
         id: item.id,
         revision: item.revision,
-        content,
-        ...(ranges[item.id] === item.visibility ? {} : { visibility: ranges[item.id] }),
+        text,
       });
       if (disposed) return false;
       items.value = items.value.map((row) => (row.id === item.id ? result : row));
@@ -155,7 +130,7 @@ async function save(): Promise<boolean> {
     if (cause instanceof ApiError && cause.code === "memory_revision_conflict") {
       const conflicting = changed.value[0]?.id;
       await load(conflicting);
-      error.value = "有一条记忆刚在别处更新，已显示最新内容。";
+      error.value = "有一段记忆刚在别处更新，已显示最新内容。";
     } else error.value = "没有全部保存，请重试。";
     return false;
   } finally {
@@ -169,7 +144,7 @@ function reset() {
 }
 
 async function remove(item: Memory) {
-  if (!(await confirmDialog({ title: "删除这条记忆？", message: "聊天记录不受影响。", confirmLabel: "删除", danger: true }))) return;
+  if (!(await confirmDialog({ title: "删除这段记忆？", message: "聊天记录不受影响。", confirmLabel: "删除", danger: true }))) return;
   busy.value = true;
   error.value = "";
   try {
@@ -184,31 +159,24 @@ async function remove(item: Memory) {
   }
 }
 
-function attachmentsOf(item: Memory): ChatAttachment[] {
-  return (item.attachments ?? []).map((attachment) => {
-    const image = SHOWN_IMAGES.has(attachment.mediaType);
-    return {
-      kind: image ? "image" : "file",
-      name: attachment.name ?? `${image ? "图片" : "文件"} ${attachment.index}`,
-      url: `/yesimbot/api/v1/memory/attachment?${new URLSearchParams({ id: item.id, index: String(attachment.index) })}`,
-      size: attachment.byteLength,
-    };
-  });
-}
-
 function sourceOf(item: Memory) {
-  return item.source?.platform ? `${platformName(item.source.platform)}${item.source.channelId ? ` ${item.source.channelId}` : ""}` : "原有记忆";
+  return item.source ? conversationName(item.source) : "已删除的会话";
 }
 void load();
 defineExpose({ save, reset });
 </script>
 <style scoped>
 @reference "../styles/app.css";
+.heading {
+  @apply font-mono text-foreground;
+  padding: 8px 20px 0;
+  font-size: 13px;
+  line-height: 1.75;
+}
 .entry {
   padding: 8px 20px;
 }
-.entry:focus-within,
-.entry:has([data-state="open"]) {
+.entry:focus-within {
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 /* The hidden copy of the text sizes the box, also while the tab is not shown. */
@@ -237,10 +205,7 @@ defineExpose({ save, reset });
   background: transparent;
   outline: none;
 }
-/*
- * Where it came from, its range and 删除 open under the entry being worked on; the rest reads as one text. An open menu
- * has the focus itself, and the row it hangs on stays.
- */
+/* Its time and 删除 open under the entry being worked on; the rest reads as one text. */
 .entry-meta {
   @apply text-xs text-muted-foreground;
   display: none;
@@ -248,8 +213,7 @@ defineExpose({ save, reset });
   gap: 8px;
   min-height: 32px;
 }
-.entry:focus-within .entry-meta,
-.entry:has([data-state="open"]) .entry-meta {
+.entry:focus-within .entry-meta {
   display: flex;
 }
 </style>

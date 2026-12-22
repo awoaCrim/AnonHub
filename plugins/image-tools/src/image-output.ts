@@ -162,11 +162,10 @@ export function classifySourceFailure(cause: unknown): Extract<ImageToolResult, 
 }
 
 /**
- * Channel assets and artifacts, pictures kept with a memory (`memory://`, readable only where that memory is) and the
- * character's own picture (`role://self/appearance`).
+ * Channel assets and artifacts, and the character's own picture (`role://self/appearance`).
  */
 export function isImageSourceUri(uri: string): boolean {
-  return ["asset://", "artifact://", "memory://", "role://"].some((prefix) => uri.startsWith(prefix)) && !uri.startsWith("artifact://sticker/");
+  return ["asset://", "artifact://", "role://"].some((prefix) => uri.startsWith(prefix)) && !uri.startsWith("artifact://sticker/");
 }
 
 export function extensionFor(mediaType: string): "png" | "jpg" | "webp" {
@@ -196,7 +195,7 @@ export function imageToolFailure(code: ImageToolErrorCode, retryable?: boolean):
       retryable: false,
     },
     invalid_source_uri: {
-      message: "The source must be a current-channel asset or artifact URI, a memory:// attachment or role://self/appearance.",
+      message: "The source must be a current-channel asset or artifact URI, or role://self/appearance.",
       retryable: false,
     },
     source_not_found: { message: "The source image was not found in the current channel.", retryable: false },

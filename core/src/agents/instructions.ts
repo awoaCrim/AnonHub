@@ -81,12 +81,15 @@ export class Instructions implements ChannelPlugin {
     };
   }
   async setup(_scope: ChannelContext, _bot: unknown, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
-    if (runtime?.executionRole && runtime.executionRole !== "main") return null;
+    const role = runtime?.executionRole ?? "main";
+    // The main bot's own schedules work by it too; a bot's work has that bot's file.
+    if (role !== "main" && (role !== "schedule" || runtime?.agent)) return null;
     // Re-registering retires the running turn's replies, so the bot's own rewrite applies when its turn ends.
     let rewritten = false;
     const path = this.files.path();
     const text = await this.read();
     const prompt = text && `# 做事约定和经验（AGENTS.md）\n\n${text}`;
+    if (role === "schedule") return prompt ? { name: "AGENTS.md", appendSystemPrompt: () => prompt } : null;
     return {
       name: "AGENTS.md",
       ...(prompt ? { appendSystemPrompt: () => prompt } : {}),

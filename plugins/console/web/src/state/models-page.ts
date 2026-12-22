@@ -37,14 +37,13 @@ const ROLE_NAMES: Record<keyof ModelSettingsRoles, string> = {
   chatModel: "日常回复",
   auxiliaryModel: "辅助",
   visionModel: "识图",
-  embeddingModel: "向量检索",
   imageModel: "图像生成",
   imageEditModel: "图片编辑",
 };
 /** The purposes each kind of model can serve. */
 const KIND_ROLES: Record<ModelKind, (keyof ModelSettingsRoles)[]> = {
   chat: ["chatModel", "auxiliaryModel", "visionModel"],
-  embedding: ["embeddingModel"],
+  embedding: [],
   image: ["imageModel", "imageEditModel"],
 };
 /** A model's own settings, put back as they were by 撤销. */

@@ -37,7 +37,7 @@ const INPUT_SCHEMA = z
       .min(1)
       .max(4)
       .describe(
-        "已核对的当前频道 asset:// 或 artifact:// 参考图，记忆里的 memory:// 图片，或你自己的形象参考图 role://self/appearance，最多四张、总大小不超过资源上限。参考图像素将显式传到后端。",
+        "已核对的当前频道 asset:// 或 artifact:// 参考图，或你自己的形象参考图 role://self/appearance，最多四张、总大小不超过资源上限。参考图像素将显式传到后端。",
       )
       .optional(),
     orientation: z.enum(["square", "landscape", "portrait"]).describe("图片方向：square 方形（默认）、landscape 横向、portrait 纵向").optional(),

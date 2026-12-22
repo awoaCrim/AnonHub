@@ -68,7 +68,6 @@ const primaryRoles: { key: keyof ModelSettingsRoles; label: string; help: string
 const followRoles: { key: keyof ModelSettingsRoles; label: string; help: string; fallback: string; icon: Component }[] = [
   { key: "visionModel", label: "图像理解", help: "专门看图的模型，不选就由对话模型自己看", fallback: "使用对话模型", icon: Eye },
   { key: "imageEditModel", label: "图像编辑", help: "按参考图画新图、修改图片用的模型", fallback: "跟随图像生成", icon: Pencil },
-  { key: "embeddingModel", label: "记忆检索", help: "按意思查找长期记忆用的向量模型，不选就只按关键词查", fallback: "仅关键词", icon: Brain },
 ];
 const ROLE_LABELS: Partial<Record<keyof ModelSettingsRoles, string>> = Object.fromEntries(
   [{ key: "chatModel", label: "对话" }, ...primaryRoles, ...followRoles].map((role) => [role.key, role.label]),
@@ -85,7 +84,7 @@ function roleValue(key: keyof ModelSettingsRoles): string | undefined {
 /** A saved choice whose connection or model is gone stays visible instead of silently changing. */
 function modelOptions(key: keyof ModelSettingsRoles, empty: string): PickerOption<string | undefined>[] {
   const value = state.draft?.roles[key];
-  const choices = view.modelChoices(key === "imageModel" || key === "imageEditModel" ? "image" : key === "embeddingModel");
+  const choices = view.modelChoices(key === "imageModel" || key === "imageEditModel" ? "image" : false);
   return [
     { value: "", label: empty },
     ...(value && !choices.some((choice) => choice.value === value) ? [{ value, label: `${value}（当前不可用）` }] : []),

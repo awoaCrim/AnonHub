@@ -20,7 +20,7 @@ import {
 import { describeImageFailure, transportToolFailure, type ImageEditor, type ImageEditResponse, type ImageFailureLog } from "./image-transport.js";
 
 const INPUT_SCHEMA = z.strictObject({
-  uri: z.string().min(1).describe("当前频道中的 artifact:// 或 asset:// 源图片 URI，或记忆里的 memory:// 图片"),
+  uri: z.string().min(1).describe("当前频道中的 artifact:// 或 asset:// 源图片 URI"),
   prompt: z.string().min(1).max(IMAGE_PROMPT_MAX_LENGTH).regex(/\S/).describe(`对现有图片的精确修改指令，1-${IMAGE_PROMPT_MAX_LENGTH} 字符`),
 });
 

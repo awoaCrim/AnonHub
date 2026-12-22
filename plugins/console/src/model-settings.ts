@@ -24,7 +24,7 @@ import { MODEL_PARAMETERS } from "./model-settings-types.js";
 
 const imageRoles = ["imageModel", "imageEditModel"] as const;
 
-const roles = ["chatModel", "auxiliaryModel", "visionModel", "embeddingModel", ...imageRoles] as const;
+const roles = ["chatModel", "auxiliaryModel", "visionModel", ...imageRoles] as const;
 
 const options = ["format", "webSearch", "privacy", "imageToolResultSupport", "imageToolResultPlacement", "imageToolResultMediaTypes"] as const;
 
@@ -98,7 +98,6 @@ export class ModelSettingsStore {
         chatModel: text(core.chatModel),
         auxiliaryModel: text(core.auxiliaryModel),
         visionModel: text(core.visionModel),
-        embeddingModel: text(core.embeddingModel),
         imageModel: text(core.imageModel),
         imageEditModel: text(core.imageEditModel),
       },
@@ -193,7 +192,7 @@ export class ModelSettingsStore {
       }
     }
     for (const role of roles) {
-      const target = role === "embeddingModel" ? embedding : role === "imageModel" || role === "imageEditModel" ? images : chat;
+      const target = role === "imageModel" || role === "imageEditModel" ? images : chat;
       const selection = draft.roles[role];
       if (selection && !target.has(selection)) throw new SettingsError(400, "模型用途必须选择已启用连接中的对应模型。");
     }
@@ -225,7 +224,6 @@ export class ModelSettingsStore {
     if (!isDeepStrictEqual(notes, snapshot.taskModelNotes ?? {})) core.taskModelNotes = notes;
     for (const role of ["chatModel", "auxiliaryModel", "visionModel"] as const) if (draft.roles[role] !== snapshot.roles[role]) core[role] = draft.roles[role];
     for (const role of imageRoles) if (draft.roles[role] !== snapshot.roles[role]) core[role] = draft.roles[role];
-    if (draft.roles.embeddingModel !== snapshot.roles.embeddingModel) core.embeddingModel = draft.roles.embeddingModel;
     // Module resolution is asynchronous; reject a native-editor change that raced validation.
     if (this.read().revision !== draft.revision) throw new SettingsError(409, "配置已被修改，请重新加载后重试。");
     const changes: { entry: Entry; value: ObjectValue }[] = [

@@ -27,10 +27,6 @@ const moduleConfig = defineModuleConfig(
     }),
     modelStream: z.boolean().default(true).meta({ title: "模型请求一律使用流式（含总结、识图等一次性请求）", group: "基础配置" }),
     visionModel: chatModel("图片理解使用的模型；选择即启用该模型的图片输入，可与默认对话模型相同；留空关闭独立识图").meta({ group: "基础配置" }),
-    embeddingModel: z
-      .string()
-      .optional()
-      .meta({ title: "向量检索模型；长期记忆按含义检索时使用，留空则只按关键词", optionsSource: "models.embedding", group: "基础配置" }),
     imageModel: z.string().optional().meta({ title: "图片生成模型；留空关闭生图工具", optionsSource: "models.image", group: "基础配置" }),
     imageEditModel: z.string().optional().meta({ title: "参考图生成与编辑模型；留空使用图片生成模型", optionsSource: "models.image", group: "基础配置" }),
     logLevel: z
@@ -153,10 +149,7 @@ const moduleConfig = defineModuleConfig(
       .meta({ title: "定时任务" }),
     memory: z
       .looseObject({
-        maxActivePerScope: z.number().int().min(1).default(1000).meta({ title: "每范围记忆上限", unit: "条" }),
         residentMaxChars: z.number().int().min(0).default(8000).meta({ title: "常驻记忆上限", unit: "字" }),
-        residentPeople: z.number().int().min(0).default(5).meta({ title: "群聊常驻记忆人数", unit: "人" }),
-        residentIdleMinutes: z.number().int().min(1).default(15).meta({ title: "闲置后刷新常驻记忆", unit: "分钟" }),
       })
       .prefault({})
       .meta({ title: "长期记忆" }),

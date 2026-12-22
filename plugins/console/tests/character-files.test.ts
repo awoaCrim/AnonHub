@@ -32,9 +32,8 @@ function setup<T>(file: string, imports: Record<string, unknown>, props: object 
 }
 
 interface MemoryBindings {
-  items: vue.Ref<{ id: string; content: string; revision: number }[]>;
+  items: vue.Ref<{ id: string; text: string; revision: number }[]>;
   drafts: Record<string, string>;
-  ranges: Record<string, string>;
   loaded: vue.Ref<boolean>;
   error: vue.Ref<string>;
   save(): Promise<boolean>;
@@ -42,7 +41,7 @@ interface MemoryBindings {
   remove(item: unknown): Promise<void>;
 }
 
-const memory = (id: string, content: string, revision = 1) => ({ id, content, visibility: "owner", revision });
+const memory = (id: string, text: string, revision = 1) => ({ id, channel: "c", topic: "t", text, revision, updatedAt: 0 });
 
 function memoryFile(api: ReturnType<typeof vi.fn>) {
   return setup<MemoryBindings>("MemoryFile.vue", {
@@ -52,25 +51,24 @@ function memoryFile(api: ReturnType<typeof vi.fn>) {
     "../lib/document-summary": summary,
     "../lib/format": { formatTime: () => "刚刚" },
     "../lib/toast": { toast() {}, toastErrors() {} },
-    "@yesimbot/contracts/platforms": { platformLabel: (value: string) => value },
+    "../lib/use-conversation-names": { useConversationNames: () => () => "对话" },
   });
 }
 
-it("reads every page of memories as one file and saves only the changed ones", async () => {
-  const api = vi.fn(async (url: string, body?: Record<string, unknown>): Promise<unknown> => {
-    if (body) return { ...memory(body.id as string, body.content as string, 2), visibility: body.visibility ?? "owner" };
-    return url.includes("cursor=") ? { memories: [memory("b", "乙")] } : { memories: [memory("a", "甲")], nextCursor: "next" };
+it("reads the memories as one file and saves only the changed ones", async () => {
+  const api = vi.fn(async (_url: string, body?: Record<string, unknown>): Promise<unknown> => {
+    if (body) return memory(body.id as string, body.text as string, 2);
+    return { memories: [memory("a", "甲"), memory("b", "乙")] };
   });
   const h = memoryFile(api);
   await vi.waitFor(() => expect(h.state.loaded.value).toBe(true));
   expect(h.state.items.value.map((item) => item.id)).toEqual(["a", "b"]);
   h.state.drafts.b = "乙改了";
-  h.state.ranges.b = "shared";
   await vue.nextTick();
   expect(h.emit).toHaveBeenLastCalledWith("state", { dirty: true, text: "甲\n\n乙改了" });
   expect(await h.state.save()).toBe(true);
   const writes = api.mock.calls.filter(([, body]) => body);
-  expect(writes).toEqual([["/yesimbot/api/v1/memory", { action: "update", id: "b", revision: 1, content: "乙改了", visibility: "shared" }]]);
+  expect(writes).toEqual([["/yesimbot/api/v1/memory", { action: "update", id: "b", revision: 1, text: "乙改了" }]]);
   await vue.nextTick();
   expect(h.emit).toHaveBeenLastCalledWith("state", { dirty: false, text: "甲\n\n乙改了" });
   h.state.drafts.a = " ";

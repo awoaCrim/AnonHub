@@ -29,10 +29,10 @@ beforeEach(() => {
 });
 
 describe("Core's memory in the main conversation", () => {
-  it("offers the memory tools, keeps what the model remembered and finds it again next turn", async () => {
+  it("offers the memory tools, keeps what the model remembered and shows it to the next turn", async () => {
     model.script = callThenReport("remember", (request) => {
       const id = /id=\\?"([^"\\]+)/.exec(currentMessage(request))?.[1];
-      return { action: "create", content: "主人最喜欢的水果是山竹", sources: [id], type: "preference", scope: "user" };
+      return { action: "write", topic: "主人", summary: "口味和习惯", text: "主人最喜欢的水果是山竹", sources: [id] };
     });
     await owner.send("记住，我最喜欢山竹");
     await waitUntil(async () => (await owner.botMessages()).length === 1, 20_000, debug);
@@ -44,5 +44,7 @@ describe("Core's memory in the main conversation", () => {
     await owner.send("我最喜欢什么水果？");
     await waitUntil(async () => (await owner.botMessages()).length === 2, 20_000, debug);
     expect((await owner.botMessages())[1]!.text).toContain("主人最喜欢的水果是山竹");
+    // Already at the start of the very next request, before any search.
+    expect(JSON.stringify(model.turns()[0]!.messages)).toMatch(/long_term_memory.*主人最喜欢的水果是山竹/);
   });
 });
