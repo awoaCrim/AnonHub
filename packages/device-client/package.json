@@ -24,10 +24,13 @@
     "@yesimbot/contracts": "workspace:^",
     "@yesimbot/device-store": "workspace:^",
     "@yesimbot/foundation": "workspace:^",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
     "ws": "^8.18.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/pngjs": "^6.0.5",
     "@types/ws": "^8.18.1",
     "vitest": "^4.0.18"
   },

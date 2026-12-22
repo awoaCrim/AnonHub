@@ -3579,11 +3579,14 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@yesimbot/device-client@workspace:packages/device-client"
   dependencies:
+    "@types/pngjs": "npm:^6.0.5"
     "@types/ws": "npm:^8.18.1"
     "@yesimbot/computer-driver": "workspace:^"
     "@yesimbot/contracts": "workspace:^"
     "@yesimbot/device-store": "workspace:^"
     "@yesimbot/foundation": "workspace:^"
+    jpeg-js: "npm:^0.4.4"
+    pngjs: "npm:^7.0.0"
     vitest: "npm:^4.0.18"
     ws: "npm:^8.18.0"
     zod: "npm:^3.25.76"

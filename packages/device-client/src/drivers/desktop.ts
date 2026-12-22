@@ -3,6 +3,7 @@ import { z } from "zod/v4";
 
 import { localDesktopEndpoint } from "../config.js";
 import type { DeviceDriver } from "../driver.js";
+import { compactScreenshot } from "./screenshot.js";
 
 const coordinate = z.number().finite().min(0).max(16383),
   keys = z.array(z.string().min(1).max(64)).max(12);
@@ -51,7 +52,7 @@ export class LocalDesktopDriver implements DeviceDriver {
         this.busy = true;
         try {
           const image = await this.driver.execute(input.data.actions as ComputerAction[], signal);
-          return { status: "succeeded", output: { data: Buffer.from(image.bytes).toString("base64"), mediaType: image.mediaType } };
+          return { status: "succeeded", output: compactScreenshot({ data: Buffer.from(image.bytes).toString("base64"), mediaType: image.mediaType }) };
         } finally {
           this.busy = false;
         }
