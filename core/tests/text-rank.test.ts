@@ -42,3 +42,12 @@ it("treats case and full-width forms alike, and cuts a long text around what mat
   expect([...excerpt].length).toBe(122);
   expect(ranker.excerpt("短句")).toBe("短句");
 });
+
+it("cuts around what matched also behind signs that folding makes longer or joins", () => {
+  for (const sign of ["℃", "ﬁ", "Ⅲ", "e\u0301", "👨‍👩‍👧"]) {
+    const long = `${sign.repeat(60)}${"前".repeat(200)}端口映射写错了${"后".repeat(200)}`;
+    const excerpt = textRanker(["端口映射"], [long]).excerpt(long);
+    expect(excerpt).toContain("端口映射写错了");
+    expect([...excerpt].indexOf("端")).toBe(41);
+  }
+});

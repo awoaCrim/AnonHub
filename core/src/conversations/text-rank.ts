@@ -65,7 +65,7 @@ export function textRanker(wordings: readonly string[], corpus: readonly string[
     },
     excerpt: (text) => {
       const folded = fold(text);
-      const at = folded.length === text.length ? (marks.map((mark) => folded.indexOf(mark)).find((index) => index >= 0) ?? 0) : 0;
+      const at = unfoldedIndex(text, marks.map((mark) => folded.indexOf(mark)).find((index) => index >= 0) ?? 0);
       const points = Array.from(text);
       const center = Array.from(text.slice(0, at)).length;
       const from = Math.max(0, Math.min(center - EXCERPT_LEAD, points.length - EXCERPT_POINTS));
@@ -89,6 +89,19 @@ function recallTerms(text: string): string[] {
     for (let index = 0; index < run.length - 1; index += 1) terms.push(run.slice(index, index + 2));
   }
   return terms;
+}
+
+/** Where in `text` its folded form's `index` comes from: folding makes some signs longer (℃ is °c) and joins others. */
+function unfoldedIndex(text: string, index: number): number {
+  let low = 0;
+  let high = text.length;
+  // The shortest beginning whose folded form reaches past the index ends with the sign it comes from.
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (fold(text.slice(0, middle + 1)).length > index) high = middle;
+    else low = middle + 1;
+  }
+  return low;
 }
 
 /** Case and full-width forms do not tell two texts apart. */
