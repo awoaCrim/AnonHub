@@ -1,8 +1,8 @@
 import { formatForModel, minuteOfDay, type Clock } from "@yesimbot/foundation";
 
-export const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+import { nextCronRunAt } from "../schedule/time.js";
 
-const DAY_MINUTES = 24 * 60;
+export const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 /** When and how often heartbeats may speak up; quiet hours that start when they end are none. */
 export interface HeartbeatLimits {
@@ -26,10 +26,10 @@ export type Gate = { readonly open: true } | { readonly open: false; readonly cl
 export function quietUntil(limits: HeartbeatLimits, clock: Clock): number | undefined {
   const start = minutes(limits.quietStart);
   const end = minutes(limits.quietEnd);
-  const at = clock.now();
-  const now = minuteOfDay(at, clock);
+  const now = minuteOfDay(clock.now(), clock);
   if (start === end || !(start < end ? now >= start && now < end : now >= start || now < end)) return undefined;
-  return (Math.floor(at / 60_000) + ((end - now + DAY_MINUTES) % DAY_MINUTES)) * 60_000;
+  // The next time the clock on the wall shows it: a day the clocks change on is not 24 hours long.
+  return Date.parse(nextCronRunAt(`${end % 60} ${Math.floor(end / 60)} * * *`, new Date(clock.now()), clock.timeZone));
 }
 
 export function noticeGate(limits: HeartbeatLimits, count: NoticeCount, clock: Clock): Gate {

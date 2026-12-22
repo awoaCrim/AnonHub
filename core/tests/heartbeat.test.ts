@@ -46,6 +46,15 @@ describe("quiet hours", () => {
     expect(quietUntil({ ...LIMITS, quietStart: "12:00", quietEnd: "13:30" }, at("04:15"))).toBe(Date.parse("2026-12-22T05:30:00Z"));
     expect(quietUntil({ ...LIMITS, quietStart: "08:00" }, at("20:00"))).toBeUndefined();
   });
+
+  it("end when the clock on the wall says so on the days it changes", () => {
+    const until = (instant: string, limits = LIMITS) => new Date(quietUntil(limits, manualClock(Date.parse(instant), "America/Los_Angeles"))!).toISOString();
+    // 23:30 before a day of 23 hours, and before one of 25.
+    expect(until("2026-03-08T07:30:00Z")).toBe("2026-03-08T15:00:00.000Z");
+    expect(until("2026-11-01T06:30:00Z")).toBe("2026-11-01T16:00:00.000Z");
+    // 01:10 comes twice that night; this is the second.
+    expect(until("2026-11-01T09:10:00Z", { ...LIMITS, quietEnd: "01:30" })).toBe("2026-11-01T09:30:00.000Z");
+  });
 });
 
 describe("what a heartbeat may tell", () => {
