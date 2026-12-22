@@ -1,7 +1,12 @@
-import { ensureTables, newId, stateDb, transaction, type Clock } from "@yesimbot/foundation";
+import { ensureTables, errorFields, logger, newId, stateDb, transaction, type Clock } from "@yesimbot/foundation";
+import { z } from "zod/v4";
 
 import { refuse } from "./errors.js";
 import type { MemoryEntry, MemoryNote, MemoryWrite } from "./types.js";
+
+const log = logger("yesimbot.memory");
+
+const SOURCES = z.array(z.string());
 
 /** Shortest ID prefix that names an entry (what the bot is shown). */
 export const SHORT_ID_LENGTH = 8;
@@ -48,8 +53,10 @@ export class NoteStore {
     }
     const rows = this.db().prepare("SELECT topic, summary FROM memory_notes WHERE channel = ?").all(channel) as { topic: string; summary: string }[];
     return rows
-      .map(({ topic, summary }) => {
-        const list = entries.get(topic) ?? [];
+      .flatMap(({ topic, summary }) => {
+        const list = entries.get(topic);
+        // A note is its entries: a topic row without any says nothing.
+        if (!list) return [];
         return { topic, summary, entries: list, updatedAt: Math.max(...list.map((entry) => entry.updatedAt)) };
       })
       .sort((left, right) => right.updatedAt - left.updatedAt || left.topic.localeCompare(right.topic));
@@ -144,23 +151,21 @@ export class NoteStore {
 
   /** Entries of this conversation by ID or unique prefix; another conversation's is not found. */
   private resolve(channel: string, ids: readonly string[]): MemoryEntry[] {
-    if (!ids.length) return [];
-    const entries = this.select("WHERE channel = ?", channel);
     const found = ids.map((given) => {
       const id = given.trim();
       if (id.length < SHORT_ID_LENGTH) throw refuse("memory_id_too_short");
-      const matches = entries.filter((entry) => entry.id.startsWith(id));
+      const matches = this.select("WHERE channel = ? AND substr(id, 1, length(?)) = ? LIMIT 2", channel, id, id);
       if (matches.length !== 1) throw refuse(matches.length ? "memory_id_ambiguous" : "memory_not_found");
       return matches[0]!;
     });
-    return [...new Set(found)];
+    return [...new Map(found.map((entry) => [entry.id, entry])).values()];
   }
 
   private select(where: string, ...values: string[]): MemoryEntry[] {
     const rows = this.db()
       .prepare(`SELECT ${ENTRY} FROM memory_entries ${where}`)
       .all(...values) as unknown as (Omit<MemoryEntry, "sources"> & { sources: string })[];
-    return rows.map((row) => ({ ...row, sources: JSON.parse(row.sources) as string[] }));
+    return rows.map((row) => ({ ...row, sources: sourcesOf(row.id, row.sources) }));
   }
 
   private change<T>(operation: () => T): T {
@@ -180,6 +185,16 @@ export class NoteStore {
       this.ready = true;
     }
     return stateDb();
+  }
+}
+
+/** The messages an entry came from; the entry itself still stands when they cannot be read. */
+function sourcesOf(id: string, stored: string): string[] {
+  try {
+    return SOURCES.parse(JSON.parse(stored));
+  } catch (error) {
+    log.warn("memory.sources_unreadable", { id, ...errorFields(error) });
+    return [];
   }
 }
 

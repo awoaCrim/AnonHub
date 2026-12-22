@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import type { AgentTool } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
-import { closeStateDb, configureStorage } from "@yesimbot/foundation";
+import { closeStateDb, configureLogging, configureStorage, stateDb } from "@yesimbot/foundation";
 import type { ModelMessage } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -108,6 +108,21 @@ it("drops a topic with its last entry", async () => {
   const { id } = await remember(taste);
   expect(await remember({ action: "forget", ids: [id] })).toEqual({ forgotten: [id] });
   expect(store.notes(channelStorageDirectory(dm))).toEqual([]);
+});
+
+it("keeps a conversation's memory readable when one stored row is damaged", async () => {
+  const records: string[] = [];
+  configureLogging({ sink: (record) => records.push(record.event) });
+  const { remember, store } = tools(dm);
+  const own = channelStorageDirectory(dm);
+  const { id } = await remember(taste);
+  stateDb().prepare("UPDATE memory_entries SET sources = '{broken' WHERE id = ?").run(id);
+  stateDb().prepare("INSERT INTO memory_notes VALUES (?, '空主题', '没有条目')").run(own);
+  expect(store.notes(own)).toEqual([expect.objectContaining({ topic: "Alice", updatedAt: 1_000, entries: [expect.objectContaining({ id, sources: [] })] })]);
+  expect(records).toContain("memory.sources_unreadable");
+  // An ID is found by its beginning as written, once however often it is named, and never by a pattern.
+  expect(() => store.forget(own, ["%%%%%%%%"])).toThrow();
+  expect(store.forget(own, [id.slice(0, 8), id])).toEqual([id]);
 });
 
 it("names every topic, also those whose text does not fit", () => {
