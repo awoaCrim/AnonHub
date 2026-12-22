@@ -139,7 +139,7 @@ describe("ScheduleScheduler", () => {
     expect(request).toMatchObject({
       key: `schedule:${created.id}:${T0}`,
       title: "memory maintenance",
-      history: false,
+      heartbeat: false,
       previous: undefined,
       requesters: ["admin-1"],
     });
@@ -695,7 +695,7 @@ describe("ScheduleScheduler", () => {
 
       expect(runScheduled).toHaveBeenCalledOnce();
       const [, request] = runScheduled.mock.calls[0]!;
-      expect(request.history).toBe(true);
+      expect(request.heartbeat).toBe(true);
       expect(request.instruction.split("\n")[0]).toBe("心跳检查「静默心跳」");
       expect(request.instruction).toContain("在后台进行");
       expect(request.instruction).toContain("notes 里你记着在照看的事");

@@ -222,8 +222,8 @@ export interface ScheduledRun {
   readonly group?: string;
   /** One per occurrence: the same key never starts a second run. */
   readonly key: string;
-  /** Gives the run the conversation's recent messages first (a heartbeat). */
-  readonly history?: boolean;
+  /** A heartbeat: it reads the conversation's recent messages first, and runs on the host's `heartbeatModel`. */
+  readonly heartbeat?: boolean;
   /** The schedule's previous run, whose report this one carries on from. */
   readonly previous?: string;
   /** Who set the schedule up (the senders of that turn): its runs act for them, as a task acts for whoever asked for it. */
@@ -264,6 +264,8 @@ export interface TaskHost {
   modelRetries?(): number;
   /** Core-owned ordered choices, never supplied by task tool arguments. Omit for legacy hosts. */
   modelChoices?(origin?: TaskOrigin): readonly string[];
+  /** The model a background heartbeat runs on, beside the choices; without one it runs like any other schedule. */
+  heartbeatModel?(origin: TaskOrigin): string | undefined;
   /** What each of the choices is, in a line: whether it reads images, its window, the owner's word on it. */
   modelProfiles?(origin?: TaskOrigin): Readonly<Record<string, string>>;
   /** A conversation as a task's origin now. Without it, work a bot passes on keeps the session of its own task. */
@@ -271,7 +273,7 @@ export interface TaskHost {
   /** How often bots may wake each other in a group after one word of the account holder; `null`: as often as they like. */
   groupRelays?: number | null;
   /** Read-only validation before an update/continuation can mutate its record. */
-  validateModel?(record: Pick<TaskRecord, "channel" | "modelRef">, origin?: TaskOrigin): Promise<void> | void;
+  validateModel?(record: Pick<TaskRecord, "channel" | "kind" | "modelRef">, origin?: TaskOrigin): Promise<void> | void;
   prepare(record: TaskRecord, signal: AbortSignal): Promise<WorkerSetup>;
   /** The computers a 子 bot can be given. Without it none can. */
   computers?(): Promise<readonly { id: string; name: string }[]>;
@@ -494,6 +496,7 @@ export class Tasks {
     options: {
       agent?: string;
       model?: string;
+      heartbeat?: boolean;
       inherited?: readonly ModelMessage[];
       continues?: string;
       timeLimitMinutes?: number;
@@ -527,10 +530,10 @@ export class Tasks {
     if (continues && continues.depth > this.limits.maxContinuations) throw taskError(TASK_ERRORS.task_continuation_limit);
     const choices = cli ? undefined : this.host.modelChoices?.(origin);
     if (!cli && !choices && options.model !== undefined) throw taskError(TASK_ERRORS.task_model_not_allowed);
-    const modelRef = choices
-      ? selectTaskModel(choices, options.model ?? (options.agent ? botModel(choices, await this.bot(options.agent)) : undefined))
-      : undefined;
-    if (!cli) await this.host.validateModel?.({ channel: origin.channel, modelRef }, origin);
+    const requested = options.model ?? (choices && options.agent ? botModel(choices, await this.bot(options.agent)) : undefined);
+    const modelRef =
+      (!cli && !requested && options.heartbeat ? this.host.heartbeatModel?.(origin) : undefined) ?? (choices ? selectTaskModel(choices, requested) : undefined);
+    if (!cli) await this.host.validateModel?.({ channel: origin.channel, kind, modelRef }, origin);
     const source =
       captureTaskSource(origin.scope, context) ??
       (options.source && origin.scope && taskSourceMatchesScope(options.source, origin.scope) ? options.source : undefined);
@@ -685,7 +688,7 @@ export class Tasks {
     if (stopped && !handoffPending && !resumable(current)) throw taskError(TASK_ERRORS.task_already_finished);
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
     const modelRef = stopped && !handoffPending ? await this.resumeModel(current) : current.modelRef;
-    await this.host.validateModel?.({ channel: current.channel, modelRef });
+    await this.host.validateModel?.({ channel: current.channel, kind: current.kind, modelRef });
     const agent = this.active.get(id);
     const said = voice === "group" ? "群里的新消息" : "用户补充";
     if (!stopped || handoffPending) {
@@ -826,7 +829,7 @@ export class Tasks {
    */
   async runScheduled(event: EventRecord, request: ScheduledRun): Promise<ScheduledRunResult> {
     if (this.stopped) return { kind: "closed" };
-    const target = await this.host.scheduled?.(event, request.history === true);
+    const target = await this.host.scheduled?.(event, request.heartbeat === true);
     if (!target) throw taskError(TASK_ERRORS.task_conversation_missing);
     const previous = request.previous ? await this.store.get(request.previous) : undefined;
     const agent = request.agent && (await this.bot(request.agent)) ? request.agent : undefined;
@@ -849,6 +852,7 @@ export class Tasks {
         agent,
         group,
         title: request.title,
+        heartbeat: request.heartbeat,
         ...(request.requesters?.length ? { source: scheduleSource(origin, request) } : {}),
       },
     );

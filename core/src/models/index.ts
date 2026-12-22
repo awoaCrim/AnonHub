@@ -38,7 +38,7 @@ export type ModelUsageEvent =
       readonly timestamp: number;
     };
 
-export type AuxiliaryPurpose = "memory-summary" | "history-summary" | "notification" | "utility";
+export type AuxiliaryPurpose = "memory-summary" | "history-summary" | "heartbeat" | "notification" | "utility";
 
 export type ImageToolResultSupport = "native" | "unsupported" | "unknown";
 

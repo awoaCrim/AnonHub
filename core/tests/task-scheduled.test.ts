@@ -200,7 +200,13 @@ it("keeps a silent schedule's run from the main conversation when the worker fin
   const { manager, notify, scheduled } = await fixture(model);
   const onStart = vi.fn();
   try {
-    const result = await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:a", history: true, onStart });
+    const result = await manager.runScheduled(due, {
+      title: "心跳",
+      instruction: "心跳检查「心跳」\n检查",
+      key: "schedule:sched-1:a",
+      heartbeat: true,
+      onStart,
+    });
     expect(result).toMatchObject({ kind: "run", task: { kind: "schedule", status: "succeeded", notification: "skipped", timeLimitMinutes: 60 } });
     expect(notify).not.toHaveBeenCalled();
     expect(scheduled).toHaveBeenCalledWith(due, true);
@@ -249,6 +255,26 @@ it("runs a schedule for whoever set it up, so it may do what they may", async ()
   }
 });
 
+it("runs a heartbeat on the host's heartbeat model, unless its bot has a model of its own; other schedules keep the default", async () => {
+  const model = new MockLanguageModelV3({ doStream: async () => toolStream("task_report", { status: "succeeded", result: "ok", notify: false }, "r") });
+  let heartbeat: string | undefined = "test:cheap";
+  const { manager } = await fixture(model, { modelChoices: () => ["test:first", "test:second"], heartbeatModel: () => heartbeat });
+  const run = async (key: string, options: { heartbeat?: boolean; agent?: string }) => {
+    const result = await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key, ...options });
+    return result.kind === "run" ? result.task.modelRef : undefined;
+  };
+  try {
+    expect(await run("a", { heartbeat: true })).toBe("test:cheap");
+    expect(await run("b", {})).toBe("test:first");
+    await manager.saveAgent("运维", { duty: "看节点", model: "test:second" });
+    expect(await run("c", { heartbeat: true, agent: "运维" })).toBe("test:second");
+    heartbeat = undefined;
+    expect(await run("d", { heartbeat: true })).toBe("test:first");
+  } finally {
+    await manager.stop();
+  }
+});
+
 // Memory reads in a private chat take its user from a schedule.due event that leads the turn (memorizer `participants`).
 it("lets a schedule task's tools see its due event first", async () => {
   let seen: unknown;
@@ -267,7 +293,7 @@ it("lets a schedule task's tools see its due event first", async () => {
   });
   const { manager } = await fixture(model, { prepare: async () => ({ config: { model, tools: [probe] } }) });
   try {
-    await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:probe", history: true });
+    await manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key: "schedule:sched-1:probe", heartbeat: true });
     expect(seen).toMatchObject({
       role: "custom",
       type: "yesimbot.event",

@@ -22,7 +22,9 @@ const moduleConfig = defineModuleConfig(
       .record(z.string(), z.string().max(TASK_MODEL_NOTE_MAX))
       .default({})
       .meta({ title: "子 Bot 模型的说明", widget: "table", group: "基础配置" }),
-    auxiliaryModel: chatModel("所有非主对话用途的辅助模型；缺失或不可用时辅助任务失败，历史整理改用主模型").meta({ group: "基础配置" }),
+    auxiliaryModel: chatModel("所有非主对话用途的辅助模型；缺失或不可用时辅助任务失败，历史整理改用主模型，后台心跳改用子 Bot 的默认模型").meta({
+      group: "基础配置",
+    }),
     modelStream: z.boolean().default(true).meta({ title: "模型请求一律使用流式（含总结、识图等一次性请求）", group: "基础配置" }),
     visionModel: chatModel("图片理解使用的模型；选择即启用该模型的图片输入，可与默认对话模型相同；留空关闭独立识图").meta({ group: "基础配置" }),
     embeddingModel: z

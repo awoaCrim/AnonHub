@@ -279,16 +279,16 @@ describe("background-task model policy", () => {
   });
 });
 
-async function serviceFixture(taskModels?: string[]) {
+async function serviceFixture(taskModels?: string[], auxiliaryModel?: string) {
   const path = await directory();
   const service = new YesImBotCore({
     baseDir: path,
-    config: { basePath: path, chatModel: "test:main", ...(taskModels ? { taskModels } : {}) },
+    config: { basePath: path, chatModel: "test:main", ...(taskModels ? { taskModels } : {}), ...(auxiliaryModel ? { auxiliaryModel } : {}) },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
     accounts: () => [],
   });
-  const models = ["main", "alternate", "worker"].map((id) => ({ id, toolCall: true }));
+  const models = ["main", "alternate", "worker", "cheap", "plain"].map((id) => ({ id, toolCall: id !== "plain" }));
   const unregister = service.model.register({
     id: "test",
     capabilities: { chat: true, embedding: false },
@@ -346,6 +346,20 @@ describe("Core worker model dispatch", () => {
     unregister();
     await expect(host.prepare({ ...record, modelRef: "test:worker" }, new AbortController().signal)).rejects.toThrow("task_model_unavailable");
     expect(setup).toHaveBeenCalledTimes(count);
+  });
+
+  it("runs a heartbeat on the auxiliary model, which no other work may take", async () => {
+    const { host, record } = await serviceFixture(["test:worker"], "test:cheap");
+    expect(host.heartbeatModel!({ ...origin, scope })).toBe("test:cheap");
+    const setup = await host.prepare({ ...record, kind: "schedule", modelRef: "test:cheap" }, new AbortController().signal);
+    expect((setup.config.model as { modelId: string }).modelId).toBe("cheap");
+    await setup.release?.();
+    await expect(host.prepare({ ...record, modelRef: "test:cheap" }, new AbortController().signal)).rejects.toThrow("task_model_not_allowed");
+  });
+
+  it.each([undefined, "test:removed", "gone:model", "test:plain"])("has no heartbeat model when the auxiliary one is %s", async (auxiliaryModel) => {
+    const { host } = await serviceFixture(["test:worker"], auxiliaryModel);
+    expect(host.heartbeatModel!({ ...origin, scope })).toBeUndefined();
   });
 
   it("does not share model choices between instances", async () => {

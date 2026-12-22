@@ -411,9 +411,22 @@ export class YesImBotCore implements CoreService {
     );
   }
 
-  private workerModel(record: { modelRef?: string }, scope: ChannelContext) {
+  /** A background heartbeat runs on the auxiliary model; without a usable one, on the bots' default like other schedules. */
+  private heartbeatModel(scope?: ChannelContext): string | undefined {
+    if (!this.config.auxiliaryModel?.trim()) return undefined;
+    try {
+      const model = this.model.resolveAuxiliaryModel("heartbeat", scope);
+      // It reports through a tool.
+      return model.entry.toolCall === false ? undefined : model.fullId;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private workerModel(record: Pick<TaskRecord, "kind" | "modelRef">, scope: ChannelContext) {
+    const heartbeat = record.kind === "schedule" && record.modelRef ? this.heartbeatModel(scope) : undefined;
     const ref = selectTaskModel(
-      this.modelChoices(scope),
+      [...this.modelChoices(scope), ...(heartbeat ? [heartbeat] : [])],
       record.modelRef,
       this.model.listChatModels().map((model) => model.fullId),
     );
@@ -447,6 +460,7 @@ export class YesImBotCore implements CoreService {
         writeLessons: (text, character, seen) => this.instructions.writeLessons(text, character, seen),
       },
       modelChoices: (origin) => this.modelChoices(origin?.scope),
+      heartbeatModel: (origin) => this.heartbeatModel(origin.scope),
       modelProfiles: (origin) => this.modelProfiles(origin?.scope),
       get groupRelays() {
         return core.config.groupRelays;

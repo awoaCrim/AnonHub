@@ -254,7 +254,7 @@ export class ScheduleScheduler {
         ...(row.agent ? { agent: row.agent } : {}),
         ...(row.groupId ? { group: row.groupId } : {}),
         key: `schedule:${row.id}:${occurrenceAt}`,
-        history: row.purpose === "heartbeat",
+        heartbeat: row.purpose === "heartbeat",
         previous: await this.store.latestTaskId(row.id),
         ...(row.requesters?.length ? { requesters: row.requesters } : {}),
         onStart: (task) => this.store.started(row.id, occurrenceAt, { taskId: task.taskId, startedAt: new Date(task.startedAt).toISOString() }),
