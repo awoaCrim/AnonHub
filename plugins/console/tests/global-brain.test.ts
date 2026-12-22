@@ -39,6 +39,7 @@ async function fixture(
   respond?: (request: { prompt: string; tools: string[] }) => Step,
   liveModel?: import("@ai-sdk/provider").LanguageModelV3,
   direct = false,
+  searchMaxBytes = 1024 * 1024,
 ) {
   const root = await mkdtemp(join(tmpdir(), "yesimbot-global-brain-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
@@ -106,7 +107,7 @@ async function fixture(
     plugins.push(plugin as never);
     return use(plugin as never);
   });
-  installGlobalBrain(ctx, auth);
+  installGlobalBrain(ctx, auth, searchMaxBytes);
   installPromptOverview(ctx, auth);
   const get = async (path: string, query: Record<string, string> = {}) => {
     const headers: Record<string, string> = { cookie };
@@ -318,6 +319,30 @@ it("searches the account holder's web conversations and archived sessions by oth
   // The moment picks the archived session, not the newest one.
   const archived = (await execute("read_conversation", { conversation: key("owner"), around: found.hits[0]!.at })) as { messages: { text: string }[] };
   expect(archived.messages.map((line) => line.text)).toEqual(["GPU 报价多少", "GPU 报价六千八"]);
+});
+
+it("reads the newest sessions first, up to the bytes one search may read, and says how many it left out", async () => {
+  const f = await fixture(undefined, undefined, false, 4096);
+  const web = { type: "direct" as const, platform: "web", channelId: "owner", selfId: "bot", userId: "owner" };
+  await (f.core.resource as Channels).resolve(web);
+  const { key } = (await buildConversationIndex(f.ctx, chatHistory, false)).channels.find((channel) => channel.channelId === "owner")!;
+  const sessions = join(f.root, "channels", key, "sessions");
+  await rm(sessions, { recursive: true, force: true });
+  await mkdir(sessions, { recursive: true });
+  for (const [index, month] of ["08", "09", "10", "11"].entries()) {
+    const data = { messageId: month, user: { id: "owner", name: "主人" }, parts: [{ type: "text", text: `${month} 月的报价${"。".repeat(400)}` }] };
+    const record = { id: month, timestamp: Date.UTC(2026, 7 + index, 1), type: "message", data: { id: month, role: "custom", type: "yesimbot.message", data } };
+    await writeFile(join(sessions, `2026${month}01T000000Z.jsonl`), JSON.stringify(record) + "\n");
+  }
+  const consolePlugin = f.plugins.find((plugin) => (plugin as { id?: string }).id === "yesimbot-console")!;
+  const brain = await consolePlugin.setup({ ...web, channelId: "owner.0000abcd", userId: "owner.0000abcd" }, {} as never);
+  const search = (brain!.tools as AgentTool[]).find((tool) => tool.name === "search_conversations")!;
+  const run = (signal: AbortSignal) =>
+    search.execute({ query: "报价" } as never, { abortSignal: signal } as never) as Promise<{ hits: { text: string }[]; note?: string }>;
+  const { hits, note } = await run(new AbortController().signal);
+  expect(hits.map((hit) => hit.text.slice(0, 2)).sort()).toEqual(["10", "11"]);
+  expect(note).toContain("最早的 2 段对话");
+  await expect(run(AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
 });
 
 it.each(["web-first", "chat-first"])("isolates web guidance across real platform runtimes (%s)", async (order) => {

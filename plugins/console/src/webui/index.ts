@@ -47,6 +47,8 @@ export interface WebUIOptions {
   assetsDir: string;
   /** Named on the public pages; empty says 本实例管理员. */
   contactEmail?: string;
+  /** Bytes of history one search across the web conversations reads. */
+  searchMaxBytes: number;
   features: Omit<WebUIFeatures, "usage">;
   /** Extra path prefixes still owned by another UI, e.g. the Koishi console while both coexist. */
   excludedPrefixes?: readonly string[];
@@ -122,7 +124,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
       }),
     );
     installHistory(ctx, auth, topics);
-    installGlobalBrain(ctx, auth);
+    installGlobalBrain(ctx, auth, options.searchMaxBytes);
     installPromptOverview(ctx, auth);
   });
   // Provided by koishi-plugin-yesimbot-privacy while it runs; no package dependency.

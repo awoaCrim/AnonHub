@@ -98,6 +98,7 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
       // The built SPA, next to this package's `lib/`.
       assetsDir: fileURLToPath(new URL("../dist/app", import.meta.url)),
       contactEmail: config.webui.contactEmail,
+      searchMaxBytes: config.search.maxMegabytes * 1024 * 1024,
       features: {
         napcat: napcat.enabled,
         wechat: wechat.enabled,

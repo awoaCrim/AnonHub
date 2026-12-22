@@ -36,7 +36,11 @@ it("projects optional grants independently of plugin enablement and enforces usa
     get: () => ({ snapshot: async () => ({}), subscribe: () => () => {} }),
   };
   const auth = { sessionFromCookie: () => ({ role: "owner" }), sameOrigin: () => true, onRevocation: () => () => {} };
-  const { topics } = installWebUI(ctx as never, auth as never, { assetsDir: "/nonexistent", features: { napcat: true, accounts: false, tenant: true } });
+  const { topics } = installWebUI(ctx as never, auth as never, {
+    assetsDir: "/nonexistent",
+    searchMaxBytes: 1024,
+    features: { napcat: true, accounts: false, tenant: true },
+  });
   const call = (path: string) => {
     const http: TestHttp = { set: () => {}, get: () => "" };
     routes.get(path)!(http);

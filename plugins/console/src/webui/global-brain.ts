@@ -150,28 +150,38 @@ export class Conversations {
   /**
    * Sentences of the account holder's web conversations that say the thing in one of `wordings`, best first; archived
    * sessions count too. Chats on the platforms are other people's conversations and are never searched; the session
-   * `own` has open is ctx_search's.
+   * `own` has open is ctx_search's. Sessions are read from the newest back, up to `maxBytes` of files; `unread`
+   * counts those left out.
    */
-  public async search(own: string, wordings: readonly string[], signal?: AbortSignal) {
+  public async search(own: string, wordings: readonly string[], maxBytes: number, signal?: AbortSignal) {
+    const sessions = (await this.list())
+      .filter(({ summary }) => summary.platform === WEB_CHAT.platform)
+      .flatMap(({ summary, name }) =>
+        summary.sessions.filter((session) => session.size && !(summary.key === own && session.isActive)).map((session) => ({ summary, name, session })),
+      )
+      .sort((left, right) => sessionStart(right.session.filename) - sessionStart(left.session.filename));
     const lines: { summary: ConversationChannelSummary; name: string; line: ReadableLine }[] = [];
-    for (const { summary, name } of await this.list()) {
-      if (summary.platform !== WEB_CHAT.platform) continue;
-      for (const session of summary.sessions) {
-        if (!session.size || (summary.key === own && session.isActive)) continue;
-        const entries = await readSpokenEntries(this.ctx, { channel: summary.key, session: session.filename }, chatHistory, signal);
-        for (const line of readable(entries)) lines.push({ summary, name, line });
-      }
+    let left = maxBytes;
+    let read = 0;
+    for (const { summary, name, session } of sessions) {
+      if (session.size > left) break;
+      signal?.throwIfAborted();
+      const entries = await readSpokenEntries(this.ctx, { channel: summary.key, session: session.filename }, chatHistory, signal);
+      for (const line of readable(entries)) lines.push({ summary, name, line });
+      left -= session.size;
+      read += 1;
     }
     const ranker = textRanker(
       wordings,
       lines.map(({ line }) => line.text),
     );
-    return lines
+    const hits = lines
       .map((item) => ({ ...item, score: ranker.score(item.line.text) }))
       .filter((item) => item.score > 0)
       .sort((left, right) => right.score - left.score || right.line.at - left.line.at)
       .slice(0, SEARCH_HITS)
       .map(({ summary, name, line }) => ({ conversation: summary.key, name, at: line.at, who: line.who, text: ranker.excerpt(line.text) }));
+    return { hits, unread: sessions.length - read };
   }
 
   /** The lines before and after a moment, from the session that was open then. */
@@ -246,7 +256,7 @@ export class Conversations {
  *   to one of them, waiting for that turn's private answer and chat messages.
  * Only private-word turns offer `reply_owner`, the bot's way to answer the account holder privately.
  */
-export function installGlobalBrain(ctx: Host, auth: AdminAuth) {
+export function installGlobalBrain(ctx: Host, auth: AdminAuth, searchMaxBytes: number) {
   const conversations = new Conversations(ctx);
 
   ctx.server.post(WHISPER_PATH, async (http) => {
@@ -259,7 +269,7 @@ export function installGlobalBrain(ctx: Host, auth: AdminAuth) {
     id: "yesimbot-console",
     setup: (context: ChannelContext): SkillfulPlugin | null =>
       context.platform === WEB_CHAT.platform
-        ? brainPlugin(conversations, context)
+        ? brainPlugin(conversations, context, searchMaxBytes)
         : context.type === "direct" || context.type === "channel" || context.type === "guild"
           ? whisperPlugin()
           : null,
@@ -373,7 +383,7 @@ function whisperPlugin(): AgentPlugin {
 }
 
 /** In a web conversation: see every chat conversation of this bot and relay to its bot there, with the cross-chat skill. */
-function brainPlugin(conversations: Conversations, source: ChannelContext): SkillfulPlugin {
+function brainPlugin(conversations: Conversations, source: ChannelContext, searchMaxBytes: number): SkillfulPlugin {
   // This conversation itself is no other one: a relay to it would wait on its own turn.
   const own = channelStorageDirectory(source);
   const others = async () => (await conversations.list()).filter(({ summary }) => summary.key !== own);
@@ -414,8 +424,12 @@ function brainPlugin(conversations: Conversations, source: ChannelContext): Skil
       "在主人的网页对话里找以前说过的话：其他网页对话和已归档的旧对话。当前这段对话用 ctx_search，群聊和私聊不在范围内。返回最相关的原句、时间、说话人和所在对话；看前后文用 read_conversation，填这里的 conversation 和 around=at。",
     inputSchema: SEARCH_SCHEMA,
     execute: async ({ query, also }, options) => {
-      const hits = await conversations.search(own, [query, ...(also ?? [])], options.abortSignal);
-      return { ok: true, hits: hits.map(({ at, who, ...hit }) => ({ ...hit, at: new Date(at).toISOString(), from: who })) };
+      const { hits, unread } = await conversations.search(own, [query, ...(also ?? [])], searchMaxBytes, options.abortSignal);
+      return {
+        ok: true,
+        hits: hits.map(({ at, who, ...hit }) => ({ ...hit, at: new Date(at).toISOString(), from: who })),
+        ...(unread ? { note: `记录太多，最早的 ${unread} 段对话这次没有搜到，没找到不等于没说过` } : {}),
+      };
     },
   };
   const relay: AgentTool<z.infer<typeof RELAY_SCHEMA>> = {

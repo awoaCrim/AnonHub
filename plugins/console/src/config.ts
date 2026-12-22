@@ -51,6 +51,12 @@ export const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "语音输入" }),
+    search: z
+      .looseObject({
+        maxMegabytes: z.number().int().min(1).default(512).meta({ title: "跨对话搜索一次最多读取", unit: "MB" }),
+      })
+      .prefault({})
+      .meta({ title: "跨对话搜索" }),
     webui: z
       .looseObject({
         enabled: z.boolean().default(false).meta({ title: "启用独立 WebUI（接管根路径 /），需要单管理员登录" }),
