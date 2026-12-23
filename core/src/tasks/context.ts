@@ -2,7 +2,7 @@ import { createUserMessage, type AgentMessage, type AgentPlugin } from "@yesimbo
 import { isAssetId, type Part } from "@yesimbot/contracts/parts";
 import type { ModelMessage } from "ai";
 
-import type { Message, Event } from "../messages/index.js";
+import { EVENT_MARK, type Message, type Event } from "../messages/index.js";
 import type { TaskRecord } from "./store.js";
 
 /** At most this much of the parent conversation reaches a worker, newest first (UTF-8 bytes). */
@@ -136,12 +136,16 @@ export function conversationTaskContext(lines: readonly string[], maxBytes = INH
 /**
  * Like Muse's subagents, a worker inherits the conversation it was delegated from: the model input of the
  * request in which the main agent called `task_create`, as a read-only transcript in one user message.
- * Text only (images and files become markers), bounded by `maxBytes` keeping the newest part; the system
+ * The turn that delegates is given whole, with what the main bot looked up for this work; the turns before it only as
+ * what people and the bot said to each other (production 2026-12-23: 79 of 96 KB were tool results, most of other
+ * matters). Text only (images and files become markers), bounded by `maxBytes` keeping the newest part; the system
  * prompt is never inherited. Returns nothing when there is no context.
  */
 export function inheritedTaskContext(messages: readonly ModelMessage[], maxBytes = INHERITED_CONTEXT_MAX_BYTES): AgentMessage | undefined {
-  const blocks = messages.flatMap((message) => {
-    const text = transcriptText(message);
+  let turn = messages.map((message) => message.role).lastIndexOf("user");
+  while (turn > 0 && messages[turn - 1]!.role === "user" && spokenText(messages[turn - 1]!)) turn--;
+  const blocks = messages.flatMap((message, index) => {
+    const text = index < turn ? spokenText(message) : transcriptText(message);
     return text ? [`【${message.role === "assistant" ? "你" : message.role === "tool" ? "工具结果" : "对话"}】\n${text}`] : [];
   });
   const kept: string[] = [];
@@ -196,6 +200,16 @@ function attachmentParts(parts: readonly Part[]): Part[] {
     }
     return part.type === "quote" || part.type === "platform" ? attachmentParts(part.parts) : [];
   });
+}
+
+/** What a message of an earlier turn says to the other side: a person's words, or what the bot sent. */
+function spokenText(message: ModelMessage): string {
+  if (message.role === "user") {
+    const text = transcriptText(message);
+    return text.startsWith(EVENT_MARK) ? "" : text;
+  }
+  if (message.role !== "assistant" || typeof message.content === "string") return "";
+  return transcriptText({ ...message, content: message.content.filter((part) => part.type === "tool-call" && part.toolName === "send_message") });
 }
 
 /** A request message as plain text. */

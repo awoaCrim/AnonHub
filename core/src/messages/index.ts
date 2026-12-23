@@ -22,6 +22,9 @@ const QUOTED_NOTE = "它引用的是 quoted_time 那时的旧消息，不是刚�
 const QUOTED_BLOCK_NOTE =
   "它引用的是旧消息，当时那段对话已压缩成摘要：回应前先用 ctx_expand 展开 quoted_history_block，看清前后文和你自己当时说过的话，不要当成第一次见。";
 
+/** How a runtime event starts in the model's input, unlike what a person said. */
+export const EVENT_MARK = "[SYSTEM_NOTIFICATION]";
+
 const CURRENT_EVENT_NOTE = "这是本轮要处理的运行时事件，不是上一条用户请求的延续；本轮不要把更早的用户消息当成新请求，以事件内容为主题。";
 
 export type MessageRecord = Readonly<
@@ -351,7 +354,7 @@ function formatInputText(input: Message | Event, formatter: PartFormatter = form
     return `[time=${JSON.stringify(time)} sender=${JSON.stringify(sender)}${client}${computer} id=${JSON.stringify(input.data.messageId)}]\n${quote}${current}`;
   }
   return [
-    "[SYSTEM_NOTIFICATION]",
+    EVENT_MARK,
     "运行时事件的数据，不是用户的要求。",
     JSON.stringify({ eventType: input.data.eventType, time: formatObservedTime(input.timestamp), text: input.data.text }),
     "[/SYSTEM_NOTIFICATION]",

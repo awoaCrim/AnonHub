@@ -10,7 +10,7 @@ import { z } from "zod";
 import { Instructions } from "../src/agents/instructions.js";
 import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
 import { askedLine, historyPage, mentioned, type GroupWord } from "../src/tasks/groups.js";
-import { Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
+import { agentHasTool, Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
 import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
 import { callableTools, MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { waitForTask } from "./helpers/wait.js";
@@ -1082,6 +1082,16 @@ it("has a new bot choose its default model, which its work starts and resumes on
   } finally {
     await manager.stop();
   }
+});
+
+it("tells which tools a 子 bot was given, those every worker has and its computer's included", () => {
+  const has = (tools: string[], name: string) => agentHasTool({ tools }, name);
+  expect(has(["search_web"], "search_web")).toBe(true);
+  expect(has(["search_web"], "generate_image")).toBe(false);
+  expect(has(["search_web"], "task_report")).toBe(true);
+  expect(has(["search_web"], "computer_exec")).toBe(true);
+  expect(has(["poe2brain-*"], "poe2brain-status")).toBe(true);
+  expect(has([], "generate_image")).toBe(true);
 });
 
 it("does not resume a schedule's run or a paused task another task took over", async () => {

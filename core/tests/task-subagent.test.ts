@@ -53,7 +53,7 @@ it("lets a worker send out a one-off subagent on its own model and tools, and us
   const subagent: LanguageModelV3CallOptions[] = [];
   const model = new MockLanguageModelV3({
     doStream: async (options) => {
-      if (system(options).includes("一次性子代理")) {
+      if (!callableTools(options).includes("task_report")) {
         subagent.push(options);
         return textStream("子代理查到：磁盘还剩 42%。");
       }
@@ -77,6 +77,8 @@ it("lets a worker send out a one-off subagent on its own model and tools, and us
     const task = await manager.create(origin, "content", "看看磁盘", "subagent");
     await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
     expect(callableTools(worker[0]!)).toContain("subagent");
+    // Scripts are told how to call their tools instead of guessing or asking first.
+    expect(system(worker[0]!)).toMatch(/### `subagent`.*instruction: string/);
     // From a blank context, given only its instruction, without the worker's own tools.
     expect(subagent).toHaveLength(1);
     expect(JSON.stringify(subagent[0]!.prompt)).toContain("查一下磁盘还剩多少");

@@ -162,11 +162,13 @@ it("turns the parent model input into a bounded read-only transcript that keeps 
     {
       role: "assistant",
       content: [
-        { type: "text", text: "我先写文件" },
-        { type: "tool-call", toolCallId: "c1", toolName: "write_file", input: { path: "report.html" } },
+        { type: "text", text: "EARLIER_THOUGHT" },
+        { type: "tool-call", toolCallId: "c0", toolName: "search_web", input: { query: "EARLIER_QUERY" } },
+        { type: "tool-call", toolCallId: "s0", toolName: "send_message", input: { messages: ["上次查到了"] } },
       ],
     },
-    { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "c0", toolName: "search_web", output: { type: "text", value: "EARLIER_RESULT" } }] },
+    { role: "user", content: "[SYSTEM_NOTIFICATION]\nHEARTBEAT_REPORT\n[/SYSTEM_NOTIFICATION]" },
     {
       role: "user",
       content: [
@@ -174,6 +176,14 @@ it("turns the parent model input into a bounded read-only transcript that keeps 
         { type: "image", image: new Uint8Array([1, 2, 3]) },
       ],
     },
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "我先写文件" },
+        { type: "tool-call", toolCallId: "c1", toolName: "write_file", input: { path: "report.html" } },
+      ],
+    },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
   ] as never;
   const full = inheritedTaskContext(messages)!;
   const text = (full as { content: string }).content;
@@ -182,6 +192,9 @@ it("turns the parent model input into a bounded read-only transcript that keeps 
   expect(text).toContain('调用 write_file：{"path":"report.html"}');
   expect(text).toContain('write_file 返回：{"ok":true}');
   expect(text).toContain("NEWEST 看看这张\n[图片]");
+  // Of the turns before, only what was said.
+  expect(text).toContain("上次查到了");
+  expect(text).not.toMatch(/EARLIER_|HEARTBEAT_REPORT/);
   expect(text.indexOf("OLDEST")).toBeLessThan(text.indexOf("NEWEST"));
   expect(text).not.toContain("更早的内容已省略");
   // Over the limit the oldest blocks go first, and the omission is said.

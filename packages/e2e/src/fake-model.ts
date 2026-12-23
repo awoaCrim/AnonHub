@@ -134,12 +134,14 @@ export class FakeModel {
  */
 export function callableTools(request: ModelRequest): string[] {
   const system = request.messages.flatMap((message) => (message.role === "system" && typeof message.content === "string" ? [message.content] : [])).join("\n");
-  const scripted =
+  const named =
     /Tools scripts can call: ([^\n]*)/
       .exec(system)?.[1]
       ?.split(",")
       .map((name) => name.trim())
       .filter(Boolean) ?? [];
+  // The rest are declared in full, each under a heading of its name.
+  const scripted = [...[...system.matchAll(/^### `([^`]+)`/gm)].map((match) => match[1]!), ...named];
   return [...request.tools.map((tool) => tool.function.name).filter((name) => name !== "codemode"), ...scripted];
 }
 

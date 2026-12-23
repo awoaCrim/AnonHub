@@ -13,6 +13,14 @@ import { loadPi, type PiModules } from "./runtime.js";
 /** What a code mode script's VM may hold. */
 const SANDBOX_MEMORY_BYTES = 256 * 1024 * 1024;
 
+/**
+ * Tokens of tool declarations a task's prompt carries, the shortest first; the tools past it are listed by name and
+ * looked up with `api()`. With none declared a script guessed the arguments or spent calls asking (production
+ * 2026-12-23: 472 lookups in 159 sessions, and `description` left out the most frequent error). It fits every tool of a
+ * bot given a dozen, and all but the longest of one that has them all.
+ */
+const DECLARATIONS_BUDGET = 6_000;
+
 export interface PiWorkersOptions {
   /** Where the Harness keeps its database (`pi.sqlite`). */
   readonly directory: string;
@@ -60,7 +68,7 @@ export class PiWorkers {
     );
     const registry = pi.durable.createRegistry();
     const sandbox = new pi.sandbox.CodemodeSandbox({ memoryLimitBytes: SANDBOX_MEMORY_BYTES });
-    const codemode = pi.codemode.createCodemodeExtension({ sandbox, models: false });
+    const codemode = pi.codemode.createCodemodeExtension({ sandbox, models: false, inlineBudget: DECLARATIONS_BUDGET });
     registry.install(codemode);
     const storage = await pi.sqlite.openNodeSqliteStorage(join(options.directory, "pi.sqlite"));
     const harness = await pi.durable.Harness.open(

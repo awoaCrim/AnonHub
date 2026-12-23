@@ -3054,13 +3054,18 @@ const pendingSchedule = (row: TaskRecord) => row.kind === "schedule" && row.stat
 /** Tools every worker keeps whatever its 子 bot is configured with: its report, and reading what it was handed. */
 const AGENT_BASE_TOOLS: readonly string[] = [...WORKER_TOOLS, "read", "read_tool_output"];
 
+/** Whether a 子 bot was given a tool; its computer's tools follow the computer. */
+export function agentHasTool(agent: Pick<TaskAgent, "tools">, name: string): boolean {
+  const listed = [...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((tool) => READ_BEFORE_WRITE.has(tool)) ? ["read_file"] : [])];
+  return !agent.tools.length || toolSelected(listed, name) || isComputerTool(name);
+}
+
 /**
  * Narrows a worker to the tools its 子 bot was given, in the catalog and again at the call. None given: every tool a
  * task has. The computer tools come with the computer it was given (a 子 bot without one is offered none).
  */
 function agentTools(agent: TaskAgent): AgentPlugin {
-  const listed = [...AGENT_BASE_TOOLS, ...agent.tools, ...(agent.tools.some((name) => READ_BEFORE_WRITE.has(name)) ? ["read_file"] : [])];
-  const allowed = (name: string) => !agent.tools.length || toolSelected(listed, name) || isComputerTool(name);
+  const allowed = (name: string) => agentHasTool(agent, name);
   return {
     name: "core.task-agent-tools",
     enforce: "post",

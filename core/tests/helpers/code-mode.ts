@@ -38,12 +38,14 @@ export function viaCodeMode<T extends LanguageModelV3>(model: T): T {
  */
 export function callableTools(options: { tools?: readonly { name: string }[]; prompt: readonly { role: string; content: unknown }[] }): string[] {
   const system = options.prompt.flatMap((message) => (message.role === "system" && typeof message.content === "string" ? [message.content] : [])).join("\n");
-  const scripted =
+  const named =
     /Tools scripts can call: ([^\n]*)/
       .exec(system)?.[1]
       ?.split(",")
       .map((name) => name.trim())
       .filter(Boolean) ?? [];
+  // The rest are declared in full, each under a heading of its name.
+  const scripted = [...[...system.matchAll(/^### `([^`]+)`/gm)].map((match) => match[1]!), ...named];
   return [...(options.tools ?? []).map((tool) => tool.name).filter((name) => name !== "codemode"), ...scripted];
 }
 

@@ -43,7 +43,7 @@ import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
 import { rejectedTaskReportDraft } from "./tasks/failure.js";
-import { Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
+import { agentHasTool, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
 import type { TaskRecord } from "./tasks/store.js";
@@ -562,7 +562,7 @@ export class YesImBotCore implements CoreService {
         // A 普通 bot switches computers for itself, apart from the main bot.
         const ownBot = agent?.character ? record.agent : undefined;
         const device = () => (computer === undefined ? this.devices.workspaceDevice(scope, ownBot) : (computer ?? undefined));
-        const { plugins, skills } = await this.agent.setup(scope, bot, {
+        const { plugins, skills: every } = await this.agent.setup(scope, bot, {
           imageProjection,
           nativeImageInput,
           profile: backgroundProfile(record.kind, agent !== undefined, record.heartbeat),
@@ -573,6 +573,11 @@ export class YesImBotCore implements CoreService {
           ...(record.group && record.agent ? { group: { id: record.group, agent: record.agent } } : {}),
           rolePromptsManaged: true,
         });
+        // A 子 bot is not told of skills it has no tool for: they would only teach it what it cannot do.
+        const skills =
+          agent && !agent.character
+            ? every.filter((skill) => !("tools" in skill) || !skill.tools?.length || skill.tools.some((name) => agentHasTool(agent, name)))
+            : every;
         if (signal.aborted) {
           for (const plugin of plugins.reverse()) await plugin.stop?.();
           signal.throwIfAborted();
