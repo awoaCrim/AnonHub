@@ -37,6 +37,10 @@ export const DEVICE_ERRORS = defineErrors({
 /** Viewer capture deadline; a bot desktop call waits at most this long for a capture already in flight. */
 const VIEWER_DEADLINE_MS = 10_000;
 
+/** How long the owner's view waits for the bot's desktop call to end, and how often it then takes a picture at most. */
+const VIEWER_WAIT_MS = 6_000;
+const VIEWER_WORK_GAP_MS = 3_000;
+
 /** How long a desktop stays with the agent that last used it (user, 2026-11-30: background tasks run side by side). */
 const DESKTOP_HOLD_MS = 2 * 60_000;
 
@@ -166,6 +170,8 @@ export class Devices {
    * in-flight desktop calls and the viewer's capture so that watching the screen never fails a bot action. */
   private readonly desktopCalls = new Map<string, number>();
   private readonly viewerCaptures = new Map<string, Promise<OperationResult>>();
+  /** When the owner's view last took a picture of each desktop. */
+  private readonly viewedAt = new Map<string, number>();
   /** The capture method that last worked on each device, tried first next time (an agent-desktop computer has only `ui`). */
   private readonly screenMethods = new Map<string, keyof typeof SCREEN_VIEW_READS>();
   constructor(
@@ -245,18 +251,40 @@ export class Devices {
   releaseDesktop(holder: string) {
     for (const [deviceId, held] of this.desktopHolders) if (held.holder === holder) this.desktopHolders.delete(deviceId);
   }
+  private readonly desktopWaiters = new Map<string, Set<() => void>>();
+  /** Marks the desktop as in use until the returned function is called. */
+  private useDesktop(deviceId: string): () => void {
+    this.desktopCalls.set(deviceId, (this.desktopCalls.get(deviceId) ?? 0) + 1);
+    return () => {
+      const calls = this.desktopCalls.get(deviceId)! - 1;
+      if (calls) return void this.desktopCalls.set(deviceId, calls);
+      this.desktopCalls.delete(deviceId);
+      for (const wake of this.desktopWaiters.get(deviceId) ?? []) wake();
+    };
+  }
+  /** Until no call uses the desktop, at most `VIEWER_WAIT_MS`. */
+  private async desktopFree(deviceId: string, signal: AbortSignal): Promise<void> {
+    if (!this.desktopCalls.has(deviceId)) return;
+    const waiters = this.desktopWaiters.get(deviceId) ?? new Set<() => void>();
+    this.desktopWaiters.set(deviceId, waiters);
+    let wake = () => {};
+    try {
+      await settled(new Promise<void>((resolve) => waiters.add((wake = resolve))), signal, VIEWER_WAIT_MS);
+    } finally {
+      waiters.delete(wake);
+      if (!waiters.size) this.desktopWaiters.delete(deviceId);
+    }
+  }
   private async botInvoke(deviceId: string, input: BotInvocation, signal?: AbortSignal): Promise<OperationResult> {
     uuid.parse(deviceId);
     if (input.capability !== "computer.desktop") return this.dispatch(deviceId, input, signal);
-    this.desktopCalls.set(deviceId, (this.desktopCalls.get(deviceId) ?? 0) + 1);
+    const release = this.useDesktop(deviceId);
     try {
       // A capture that already started is short: let it finish instead of colliding with it.
       await settled(this.viewerCaptures.get(deviceId), signal, VIEWER_DEADLINE_MS);
       return await this.dispatch(deviceId, input, signal);
     } finally {
-      const calls = this.desktopCalls.get(deviceId)! - 1;
-      if (calls) this.desktopCalls.set(deviceId, calls);
-      else this.desktopCalls.delete(deviceId);
+      release();
     }
   }
   private readonly activeBotCalls = new Map<string, Set<Promise<OperationResult>>>();
@@ -409,7 +437,7 @@ export class Devices {
     if (lease.busy) throw Error("computer_control_busy");
     if (lease.source !== "desktop") throw Error("computer_control_unavailable");
     lease.busy = true;
-    this.desktopCalls.set(deviceId, (this.desktopCalls.get(deviceId) ?? 0) + 1);
+    const release = this.useDesktop(deviceId);
     try {
       await settled(this.viewerCaptures.get(deviceId), signal, VIEWER_DEADLINE_MS);
       signal.throwIfAborted();
@@ -428,9 +456,7 @@ export class Devices {
       );
     } finally {
       lease.busy = false;
-      const calls = this.desktopCalls.get(deviceId)! - 1;
-      if (calls) this.desktopCalls.set(deviceId, calls);
-      else this.desktopCalls.delete(deviceId);
+      release();
     }
   }
   /**
@@ -463,15 +489,23 @@ export class Devices {
     }
   }
   /** Owner-only WebUI viewer. No channel/runtime/history is created and no model tool exposes this method.
-   * The reserved transport scope still goes through the client's ordinary local tool policy. Viewing
-   * yields to the bot: while one of its desktop calls is in flight the capture is refused as busy.
+   * The reserved transport scope still goes through the client's ordinary local tool policy. The device does one
+   * desktop operation at a time: while the bot works there a picture is taken between two of its calls, and at most
+   * every `VIEWER_WORK_GAP_MS`, since the bot's next call waits for it.
    * `browser` shows the bot browser's tab; the device reads it on a connection of its own, so it never waits for or blocks the bot.
    */
   async captureScreen(deviceId: string, signal: AbortSignal, source: ScreenSource = "desktop"): Promise<OperationResult> {
     uuid.parse(deviceId);
     signal.throwIfAborted();
     if (source === "browser") return this.captureBrowser(deviceId, signal);
-    if (this.desktopCalls.has(deviceId) || this.viewerCaptures.has(deviceId)) return { status: "rejected", code: "desktop_unavailable" };
+    const busy = { status: "rejected", code: "desktop_unavailable" } as const;
+    if (this.desktopCalls.has(deviceId)) {
+      if (this.clock.now() - (this.viewedAt.get(deviceId) ?? 0) < VIEWER_WORK_GAP_MS) return busy;
+      await this.desktopFree(deviceId, signal);
+      signal.throwIfAborted();
+    }
+    if (this.desktopCalls.has(deviceId) || this.viewerCaptures.has(deviceId)) return busy;
+    this.viewedAt.set(deviceId, this.clock.now());
     const capture = this.capture(deviceId, signal);
     this.viewerCaptures.set(deviceId, capture);
     try {

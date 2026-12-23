@@ -132,20 +132,29 @@ function arbitration() {
   return { devices, invoke, pending, bot };
 }
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-it("refuses a viewer capture while a bot desktop call is in flight, without reaching the device", async () => {
+it("takes the owner's picture between two of the bot's desktop calls, not on each of them", async () => {
   const { devices, invoke, pending, bot } = arbitration();
-  const action = bot("computer.desktop");
+  const watch = () => devices.captureScreen(id, new AbortController().signal);
+  const first = bot("computer.desktop");
   await tick();
-  expect(invoke).toHaveBeenCalledTimes(1);
-  expect(await devices.captureScreen(id, new AbortController().signal)).toEqual({ status: "rejected", code: "desktop_unavailable" });
+  const capture = watch();
+  await tick();
   expect(invoke).toHaveBeenCalledTimes(1);
   pending[0]!.resolve({ status: "succeeded", output: {} });
-  await action;
-  const capture = devices.captureScreen(id, new AbortController().signal);
+  await first;
   await tick();
   expect(pending[1]).toMatchObject({ method: "ui", capability: "computer.desktop" });
+  // The bot's next call waits for the picture; the one after that is not held up by another.
+  const second = bot("computer.desktop");
+  await tick();
+  expect(invoke).toHaveBeenCalledTimes(2);
   pending[1]!.resolve({ status: "succeeded", output: {} });
   expect((await capture).status).toBe("succeeded");
+  await tick();
+  expect(await watch()).toEqual({ status: "rejected", code: "desktop_unavailable" });
+  expect(invoke).toHaveBeenCalledTimes(3);
+  pending[2]!.resolve({ status: "succeeded", output: {} });
+  await second;
 });
 it("lets a started capture finish before dispatching the bot's desktop call; other capabilities do not wait", async () => {
   const { devices, invoke, pending, bot } = arbitration();

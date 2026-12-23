@@ -55,6 +55,7 @@ it("shows the bot's browser first wherever the computer can show it", () => {
   expect(problem("no_browser").text).toContain("切到「桌面」");
   expect(problem("update_required")).toEqual({ text: expect.stringContaining("更新客户端"), stop: false, update: true });
   expect(problem("not_ready").text).toBe("bot 的浏览器尚未就绪，稍后自动重试。");
+  expect(screen.screenProblem(409, { message: "screen_unavailable", reason: "busy" }).text).toBe("bot 正在操作桌面，这一步做完就有画面。");
   expect(problem("offline").text).toBe("电脑不在线，连接后将显示屏幕。");
 });
 

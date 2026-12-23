@@ -55,6 +55,7 @@ export function screenProblem(status: number, body?: { message?: unknown; reason
         return { text: "此电脑的客户端版本过旧，无法显示 bot 的浏览器。请在电脑上更新客户端。", stop: false, update: true };
       return { text: "bot 的浏览器尚未就绪，稍后自动重试。", stop: false };
     }
+    if (body?.reason === "busy") return { text: "bot 正在操作桌面，这一步做完就有画面。", stop: false };
     if (body?.reason === "no_desktop") return { text: "这台电脑没有开放桌面操作。在电脑上的客户端里打开后就能看到屏幕。", stop: false };
     if (body?.reason === "update_required") return { text: "此电脑的客户端版本过旧，无法显示屏幕。请在电脑上更新客户端。", stop: false, update: true };
     return { text: "桌面服务尚未就绪，稍后自动重试。", stop: false };

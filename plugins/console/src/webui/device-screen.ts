@@ -22,9 +22,6 @@ const STREAM_LIFETIME_MS = 5 * 60_000;
 
 const STREAM_CAPTURE_MS = 10_000;
 
-/** While a bot desktop call holds the screen, keep the last picture through this many refusals. */
-const STREAM_BUSY_TRIES = 6;
-
 export interface ScreenStreamOptions {
   clock: Clock;
   signal: AbortSignal;
@@ -168,6 +165,7 @@ export class DeviceScreens {
     if (result.status !== "succeeded") {
       if (result.code === "deadline_exceeded") throw screenTimeout();
       if (result.code === "method_unavailable") throw unavailable(source === "browser" ? "no_browser" : "no_desktop");
+      if (result.code === "desktop_unavailable") throw unavailable("busy");
       throw unavailable(result.code === "client_update_required" ? "update_required" : "not_ready");
     }
     const value = result.output as { data?: unknown; mediaType?: unknown; width?: unknown; height?: unknown; text?: unknown; isError?: unknown } | null;
@@ -252,16 +250,16 @@ export function streamScreen(screens: Pick<DeviceScreens, "get">, deviceId: stri
           const failure =
             error instanceof ScreenError ? error : error instanceof Error && error.name === "TimeoutError" ? screenTimeout() : unavailable("not_ready");
           failures++;
-          // A bot desktop call briefly holds the screen: keep the last picture and look again soon.
-          const busy = failure.status === 409 && "reason" in failure.body && failure.body.reason === "not_ready";
-          const quiet = busy && shown !== undefined && failures <= STREAM_BUSY_TRIES;
+          // The bot is using the desktop: keep the last picture and look again soon.
+          const busy = failure.status === 409 && "reason" in failure.body && failure.body.reason === "busy";
+          const quiet = busy && shown !== undefined;
           const key = JSON.stringify([failure.status, failure.body]);
           if (!quiet && key !== reported) {
             reported = key;
             await write({ type: "problem", status: failure.status, body: failure.body });
           } else if (clock.now() - lastWrite >= alive) await write({ type: "alive" });
           if (failure.status === 401 || failure.status === 403 || failure.status === 404) return;
-          await wait(quiet ? gap : Math.min(10_000, 1000 * 2 ** Math.min(failures - 1, 4)));
+          await wait(busy ? gap : Math.min(10_000, 1000 * 2 ** Math.min(failures - 1, 4)));
         }
       }
       await write({ type: "end" });
