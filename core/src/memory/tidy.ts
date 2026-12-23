@@ -14,7 +14,7 @@ const TIDY_MAX_STEPS = 20;
 
 const REWRITE_SCHEMA = z.strictObject({
   ids: z.array(z.string()).min(1).describe("被取代的段落 ID"),
-  topic: z.string().min(1).describe("放在哪个主题下"),
+  topic: z.string().min(1).describe("放在哪个主题下；已有的主题照「」中的原名写"),
   summary: z.string().min(1).describe("新主题必填；已有主题只在范围变了时改写").optional(),
   text: z.string().min(1).describe("取代它们的完整内容；只能用这些段落里已有的信息，各自的日期、前提、范围和例外都保留"),
 });

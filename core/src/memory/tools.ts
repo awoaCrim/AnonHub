@@ -10,7 +10,7 @@ import { topicName, type NoteStore } from "./store.js";
 import type { MemoryNote, ReadMessages } from "./types.js";
 
 const RECALL_SCHEMA = z.strictObject({
-  topic: z.string().describe("打开这个主题的整篇，照目录里的名称写").optional(),
+  topic: z.string().describe("打开这个主题的整篇，照目录里「」中的名称写").optional(),
   id: z.string().describe("看这一段（方括号里的 ID）依据的原始消息").optional(),
   query: z.string().describe("不知道在哪个主题时，用空格隔开几个关键词来搜；命中任一个词的段落都列出，命中多的主题在前").optional(),
 });
@@ -18,7 +18,10 @@ const RECALL_SCHEMA = z.strictObject({
 const REMEMBER_SCHEMA = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("write"),
-    topic: z.string().min(1).describe("记在哪个主题下：已有的主题照原名写，没有合适的才新开。一个人、一个长期约定、一类踩过的坑各是一个主题"),
+    topic: z
+      .string()
+      .min(1)
+      .describe("记在哪个主题下：已有的主题照「」中的原名写，不带后面的说明；没有合适的才新开。一个人、一个长期约定、一类踩过的坑各是一个主题"),
     summary: z.string().min(1).describe("一句话说明这个主题记的是什么；新主题必填，已有主题只在范围变了时改写").optional(),
     text: z.string().min(1).describe("这一段的完整内容，只记一件事；以后单独看也能照着做对"),
     sources: z.array(z.string()).min(1).describe("支持这段内容的消息 messageId，逐字复制"),

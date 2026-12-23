@@ -42,6 +42,7 @@ export function renderMemory(notes: readonly MemoryNote[], maxChars: number, clo
   ].join("\n");
 }
 
+/** The name stands in brackets of its own: run together with the summary, the whole line came back as a new topic's name (production, 2026-12-23). */
 function heading(note: MemoryNote): string {
-  return `${escapeMarkup(note.topic, true)}：${escapeMarkup(note.summary, true)}`;
+  return `「${escapeMarkup(note.topic, true)}」${escapeMarkup(note.summary, true)}`;
 }
