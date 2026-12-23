@@ -1092,6 +1092,12 @@ it("does not resume a schedule's run or a paused task another task took over", a
       row.status = "succeeded";
     });
     await expect(manager.update(run.id, "再查一次", origin.channel)).rejects.toMatchObject({ code: "task_already_finished" });
+    // The tool says plainly that nothing was done, for a wrong ID too (production 2026-12-23: both read as an unknown
+    // outcome and were tried over and over).
+    const control = manager.plugin(origin).tools!.find((tool) => tool.name === "task_control")!;
+    const update = (id: string) => control.execute({ id, action: "update", instruction: "再查一次" }, { turnId: "t", toolCallId: id, messages: [] } as never);
+    expect(await update(run.id)).toMatchObject({ error: { code: "task_already_finished" }, executionStatus: "not_started", changed: false });
+    expect(await update("00000000-0000-4000-8000-000000000000")).toMatchObject({ error: { code: "task_not_found" }, executionStatus: "not_started" });
     const { record: paused } = await manager.store.create({ ...origin, key: "p", kind: "task", instruction: "整理" });
     await manager.store.update(paused.id, (row) => {
       row.status = "waiting";

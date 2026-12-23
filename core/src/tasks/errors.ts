@@ -150,8 +150,12 @@ export const TASK_ERRORS = defineErrors({
     status: 400,
   },
   task_model_unavailable: { model: "子 Bot 的模型当前不可用，请检查模型设置。", user: "子 Bot 的模型当前不可用，请检查模型设置。", status: 503 },
-  task_not_found: { model: "找不到这个任务。", user: "找不到这个任务。", status: 404 },
-  task_already_finished: { model: "这个任务已经结束了。", user: "这个任务已经结束了。", status: 409 },
+  task_not_found: { model: "没有这个编号的任务，什么都没做。编号要照抄 task_status 里的完整编号。", user: "找不到这个任务。", status: 404 },
+  task_already_finished: {
+    model: "这个任务已经结束，不能再接着做，什么都没做。定时任务的一次执行结束就是结束，到下次时间会自己再执行；被别的任务接手的，去看接手的那个任务。",
+    user: "这个任务已经结束了。",
+    status: 409,
+  },
   task_service_stopping: { model: "后台任务服务正在停止。", user: "服务正在重启，稍后再试。", status: 503, retryable: true },
   task_handoff_note_invalid: { model: "交还说明要是不超过 8000 字的文字。", user: "交还说明太长了。", status: 400 },
   task_handoff_stale: { model: "这次交接已结束或已更新。", user: "这次交接已结束或已更新，请刷新任务状态。", status: 409 },
@@ -167,39 +171,6 @@ export const TASK_ERRORS = defineErrors({
   task_worker_turn_failed: { model: "后台代理执行中断。", user: "Bot 做到一半中断了。", status: 500 },
   task_worker_budget_exceeded: { model: "任务达到上下文预算，已停止继续请求。", user: "任务达到上下文预算。", status: 413 },
 });
-
-/** Refusals a task tool answers as a result instead of failing: nothing ran, and the model gets the registered advice. */
-const REFUSALS: ReadonlySet<string> = new Set<string>([
-  TASK_ERRORS.task_time_limit_required,
-  TASK_ERRORS.task_time_limit_invalid,
-  TASK_ERRORS.task_not_running,
-  TASK_ERRORS.task_instruction_html,
-  TASK_ERRORS.task_continuation_limit,
-  TASK_ERRORS.task_after_invalid,
-  TASK_ERRORS.task_session_choice,
-  TASK_ERRORS.task_session_unknown,
-  TASK_ERRORS.task_session_change,
-  TASK_ERRORS.task_agent_unknown,
-  TASK_ERRORS.task_agent_config_required,
-  TASK_ERRORS.task_agent_model_required,
-  TASK_ERRORS.task_agent_limit,
-  TASK_ERRORS.task_agent_name_taken,
-  TASK_ERRORS.task_character_unavailable,
-  TASK_ERRORS.task_character_config,
-  TASK_ERRORS.task_character_main,
-  TASK_ERRORS.task_avatar_unreadable,
-  TASK_ERRORS.task_avatar_invalid,
-  TASK_ERRORS.task_avatar_unavailable,
-  TASK_ERRORS.task_agent_computer_unknown,
-  TASK_ERRORS.task_agent_engine_fixed,
-  TASK_ERRORS.task_agent_workspace_required,
-  TASK_ERRORS.task_coding_no_computer,
-  TASK_ERRORS.task_coding_client_old,
-  TASK_ERRORS.task_coding_update,
-  TASK_ERRORS.task_coding_target,
-  TASK_ERRORS.task_model_not_allowed,
-  TASK_ERRORS.task_model_unavailable,
-]);
 
 /** Why a worker stopped, named in the task result with its own sentence; anything else is `worker_failed`. */
 const REPORTED: ReadonlySet<string> = new Set<string>([
@@ -220,8 +191,13 @@ export function taskError(code: TaskErrorCode, options: { readonly detail?: stri
   return new AppError(code, { effect: "none", ...options });
 }
 
+/**
+ * A refusal a task tool answers as a result instead of failing: nothing happened, and the model gets the registered
+ * advice. Told by the error itself, never by a list of codes (production 2026-12-23: two codes left off such a list were
+ * reported as an unknown outcome, and the main bot kept retrying).
+ */
 export function isTaskRefusal(cause: unknown): cause is AppError {
-  return cause instanceof AppError && REFUSALS.has(cause.code);
+  return cause instanceof AppError && Object.hasOwn(TASK_ERRORS, cause.code) && cause.effect === "none";
 }
 
 /** `<sentence> [<code>]` for a failure the task result names, or `undefined`. */
