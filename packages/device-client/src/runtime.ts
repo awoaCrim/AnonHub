@@ -32,8 +32,7 @@ export async function startDeviceRuntime(state: string, config: ClientConfig, cr
   if (config.capabilities.shell) drivers.push(new LocalShellDriver(config.workspaceRoot, config.capabilities.shellJobs));
   if (config.capabilities.desktop) drivers.push(new LocalDesktopDriver(config.capabilities.desktop.endpoint));
   if (config.capabilities.agentDesktop) drivers.push(new AgentDesktopDriver(config.capabilities.agentDesktop));
-  if (config.capabilities.browser)
-    drivers.push(new LocalBrowserDriver(config.capabilities.browser.endpoint, { workspaceRoot: config.workspaceRoot, projectRoots }));
+  if (config.capabilities.browser) drivers.push(new LocalBrowserDriver(config.capabilities.browser, { workspaceRoot: config.workspaceRoot, projectRoots }));
   let client: DeviceClient | undefined;
   try {
     client = await DeviceClient.open({

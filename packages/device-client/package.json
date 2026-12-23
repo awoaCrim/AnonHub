@@ -13,6 +13,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./browser-access": {
+      "types": "./dist/browser-access.d.ts",
+      "default": "./dist/browser-access.js"
+    },
     "./screenshot-worker": "./dist/screenshot-worker.js"
   },
   "scripts": {

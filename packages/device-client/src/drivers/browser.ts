@@ -4,17 +4,24 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { isBrowserControl, isScreenViewRead, type ControlAction, type ConversationIdentity, type OperationResult } from "@yesimbot/contracts";
 import { AppError, type Clock, errorFields, logger, newId, resolveInside, systemClock } from "@yesimbot/foundation";
-import WebSocket from "ws";
 import { z } from "zod/v4";
 
-import { localDesktopEndpoint } from "../config.js";
 import type { DeviceDriver } from "../driver.js";
+import {
+  browserLink,
+  BrowserRefusal,
+  refuse,
+  targetId,
+  type BrowserLink,
+  type BrowserSource,
+  type BrowserTab,
+  type CdpCall,
+  type TabConnection,
+} from "./browser-link.js";
 
 const browserLog = logger("yesimbot.device-browser");
 /** A failure with nothing to receive it: the cause goes to the log under `event`. */
 const logged = (event: string) => (error: unknown) => browserLog.warn(event, { ...errorFields(error) });
-
-const targetId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
 /** Refs are those of the tab's latest page (from inspect or the last action's result); `snapshot` may pin which one. */
 const selected = { targetId, snapshot: z.string().uuid().optional(), ref: z.string().regex(/^e\d{1,4}$/) };
@@ -37,6 +44,10 @@ const uploadPath = z.string().min(1).max(4096);
 /** A zoomed screenshot's longer side, in pixels, and how many times larger than the tab's own pixels it may get. */
 const ZOOM_SIDE = 1200;
 const ZOOM_MAX = 4;
+
+/** Said with the tabs of the person's own browser. */
+const SHARED_NOTE =
+  "这是这台电脑的主人平时用的浏览器，登录状态就是主人的，标签页里也有主人自己的。做事用 open 新开标签页，做完关掉自己开的；主人没让动的标签页不要操作、不要关。";
 
 /** One wheel notch, in CSS pixels. */
 const WHEEL_NOTCH = 100;
@@ -213,8 +224,6 @@ type BrowserAction = z.infer<typeof browserAction>;
 
 type Snapshot = { id: string; contextId: number };
 
-type CdpCall = <M extends keyof CdpResults>(method: M, params?: unknown) => Promise<CdpResults[M]>;
-
 export interface BrowserPage {
   snapshot: string;
   targetId: string;
@@ -228,24 +237,6 @@ export interface BrowserPage {
   settled?: boolean;
 }
 
-interface CdpResults {
-  "Page.enable": unknown;
-  "Page.bringToFront": unknown;
-  "Page.handleJavaScriptDialog": unknown;
-  "Page.getFrameTree": { frameTree: { frame: { id: string; loaderId?: string } } };
-  "Page.createIsolatedWorld": { executionContextId: number };
-  "Page.navigate": { loaderId?: string; errorText?: string };
-  "Runtime.evaluate": { result?: { value?: unknown; objectId?: string }; exceptionDetails?: unknown };
-  "DOM.setFileInputFiles": unknown;
-  "Page.setInterceptFileChooserDialog": unknown;
-  "Page.captureScreenshot": { data?: string };
-  "Input.dispatchKeyEvent": unknown;
-  "Input.dispatchMouseEvent": unknown;
-  "Input.insertText": unknown;
-  "Input.setInterceptDrags": unknown;
-  "Input.dispatchDragEvent": unknown;
-}
-
 /**
  * Page operations on a configured local browser: elements by ref, and screenshot points for what has no
  * element. No arbitrary model-authored JavaScript.
@@ -254,25 +245,28 @@ export class LocalBrowserDriver implements DeviceDriver {
   readonly capability = "computer.browser" as const;
   private busy = false;
   private stopped = false;
-  private current?: WebSocket;
+  private current?: TabConnection;
   private available = false;
   private snapshots = new Map<string, Snapshot>();
   /** The tab the bot last acted on or looked at: what the owner's screen view shows. */
   private lastTarget?: string;
   private viewing = false;
+  private readonly link: BrowserLink;
   constructor(
-    private readonly endpoint: string,
+    source: BrowserSource,
     /** Where uploaded files may come from: the workspace (`workspaceRoot`) and the project folders. */
     private readonly files: { workspaceRoot?: string; projectRoots?: readonly string[] } = {},
     private readonly clock: Clock = systemClock(),
   ) {
-    const url = localDesktopEndpoint(endpoint);
-    if (url.pathname !== "/") throw new Error("browser_endpoint_root_required");
+    this.link = browserLink(source);
   }
   private probedAt = 0;
-  /** Not reachable yet (e.g. started together with the browser): look again every 30 s, in the background. */
+  /**
+   * Not reachable yet (e.g. started together with the browser): look again every 30 s, in the background. In the
+   * person's own browser they may switch the access on and off at any time, so it is looked at again either way.
+   */
   healthy() {
-    if (!this.available && !this.stopped && this.clock.now() - this.probedAt > 30_000)
+    if ((!this.available || this.link.shared) && !this.stopped && this.clock.now() - this.probedAt > 30_000)
       void this.probe(AbortSignal.timeout(5000)).catch(logged("device_browser.probe_failed"));
     return this.available && !this.stopped;
   }
@@ -301,47 +295,33 @@ export class LocalBrowserDriver implements DeviceDriver {
   };
   async probe(signal: AbortSignal) {
     this.probedAt = this.clock.now();
-    await this.tabs(signal);
+    await this.noting(this.link.probe(signal));
   }
-  private async tabs(signal: AbortSignal): Promise<Array<{ id: string; title: string; url: string; webSocketDebuggerUrl: string }>> {
-    // Only the endpoint decides availability: one tab's socket failing (a crash, a closed popup) must not mark the whole browser down.
-    const response = await fetch(new URL("/json/list", this.endpoint), { signal, redirect: "error" }).catch((cause) => {
+  /** Only reaching the browser decides availability: one tab failing (a crash, a closed popup) must not mark the whole browser down. */
+  private async noting<T>(reached: Promise<T>): Promise<T> {
+    try {
+      const value = await reached;
+      this.available = true;
+      return value;
+    } catch (cause) {
       this.available = false;
       throw cause;
-    });
-    if (!response.ok || Number(response.headers.get("content-length")) > 1024 * 1024) throw new Error("browser_unavailable");
-    const text = await response.text();
-    if (text.length > 1024 * 1024) throw new Error("browser_response_too_large");
-    const data = z
-      .array(z.object({ type: z.string(), id: targetId, title: z.string(), url: z.string(), webSocketDebuggerUrl: z.string().optional() }))
-      .max(500)
-      .parse(JSON.parse(text));
-    this.available = true;
-    return data
-      .filter((page) => page.type === "page" && page.webSocketDebuggerUrl)
-      .map((page) => {
-        const ws = new URL(page.webSocketDebuggerUrl!),
-          base = new URL(this.endpoint);
-        if (
-          ws.protocol !== "ws:" ||
-          ws.hostname !== base.hostname ||
-          ws.port !== base.port ||
-          ws.username ||
-          ws.password ||
-          ws.search ||
-          ws.hash ||
-          !ws.pathname.startsWith("/devtools/page/")
-        )
-          throw new Error("foreign_browser_endpoint");
-        return { id: page.id, title: page.title.slice(0, 1000), url: page.url.slice(0, 4096), webSocketDebuggerUrl: ws.href };
-      });
+    }
+  }
+  private tabs(signal: AbortSignal, passive?: boolean): Promise<BrowserTab[]> {
+    // The person's browser is available while they allow it (`probe`), whether or not it is connected right now.
+    return this.link.shared ? this.link.tabs(signal, passive) : this.noting(this.link.tabs(signal));
+  }
+  /** Mutations must be visible where the bot has the browser to itself; the person's own browser stays on their tab. */
+  private async front(call: CdpCall) {
+    if (!this.link.shared) await call("Page.bringToFront");
   }
   /** `untilLoaded`: a `wait` without text waits for the page to load instead of the whole `ms` (a tab just opened). */
   private async run(input: z.infer<typeof browserInputSchema>, signal: AbortSignal, conversation: ConversationIdentity, untilLoaded = false): Promise<unknown> {
     // Until a page action is sent nothing has changed, so failures up to then are refusals, not uncertain results.
     const files = input.action === "upload" ? await this.uploadFiles(input.files) : undefined;
     const tabs = await this.tabs(signal).catch(refuse(signal, "browser_unavailable"));
-    if (input.action === "tabs") return { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) };
+    if (input.action === "tabs") return { tabs, ...(this.link.shared ? { note: SHARED_NOTE } : {}) };
     if (input.action === "open") return this.open(input.url, signal, conversation);
     const target = tabs.find((tab) => tab.id === input.targetId);
     if (!target) throw new BrowserRefusal("browser_tab_not_found");
@@ -353,7 +333,7 @@ export class LocalBrowserDriver implements DeviceDriver {
     const dialogs: Array<{ type: string; message: string; handled: string }> = [];
     const choosers: Array<(backendNodeId: number | undefined) => void> = [];
     const dragged = new DragInterception();
-    const cdp = this.connect(target.webSocketDebuggerUrl, signal, (method, params) => {
+    const cdp = this.link.tab(target.id, signal, (method, params) => {
       if (method === "Input.dragIntercepted") {
         dragged.data = params.data;
         dragged.notify?.();
@@ -375,7 +355,7 @@ export class LocalBrowserDriver implements DeviceDriver {
       }
     });
     const call = cdp.call;
-    this.current = cdp.socket;
+    this.current = cdp;
     try {
       await cdp.opened();
       if (input.action === "inspect" || input.action === "screenshot" || input.action === "wait") {
@@ -395,10 +375,9 @@ export class LocalBrowserDriver implements DeviceDriver {
           refuse(signal, "browser_screenshot_failed"),
         );
       }
-      // Mutations must be visible on the desktop the user watches. Reads do not steal focus.
       let scale = 1;
       try {
-        await call("Page.bringToFront");
+        await this.front(call);
         await call("Page.enable");
         mainFrameId = (await call("Page.getFrameTree")).frameTree.frame.id;
         if (input.action === "click_at" || input.action === "scroll" || input.action === "drag" || pointed(input))
@@ -531,17 +510,13 @@ export class LocalBrowserDriver implements DeviceDriver {
       };
     } finally {
       cdp.close();
-      if (this.current === cdp.socket) this.current = undefined;
+      if (this.current === cdp) this.current = undefined;
     }
   }
   /** A new tab with the page, then that page once it has loaded (as `wait` gives it). The other tabs stay as they are. */
   private async open(url: string, signal: AbortSignal, conversation: ConversationIdentity) {
-    const response = await fetch(new URL(`/json/new?${url}`, this.endpoint), { method: "PUT", signal, redirect: "error" }).catch(
-      refuse(signal, "browser_unavailable"),
-    );
-    if (!response.ok) throw new BrowserRefusal("browser_tab_not_opened");
-    const created = z.object({ id: targetId }).safeParse(await response.json().catch(() => undefined));
-    if (!created.success)
+    const id = await this.link.open(url, signal);
+    if (!id)
       return {
         action: "open",
         completed: false,
@@ -549,18 +524,16 @@ export class LocalBrowserDriver implements DeviceDriver {
         error: "browser_tab_unknown",
         recovery: "Use tabs to see whether the tab opened before opening it again.",
       };
-    this.lastTarget = created.data.id;
-    const loaded = (await this.run({ action: "wait", targetId: created.data.id, ms: 5000 }, signal, conversation, true).catch((cause) => {
+    this.lastTarget = id;
+    const loaded = (await this.run({ action: "wait", targetId: id, ms: 5000 }, signal, conversation, true).catch((cause) => {
       if (signal.aborted) throw cause;
       return { observationError: "browser_observation_unavailable" };
     })) as Record<string, unknown>;
     const { action: _action, ...rest } = loaded;
-    return { action: "open", completed: true, targetId: created.data.id, ...rest };
+    return { action: "open", completed: true, targetId: id, ...rest };
   }
   private async closeTab(id: string, signal: AbortSignal) {
-    const response = await fetch(new URL(`/json/close/${id}`, this.endpoint), { signal, redirect: "error" }).catch(refuse(signal, "browser_unavailable"));
-    if (!response.ok) throw new BrowserRefusal("browser_tab_not_closed");
-    await response.body?.cancel();
+    await this.link.closeTab(id, signal);
     this.snapshots.delete(id);
     if (this.lastTarget === id) this.lastTarget = undefined;
     const tabs = await this.tabs(signal).catch((cause) => {
@@ -571,7 +544,7 @@ export class LocalBrowserDriver implements DeviceDriver {
     return {
       action: "close",
       completed: true,
-      ...(tabs ? { tabs: tabs.map(({ webSocketDebuggerUrl: _ws, ...page }) => page) } : { tabsError: "browser_tabs_unavailable" }),
+      ...(tabs ? { tabs } : { tabsError: "browser_tabs_unavailable" }),
     };
   }
   /**
@@ -634,69 +607,6 @@ export class LocalBrowserDriver implements DeviceDriver {
         `${opened.length ? "The action opened a new tab (popup or link): continue there with its targetId. " : ""}${closed ? "This tab was closed or replaced: use tabs to find where the page went." : ""}`.trim(),
     };
   }
-  /** One CDP connection to a tab. `opened()` refuses when it cannot connect; `close()` ends it; aborting `signal` breaks it. */
-  private connect(url: string, signal: AbortSignal, onEvent?: (method: string, params: Record<string, unknown>) => void) {
-    const socket = new WebSocket(url, { maxPayload: 8 * 1024 * 1024, handshakeTimeout: 5000 });
-    let sequence = 0;
-    const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
-    const fail = () => {
-      for (const p of pending.values()) {
-        clearTimeout(p.timeout);
-        p.reject(new Error("browser_interrupted"));
-      }
-      pending.clear();
-    };
-    const abort = () => {
-      fail();
-      socket.terminate();
-    };
-    socket.on("error", fail);
-    socket.on("close", fail);
-    socket.on("message", (raw) => {
-      try {
-        const value = JSON.parse(raw.toString()) as { id?: number; error?: unknown; result?: unknown; method?: string; params?: Record<string, unknown> };
-        if (value.method) onEvent?.(value.method, value.params ?? {});
-        const p = pending.get(value.id ?? -1);
-        if (!p) return;
-        pending.delete(value.id!);
-        clearTimeout(p.timeout);
-        if (value.error) p.reject(new Error("browser_action_failed"));
-        else p.resolve(value.result);
-      } catch {
-        abort();
-      }
-    });
-    const call: CdpCall = <M extends keyof CdpResults>(method: M, params: unknown = {}): Promise<CdpResults[M]> =>
-      new Promise((resolve, reject) => {
-        if (signal.aborted || socket.readyState !== WebSocket.OPEN) {
-          reject(new Error("browser_interrupted"));
-          return;
-        }
-        const id = ++sequence;
-        const timeout = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error("browser_request_timeout"));
-        }, 5000);
-        pending.set(id, { resolve: (value) => resolve(value as CdpResults[M]), reject, timeout });
-        socket.send(JSON.stringify({ id, method, params }));
-      });
-    signal.addEventListener("abort", abort, { once: true });
-    const opened = () =>
-      new Promise<void>((resolve, reject) => {
-        if (socket.readyState === WebSocket.OPEN) return resolve();
-        socket.once("open", resolve);
-        socket.once("error", reject);
-        socket.once("close", () => reject(new Error("browser_interrupted")));
-        if (signal.aborted) abort();
-      }).catch(refuse(signal, "browser_unavailable"));
-    const close = () => {
-      signal.removeEventListener("abort", abort);
-      for (const p of pending.values()) clearTimeout(p.timeout);
-      socket.removeListener("close", fail);
-      socket.close();
-    };
-    return { socket, call, opened, close };
-  }
   /**
    * The owner's view of the bot browser: the tab the bot last used (else the first tab), on a connection of its own.
    * It never waits for or blocks a bot action and never brings a tab to the front.
@@ -705,10 +615,10 @@ export class LocalBrowserDriver implements DeviceDriver {
     if (this.stopped || this.viewing || signal.aborted) return { status: "rejected", code: "browser_unavailable" };
     this.viewing = true;
     try {
-      const tabs = await this.tabs(signal).catch(refuse(signal, "browser_unavailable"));
+      const tabs = await this.tabs(signal, true).catch(refuse(signal, "browser_unavailable"));
       const target = tabs.find((tab) => tab.id === this.lastTarget) ?? tabs[0];
       if (!target) throw new BrowserRefusal("browser_tab_not_found");
-      const cdp = this.connect(target.webSocketDebuggerUrl, signal);
+      const cdp = this.link.tab(target.id, signal);
       try {
         await cdp.opened();
         return { status: "succeeded", output: await this.screenshot(cdp.call, target.id).catch(refuse(signal, "browser_screenshot_failed")) };
@@ -732,13 +642,13 @@ export class LocalBrowserDriver implements DeviceDriver {
     const target = tabs.find((tab) => tab.id === this.lastTarget) ?? tabs[0];
     if (!target) throw new BrowserRefusal("browser_tab_not_found");
     this.lastTarget = target.id;
-    const cdp = this.connect(target.webSocketDebuggerUrl, signal);
+    const cdp = this.link.tab(target.id, signal);
     const call = cdp.call;
     try {
       await cdp.opened();
       let scale = 1;
       try {
-        await call("Page.bringToFront");
+        await this.front(call);
         scale = (await this.view(call)).scale;
       } catch (cause) {
         refuse(signal, "browser_unavailable")(cause);
@@ -1175,6 +1085,7 @@ export class LocalBrowserDriver implements DeviceDriver {
   async close() {
     this.stopped = true;
     this.current?.terminate();
+    this.link.close();
     this.snapshots.clear();
   }
 }
@@ -1203,13 +1114,6 @@ class DragInterception {
 /** A sequence with pixel clicks, which answers with a screenshot. */
 function pointed(input: z.infer<typeof browserInputSchema>): input is Extract<z.infer<typeof browserInputSchema>, { action: "sequence" }> {
   return input.action === "sequence" && input.actions.some((step) => step.action === "click_at");
-}
-
-/** Refused before any page action was sent: nothing changed, so the bot may correct and retry. */
-class BrowserRefusal extends Error {
-  constructor(readonly code: string) {
-    super(code);
-  }
 }
 
 /** CDP key events for an xdotool-style combo. The browser runs on Linux, so ⌘ acts as Ctrl. */
@@ -1267,14 +1171,6 @@ async function realUploadPath(roots: readonly string[], path: string): Promise<s
     }
   }
   throw new BrowserRefusal(missing ? "upload_file_not_found" : "upload_path_outside_roots");
-}
-
-function refuse(signal: AbortSignal, code: string) {
-  return (cause: unknown): never => {
-    if (signal.aborted) throw cause;
-    if (cause instanceof BrowserRefusal) throw cause;
-    throw new BrowserRefusal(cause instanceof Error && cause.message === "browser_request_timeout" ? "browser_page_unresponsive" : code);
-  };
 }
 
 // Exported here: it is built from the local schemas above it.

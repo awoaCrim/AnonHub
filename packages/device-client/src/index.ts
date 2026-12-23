@@ -13,6 +13,7 @@ export * from "./local-runtime.js";
 
 export * from "./drivers/windows.js";
 
+export type { BrowserSource } from "./drivers/browser-link.js";
 export * from "./drivers/browser.js";
 
 export * from "./drivers/shell.js";

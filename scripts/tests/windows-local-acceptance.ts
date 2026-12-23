@@ -32,7 +32,7 @@ const id = randomUUID(),
 const conversation = { tenantId, botId: "acceptance", platform: "test", kind: "direct" as const, conversationId: "fixture" };
 const shell = new LocalShellDriver(join(root, "workspace"), true);
 const desktop = new WindowsDesktopDriver(join(root, "desktop-worker.ps1"));
-const browser = new LocalBrowserDriver("http://127.0.0.1:19322");
+const browser = new LocalBrowserDriver({ endpoint: "http://127.0.0.1:19322" });
 const transport = await LocalDeviceTransport.open({
   directory: join(root, "ledgers", id),
   record: {

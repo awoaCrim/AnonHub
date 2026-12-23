@@ -9,6 +9,7 @@
     <GroupRow
       v-if="browserState && client.chooseBrowser"
       title="浏览器"
+      help="bot 在你平时用的这个浏览器里做网页上的事，用的是你的登录状态；你没让它动的标签页，它不碰。第一次用之前，要在浏览器里允许它连接：复制设置地址，粘贴到浏览器的地址栏打开，勾选「允许远程调试」。之后浏览器每次重新打开，bot 第一次用时会弹出提示，点「允许」就行。"
       :detail="browserState.path"
       :value="browserState.path ? undefined : '没有找到'"
       tone="danger"
@@ -17,6 +18,12 @@
     >
       <Button v-if="browserState.chosen" variant="ghost" size="sm" type="button" :disabled="locked" @click="autoBrowser">自动查找</Button>
       <Button variant="outline" size="sm" type="button" :disabled="locked" @click="chooseBrowser">更改</Button>
+      <template v-if="browserState.inspect" #below>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <span class="text-sm text-destructive">还没允许 bot 连接</span>
+          <Button variant="outline" size="sm" type="button" @click="copyInspect">复制设置地址</Button>
+        </div>
+      </template>
     </GroupRow>
     <template v-if="addresses && client.setPassword">
       <GroupRow title="局域网地址" :value="addresses.length ? undefined : '未连上局域网'" :icon="Mobile" class="break-all">
@@ -108,7 +115,15 @@ async function run(action: () => Promise<DesktopClientState | void>, failure: st
 }
 const setAutostart = (on: boolean) => run(() => props.client.setAutostart(on), "没能更改开机时启动", "已保存");
 const chooseWorkspace = () => run(() => props.client.chooseWorkspace(), "没能更改工作目录");
-const chooseBrowser = () => run(() => props.client.chooseBrowser!(), "这个程序没能作为浏览器启动");
+const chooseBrowser = () => run(() => props.client.chooseBrowser!(), "bot 用不了这个程序，请选 Edge、Chrome 这类浏览器");
+async function copyInspect() {
+  try {
+    await navigator.clipboard.writeText(browserState.value!.inspect!);
+    toast("已复制，粘贴到浏览器地址栏打开");
+  } catch {
+    toast("没能复制", "danger");
+  }
+}
 const autoBrowser = () => run(() => props.client.chooseBrowser!(true), "没能换浏览器");
 
 const connect = () => run(() => props.client.connect(), "没能打开连接页面");

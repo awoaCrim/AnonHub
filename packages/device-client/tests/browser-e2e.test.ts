@@ -54,7 +54,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
         });
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      driver = new LocalBrowserDriver(endpoint);
+      driver = new LocalBrowserDriver({ endpoint });
       const execute = async (input: unknown) => {
         const invocation = { input, conversation: { platform: "onebot" } } as unknown as DeviceInvocation;
         const result = await driver!.methods.execute!.execute(invocation, AbortSignal.timeout(10_000));
@@ -188,7 +188,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const chrome = await launchBrowser();
-    const driver = new LocalBrowserDriver(chrome.endpoint);
+    const driver = new LocalBrowserDriver({ endpoint: chrome.endpoint });
     const conversation = {
       tenantId: "11111111-1111-4111-8111-111111111111",
       platform: "yesimbot-viewer",
@@ -259,7 +259,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const chrome = await launchBrowser();
-    const driver = new LocalBrowserDriver(chrome.endpoint);
+    const driver = new LocalBrowserDriver({ endpoint: chrome.endpoint });
     const run = async (input: unknown) => {
       const invocation = {
         operationId: "33333333-3333-4333-8333-333333333333",
@@ -299,7 +299,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const chrome = await launchBrowser();
-    const driver = new LocalBrowserDriver(chrome.endpoint);
+    const driver = new LocalBrowserDriver({ endpoint: chrome.endpoint });
     const run = (input: unknown) =>
       driver.methods.execute!.execute({ input, conversation: { platform: "onebot" } } as unknown as DeviceInvocation, AbortSignal.timeout(10_000));
     const inspect = async (targetId: string) => {

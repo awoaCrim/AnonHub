@@ -58,10 +58,10 @@ export interface DesktopClientState {
   /** Local mode: where another device on the same network opens the bot here, like a website's address. */
   readonly addresses?: readonly string[];
   /**
-   * The program of the bot's browser (`path` absent while no Chromium browser is found; `chosen`: the person picked it).
-   * Missing in apps older than it.
+   * The person's browser the bot works in (`path` absent while no Chromium browser is found; `chosen`: the person picked
+   * it; `inspect`: its page where the person lets programs in, while they have not). Missing in apps older than it.
    */
-  readonly browser?: { readonly path?: string; readonly chosen: boolean };
+  readonly browser?: { readonly path?: string; readonly chosen: boolean; readonly inspect?: string };
   /** A change is under way; the others wait for it. */
   readonly busy: boolean;
   /** The app's own version and update; absent where the app does not update itself (a development build). */
@@ -87,8 +87,8 @@ export interface DesktopClientBridge {
   setAutostart(on: boolean): Promise<DesktopClientState>;
   chooseWorkspace(): Promise<DesktopClientState>;
   /**
-   * Picks the bot's browser program, or with `auto` goes back to one found on this computer. Rejects when the picked
-   * program does not start as a browser the bot can drive; the previous one stays. Missing in apps older than it.
+   * Picks the browser the bot works in, or with `auto` goes back to one found on this computer. Rejects when the picked
+   * program is no browser the bot can use; the previous one stays. Missing in apps older than it.
    */
   chooseBrowser?(auto?: boolean): Promise<DesktopClientState>;
   /** Local mode: the password that signs in to the bot here. Missing in apps older than it. */

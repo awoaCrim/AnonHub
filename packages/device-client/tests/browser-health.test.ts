@@ -17,7 +17,7 @@ it("finds a browser that starts after the client", async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   cleanup.push(() => new Promise((resolve) => server.close(() => resolve())));
   const port = (server.address() as { port: number }).port;
-  const driver = new LocalBrowserDriver(`http://127.0.0.1:${port}/`);
+  const driver = new LocalBrowserDriver({ endpoint: `http://127.0.0.1:${port}/` });
   expect(driver.healthy()).toBe(false); // starts a background look
   await new Promise((resolve) => setTimeout(resolve, 100));
   expect(driver.healthy()).toBe(true);

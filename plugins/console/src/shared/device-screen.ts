@@ -10,8 +10,8 @@ const MAX_HEADER_BYTES = 4096;
 
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
 
-/** `busy`: the bot is using the desktop. `update_required`: the computer's client predates screen view (it would keep every screenshot forever). */
-export type ScreenUnavailableReason = "offline" | "no_desktop" | "no_browser" | "not_ready" | "busy" | "update_required";
+/** `busy`: the bot is using the desktop. `not_connected`: the bot has not used the person's browser since either started. `update_required`: the computer's client predates screen view (it would keep every screenshot forever). */
+export type ScreenUnavailableReason = "offline" | "no_desktop" | "no_browser" | "not_ready" | "not_connected" | "busy" | "update_required";
 
 /** `?source=browser` shows the tab of the bot's own browser; the default is the desktop. */
 export type ScreenViewSource = "desktop" | "browser";

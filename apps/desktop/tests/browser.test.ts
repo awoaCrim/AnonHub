@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { appExecutable, type BrowserSystem, findBrowser } from "../src/browser.js";
+import { appExecutable, browserProfile, type BrowserSystem, findBrowser, inspectAddress } from "../src/browser.js";
 
 function system(platform: NodeJS.Platform, files: string[], registry: Record<string, string> = {}, env: NodeJS.ProcessEnv = {}): BrowserSystem {
   return {
@@ -76,5 +76,25 @@ describe("appExecutable", () => {
   it("opens a macOS application bundle to its program", () => {
     expect(appExecutable("/Applications/Chromium.app")).toBe("/Applications/Chromium.app/Contents/MacOS/Chromium");
     expect(appExecutable("/usr/bin/chromium")).toBe("/usr/bin/chromium");
+  });
+});
+
+describe("browserProfile", () => {
+  it("finds the person's own profile of an installed browser", () => {
+    const windows = system("win32", [], {}, WINDOWS_ENV);
+    const data = "C:\\Users\\someone\\AppData\\Local";
+    expect(browserProfile("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", windows)).toBe(`${data}\\Microsoft\\Edge\\User Data`);
+    expect(browserProfile("C:\\Program Files\\Google\\Chrome Beta\\Application\\chrome.exe", windows)).toBe(`${data}\\Google\\Chrome Beta\\User Data`);
+    expect(browserProfile("D:\\Apps\\Chrome\\chrome.exe", windows)).toBe(`${data}\\Google\\Chrome\\User Data`);
+    expect(browserProfile("C:\\Program Files\\Mozilla Firefox\\firefox.exe", windows)).toBeUndefined();
+    const support = "/Users/someone/Library/Application Support";
+    expect(browserProfile("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", system("darwin", []))).toBe(`${support}/Google/Chrome`);
+    expect(browserProfile("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", system("darwin", []))).toBe(`${support}/Microsoft Edge`);
+    expect(browserProfile("/usr/bin/google-chrome-stable", system("linux", []))).toBe("/Users/someone/.config/google-chrome");
+  });
+
+  it("names the page where the person lets the bot in", () => {
+    expect(inspectAddress("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe")).toBe("edge://inspect/#remote-debugging");
+    expect(inspectAddress("/usr/bin/chromium")).toBe("chrome://inspect/#remote-debugging");
   });
 });

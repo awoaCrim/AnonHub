@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { DESKTOP_DEVICE_HEADER, type DesktopClientState } from "@yesimbot/contracts/platforms";
 import type { DeviceStatus } from "@yesimbot/device-client";
+import { remoteDebuggingAllowed } from "@yesimbot/device-client/browser-access";
 import { httpFetch, systemClock } from "@yesimbot/foundation";
 import {
   app,
@@ -26,7 +27,7 @@ import {
 import { promises as originalFs } from "original-fs";
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
-import { appExecutable, BotBrowser } from "./browser.js";
+import { appExecutable, browserProfile, findBrowser, inspectAddress, realSystem } from "./browser.js";
 import {
   CANCEL_URL,
   CONNECT_URL,
@@ -47,11 +48,13 @@ import {
   type LocalTools,
   networkAddresses,
   prepareLocal,
+  readInstance,
   setBrowser,
   setPassword,
   setWorkspace,
   USERNAME,
   workspaceDirectory,
+  writeCapabilities,
 } from "./local.js";
 import { appLog, keepOutput, logPath } from "./log.js";
 import { notify } from "./notices.js";
@@ -117,7 +120,7 @@ const MESSAGES: Record<string, string> = {
   device_gateway_unavailable: "这个网站没有开放电脑连接。",
   revocation_not_confirmed: "网站没有确认撤销。",
   host_not_ready: "bot 两分钟内没有启动。",
-  browser_not_started: "这个程序没能作为浏览器启动，仍用原来的浏览器。",
+  browser_not_supported: "bot 用不了这个程序，请选 Edge、Chrome 这类浏览器。",
 };
 
 let instance: LocalInstance;
@@ -135,7 +138,8 @@ let device: Device | undefined;
 let siteDevice: string | undefined;
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
-let browser: BotBrowser | undefined;
+/** The person's browser the bot works in; `allowed`: they let programs in on its inspect page. */
+let browser: { readonly program: string; readonly profile: string; readonly allowed: boolean } | undefined;
 let quitting = false;
 let busy = false;
 /** The website does not match this app (`siteMismatch`): its page is replaced by the mismatch page and the device stays off. */
@@ -179,16 +183,8 @@ async function start(): Promise<void> {
   // Before the bot and the device start: they and every command they run take this PATH.
   if (process.platform !== "win32") process.env.PATH = mergePath(await loginShellPath(process.env.SHELL || userInfo().shell || "/bin/sh"), process.env.PATH);
   const paths = localPaths(root);
-  tools = { agentDesktop: existsSync(agentDesktop) ? agentDesktop : undefined };
+  await lookForBrowser((await readInstance(root))?.browser);
   instance = await prepareLocal(paths, tools);
-  browser = new BotBrowser(
-    paths.browserProfile,
-    instance.browserPort,
-    () => instance.browser,
-    () => refreshTray(),
-    (error) => appLog(`error bot browser: ${error.message}`),
-  );
-  void browser.start();
   const link = await readRemote(root);
   site = link?.origin ?? "";
   trusted = link?.certificate;
@@ -355,7 +351,10 @@ function createWindow(visible: boolean, url: string): void {
   });
   if (saved?.maximized) window.maximize();
   rememberWindow(window, root);
-  window.on("focus", () => window?.flashFrame(false));
+  window.on("focus", () => {
+    window?.flashFrame(false);
+    void refreshBrowser();
+  });
   const page = window.webContents;
   // A crashed page comes back by itself instead of leaving the window blank.
   page.on("render-process-gone", (_event, details) => {
@@ -532,7 +531,7 @@ async function finishConnect(): Promise<void> {
   const page = window.webContents;
   try {
     const { gateway, code } = await sitePairing(page);
-    await writeDeviceConfig(root, site, gateway, tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
+    await writeDeviceConfig(root, site, gateway, tools, workspaceDirectory(localPaths(root), instance));
     device = openDevice();
     await device.request({ type: "pair", code, name: hostname() || "AnonHub" });
     siteDevice = await pairedDevice(root);
@@ -560,7 +559,7 @@ async function finishConnect(): Promise<void> {
 
 /** A later start of the app on a connected website: the device comes back with its pairing. */
 async function startDevice(): Promise<void> {
-  await writeDeviceConfig(root, site, await deviceGateway(root), tools, instance.browserPort, workspaceDirectory(localPaths(root), instance));
+  await writeDeviceConfig(root, site, await deviceGateway(root), tools, workspaceDirectory(localPaths(root), instance));
   siteDevice = await pairedDevice(root);
   device = openDevice();
   await device.request({ type: "start" });
@@ -641,9 +640,38 @@ function deviceChanged(status: DeviceStatus): void {
   refreshTray();
 }
 
-/** No browser for the bot: said first in the tray, as the settings page says it. */
+/** The bot has no browser it may use: said first in the tray, as the settings page says it. */
 function browserItem(): MenuItemConstructorOptions[] {
-  return browser && !browser.executable ? [{ label: "没有找到 bot 能用的浏览器", enabled: false }] : [];
+  if (!browser) return [{ label: "没有找到 bot 能用的浏览器", enabled: false }];
+  return browser.allowed ? [] : [{ label: "浏览器还没允许 bot 连接", enabled: false }];
+}
+
+/** Finds the person's browser (`chosen`, else one on this computer) and what the bot is told of it. */
+async function lookForBrowser(chosen: string | undefined): Promise<void> {
+  const program = chosen && realSystem.exists(chosen) ? chosen : await findBrowser();
+  const profile = program && browserProfile(program);
+  browser = program && profile ? { program, profile, allowed: await browserAllowed(profile) } : undefined;
+  tools = {
+    agentDesktop: existsSync(agentDesktop) ? agentDesktop : undefined,
+    ...(browser ? { browser: { program: browser.program, profile: browser.profile } } : {}),
+  };
+}
+
+/** The person ticks it in the browser and comes back to this window: read again then. */
+async function refreshBrowser(): Promise<void> {
+  const current = browser;
+  if (!current) return;
+  const allowed = await browserAllowed(current.profile);
+  if (browser !== current || allowed === current.allowed) return;
+  browser = { ...current, allowed };
+  refreshTray();
+}
+
+function browserAllowed(profile: string): Promise<boolean> {
+  return remoteDebuggingAllowed(profile).catch((error: unknown) => {
+    appLog(`error browser state: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  });
 }
 
 /** While connected to a website and the device is not online there: why, as the tray's first line. */
@@ -680,7 +708,11 @@ function clientState(): DesktopClientState {
   return {
     autostart: autostartEnabled(),
     workspace: workspaceDirectory(localPaths(root), instance),
-    browser: { ...(browser?.executable ? { path: browser.executable } : {}), chosen: !!instance.browser },
+    browser: {
+      ...(browser ? { path: browser.program } : {}),
+      ...(browser && !browser.allowed ? { inspect: inspectAddress(browser.program) } : {}),
+      chosen: !!instance.browser,
+    },
     connection: mode,
     site,
     ...(mode === "local" ? { addresses: networkAddresses(instance) } : {}),
@@ -801,19 +833,23 @@ async function chooseWorkspace(): Promise<void> {
   refreshTray();
   try {
     instance = await setWorkspace(localPaths(root), instance, chosen);
-    if (mode === "remote") {
-      if (device) {
-        await device.stop();
-        device = undefined;
-        await startDevice();
-      }
-    } else if (host) await restartHost();
+    await restartWork();
   } catch (error) {
     report("没能换工作目录", error);
   } finally {
     busy = false;
     refreshTray();
   }
+}
+
+/** Whatever works on this computer, the device or the bot here, starts again with the changed settings. */
+async function restartWork(): Promise<void> {
+  if (mode === "remote") {
+    if (!device) return;
+    await device.stop();
+    device = undefined;
+    await startDevice();
+  } else if (host) await restartHost();
 }
 
 /** The bot starts again with its changed settings, and the window, signed in again, reloads where it was. */
@@ -827,35 +863,30 @@ async function restartHost(): Promise<void> {
   await window.loadURL(current.startsWith(`${consoleOrigin(instance)}/`) ? current : consoleOrigin(instance));
 }
 
-/**
- * 浏览器…: the program the bot's browser runs, picked by the person, or (`auto`) one found on this computer again. A
- * picked program that does not answer as a browser is forgotten and the previous browser started again.
- */
+/** 浏览器…: the browser the bot works in, picked by the person, or (`auto`) one found on this computer again. */
 async function chooseBrowser(auto: boolean): Promise<void> {
-  if (busy || !browser) return;
+  if (busy) return;
   let chosen: string | undefined;
   if (!auto) {
     const options = {
       title: "浏览器",
-      ...(browser.executable ? { defaultPath: browser.executable } : {}),
+      ...(browser ? { defaultPath: browser.program } : {}),
       properties: ["openFile"] as "openFile"[],
       ...(process.platform === "win32" ? { filters: [{ name: "程序", extensions: ["exe"] }] } : {}),
     };
     const { canceled, filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     if (canceled || !filePaths[0]) return;
     chosen = appExecutable(filePaths[0]);
-    if (chosen === instance.browser) return;
-  } else if (!instance.browser) return;
+    if (!browserProfile(chosen)) throw new Error("browser_not_supported");
+  }
+  if (chosen === instance.browser) return;
   busy = true;
   refreshTray();
-  const previous = instance.browser;
   try {
     instance = await setBrowser(localPaths(root), instance, chosen);
-    if (!(await browser.restart()) && chosen) {
-      instance = await setBrowser(localPaths(root), instance, previous);
-      await browser.restart();
-      throw new Error("browser_not_started");
-    }
+    await lookForBrowser(chosen);
+    await writeCapabilities(localPaths(root).state, tools);
+    await restartWork();
   } finally {
     busy = false;
     refreshTray();
@@ -894,7 +925,6 @@ async function restartToUpdate(): Promise<void> {
 
 async function shutdown(): Promise<void> {
   quitting = true;
-  browser?.stop();
   await Promise.all([device?.stop(), stopHost()]);
   // The device process reports its exit after this; with no tray left, nothing is drawn on a destroyed one.
   tray?.destroy();

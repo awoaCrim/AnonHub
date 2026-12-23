@@ -55,10 +55,20 @@ it("lets the bot use the real mouse and keyboard, on computers set up before tha
   expect(made.capabilities.agentDesktop).toEqual({ command: "/app/agent-desktop" });
 
   // An instance of an older version refused real input; what else its settings hold stays.
-  const capabilities = { ...made.capabilities, projectRoots: ["/work"], agentDesktop: { command: "/old/agent-desktop", physicalInput: false } };
+  // An older version's own browser is gone; the person's browser takes its place once found.
+  const capabilities = {
+    ...made.capabilities,
+    browser: { endpoint: "http://127.0.0.1:20422/" },
+    projectRoots: ["/work"],
+    agentDesktop: { command: "/old/agent-desktop", physicalInput: false },
+  };
   await writeFile(device, JSON.stringify({ ...made, capabilities }));
   await prepareLocal(paths, tools);
   const next = await read(device);
   expect(next).toEqual({ ...made, capabilities: { ...next.capabilities, projectRoots: ["/work"] } });
   expect(next.capabilities.agentDesktop).toEqual({ command: "/app/agent-desktop" });
+  expect(next.capabilities.browser).toBeUndefined();
+  const browser = { program: "/Applications/Edge", profile: "/Users/someone/Edge" };
+  await prepareLocal(paths, { ...tools, browser });
+  expect((await read(device)).capabilities.browser).toEqual(browser);
 });

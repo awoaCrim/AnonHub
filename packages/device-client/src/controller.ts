@@ -234,7 +234,7 @@ export class ClientController {
       results.push({ id: "desktop", ok, message: ok ? "桌面服务端口可达；尚未执行桌面操作" : "本机桌面服务未就绪，请先启动兼容的 MCP 服务" });
     }
     if (config.capabilities.browser) {
-      const browser = new LocalBrowserDriver(config.capabilities.browser.endpoint);
+      const browser = new LocalBrowserDriver(config.capabilities.browser);
       try {
         await browser.probe(AbortSignal.timeout(4000));
         results.push({ id: "browser", ok: true, message: "本机浏览器连接可用；尚未读取或操作网页内容" });

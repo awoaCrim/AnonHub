@@ -53,6 +53,7 @@ export function screenProblem(status: number, body?: { message?: unknown; reason
       if (body?.reason === "no_browser") return { text: "这台电脑没有给 bot 配浏览器，可以切到「桌面」看屏幕。", stop: false };
       if (body?.reason === "update_required")
         return { text: "此电脑的客户端版本过旧，无法显示 bot 的浏览器。请在电脑上更新客户端。", stop: false, update: true };
+      if (body?.reason === "not_connected") return { text: "bot 现在没有连接这台电脑的浏览器，用到时才有画面。", stop: false };
       return { text: "bot 的浏览器尚未就绪，稍后自动重试。", stop: false };
     }
     if (body?.reason === "busy") return { text: "bot 正在操作桌面，这一步做完就有画面。", stop: false };

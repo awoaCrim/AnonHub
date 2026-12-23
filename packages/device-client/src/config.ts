@@ -15,6 +15,14 @@ import { z } from "zod/v4";
 
 import { DEFAULT_SHELL_JOB_LIMITS } from "./drivers/shell.js";
 
+const absolutePath = z.string().refine((value) => isAbsolute(value), "absolute_path_required");
+
+/** `BrowserSource`: a browser with a DevTools port on this computer, or the one the person uses every day. */
+export const browserSourceSchema = z.union([
+  z.object({ endpoint: z.string().url() }).strict(),
+  z.object({ program: absolutePath, profile: absolutePath }).strict(),
+]);
+
 export const clientConfigSchema = z
   .object({
     version: z.literal(1),
@@ -86,7 +94,7 @@ export const clientConfigSchema = z
           })
           .strict()
           .optional(),
-        browser: z.object({ endpoint: z.string().url() }).strict().optional(),
+        browser: browserSourceSchema.optional(),
       })
       .strict(),
   })
@@ -167,9 +175,8 @@ export function validateClientConfig(value: unknown): ClientConfig {
   if (config.localGateway !== undefined) localGatewayUrl(config.localGateway, "/v1/connect");
   if (config.capabilities.desktop) localDesktopEndpoint(config.capabilities.desktop.endpoint);
   if (config.capabilities.desktop && config.capabilities.agentDesktop) throw new Error("duplicate_local_desktop_driver");
-  if (config.capabilities.browser) {
-    if (localDesktopEndpoint(config.capabilities.browser.endpoint).pathname !== "/") throw new Error("browser_endpoint_root_required");
-  }
+  const browser = config.capabilities.browser;
+  if (browser && "endpoint" in browser && localDesktopEndpoint(browser.endpoint).pathname !== "/") throw new Error("browser_endpoint_root_required");
   return config;
 }
 

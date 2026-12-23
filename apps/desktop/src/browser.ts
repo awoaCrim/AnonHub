@@ -1,9 +1,7 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, join } from "node:path";
-
-import { httpFetch, systemClock } from "@yesimbot/foundation";
 
 export const realSystem: BrowserSystem = {
   platform: process.platform,
@@ -25,14 +23,32 @@ export const realSystem: BrowserSystem = {
     }),
 };
 
-/** A browser that exits is started again after this long; none found is looked for again after `SEARCH_MS`. */
-const RESTART_MS = 5_000;
-const SEARCH_MS = 30_000;
-/** How long a newly chosen browser may take to answer on its DevTools port. */
-const READY_MS = 15_000;
-
 /** Executables of Chromium browsers the bot can drive over DevTools; anything else (Firefox, Safari) it cannot. */
 const CHROMIUM_EXECUTABLES = new Set(["msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe", "thorium.exe"]);
+
+/** Where Windows browsers install themselves, under a programs folder; their user data is beside `Application` in the local application data. */
+const WINDOWS_PROGRAMS = [
+  ["Microsoft", "Edge", "Application", "msedge.exe"],
+  ["Google", "Chrome", "Application", "chrome.exe"],
+  ["Chromium", "Application", "chrome.exe"],
+  ["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
+  ["Vivaldi", "Application", "vivaldi.exe"],
+  ["Microsoft", "Edge Beta", "Application", "msedge.exe"],
+  ["Microsoft", "Edge Dev", "Application", "msedge.exe"],
+  ["Microsoft", "Edge SxS", "Application", "msedge.exe"],
+  ["Google", "Chrome Beta", "Application", "chrome.exe"],
+  ["Google", "Chrome Dev", "Application", "chrome.exe"],
+  ["Google", "Chrome SxS", "Application", "chrome.exe"],
+];
+
+/** User data directories by program name, where the install folder does not tell (a browser somewhere else). */
+const WINDOWS_DATA: Readonly<Record<string, readonly string[]>> = {
+  "msedge.exe": ["Microsoft", "Edge"],
+  "chrome.exe": ["Google", "Chrome"],
+  "brave.exe": ["BraveSoftware", "Brave-Browser"],
+  "vivaldi.exe": ["Vivaldi"],
+  "thorium.exe": ["Thorium"],
+};
 
 /** Where browsers are looked for; the real system by default, a fake one in tests. */
 export interface BrowserSystem {
@@ -42,104 +58,6 @@ export interface BrowserSystem {
   exists(path: string): boolean;
   /** A Windows registry value (the key's default value without `name`), with `%VAR%` expanded. */
   registry(key: string, name?: string): Promise<string | undefined>;
-}
-
-/**
- * The bot's own browser: headless, with its own profile and DevTools only on loopback, so it never touches the
- * person's browser or desktop. It is the browser the person chose, or one found on this computer; it is restarted
- * when it exits while the app runs, and looked for again while none is found.
- */
-export class BotBrowser {
-  /** The browser in use; absent while none is found. */
-  public executable?: string;
-  private child?: ChildProcess;
-  private stopped = false;
-  private timer?: NodeJS.Timeout;
-
-  public constructor(
-    private readonly profile: string,
-    private readonly port: number,
-    /** The browser the person chose, if any. */
-    private readonly chosen: () => string | undefined,
-    /** Whether a browser is found changed. */
-    private readonly changed: () => void,
-    /** The browser could not be started or died with an error. */
-    private readonly failed: (error: Error) => void,
-  ) {}
-
-  public async start(): Promise<void> {
-    clearTimeout(this.timer);
-    if (this.stopped) return;
-    const chosen = this.chosen();
-    const executable = chosen && realSystem.exists(chosen) ? chosen : await findBrowser();
-    if (this.stopped || this.child) return;
-    if (executable !== this.executable) {
-      this.executable = executable;
-      this.changed();
-    }
-    if (!executable) {
-      this.timer = setTimeout(() => void this.start(), SEARCH_MS);
-      return;
-    }
-    const child = spawn(
-      executable,
-      [
-        "--headless=new",
-        `--remote-debugging-port=${this.port}`,
-        "--remote-debugging-address=127.0.0.1",
-        `--user-data-dir=${this.profile}`,
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-background-networking",
-        "about:blank",
-      ],
-      { stdio: "ignore", windowsHide: true },
-    );
-    this.child = child;
-    child.once("exit", () => {
-      // A browser replaced on purpose (`restart`) is not started again here.
-      if (this.child !== child) return;
-      this.child = undefined;
-      if (!this.stopped) this.timer = setTimeout(() => void this.start(), RESTART_MS);
-    });
-    child.once("error", (error) => this.failed(error));
-  }
-
-  /** Starts again with whichever browser `chosen` now gives; resolves whether it answers on its DevTools port. */
-  public async restart(): Promise<boolean> {
-    clearTimeout(this.timer);
-    const child = this.child;
-    this.child = undefined;
-    if (child && child.exitCode === null) {
-      const exited = new Promise((resolve) => child.once("exit", resolve));
-      child.kill();
-      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, RESTART_MS))]);
-    }
-    await this.start();
-    return this.executable !== undefined && (await this.answers());
-  }
-
-  public stop(): void {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    this.child?.kill();
-  }
-
-  private async answers(): Promise<boolean> {
-    const clock = systemClock();
-    const deadline = clock.now() + READY_MS;
-    while (clock.now() < deadline && this.child) {
-      try {
-        const response = await httpFetch(`http://127.0.0.1:${this.port}/json/version`, { purpose: "internal", timeoutMs: 2_000, maxBytes: 64 * 1024 });
-        await response.cancel();
-        if (response.ok) return true;
-      } catch {
-        // Not listening yet.
-      }
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-    return false;
-  }
 }
 
 /**
@@ -207,20 +125,40 @@ function commandProgram(command: string): string | undefined {
 
 function windowsFolders(system: BrowserSystem): string[] {
   const env = system.env;
-  const programs = [
-    ["Microsoft", "Edge", "Application", "msedge.exe"],
-    ["Google", "Chrome", "Application", "chrome.exe"],
-    ["Chromium", "Application", "chrome.exe"],
-    ["BraveSoftware", "Brave-Browser", "Application", "brave.exe"],
-    ["Vivaldi", "Application", "vivaldi.exe"],
-    ["Microsoft", "Edge Beta", "Application", "msedge.exe"],
-    ["Microsoft", "Edge Dev", "Application", "msedge.exe"],
-    ["Microsoft", "Edge SxS", "Application", "msedge.exe"],
-    ["Google", "Chrome Beta", "Application", "chrome.exe"],
-    ["Google", "Chrome Dev", "Application", "chrome.exe"],
-    ["Google", "Chrome SxS", "Application", "chrome.exe"],
-  ];
   const bases = [env["ProgramFiles(x86)"], env.ProgramFiles, env.LOCALAPPDATA].filter((base): base is string => !!base);
   // Joined with the Windows separator whatever system the tests run on.
-  return programs.flatMap((parts) => bases.map((base) => [base, ...parts].join("\\")));
+  return WINDOWS_PROGRAMS.flatMap((parts) => bases.map((base) => [base, ...parts].join("\\")));
+}
+
+/** Where the person's browser keeps their profile and says how to reach it; absent for a program that is no known browser. */
+export function browserProfile(program: string, system: BrowserSystem = realSystem): string | undefined {
+  if (system.platform === "win32") {
+    const installed = WINDOWS_PROGRAMS.find((parts) => program.toLowerCase().endsWith(`\\${parts.join("\\")}`.toLowerCase()))?.slice(0, -2);
+    const parts = installed ?? WINDOWS_DATA[basename(program.replaceAll("\\", "/")).toLowerCase()];
+    return parts && system.env.LOCALAPPDATA ? [system.env.LOCALAPPDATA, ...parts, "User Data"].join("\\") : undefined;
+  }
+  const name = basename(program);
+  if (system.platform === "darwin") {
+    const folder = name.startsWith("Google Chrome")
+      ? join("Google", name.slice("Google ".length))
+      : name === "Brave Browser"
+        ? join("BraveSoftware", "Brave-Browser")
+        : /^(?:Microsoft Edge|Chromium|Vivaldi)/.test(name)
+          ? name
+          : undefined;
+    return folder && join(system.home, "Library", "Application Support", folder);
+  }
+  if (program.startsWith("/snap/bin/chromium")) return join(system.home, "snap", "chromium", "common", "chromium");
+  const command = name.replace(/-(?:stable|browser)$/, "");
+  const folder = { "google-chrome": command, "microsoft-edge": command, chromium: command, vivaldi: command, brave: join("BraveSoftware", "Brave-Browser") }[
+    command
+  ];
+  return folder && join(system.home, ".config", folder);
+}
+
+/** The browser's page where the person lets programs in; browsers open it only from their own address bar. */
+export function inspectAddress(program: string): string {
+  const name = basename(program.replaceAll("\\", "/")).toLowerCase();
+  const scheme = /edge/.test(name) ? "edge" : name.startsWith("brave") ? "brave" : name.startsWith("vivaldi") ? "vivaldi" : "chrome";
+  return `${scheme}://inspect/#remote-debugging`;
 }

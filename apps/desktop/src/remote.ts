@@ -153,8 +153,8 @@ export async function sitePairing(page: WebContents): Promise<{ gateway: string;
   return { gateway: manifest.gateway, code: pairing.code };
 }
 
-/** The device client's settings; rewritten on each start so the bot's browser port follows the app's. */
-export function writeDeviceConfig(root: string, origin: string, gateway: string, tools: LocalTools, browserPort: number, workspace: string): Promise<void> {
+/** The device client's settings; rewritten on each start so they follow the app's. */
+export function writeDeviceConfig(root: string, origin: string, gateway: string, tools: LocalTools, workspace: string): Promise<void> {
   const secure = ["https:", "wss:"].includes(new URL(gateway).protocol);
   return writePrivate(join(deviceState(root), "config.json"), {
     version: 1,
@@ -162,7 +162,7 @@ export function writeDeviceConfig(root: string, origin: string, gateway: string,
     consoleUrl: origin,
     allowLoopback: !secure,
     workspaceRoot: workspace,
-    capabilities: deviceCapabilities(tools, browserPort),
+    capabilities: deviceCapabilities(tools),
   });
 }
 

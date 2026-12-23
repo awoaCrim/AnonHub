@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 
+import type { BrowserSource } from "@yesimbot/device-client";
 import { newId, newSecret, systemClock } from "@yesimbot/foundation";
 
 /** This computer is the app's own: every tool, in private and group chats, for whoever the bot talks to. */
@@ -20,8 +21,6 @@ export interface LocalInstance {
   readonly deviceId: string;
   /** The host's loopback port; the console's origin, so it changes only when another program has taken it. */
   readonly port: number;
-  /** The bot's own browser's DevTools port, on loopback. */
-  readonly browserPort: number;
   /**
    * The console administrator's password: it signs the window in, and anyone opening the bot from another device on the
    * network types it. Random until the person sets their own.
@@ -29,25 +28,27 @@ export interface LocalInstance {
   readonly password: string;
   /** The bot's working directory on this computer, chosen in the tray; absent: `workspace` beside the instance. */
   readonly workspace?: string;
-  /** The program of the bot's browser, chosen by the person; absent: one found on this computer. */
+  /** The person's browser the bot works in, chosen by them; absent: one found on this computer. */
   readonly browser?: string;
 }
 
 export interface LocalPaths {
-  /** Everything of this instance: the host's state, the device's ledger and workspace, the bot's browser profile. */
+  /** Everything of this instance: the host's state, the device's ledger and workspace. */
   readonly root: string;
   /** The host's state directory (`config/`, `data/`). */
   readonly state: string;
-  readonly browserProfile: string;
 }
 
-/** The bundled agent-desktop, the desktop driver; absent where the app has none (development on another system). */
+/** What the bot uses on this computer besides files and commands. */
 export interface LocalTools {
+  /** The bundled agent-desktop, the desktop driver; absent where the app has none (development on another system). */
   readonly agentDesktop?: string;
+  /** The person's browser; absent while none is found. */
+  readonly browser?: BrowserSource;
 }
 
 export function localPaths(root: string): LocalPaths {
-  return { root, state: join(root, "app"), browserProfile: join(root, "browser") };
+  return { root, state: join(root, "app") };
 }
 
 /**
@@ -61,8 +62,7 @@ export async function prepareLocal(paths: LocalPaths, tools: LocalTools): Promis
   let instance = existing;
   if (!(await portFree(instance.port, LISTEN_HOST))) instance = { ...instance, port: await freePort() };
   await writeConsoleAccess(paths.state, instance);
-  if (!(await portFree(instance.browserPort, "127.0.0.1"))) instance = { ...instance, browserPort: await freePort() };
-  await writeCapabilities(paths.state, tools, instance.browserPort);
+  await writeCapabilities(paths.state, tools);
   if (instance !== existing) await writePrivate(join(paths.root, INSTANCE_FILE), instance);
   return instance;
 }
@@ -109,12 +109,12 @@ export async function setBrowser(paths: LocalPaths, instance: LocalInstance, bro
 }
 
 /** What the bot may do on this computer, the same whether its data is here or on a website. */
-export function deviceCapabilities(tools: LocalTools, browserPort: number) {
+export function deviceCapabilities(tools: LocalTools) {
   return {
     files: true,
     shell: true,
     ...(tools.agentDesktop ? { agentDesktop: { command: tools.agentDesktop } } : {}),
-    browser: { endpoint: `http://127.0.0.1:${browserPort}/` },
+    ...(tools.browser ? { browser: tools.browser } : {}),
   };
 }
 
@@ -129,7 +129,6 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     tenantId: newId(),
     deviceId: newId(),
     port: await freePort(),
-    browserPort: await freePort(),
     password: newSecret(32, { encoding: "hex" }),
   };
   const app = paths.state;
@@ -143,7 +142,7 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
     createdAt: systemClock().now(),
     stateDirectory: join(paths.root, "device"),
     workspaceRoot: join(paths.root, "workspace"),
-    capabilities: deviceCapabilities(tools, instance.browserPort),
+    capabilities: deviceCapabilities(tools),
   });
   const modules: Record<string, unknown> = {
     app: { server: { host: LISTEN_HOST, port: instance.port } },
@@ -171,7 +170,7 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
   return instance;
 }
 
-async function readInstance(root: string): Promise<LocalInstance | undefined> {
+export async function readInstance(root: string): Promise<LocalInstance | undefined> {
   try {
     return JSON.parse(await readFile(join(root, INSTANCE_FILE), "utf8")) as LocalInstance;
   } catch (error) {
@@ -206,11 +205,12 @@ async function writeConsoleAccess(state: string, instance: LocalInstance): Promi
   }));
 }
 
-async function writeCapabilities(state: string, tools: LocalTools, browserPort: number): Promise<void> {
-  await updateJson(join(state, "local-device.json"), (device: { capabilities?: Record<string, unknown> }) => ({
-    ...device,
-    capabilities: { ...device.capabilities, ...deviceCapabilities(tools, browserPort) },
-  }));
+/** What the bot may use on this computer, for the local bot's device; the caller restarts the host when it runs. */
+export async function writeCapabilities(state: string, tools: LocalTools): Promise<void> {
+  await updateJson(join(state, "local-device.json"), (device: { capabilities?: Record<string, unknown> }) => {
+    const { browser: _previous, ...kept } = device.capabilities ?? {};
+    return { ...device, capabilities: { ...kept, ...deviceCapabilities(tools) } };
+  });
 }
 
 async function updateJson<T>(file: string, change: (value: T) => unknown): Promise<void> {

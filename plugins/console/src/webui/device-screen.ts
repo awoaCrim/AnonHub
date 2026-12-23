@@ -165,6 +165,7 @@ export class DeviceScreens {
     if (result.status !== "succeeded") {
       if (result.code === "deadline_exceeded") throw screenTimeout();
       if (result.code === "method_unavailable") throw unavailable(source === "browser" ? "no_browser" : "no_desktop");
+      if (result.code === "browser_not_connected") throw unavailable("not_connected");
       if (result.code === "desktop_unavailable") throw unavailable("busy");
       throw unavailable(result.code === "client_update_required" ? "update_required" : "not_ready");
     }

@@ -380,6 +380,7 @@ it("also bounds a hung device list at 10 s", async () => {
 it.each([
   [{ status: "rejected", code: "method_unavailable" }, "no_desktop"],
   [{ status: "rejected", code: "desktop_unavailable" }, "busy"],
+  [{ status: "rejected", code: "browser_not_connected" }, "not_connected"],
   [{ status: "rejected", code: "client_update_required" }, "update_required"],
   [{ status: "succeeded", output: { data: "secret", mediaType: "text/html" } }, "not_ready"],
   [{ status: "succeeded", output: { data: png.toString("base64"), mediaType: "image/png", isError: true } }, "not_ready"],
