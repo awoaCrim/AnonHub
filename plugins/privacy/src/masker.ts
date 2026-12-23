@@ -21,7 +21,8 @@ const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
  * bring them: every request carries the real conversation, so a restart loses nothing.
  *
  * A value masked once is masked wherever a later request has it, whatever is around it: the model writes about a
- * placeholder in words no rule knows, and the next request sends that text back with the value in it.
+ * placeholder in words no rule knows, and the next request sends that text back with the value in it. Only a value that
+ * is a plain number or word must stand alone there: a longer number or word that happens to hold it is another one.
  */
 export class Masker {
   private readonly key: Uint8Array;
@@ -91,7 +92,7 @@ export class Masker {
     if (index.size)
       for (let at = 0; at < text.length - 1; at++) {
         const candidates = index.get(text.slice(at, at + 2));
-        const value = candidates?.find((candidate) => text.startsWith(candidate, at));
+        const value = candidates?.find((candidate) => text.startsWith(candidate, at) && standsAlone(text, at, candidate));
         if (value) {
           found.push({ start: at, end: at + value.length, placeholder: this.placeholder("", value, keep) });
           at += value.length - 1;
@@ -132,6 +133,15 @@ export class Masker {
     this.index = index;
     return index;
   }
+}
+
+function standsAlone(text: string, at: number, value: string): boolean {
+  const before = text.slice(Math.max(0, at - 2), at);
+  const after = text.slice(at + value.length, at + value.length + 2);
+  // Numbers, IP addresses, phone and card numbers.
+  if (/^[\d.\s:+()-]+$/.test(value)) return !/(?:\d|\d\.)$/.test(before) && !/^(?:\d|\.\d)/.test(after);
+  if (/^[A-Za-z]+$/.test(value)) return !/[A-Za-z0-9_]$/.test(before) && !/^[A-Za-z0-9_]/.test(after);
+  return true;
 }
 
 /** How many characters at the end of `text` may be the start of a placeholder: a stream holds them until the next piece. */

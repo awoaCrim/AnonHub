@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /** Credentials: well-known key shapes, private keys, auth headers, URL passwords and `password = …` assignments. */
 const SECRET_RULES: readonly Rule[] = [
   { kind: "PRIVATE_KEY", pattern: /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]+?-----END (?:[A-Z]+ )*PRIVATE KEY-----/g },
@@ -17,8 +19,13 @@ const SECRET_RULES: readonly Rule[] = [
     kind: "PASSWORD",
     pattern:
       /(?:\b(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|(?:access|refresh|auth|id|session|csrf|xsrf)[_-]?token|private[_-]?key)\b|密码|口令|密钥|令牌)\\*["']?\s*(?:[:=：]|是|为)\s*\\*["']?(?<v>(?:[^\s"'`,;，。；)}\]\\]|\\(?!\\*["'])){6,})/gi,
-    // Not a reference to where the secret is (`process.env.TOKEN`, `config.apiKey`), a template or a type.
-    ok: (value) => !PLACEHOLDER_WORDS.has(value.toLowerCase()) && !/^[{<$%]/.test(value) && !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(\))?$/.test(value),
+    // Not a reference to where the secret is (`process.env.TOKEN`, `config.apiKey`), a template, a type or a path (a
+    // shell's `pwd: /home/me`).
+    ok: (value) =>
+      !/^~?\/[\w.-]+(?:\/|$)/.test(value) &&
+      !PLACEHOLDER_WORDS.has(value.toLowerCase()) &&
+      !/^[{<$%]/.test(value) &&
+      !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(\))?$/.test(value),
   },
 ];
 
@@ -28,12 +35,13 @@ const PLACEHOLDER_WORDS = new Set(["string", "number", "boolean", "undefined", "
 /** Personal data rules can find on their own; the local model finds these and the rest. */
 const PERSONAL_RULES: Readonly<Record<string, Rule>> = {
   email: { kind: "EMAIL", pattern: /(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![\w-])/g },
-  phone: { kind: "PHONE", pattern: /(?<![\d+])(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d{4}){2}(?!\d)/g },
-  id_card: { kind: "ID_CARD", pattern: /(?<![\dXx])[1-9]\d{16}[\dXx](?![\dXx])/g, ok: idCardChecksum },
+  phone: { kind: "PHONE", pattern: /(?<![\d+]|\d\.)(?:\+?86[- ]?)?1[3-9]\d(?:[- ]?\d{4}){2}(?!\d)/g },
+  id_card: { kind: "ID_CARD", pattern: /(?<![\dXx]|\d\.)[1-9]\d{16}[\dXx](?![\dXx])/g, ok: idCardChecksum },
   bank_card: {
     kind: "BANK_CARD",
-    pattern: /(?<![\d-])(?:\d{16,19}|\d{4}(?:[ -]\d{4}){3}(?:[ -]?\d{1,3})?)(?![\d-])/g,
-    ok: (value) => luhn(value.replace(/\D/g, "")),
+    // Not the digits after a decimal point.
+    pattern: /(?<![\d-]|\d\.)(?:\d{16,19}|\d{4}(?:[ -]\d{4}){3}(?:[ -]?\d{1,3})?)(?![\d-])/g,
+    ok: isCardNumber,
   },
 };
 
@@ -77,6 +85,36 @@ export function findByRules(text: string, options: RuleOptions): Span[] {
     for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + word.length)) spans.push({ start: at, end: at + word.length, kind: "WORD" });
   }
   return spans;
+}
+
+/** A payment card: its length, a first digit some network uses (a tenth of all message and post IDs pass the checksum alone), and the checksum. */
+function isCardNumber(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  return digits.length >= 13 && digits.length <= 19 && /^(?:[3-6]|2[2-7])/.test(digits) && luhn(digits);
+}
+
+/**
+ * Whether what the local model marked can be a value of that kind at all. It labels pieces of words and numbers now and
+ * then (production 2026-12-23: `pw` as a secret, `22` as an IP address), and a value once found is masked everywhere.
+ * Kinds not listed have no shape to check.
+ */
+export const PLAUSIBLE: Readonly<Record<string, (value: string) => boolean>> = {
+  // A word or a name is no credential; one that is stands after 「密码」 or `password=`, which the rules find.
+  common_secret: (value) => value.length >= 6 && /[^A-Za-z\s._/-]/.test(value),
+  phone: (value) => /^\+?[\d\s()-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, "")),
+  email: (value) => /^\S+@\S+$/.test(value),
+  payment_card: isCardNumber,
+  ip_address: (value) => isIP(value) !== 0 && !isLoopback(value),
+  url: (value) => {
+    const host = /^[a-z][a-z0-9+.-]*:\/\/(?:[^\s/@]*@)?(\[[^\]\s]+\]|[^\s/:?#]+)/i.exec(value)?.[1];
+    // `artifact://render/…` and the like name things of the instance, not places on the network.
+    return host !== undefined && /[.:]/.test(host) && !isLoopback(host.replace(/^\[|\]$/g, ""));
+  },
+};
+
+/** The machine itself, whichever it is. */
+function isLoopback(address: string): boolean {
+  return /^127\./.test(address) || ["0.0.0.0", "::1", "::"].includes(address);
 }
 
 function luhn(digits: string): boolean {

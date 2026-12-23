@@ -3,7 +3,7 @@ import { logger, type Clock } from "@yesimbot/foundation";
 import type { Config, PersonalKind } from "./config.js";
 import type { Guard } from "./guard.js";
 import { Masker, PLACEHOLDER } from "./masker.js";
-import { findByRules, type RuleOptions, type Span } from "./rules.js";
+import { findByRules, PLAUSIBLE, type RuleOptions, type Span } from "./rules.js";
 
 const log = logger("privacy");
 
@@ -134,10 +134,20 @@ export class Privacy {
     const spans = findByRules(text, this.rules);
     if (this.guard && this.modelLabels.size) {
       // Throws when the model cannot look at the text: the request is not sent.
-      for (const find of await this.guard.find(text))
-        if (find.score >= this.minScore && this.modelLabels.has(find.label))
-          spans.push({ start: find.start, end: find.end, kind: MODEL_LABELS[find.label]!.kind });
+      for (const find of await this.guard.find(text)) {
+        if (find.score < this.minScore || !this.modelLabels.has(find.label)) continue;
+        const { start, end } = wholeWord(text, find.start, find.end);
+        if (PLAUSIBLE[find.label]?.(text.slice(start, end)) ?? true) spans.push({ start, end, kind: MODEL_LABELS[find.label]!.kind });
+      }
     }
     return spans;
   }
+}
+
+/** The model reads text in pieces of words and may stop inside one: the whole word or number is what it found. */
+function wholeWord(text: string, start: number, end: number): { start: number; end: number } {
+  const word = /[A-Za-z0-9_]/;
+  while (start > 0 && word.test(text[start]!) && word.test(text[start - 1]!)) start--;
+  while (end < text.length && word.test(text[end - 1]!) && word.test(text[end]!)) end++;
+  return { start, end };
 }

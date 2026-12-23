@@ -54,6 +54,54 @@ describe("rules", () => {
   });
 });
 
+// Production, 2026-12-23: the model marked `pw` and `22`, and every word and number holding them was broken up.
+describe("ordinary words and numbers", () => {
+  const found = (text: string, label: string, value: string) => {
+    const start = text.indexOf(value);
+    const guard = { find: async () => [{ start, end: start + value.length, label, score: 0.99 }] } as unknown as Guard;
+    const all = config({ personal: ["phone", "bank_card", "ip", "url"] });
+    return new Privacy(all, masker(), { guard, clock: systemClock() }).maskAll([text]).then(([out]) => out);
+  };
+
+  it("leaves what cannot be a value of the kind the model says", async () => {
+    for (const [text, label, value] of [
+      ["用 pwsh 打开，再执行 pwd", "common_secret", "pw"],
+      ["amber 主题", "common_secret", "amber"],
+      ["ssh 端口 22，耗时 1797998222", "ip_address", "22"],
+      ["http 127.0.0.1 正常", "ip_address", "127.0.0.1"],
+      ["营收 104.8 亿", "ip_address", "104.8"],
+      ["共 999 999 条", "phone", "999 999"],
+      ["看 artifact://render/0a1b", "url", "artifact://render/0a1b"],
+      ["开 http://127.0.0.1:8080/x", "url", "http://127.0.0.1:8080/x"],
+    ] as const)
+      expect(await found(text, label, value)).toBe(text);
+    expect(await found("服务器 203.0.113.9 在线", "ip_address", "203.0.113.9")).toMatch(/^服务器 \{\{IP_[a-z2-7]{8}\}\} 在线$/);
+    expect(await found("看 https://demo.example.com/a", "url", "https://demo.example.com/a")).toMatch(/^看 \{\{URL_/);
+    // Found in part, masked whole.
+    expect(await found("暗号 hunter2abc9 记好", "common_secret", "hunter2a")).toMatch(/^暗号 \{\{SECRET_[a-z2-7]{8}\}\} 记好$/);
+  });
+
+  it("masks a known number or word only where it stands alone", () => {
+    const m = masker();
+    m.placeholder("IP", "10.1.2.3");
+    m.placeholder("PHONE", "13812345678");
+    m.placeholder("PASSWORD", "monkey");
+    m.placeholder("PASSWORD", "abc12345");
+    const text = "110.1.2.34 0.13812345678 913812345678 monkeys";
+    expect(m.mask(text, [])).toBe(text);
+    expect(m.mask("10.1.2.3:80 13812345678。 monkey -pabc12345", [])).toMatch(
+      /^\{\{IP_\w+\}\}:80 \{\{PHONE_\w+\}\}。 \{\{PASSWORD_\w+\}\} -p\{\{PASSWORD_\w+\}\}$/,
+    );
+  });
+
+  it("does not take decimals, post IDs or a working directory for cards, phones or passwords", () => {
+    const personal = new Set(["phone", "bank_card", "id_card"]);
+    expect(values("0.4111111111111111 和 0.13812345678", { personal })).toEqual([]);
+    expect(values("帖子 1000000000000000009", { personal })).toEqual([]);
+    expect(values('{"pwd":"/home/demo/work"}')).toEqual([]);
+  });
+});
+
 describe("masker", () => {
   it("gives a value the same placeholder every time and masks it wherever it comes back", () => {
     const m = masker();
