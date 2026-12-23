@@ -12,6 +12,7 @@ import type { LanguageModel, ModelMessage } from "ai";
 import { z } from "zod/v4";
 
 import type { MagicContextConfig } from "../config.js";
+import { formatCompactTimestamp } from "../conversations/compact.js";
 import { ContextBlockStore, safeSourceRecords } from "../conversations/context-blocks.js";
 import { CONVERSATION_ERRORS, conversationError, isConversationError } from "../conversations/errors.js";
 import {
@@ -188,7 +189,6 @@ export class ContextWorkspace {
   /** Entries whose tool results requests show as a note (`context.folded` in the conversation). It only grows, so what is folded stays the same in every request. */
   private readonly folded = new Set<string>();
   private readonly expanded = new Map<string, string>();
-  private readonly rendered = new Map<string, ModelMessage>();
   private readonly thresholds: ContextThresholds;
   /** Idle summaries waiting for the running turn to end. */
   private readonly idleWaiters = new Set<() => void>();
@@ -367,21 +367,20 @@ export class ContextWorkspace {
     const retainedCost = { bytes: base + measured.bytes, unmeasuredToolBytes: measured.unmeasuredToolBytes };
     const { summaries, tiers, sent } = this.summaryView(this.regions, this.protectedIds, retainedCost, this.multiplier);
     this.sentTiers = sent;
-    for (const { region, message } of summaries) {
-      this.projection.register(message, { kind: "summary", sourceEntryIds: [region.id], timestamp: region.timestamp, blockId: region.id });
-    }
-    const summaryMessages = summaries.map(({ message }) => message);
+    if (summaries)
+      this.projection.register(summaries.message, {
+        kind: "summary",
+        sourceEntryIds: summaries.regions.map((region) => region.id),
+        timestamp: summaries.regions[0]!.timestamp,
+      });
     this.viewVersion = JSON.stringify([
       this.regions.map((region) => [region.id, region.data.sourceFingerprint]),
-      summaryMessages.map((message) => {
-        const id = this.projection.origin(message)!.blockId!;
-        return [id, tiers.get(id)];
-      }),
+      summaries?.regions.map((region) => [region.id, tiers.get(region.id)]) ?? [],
     ]);
-    this.lastHistoryEstimate = Math.ceil(summaryMessages.reduce((sum, message) => sum + estimateContextMessage(message), 0) * this.multiplier);
+    this.lastHistoryEstimate = summaries ? Math.ceil(estimateContextMessage(summaries.message) * this.multiplier) : 0;
     const firstDialogue = retained.findIndex((message) => message.role !== "system");
     const insertion = firstDialogue < 0 ? retained.length : firstDialogue;
-    return [...retained.slice(0, insertion), ...summaryMessages, ...retained.slice(insertion)];
+    return [...retained.slice(0, insertion), ...(summaries ? [summaries.message] : []), ...retained.slice(insertion)];
   }
 
   /** Shared projection arithmetic; background estimates never mutate the latest guard/view. */
@@ -392,26 +391,28 @@ export class ContextWorkspace {
     const key = JSON.stringify(regions.map((region) => [region.id, region.data.sourceFingerprint]));
     const previous = this.sentTiers?.regions === key ? this.sentTiers.tiers : undefined;
     const tiers = contextTiersToSend(regions, previous, allowance, multiplier);
-    const summaries: { region: ContextRegionEntry; message: ModelMessage }[] = [];
-    for (const region of regions) {
-      if (region.data.sourceEntryIds.some((id) => protectedIds.has(id))) continue;
-      const tier = tiers.get(region.id);
-      if (!tier) continue;
-      const signature = `${region.id}:${tier}:${region.data.sourceFingerprint}`;
-      let message = this.rendered.get(signature);
-      if (!message) {
-        message = {
-          role: "system",
-          content: `<context_region readonly="true" status="historical-data" source="${escapeMarkup(region.id, true)}" tier="${tier}" start="${region.data.sourceStartAt}" end="${region.data.sourceEndAt}">\n这段对话的摘要，可用 ctx_expand 按 source 核对原文。\n${escapeMarkup(region.data.tiers[tier], true)}\n</context_region>`,
-        };
-        this.rendered.set(signature, message);
-      }
-      summaries.push({ region, message });
-    }
-    while (this.rendered.size > 512) this.rendered.delete(this.rendered.keys().next().value!);
+    const shown = regions.filter((region) => tiers.get(region.id) && !region.data.sourceEntryIds.some((id) => protectedIds.has(id)));
+    const summaries = shown.length ? { regions: shown, message: this.summaryMessage(shown, tiers) } : undefined;
     // Count escaped wrappers and provisional tool costs, just as the actual request does.
-    const tokens = retainedTokens + summaries.reduce((sum, { message }) => sum + estimateContextMessage(message) * multiplier, 0);
+    const tokens = retainedTokens + (summaries ? estimateContextMessage(summaries.message) * multiplier : 0);
     return { summaries, tiers, estimate: Math.ceil(tokens), sent: { regions: key, tiers } };
+  }
+
+  /** All summaries in one message, oldest first, each led by the ID ctx_expand opens and the time it covers. */
+  private summaryMessage(regions: readonly ContextRegionEntry[], tiers: ReadonlyMap<string, ContextTier | null>): ModelMessage {
+    const blocks = regions.map(
+      ({ id, data }) =>
+        `[${escapeMarkup(id, true)}] ${formatCompactTimestamp(data.sourceStartAt)} 至 ${formatCompactTimestamp(data.sourceEndAt)}\n${escapeMarkup(data.tiers[tiers.get(id)!], true)}`,
+    );
+    return {
+      role: "system",
+      content: [
+        '<context_summaries readonly="true" status="historical-data">',
+        "本会话较早对话的摘要，从旧到新。要核对原文，把方括号里的 ID 作为 blockId 交给 ctx_expand。",
+        ...blocks,
+        "</context_summaries>",
+      ].join("\n"),
+    };
   }
 
   private historianPlan(mode: HistorianPlan["mode"], estimate: number): HistorianPlan | undefined {
@@ -999,7 +1000,6 @@ export class ContextWorkspace {
     this.sentTiers = undefined;
     this.attempted.clear();
     this.expanded.clear();
-    this.rendered.clear();
     this.pendingEstimate = undefined;
     this.sentRequest = undefined;
     this.returnedRequest = undefined;

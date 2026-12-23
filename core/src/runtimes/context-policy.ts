@@ -29,6 +29,9 @@ export const DEFAULT_CONTEXT_THRESHOLDS: ContextThresholds = {
   recent: (CONTEXT_TARGET_TOKENS * CONTEXT_SHARE_PERCENT) / 100,
 };
 
+/** What stands above each summary: its ID and the time it covers. */
+const SUMMARY_HEAD_BYTES = 128;
+
 const tiers: readonly ContextTier[] = ["P1", "P2", "P3", "P4"];
 
 export type ContextTier = "P1" | "P2" | "P3" | "P4";
@@ -195,5 +198,5 @@ function validTrigger(tokens: number): number {
 }
 
 function tierCost(region: TierRegion, tier: ContextTier, multiplier: number): number {
-  return (Buffer.byteLength(region.data.tiers[tier], "utf8") + 256) * multiplier;
+  return (Buffer.byteLength(region.data.tiers[tier], "utf8") + SUMMARY_HEAD_BYTES) * multiplier;
 }

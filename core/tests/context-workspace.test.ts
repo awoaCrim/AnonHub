@@ -236,7 +236,12 @@ describe("asynchronous Magic workspace", () => {
     await settled(f);
     expect((await f.conversation.storage.read()).some((entry) => entry.id === newEntry.id)).toBe(true);
     const next = await f.workspace.guard(context(f, "turn", 3));
-    expect(JSON.stringify(next)).toContain("context_region");
+    // Every summary in one message, each under its ID and time.
+    const summaries = next.filter((message) => JSON.stringify(message).includes("context_summaries"));
+    expect(summaries).toHaveLength(1);
+    const regions = (await f.conversation.storage.read()).filter((entry) => entry.type === "context-region");
+    expect(regions.length).toBeGreaterThan(1);
+    for (const { id } of regions) expect(summaries[0]!.content).toContain(`[${id}] 1970-01-01 `);
     expect(JSON.stringify(next)).not.toContain("历史0:");
     expect(JSON.stringify(next)).toContain("历史89:");
     expect(JSON.stringify(original)).toContain("历史0:");
