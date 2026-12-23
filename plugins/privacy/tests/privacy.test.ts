@@ -29,6 +29,13 @@ describe("rules", () => {
     expect(values('{"password": "hunter2-xyz"}')).toEqual(["PASSWORD hunter2-xyz"]);
     expect(values("服务器密码是 Qwe!2345678")).toEqual(["PASSWORD Qwe!2345678"]);
     expect(values("-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA\n-----END OPENSSH PRIVATE KEY-----")[0]).toMatch(/^PRIVATE_KEY -----BEGIN/);
+    expect(values('{"access_token":"a1b2c3d4e5f6","refresh_token":"f6e5d4c3b2a1"}')).toEqual(["PASSWORD a1b2c3d4e5f6", "PASSWORD f6e5d4c3b2a1"]);
+    // JSON inside a JSON string.
+    expect(values(String.raw`{\"access_token\":\"a1b2c3d4e5f6\"}`)).toEqual(["PASSWORD a1b2c3d4e5f6"]);
+    expect(values("Set-Cookie: session=abcdef123456; Path=/; HttpOnly")).toEqual(["COOKIE session=abcdef123456; Path=/"]);
+    expect(values("Cookie: sid=abcdef123; theme=dark")).toEqual(["COOKIE sid=abcdef123; theme=dark"]);
+    expect(values("账号 demo 密码 Qwe12345")).toEqual(["PASSWORD Qwe12345"]);
+    expect(values("密码 manager 和 cookie: 不要写进去")).toEqual([]);
     expect(values("password: string; token = process.env.TOKEN")).toEqual([]);
     expect(values(`OPENAI_API_KEY=${KEY}`, { secrets: false })).toEqual([]);
   });
@@ -162,12 +169,12 @@ describe("model requests", () => {
       { start: 0, end: 2, label: "private_person", score: 0.5 },
     ];
     const guard = { find: async () => finds } as unknown as Guard;
-    const text = "请联系张伟，密码 hunter2abc";
+    const text = "请联系张伟，暗号 hunter2abc";
     expect(await new Privacy(config(), masker(), { guard, clock: systemClock() }).maskAll([text])).toEqual([
-      expect.stringMatching(/^请联系张伟，密码 \{\{SECRET_[a-z2-7]{8}\}\}$/),
+      expect.stringMatching(/^请联系张伟，暗号 \{\{SECRET_[a-z2-7]{8}\}\}$/),
     ]);
     expect(await new Privacy(config({ personal: ["name"] }), masker(), { guard, clock: systemClock() }).maskAll([text])).toEqual([
-      expect.stringMatching(/^请联系\{\{NAME_[a-z2-7]{8}\}\}，密码 \{\{SECRET_/),
+      expect.stringMatching(/^请联系\{\{NAME_[a-z2-7]{8}\}\}，暗号 \{\{SECRET_/),
     ]);
   });
 });

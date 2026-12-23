@@ -9,10 +9,14 @@ const SECRET_RULES: readonly Rule[] = [
   { kind: "TOKEN", pattern: /(?<![\w-])eyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}(?![\w-])/g },
   { kind: "TOKEN", pattern: /\b(?:Bearer|Basic|Token)\s+(?<v>[A-Za-z0-9._~+/=-]{16,})/g },
   { kind: "PASSWORD", pattern: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:(?<v>[^\s@/]{3,})@/gi },
+  // A cookie header, or a tool's JSON of one: every value in it, whatever the site calls it.
+  { kind: "COOKIE", pattern: /\b(?:set-)?cookie["']?\s*[:=]\s*["']?(?<v>[\w.-]+=[^\s"',;]{6,}(?:;\s*[\w.-]+=[^\s"',;]+)*)/gi },
+  // Said without a colon: 「密码 Abc12345」. Only a value with a digit, so 「密码 manager」 stays.
+  { kind: "PASSWORD", pattern: /(?:密码|口令|密钥|令牌)[ \t]+(?<v>(?=[!-~]*\d)[!-~]{6,})/g },
   {
     kind: "PASSWORD",
     pattern:
-      /(?:\b(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key)\b|密码|口令|密钥)["']?\s*(?:[:=：]|是|为)\s*["']?(?<v>[^\s"'`,;，。；)}\]]{6,})/gi,
+      /(?:\b(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|client[_-]?secret|(?:access|refresh|auth|id|session|csrf|xsrf)[_-]?token|private[_-]?key)\b|密码|口令|密钥|令牌)\\*["']?\s*(?:[:=：]|是|为)\s*\\*["']?(?<v>(?:[^\s"'`,;，。；)}\]\\]|\\(?!\\*["'])){6,})/gi,
     // Not a reference to where the secret is (`process.env.TOKEN`, `config.apiKey`), a template or a type.
     ok: (value) => !PLACEHOLDER_WORDS.has(value.toLowerCase()) && !/^[{<$%]/.test(value) && !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(\))?$/.test(value),
   },

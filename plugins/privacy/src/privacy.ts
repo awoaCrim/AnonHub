@@ -27,6 +27,7 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
   SECRET: "密钥",
   PRIVATE_KEY: "私钥",
   TOKEN: "令牌",
+  COOKIE: "Cookie",
   PASSWORD: "密码",
   EMAIL: "邮箱",
   PHONE: "手机号",
