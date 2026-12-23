@@ -65,6 +65,9 @@ export function idleDue(
 
 const LESSONS_MARK = "【经验】";
 const HANDOFF_MARK = "【交接】";
+/** What lessons hold, wherever a bot writes them. Production, 2026-12-23: a heartbeat added a dated paragraph on each run. */
+export const LESSONS_RULE =
+  "只写以后做同类事通用的做法（环境、入口、有效做法、要避开的坑），不记流水账：某一次运行的结果、时间和编号都不写；同一件事有新发现，就改进原来那段，不另加一段。不写人和对话内容，不写价格、汇率这类会变的数值，不记密码、cookie、token 或验证码。";
 const UNCHANGED = "无变化";
 
 /** The summary request: the older history as text, the bot's lessons, and what to write. */
@@ -74,7 +77,7 @@ export function compactionRequest(history: string, lessons: string, merge: boole
     prompt: [
       `较早的经过：\n${history}`,
       `现在的经验：\n${lessons.trim() || "（还没有）"}`,
-      `按下面两节输出，不要别的内容：\n${HANDOFF_MARK}目标和仍然有效的全部要求（包括中途补充的）、已经做成并核实的、关键事实和依据、用到的文件、地址和现场状态、试过无效的做法、剩下的步骤。不写密码、cookie、token 或验证码，只写它们存在哪里。\n${LESSONS_MARK}这段经过里摸清的、以后做事还用得上的做法（环境、入口、有效做法、要避开的坑），和现在的经验合成一份整段写出；只写怎么做事，不写人和对话内容，不记凭据。${merge ? "现在的经验太长，合并重复的、删掉过时的。" : ""}没有要改的就只写「${UNCHANGED}」。`,
+      `按下面两节输出，不要别的内容：\n${HANDOFF_MARK}目标和仍然有效的全部要求（包括中途补充的）、已经做成并核实的、关键事实和依据、用到的文件、地址和现场状态、试过无效的做法、剩下的步骤。不写密码、cookie、token 或验证码，只写它们存在哪里。\n${LESSONS_MARK}这段经过里摸清的、以后做事还用得上的做法，和现在的经验合成一份整段写出。${LESSONS_RULE}${merge ? "现在的经验太长，合并重复的、删掉过时的。" : ""}没有要改的就只写「${UNCHANGED}」。`,
     ].join("\n\n"),
   };
 }

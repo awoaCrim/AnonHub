@@ -61,6 +61,7 @@ import {
 import { codingReport, listedSessions, scriptResult, startScript, type CodingTarget } from "./coding.js";
 import {
   compactionRequest,
+  LESSONS_RULE,
   DEFAULT_COMPACTION,
   idleDue,
   parseCompaction,
@@ -2111,7 +2112,8 @@ export class Tasks {
         name: "task_lessons",
         description:
           "你做事的经验。不带参数：读出现在记下的全文。只带 text：整段重写，保留仍然有用的旧经验，加上这次摸清的。带 replace：把经验里原样出现一次的这段换成 text，不带 text 就删掉这段。" +
-          "只写怎么做事（环境、入口、有效做法、要避开的坑），不写人和对话内容，不写价格、汇率这类会变的数值，不记密码、cookie、token 或验证码。学到就可以写，不结束任务；新写的从下一个会话起出现在你的说明里。",
+          LESSONS_RULE +
+          "学到就可以写，不结束任务；新写的从下一个会话起出现在你的说明里。",
         inputSchema: jsonSchema({
           type: "object",
           properties: { text: { type: "string" }, replace: { type: "string", minLength: 1 } },
