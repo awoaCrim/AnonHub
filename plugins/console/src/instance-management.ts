@@ -16,6 +16,7 @@ import { createShellTool } from "./instance-shell.js";
 import { createWorkTools, WORK_ERRORS } from "./instance-work.js";
 import { deviceFileBytes, installMcpScript, listMcpScripts, MCP_SCRIPT_ERRORS, MCP_SCRIPT_MAX_BYTES, mcpScriptName, readMcpScript } from "./mcp-scripts.js";
 import { memoryService } from "./memory-service.js";
+import { ModelSettingsStore, SettingsError } from "./model-settings.js";
 import { pluginBaseName } from "./shared/plugin-catalog.js";
 import type { PluginConfigEntry, PluginsSnapshot } from "./shared/plugin-config.js";
 import { extensionItems } from "./webui/extensions.js";
@@ -77,6 +78,12 @@ interface InstanceToolContext {
   /** A hosted member instance: the host's log is not its own to read, as on the console's log page. */
   tenant?: boolean;
 }
+
+/**
+ * Switching a failing model for another in one call, offered without the skill: the notice of a failing model asks for it
+ * (production 2026-12-23: it took the skill, the whole config read and written back, and each bot and task by hand).
+ */
+const MODEL_SWITCH_TOOL = "instance_model_switch";
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
@@ -259,6 +266,32 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
     ...(tenant ? [] : [createShellTool(ctx, tool)]),
     // Who works together is the main bot's to arrange, like the bots themselves (`task_agent`).
     ...(profile.speaks ? createGroupTools(ctx, tool, groups) : []),
+    // Which model the background work uses is the main bot's to decide.
+    ...(profile.speaks
+      ? [
+          tool(
+            MODEL_SWITCH_TOOL,
+            "后台做事的模型 from 用不了时，一次换成 to，两个都写完整的模型名（见 task_status 的 models）。用 from 的 bot 都改用 to，后台模型列表里 to 排到 from 前面，没做完的任务从停下的地方用 to 接着做：正在等 from 恢复的马上换，from 还能回答的等它出错时再换。不影响对话模型和辅助模型。模型的先后只看列表顺序，模型说明里不写首选、备用这类先后。",
+            true,
+            { from: z.string().max(512), to: z.string().max(512) },
+            async (value, authorize) => {
+              const [from, to] = [string(value.from), string(value.to)];
+              const tasks = ctx.yesimbot.tasks;
+              const models = tasks.models();
+              if (from === to || !models.includes(to)) return { error: "task_model_not_allowed", models };
+              authorize();
+              try {
+                const order = await new ModelSettingsStore(ctx).preferTaskModel(from, to);
+                return { models: order, ...(await tasks.switchModel(from, to)) };
+              } catch (error) {
+                // What the settings refuse says itself.
+                if (error instanceof SettingsError) return { error: "model_settings_refused", reason: error.message };
+                throw error;
+              }
+            },
+          ),
+        ]
+      : []),
     tool(
       "instance_memory_write",
       "改或删长期记忆里的一段，任一会话的都行：先用 instance_memory_read 拿到 id 和 revision。action=update 用 text 替换正文，action=delete 删掉这一段；聊天记录不受影响。",
@@ -426,7 +459,13 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, gr
           tenant,
         });
         // Managing the instance is occasional: its rules and tools wait in a skill until the work comes up.
-        return tools.length ? { name: "instance-management", tools, skills: [{ ...INSTANCE_ADMIN_SKILL, tools: tools.map((tool) => tool.name) }] } : null;
+        return tools.length
+          ? {
+              name: "instance-management",
+              tools,
+              skills: [{ ...INSTANCE_ADMIN_SKILL, tools: tools.map((tool) => tool.name).filter((name) => name !== MODEL_SWITCH_TOOL) }],
+            }
+          : null;
       },
     });
     scope.on("dispose", dispose);

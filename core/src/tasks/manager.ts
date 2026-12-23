@@ -151,6 +151,13 @@ const OVERTIME_SWEEP_MS = 60 * 1000;
 const OUTAGE_RESUMED =
   "（执行提示，不是新的要求）模型服务刚才中断了一次，现在恢复了。接着上面的进展继续，已经完成的操作不要重做；做完或确实卡住时调用 task_report。";
 
+/** The input after the model that failed the run was switched for another (`Tasks.switchModel`). */
+const MODEL_SWITCHED =
+  "（执行提示，不是新的要求）刚才的模型出错，已换成现在这个模型。接着上面的进展继续，已经完成的操作不要重做；做完或确实卡住时调用 task_report。";
+
+/** What a run that follows one with an unconfirmed operation reads first. */
+const UNKNOWN_BEFORE = "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n";
+
 /**
  * Model failures that pass by themselves: a run they cut off waits and carries on, the first wait this long and each
  * next one twice the last up to the longest, until the task has waited `outageMinutes` without getting anywhere.
@@ -353,8 +360,8 @@ export class Tasks {
   private readonly running = new Set<Promise<void>>();
   private pumping: Promise<void> = Promise.resolve();
   private readonly controllers = new Map<string, AbortController>();
-  /** Running pi sessions, which more words of the user join. */
-  private readonly active = new Map<string, { steer(text: string): void }>();
+  /** Running pi sessions, which more words of the user join; `moveOn`: the run has another model for when its own fails it. */
+  private readonly active = new Map<string, { steer(text: string): void; moveOn(): void }>();
   /** The engine 子 bots run on, while the tasks run. */
   private pi?: PiWorkers;
   private stopped = false;
@@ -776,7 +783,7 @@ export class Tasks {
       row.updates = [...(row.updates ?? []), `后续：${delegation.shown ?? instruction}`];
       if (delegation.title) row.title = delegation.title;
       if (delegation.asked) row.asked = delegation.asked;
-      row.followUp = `${unknown ? "（上次有结果未确认的操作：先核实实际状态，已经生效的不重做。）\n" : ""}${said}：${instruction}`;
+      row.followUp = `${unknown ? UNKNOWN_BEFORE : ""}${said}：${instruction}`;
       // Work the main bot hands over is between the two: its result goes to the main bot, not to a group.
       if (voice === "main") delete row.group;
       row.status = "queued";
@@ -994,9 +1001,13 @@ export class Tasks {
   }
   async setCharacterModel(character: string, model: string): Promise<void> {
     this.checkModel(model);
-    await withPathLock(`${this.characterModels}#models`, async () =>
-      writeJsonAtomic(this.characterModels, { ...(await this.readCharacterModels()), [character]: model }),
-    );
+    const previous = await withPathLock(`${this.characterModels}#models`, async () => {
+      const models = await this.readCharacterModels();
+      await writeJsonAtomic(this.characterModels, { ...models, [character]: model });
+      return models[character];
+    });
+    const name = (await this.characters?.list())?.find((item) => item.id === character)?.name;
+    if (previous) await this.moveTasks(previous, model, (row) => row.agent === name);
     this.changed();
   }
   /** A 普通 bot is gone, removed here or in the console: its model setting goes, and it leaves the bot groups. */
@@ -1020,6 +1031,38 @@ export class Tasks {
     await characters.remove(character.id);
     await this.characterRemoved(character.id, name);
     return { name, removed: true };
+  }
+  /**
+   * Background work on one model goes on with another (the main bot's `instance_model_switch`): the bots set to it, and
+   * the tasks that have not ended. Returns what it moved.
+   */
+  async switchModel(from: string, to: string): Promise<{ bots: string[]; tasks: string[] }> {
+    this.checkModel(to);
+    const tasks = await this.moveTasks(from, to);
+    const bots = (await this.everyBot()).filter((bot) => bot.model === from);
+    for (const bot of bots) await (bot.character ? this.setCharacterModel(bot.character, to) : this.saveAgent(bot.name, { model: to }));
+    this.changed();
+    return { bots: bots.map((bot) => bot.name), tasks };
+  }
+  /**
+   * Open tasks on `from` go on with `to`. A run under way keeps `from` for as long as it answers: once it fails the run,
+   * or when it is failing it already, the run carries on in its session with `to` (production 2026-12-23: a changed
+   * model reached no running task, so each was cancelled and started again by hand).
+   */
+  private async moveTasks(from: string, to: string, of: (row: TaskRecord) => boolean = () => true): Promise<string[]> {
+    const uses = (row: TaskRecord) => !finishedTask(row) && !row.coding && (row.nextModel ?? row.modelRef) === from && of(row);
+    const moved: string[] = [];
+    for (const { id } of from === to ? [] : (await this.store.list()).filter(uses)) {
+      const row = await this.store.update(id, (row) => {
+        if (!uses(row)) return;
+        moved.push(id);
+        delete row.nextModel;
+        if (row.status !== "running") row.modelRef = to;
+        else if (row.modelRef !== to) row.nextModel = to;
+      });
+      if (row.nextModel) this.active.get(id)?.moveOn();
+    }
+    return moved;
   }
   private checkModel(model: string) {
     if (!this.models().includes(model)) throw taskError(TASK_ERRORS.task_model_not_allowed);
@@ -1205,6 +1248,7 @@ export class Tasks {
       ...(duty ? { duty } : {}),
       ...(change.persona === undefined ? {} : { persona: change.persona.trim() }),
     });
+    if (change.model && current?.model) await this.moveTasks(current.model, change.model, (row) => row.agent === name);
     this.changed();
     return saved;
   }
@@ -1784,7 +1828,11 @@ export class Tasks {
   }
   private async run(initial: TaskRecord, context: readonly AgentMessage[], controller: AbortController, inherited?: readonly ModelMessage[]) {
     if (initial.coding) return this.runCoding(initial, controller);
-    return this.runWorker(initial, context, controller, inherited);
+    let again = await this.runWorker(initial, context, controller, inherited);
+    while (again) {
+      this.controllers.set(initial.id, controller);
+      again = await this.runWorker(initial, context, controller, undefined, true);
+    }
   }
   /**
    * A task that sends a message into a Claude Code / Codex session on a computer, or only watches its turn: one script
@@ -1926,20 +1974,31 @@ export class Tasks {
       stream.steps.map((step) => (step.status === "running" ? { ...step, status: "unknown" } : step)),
     );
   }
-  private async runWorker(initial: TaskRecord, context: readonly AgentMessage[], controller: AbortController, inherited?: readonly ModelMessage[]) {
+  /**
+   * One run of a task. True when its model failed it and it goes on with another: the next run, `again`, carries on in the
+   * session, which holds the context already.
+   */
+  private async runWorker(
+    initial: TaskRecord,
+    context: readonly AgentMessage[],
+    controller: AbortController,
+    inherited?: readonly ModelMessage[],
+    again = false,
+  ): Promise<boolean> {
     let cleanup: (() => Promise<void>) | undefined, setup: WorkerSetup | undefined, workerActivity: WorkerActivity | undefined;
     let unknownEffect = false;
     let contextFill: number | undefined;
     let rejectedReport: { code: string; result: string } | undefined;
     const id = initial.id;
     try {
-      if (controller.signal.aborted || this.stopped) return;
+      if (controller.signal.aborted || this.stopped) return false;
       let record = await this.owned(id);
-      if (record.status !== "queued") return;
+      if (record.status !== "queued") return false;
       const thread = record.thread ? await this.threads.get(record.thread) : undefined;
       record = await this.store.update(id, (row) => {
         row.status = "running";
         row.startedAt = this.clock.now();
+        takeNextModel(row, this.clock.now());
         // Each run gets its whole time limit; time spent queued or waiting for the user does not count.
         row.deadlineAt = row.timeLimitMinutes ? this.clock.now() + row.timeLimitMinutes * 60_000 : undefined;
         // A round of a session runs in the session's conversation, with the prompt its rounds share.
@@ -2455,13 +2514,17 @@ export class Tasks {
         controller.signal.removeEventListener("abort", stopRun);
         await close();
       };
+      // Set once the run has another model to go on with; ends a wait for its own.
+      const moving = new AbortController();
       this.active.set(id, {
+        moveOn: () => moving.abort(),
         steer: (text) =>
           void session.submit({ type: "input", content: text, whenBusy: "steer" }, BACKGROUND_CONTEXT).catch((error) => this.host.diagnostic(error)),
       });
       if (controller.signal.aborted) throw taskError(TASK_ERRORS.task_cancelled, { effect: "unknown" });
       // Read after setup so supplements submitted while waiting are included.
       record = await this.owned(id);
+      if (record.nextModel) moving.abort();
       // The parent conversation, newest part first, within its cap and the model's window (≈4 bytes a token).
       const conversation = inherited?.length
         ? inheritedTaskContext(inherited, Math.min(INHERITED_CONTEXT_MAX_BYTES, workerWindow(setup.modelLimit)))
@@ -2480,7 +2543,7 @@ export class Tasks {
       // What its settings give a 子 bot that this run lacks, told so it neither works around them nor counts on them.
       const lacking = role && !role.character ? role.tools.filter((item) => !core.tools.some((tool) => toolSelected([item], tool.name))) : [];
       let input = [
-        ...taskContextText([...(conversation ? [conversation] : []), ...context, ...(previous ? [previous] : []), ...(before ? [before] : [])]),
+        ...taskContextText([...(conversation ? [conversation] : []), ...(again ? [] : context), ...(previous ? [previous] : []), ...(before ? [before] : [])]),
         delegation,
         ...(lacking.length
           ? [
@@ -2509,20 +2572,23 @@ export class Tasks {
         failureKept = false;
         void this.store.update(id, (row) => void delete row.modelFailure).catch((error) => this.host.diagnostic(error));
       };
+      const keepFailure = (failure: ReturnType<typeof outageFailure>) => {
+        if (failureKept) return;
+        failureKept = true;
+        void this.store
+          .update(id, (row) => {
+            row.modelFailure = { kind: failure.kind, ...(failure.status ? { status: failure.status } : {}), ...(failure.said ? { said: failure.said } : {}) };
+          })
+          .catch((error) => this.host.diagnostic(error));
+      };
       // Waits out a passing failure of the model service, or ends the run once the waits since its last answer would pass
-      // `outageMinutes`.
-      const waitOut = async (diagnostic: Parameters<typeof workerTurnFailed>[0]) => {
-        if (outageWaited + outageWait > this.limits.outageMinutes * 60_000) throw workerTurnFailed(diagnostic, newId());
-        activity.outageUntil = this.clock.now() + outageWait;
+      // `outageMinutes`. With another model to go on with there is nothing to wait for, whatever the failure.
+      const waitOut = async (diagnostic: Parameters<typeof workerTurnFailed>[0], passing = true) => {
         const failure = outageFailure(diagnostic);
-        if (!failureKept) {
-          failureKept = true;
-          void this.store
-            .update(id, (row) => {
-              row.modelFailure = { kind: failure.kind, ...(failure.status ? { status: failure.status } : {}), ...(failure.said ? { said: failure.said } : {}) };
-            })
-            .catch((error) => this.host.diagnostic(error));
-        }
+        if (moving.signal.aborted) return keepFailure(failure);
+        if (!passing || outageWaited + outageWait > this.limits.outageMinutes * 60_000) throw workerTurnFailed(diagnostic, newId());
+        activity.outageUntil = this.clock.now() + outageWait;
+        keepFailure(failure);
         // The main conversation hears of the first wait at once instead of after the whole outage limit (production
         // 2026-12-21: two 子 bots waited on a model answering 503 while the main conversation knew nothing). Nobody steers
         // a schedule's run.
@@ -2534,7 +2600,7 @@ export class Tasks {
             .then((row) => row?.status === "running" && this.host.outage?.(row, reason, this.limits.outageMinutes))
             .catch((error) => this.host.diagnostic(error));
         }
-        await pause(outageWait, controller.signal);
+        await pause(outageWait, AbortSignal.any([controller.signal, moving.signal]));
         delete activity.outageUntil;
         outageWaited += outageWait;
         outageWait = Math.min(outageWait * 2, OUTAGE_LONGEST_WAIT_MS);
@@ -2563,7 +2629,7 @@ export class Tasks {
               continue;
             }
             await waitOut({ name: "WorkerRunError", message: "empty answer", modelFailure: "unavailable" });
-            if (controller.signal.aborted) break;
+            if (controller.signal.aborted || moving.signal.aborted) break;
             continue;
           }
           answeredAgain();
@@ -2577,11 +2643,20 @@ export class Tasks {
         const detail = typeof settled.detail === "string" ? settled.detail : JSON.stringify(settled.detail ?? "");
         const failure = settled.reason === "model_error" ? pi.failure(modelKey) : undefined;
         const diagnostic = failure ?? { name: "WorkerRunError", message: `${settled.reason} ${detail}`.trim() };
-        if (!PASSING_MODEL_FAILURES.has(failure?.modelFailure ?? "")) throw workerTurnFailed(diagnostic, newId());
-        await waitOut(diagnostic);
-        if (controller.signal.aborted) break;
+        if (!failure?.modelFailure) throw workerTurnFailed(diagnostic, newId());
+        await waitOut(diagnostic, PASSING_MODEL_FAILURES.has(failure.modelFailure));
+        if (controller.signal.aborted || moving.signal.aborted) break;
       }
       if (controller.signal.aborted) throw taskError(TASK_ERRORS.task_cancelled, { effect: "unknown" });
+      if (!outcome && failureKept && moving.signal.aborted) {
+        const next = await this.store.update(id, (row) => {
+          if (row.status !== "running") return;
+          if (contextFill !== undefined) row.contextFill = contextFill;
+          row.status = "queued";
+          row.followUp = `${unknownEffect ? UNKNOWN_BEFORE : ""}${MODEL_SWITCHED}`;
+        });
+        return next.status === "queued";
+      }
       if (!outcome) throw taskError(TASK_ERRORS.task_worker_report_missing, { effect: "unknown" });
       const result = outcome as TaskOutcome;
       const handoffDevice = setup?.currentDeviceId?.() ?? setup?.deviceId;
@@ -2596,6 +2671,7 @@ export class Tasks {
         if (contextFill !== undefined) row.contextFill = contextFill;
         row.ranAt = this.clock.now();
         delete row.modelFailure;
+        delete row.nextModel;
         if (row.status !== "cancelled") {
           const { handoff, notify: _notify, topic: _topic, urgent: _urgent, ...report } = result;
           const earlier = row.artifacts ?? [];
@@ -2625,6 +2701,7 @@ export class Tasks {
       await this.store.update(id, (row) => {
         if (contextFill !== undefined) row.contextFill = contextFill;
         row.ranAt = this.clock.now();
+        if (row.status !== "running" || !this.stopped) delete row.nextModel;
         if (row.status === "cancelled") return;
         // A host shutdown (a release, a restart) is a process loss the task did not cause: it stays running, and the
         // next start carries it on (`TaskStore.load`, `resumeInterrupted`) instead of leaving it for the main
@@ -2667,6 +2744,7 @@ export class Tasks {
       await this.announce(id);
     }
     await this.notifyPending(id);
+    return false;
   }
   /** Every bot's sessions as task_status lists them, newest first. */
   async threadLines(): Promise<ThreadLine[]> {
@@ -2799,18 +2877,20 @@ export class Tasks {
 export function modelStates(rows: readonly TaskRecord[], models: readonly string[], clock: Clock) {
   return models.map((model) => {
     // Runs that ended (`ranAt`) and were not cancelled, the latest first: the model answered each, unless it failed it. A
-    // run the model failed counts as well while it waits for the model, and once it was cancelled.
-    const time = (row: TaskRecord) => row.ranAt ?? row.updatedAt;
+    // run the model failed counts as well while it waits for the model, once it was cancelled, and once it went on with
+    // another model.
     const runs = rows
-      .filter(
-        (row) =>
-          row.modelRef === model &&
-          (row.modelFailure ? row.ranAt !== undefined || row.status === "running" : row.ranAt !== undefined && row.status !== "cancelled"),
-      )
-      .sort((a, b) => time(b) - time(a));
+      .flatMap((row): ModelRun[] => [
+        ...(row.leftModels ?? []).filter((left) => left.model === model).map((left) => ({ at: left.at, modelFailure: left.failure })),
+        ...(row.modelRef === model &&
+        (row.modelFailure ? row.ranAt !== undefined || row.status === "running" : row.ranAt !== undefined && row.status !== "cancelled")
+          ? [{ at: row.ranAt ?? row.updatedAt, modelFailure: row.modelFailure }]
+          : []),
+      ])
+      .sort((a, b) => b.at - a.at);
     if (!runs.length) return { model };
-    const at = (row: TaskRecord) => formatForModel(time(row), clock);
-    const worked = runs.find((row) => !row.modelFailure);
+    const at = (run: ModelRun) => formatForModel(run.at, clock);
+    const worked = runs.find((run) => !run.modelFailure);
     // The failures since it last worked.
     const failing = worked ? runs.indexOf(worked) : runs.length;
     const recovered = quotaRecovery(runs, at);
@@ -2827,8 +2907,8 @@ export function modelStates(rows: readonly TaskRecord[], models: readonly string
  * When the model last came back after its quota ran out (user, 2026-12-20: learnt from its runs, not written into its
  * note by hand): from the first run it failed for quota to the next one it answered. `runs`: the latest first.
  */
-function quotaRecovery(runs: readonly TaskRecord[], at: (row: TaskRecord) => string): string | undefined {
-  const back = runs.findIndex((row, index) => !row.modelFailure && runs[index + 1]?.modelFailure?.kind === "quota");
+function quotaRecovery(runs: readonly ModelRun[], at: (run: ModelRun) => string): string | undefined {
+  const back = runs.findIndex((run, index) => !run.modelFailure && runs[index + 1]?.modelFailure?.kind === "quota");
   if (back < 0) return undefined;
   let since = back + 1;
   while (runs[since + 1]?.modelFailure?.kind === "quota") since++;
@@ -2885,6 +2965,21 @@ export function taskOverview(
     ...(closed.length > TASK_OVERVIEW_FINISHED ? { olderFinished: closed.length - TASK_OVERVIEW_FINISHED } : {}),
     note: "这是简表，说明、进度和结果只取开头；要看完整内容，带上任务 id 再查 task_status。",
   };
+}
+
+/** A run a model answered, or failed. */
+interface ModelRun {
+  readonly at: number;
+  readonly modelFailure?: TaskRecord["modelFailure"];
+}
+
+/** A run starts with the model the task was moved to; the one it leaves is kept with how it failed. */
+function takeNextModel(row: TaskRecord, at: number) {
+  if (!row.nextModel) return;
+  if (row.modelRef && row.modelFailure) row.leftModels = [...(row.leftModels ?? []), { model: row.modelRef, at, failure: row.modelFailure }];
+  row.modelRef = row.nextModel;
+  delete row.nextModel;
+  delete row.modelFailure;
 }
 
 /** A stopped task that can run again on its transcript: not a schedule's run, nor a paused task another took over. */

@@ -73,6 +73,10 @@ export interface TaskRecord {
   followUp?: string;
   /** Pinned canonical model reference. Absent on records created before model selection existed. */
   modelRef?: string;
+  /** The model a run under way goes on with once `modelRef` fails it (`Tasks.switchModel`); its next run starts with it. */
+  nextModel?: string;
+  /** The models that failed it before it went on with another: what each model last did is told from these as well. */
+  leftModels?: { model: string; at: number; failure: Pick<ModelFailureInfo, "kind" | "status" | "said"> }[];
   /** How its model failed its latest run, as the service put it; cleared by a run that finishes. */
   modelFailure?: Pick<ModelFailureInfo, "kind" | "status" | "said">;
   /**

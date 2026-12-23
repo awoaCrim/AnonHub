@@ -12,7 +12,7 @@ import { compactionSettings } from "../src/tasks/compaction.js";
 import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
 import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
 import { DEFAULT_TASK_LIMITS, type TaskLimits } from "../src/tasks/limits.js";
-import { Tasks, type TaskHost } from "../src/tasks/manager.js";
+import { modelStates, Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { taskDelegation } from "../src/tasks/store.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { waitForTask } from "./helpers/wait.js";
@@ -494,6 +494,108 @@ it("waits out answers the model service ends empty instead of ending the task wi
     expect(requests.join("\n")).not.toContain("你还没有调用 task_report");
   } finally {
     vi.useRealTimers();
+    await manager.stop();
+  }
+});
+
+// Production 2026-12-23: a changed model reached no running task, so each was cancelled and started again by hand.
+it("goes on with another model in the same session once the main bot switches the one it waits for", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const requests: { model: string; text: string }[] = [];
+  const down = (name: string) =>
+    new MockLanguageModelV3({
+      doStream: async (options) => {
+        requests.push({ model: name, text: requestText(options) });
+        throw new APICallError({ message: "down", url: "https://model.invalid/v1", statusCode: 503, requestBodyValues: {}, isRetryable: false });
+      },
+    });
+  const works = new MockLanguageModelV3({
+    doStream: async (options) => {
+      requests.push({ model: "p:b", text: requestText(options) });
+      return toolStream("task_report", { status: "succeeded", result: "换模型后做完了。", notify: false }, "report");
+    },
+  });
+  const models: Record<string, MockLanguageModelV3> = { "p:a": down("p:a"), "p:b": works };
+  const { manager } = await fixture(async (record) => ({ modelRef: record.modelRef, config: { model: models[record.modelRef!]! } }), undefined, {
+    modelChoices: () => ["p:a", "p:b"],
+  });
+  try {
+    await manager.saveAgent("资料", { duty: "整理", model: "p:a" });
+    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "schedule", "整理资料", "switch", [], { agent: "资料" });
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.modelFailure).toMatchObject({ status: 503 }));
+    await expect(manager.switchModel("p:a", "p:gone")).rejects.toMatchObject({ code: "task_model_not_allowed" });
+    // No timer moves: the wait for the old model ends at once.
+    expect(await manager.switchModel("p:a", "p:b")).toEqual({ bots: ["资料"], tasks: [task.id] });
+    await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    expect(requests.map((request) => request.model)).toEqual(["p:a", "p:b"]);
+    expect(requests[1]!.text).toContain("整理资料");
+    expect(requests[1]!.text).toContain("已换成现在这个模型");
+    const row = (await manager.store.get(task.id))!;
+    expect(row).toMatchObject({ modelRef: "p:b", leftModels: [{ model: "p:a", failure: { kind: "unavailable", status: 503 } }] });
+    expect(row).not.toHaveProperty("nextModel");
+    expect(row).not.toHaveProperty("modelFailure");
+    expect((await manager.agents.get("资料"))?.model).toBe("p:b");
+    // The model that failed it is still known for it, the other for having answered.
+    const [a, b] = modelStates(await manager.store.list(), ["p:a", "p:b"], { now: () => Date.now() });
+    expect(a).toHaveProperty("failedAt");
+    expect(b).toHaveProperty("workedAt");
+    expect(b).not.toHaveProperty("failedAt");
+  } finally {
+    vi.useRealTimers();
+    await manager.stop();
+  }
+});
+
+it("lets a run finish on the model that still answers it, and moves it when that model's quota runs out", async () => {
+  const requests: string[] = [];
+  let quota = false;
+  let release = () => {};
+  const models: Record<string, MockLanguageModelV3> = {
+    "p:a": new MockLanguageModelV3({
+      doStream: async () => {
+        requests.push("p:a");
+        await new Promise<void>((resolve) => (release = resolve));
+        if (quota)
+          throw new APICallError({
+            message: "insufficient_quota",
+            url: "https://model.invalid/v1",
+            statusCode: 402,
+            requestBodyValues: {},
+            isRetryable: false,
+          });
+        return toolStream("task_report", { status: "succeeded", result: "做完了。" }, "report-a");
+      },
+    }),
+    "p:b": new MockLanguageModelV3({
+      doStream: async () => {
+        requests.push("p:b");
+        return toolStream("task_report", { status: "succeeded", result: "做完了。" }, "report-b");
+      },
+    }),
+  };
+  const { manager } = await fixture(async (record) => ({ modelRef: record.modelRef, config: { model: models[record.modelRef!]! } }), undefined, {
+    modelChoices: () => ["p:a", "p:b"],
+  });
+  const origin = { channel: "channel", session: "s.jsonl" };
+  try {
+    const first = await manager.create(origin, "task", "第一件", "first");
+    await waitForTask(() => expect(requests).toEqual(["p:a"]));
+    await manager.switchModel("p:a", "p:b");
+    release();
+    await waitForTask(async () => expect((await manager.store.get(first.id))?.status).toBe("succeeded"));
+    expect(requests).toEqual(["p:a"]);
+    // It answered on the model it ran on, which is what its record says.
+    expect(await manager.store.get(first.id)).toMatchObject({ modelRef: "p:a" });
+    expect(await manager.store.get(first.id)).not.toHaveProperty("nextModel");
+    quota = true;
+    const second = await manager.create(origin, "task", "第二件", "second");
+    await waitForTask(() => expect(requests).toEqual(["p:a", "p:a"]));
+    await manager.switchModel("p:a", "p:b");
+    release();
+    await waitForTask(async () => expect((await manager.store.get(second.id))?.status).toBe("succeeded"));
+    expect(requests).toEqual(["p:a", "p:a", "p:b"]);
+  } finally {
+    release();
     await manager.stop();
   }
 });

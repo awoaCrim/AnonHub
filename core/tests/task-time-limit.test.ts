@@ -231,9 +231,9 @@ it("tells the conversation that delegated a task whose model failed and waits, s
       "配置每日自动更新",
       "不是新的用户请求，也不是任务结果",
       "task_status",
+      "instance_model_switch",
       "task_agent",
-      "cancel",
-      "update",
+      "不要取消重建",
       "不需要告诉用户",
     ])
       expect(text).toContain(part);

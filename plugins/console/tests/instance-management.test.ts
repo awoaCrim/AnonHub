@@ -11,6 +11,7 @@ import { BotGroups } from "../src/bot-groups.js";
 import { ConfigStore } from "../src/config/store.js";
 import type { InstalledPackage } from "../src/host.js";
 import { createInstanceTools, installInstanceManagement } from "../src/instance-management.js";
+import { ModelSettingsStore, SettingsError } from "../src/model-settings.js";
 import { webChatContext } from "../src/webui/chat-bot.js";
 import { fakeHost } from "./fixtures/fake-host.js";
 
@@ -140,8 +141,15 @@ it("registers the same instance service for every role, with writes for the main
   // Its rules are a skill, read when instance work comes up; the tools come with it.
   expect(main.appendSystemPrompt).toBeUndefined();
   expect(main.skills).toEqual([
-    expect.objectContaining({ name: "instance-admin", instructions: expect.stringContaining("moderationGroups"), tools: main.tools.map((tool) => tool.name) }),
+    expect.objectContaining({
+      name: "instance-admin",
+      instructions: expect.stringContaining("moderationGroups"),
+      tools: main.tools.map((tool) => tool.name).filter((name) => name !== "instance_model_switch"),
+    }),
   ]);
+  // Switching a failing model is there without the skill, for the main bot alone.
+  expect(main.tools.map((tool) => tool.name)).toContain("instance_model_switch");
+  expect(worker.tools.map((tool) => tool.name)).not.toContain("instance_model_switch");
   // Nobody is checked: a QQ group gets the same tools.
   const group = plugin.setup({ ...webChatContext, platform: "onebot", type: "guild", guildId: "g" }, f.bot, { profile: CONVERSATION_PROFILE });
   expect(group.tools.map((tool) => tool.name)).toEqual(main.tools.map((tool) => tool.name));
@@ -186,6 +194,21 @@ it("reads projected schemas and masked config while preserving fields and reject
     error: "invalid_instance_request",
   });
   expect(f.loader.writeConfig).toHaveBeenCalledTimes(1);
+});
+
+it("switches the background model in one call: the list first, then the bots and tasks on it", async () => {
+  const f = await fixture();
+  const switchModel = vi.fn(async () => ({ bots: ["运维"], tasks: ["task"] }));
+  Object.assign(f.core, { tasks: { models: () => ["p:a", "p:b"], switchModel } });
+  const prefer = vi.spyOn(ModelSettingsStore.prototype, "preferTaskModel").mockResolvedValue(["p:b", "p:a"]);
+  expect(await f.call("instance_model_switch", { from: "p:a", to: "p:b" }, "main")).toEqual({ models: ["p:b", "p:a"], bots: ["运维"], tasks: ["task"] });
+  expect(prefer).toHaveBeenCalledWith("p:a", "p:b");
+  expect(switchModel).toHaveBeenCalledWith("p:a", "p:b");
+  // A model that is not offered is refused with the ones that are, and settings that refuse move nothing.
+  expect(await f.call("instance_model_switch", { from: "p:a", to: "p:c" }, "main")).toEqual({ error: "task_model_not_allowed", models: ["p:a", "p:b"] });
+  prefer.mockRejectedValue(new SettingsError(400, "当前配置不可写。"));
+  expect(await f.call("instance_model_switch", { from: "p:a", to: "p:b" }, "main")).toEqual({ error: "model_settings_refused", reason: "当前配置不可写。" });
+  expect(switchModel).toHaveBeenCalledTimes(1);
 });
 
 // Production, 2026-12: why a tool or server failed was in the host's log, which only a human could read.

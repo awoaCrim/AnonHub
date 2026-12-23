@@ -117,6 +117,15 @@ export class ModelSettingsStore {
       this.saving = false;
     }
   }
+  /** Puts `to` right before `from` in the models background work may use, unless it is ahead already. */
+  async preferTaskModel(from: string, to: string): Promise<string[]> {
+    const snapshot = this.read();
+    const order = snapshot.taskModels ?? [];
+    if (!order.includes(from) || order.indexOf(to) < order.indexOf(from)) return order;
+    const next = order.filter((ref) => ref !== to);
+    next.splice(next.indexOf(from), 0, to);
+    return (await this.save({ ...snapshot, taskModels: next })).taskModels ?? [];
+  }
   private async saveUnlocked(input: unknown): Promise<ModelSettingsSnapshot> {
     const snapshot = this.read();
     const state = this.state();
@@ -354,7 +363,7 @@ export class ModelSettingsStore {
   }
 }
 
-class SettingsError extends Error {
+export class SettingsError extends Error {
   constructor(
     readonly status: number,
     message: string,

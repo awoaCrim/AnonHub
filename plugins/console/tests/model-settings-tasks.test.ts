@@ -65,6 +65,16 @@ describe("managed background-task models", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it("puts a model right before the one it replaces, and leaves an order that has it ahead already", async () => {
+    const { store, config, reload } = fixture(["main:chat", "main:worker", "main:other"]);
+    expect(await store.preferTaskModel("main:worker", "main:other")).toEqual(["main:chat", "main:other", "main:worker"]);
+    expect(config.plugins["yesimbot:core"].taskModels).toEqual(["main:chat", "main:other", "main:worker"]);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(await store.preferTaskModel("main:worker", "main:chat")).toEqual(["main:chat", "main:other", "main:worker"]);
+    expect(await store.preferTaskModel("main:gone", "main:other")).toEqual(["main:chat", "main:other", "main:worker"]);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("changes only the Core list and preserves its order and unrelated configuration", async () => {
     const { store, config, reload } = fixture();
     const before = structuredClone(config);
