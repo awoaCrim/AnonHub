@@ -40,8 +40,8 @@
       <SettingsGroup v-if="!session.state.features.local" title="外部通知">
         <GroupRow title="通知链接" :icon="Webhook" clickable @open="setNotificationsOpen(true)" />
       </SettingsGroup>
-      <SettingsSubpage :open="section === 'notifications'" title="通知" dialog-class="sm:max-w-2xl" @update:open="setNotificationsOpen">
-        <BotHooks v-if="section === 'notifications'" :key="historyPlatform" :platform="historyPlatform" @busy="notificationBusy = $event" />
+      <SettingsSubpage :open="section === 'notifications'" title="通知链接" dialog-class="sm:max-w-2xl" @update:open="setNotificationsOpen">
+        <NotificationLinks v-if="section === 'notifications'" @busy="notificationBusy = $event" />
       </SettingsSubpage>
     </template>
     <SettingsGroup v-else-if="panel.data && plugins.data" label="平台">
@@ -55,11 +55,11 @@ import { computed, nextTick, ref, watch } from "vue";
 
 import type { PanelPayload } from "../../../src/shared/panel";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
-import BotHooks from "../components/BotHooks.vue";
 import DesktopClient from "../components/DesktopClient.vue";
 import GroupRow from "../components/group/GroupRow.vue";
 import Segmented from "../components/group/Segmented.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
+import NotificationLinks from "../components/NotificationLinks.vue";
 import PlatformAccount from "../components/PlatformAccount.vue";
 import PluginSettings from "../components/PluginSettings.vue";
 import QQAccount from "../components/QQAccount.vue";

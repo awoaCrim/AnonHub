@@ -11,7 +11,6 @@ import type { DesktopRelay } from "../tenant-runtime-proxy.js";
 import { installUsageRead } from "./accounts-usage.js";
 import { installAgents } from "./agents.js";
 import { installApprovals } from "./approvals.js";
-import { installBotHooks } from "./bot-hooks.js";
 import { installCallCounter } from "./call-counter.js";
 import { installCharacters } from "./characters.js";
 import { installChat } from "./chat.js";
@@ -25,6 +24,7 @@ import { installGlobalBrain } from "./global-brain.js";
 import { installGoogle } from "./google.js";
 import { installHistory } from "./history.js";
 import { installMemory } from "./memory.js";
+import { installNotificationLinks, type NotificationLimits } from "./notification-links.js";
 import { installPlugins } from "./plugins.js";
 import { installPromptOverview } from "./prompt.js";
 import { installSchedules } from "./schedules.js";
@@ -48,6 +48,7 @@ export interface WebUIOptions {
   contactEmail?: string;
   /** Bytes of history one search across the web conversations reads. */
   searchMaxBytes: number;
+  notifications: NotificationLimits;
   features: Omit<WebUIFeatures, "usage">;
   /** Extra path prefixes still owned by another UI, e.g. the Koishi console while both coexist. */
   excludedPrefixes?: readonly string[];
@@ -109,7 +110,7 @@ export function installWebUI(ctx: Host, auth: AdminAuth, options: WebUIOptions) 
 
   ctx.inject(["yesimbot"], (ctx) => {
     installDevices(ctx, auth, options.desktopRelay);
-    installBotHooks(ctx, auth);
+    installNotificationLinks(ctx, auth, { ...options.notifications, local: !!options.features.local });
     installXiaoheihe(ctx, auth);
     installStickers(ctx, auth);
     const panel = new PanelSource(ctx, options.qqPresence);

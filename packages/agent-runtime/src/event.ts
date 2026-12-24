@@ -157,10 +157,12 @@ export interface WillDecisionEvent {
   debug?: unknown;
 }
 
-/** An input arrived that waits for a decision whether to answer it. */
+/** An input arrived that waits for a decision whether to answer it, or that a restart must not lose. */
 export interface InputReceivedEvent {
   type: "input.received";
   inputId: string;
+  /** Its turn belongs to the conversation although nobody in the chat spoke: taken up again, it reads the conversation's history. */
+  conversation?: true;
 }
 
 /** Inputs a turn took on: it answers them, or they joined it. */

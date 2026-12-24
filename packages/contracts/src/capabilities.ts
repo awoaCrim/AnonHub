@@ -125,6 +125,7 @@ register("yesimbot-sticker-manager", ["sticker_steal", "sticker_manage"], "servi
 register("yesimbot-console", ["list_conversations", "read_conversation", "search_conversations"], "read", ["web"], ["direct"]);
 register("yesimbot-console", ["relay_to_conversation"], "service", ["web"], ["direct"]);
 register("yesimbot-console", ["reply_owner"], "communication");
+register("yesimbot-notification-links", ["notification_link"], "service");
 register("yesimbot-web-chat", ["web_create_reaction"], "communication", ["web"], ["direct"]);
 register("yesimbot-instance-management", ["instance_memory_read"], "read", ["web"], ["direct"]);
 register("yesimbot-instance-management", ["instance_memory_write"], "service", ["web"], ["direct"]);

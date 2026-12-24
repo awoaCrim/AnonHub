@@ -323,11 +323,11 @@ export class ChannelRuntime {
    */
   private async recover(): Promise<void> {
     if (this.stopped) return;
-    const { unanswered, undecided } = unfinishedInputs(await this.options.channel.conversation.storage.read());
+    const { unanswered, undecided, conversation } = unfinishedInputs(await this.options.channel.conversation.storage.read());
     if (!unanswered.length && !undecided.length) return;
     this.logger.info("runtime.recovered", { unanswered: unanswered.length, undecided: undecided.length });
     const inputs = unanswered.map((entry) => this.agent.adopt(entry) as Message | Event);
-    if (inputs.length) await this.startAdmitted(inputs.at(-1)!, undefined, inputs);
+    if (inputs.length) await this.startAdmitted(inputs.at(-1)!, undefined, inputs, conversation);
     for (const entry of undecided) await this.admit(this.agent.adopt(entry) as Message | Event);
   }
 
@@ -401,6 +401,10 @@ export class ChannelRuntime {
       const result = !trigger
         ? { kind: "wait" as const, eventId: input.id }
         : this.start(input, false, ifBusy, silent, undefined, options.historyMode, [], options.onTurnStart, false, options.quiet === true);
+      if (options.durable && result.kind !== "wait") {
+        await this.journal({ type: "input.received", inputId: input.id, ...(options.historyMode === "conversation" ? { conversation: true as const } : {}) });
+        await this.journal({ type: "turn.admitted", turnId: result.turnId, inputIds: [input.id] });
+      }
       this.logger.debug("runtime.post", {
         eventId: input.id,
         eventType: isMessageRecord(event) ? "whisper" : event.eventType,
@@ -481,7 +485,12 @@ export class ChannelRuntime {
    * part of that turn; after the reply, or behind a background or event turn, it waits in one queued turn, which later
    * messages update so it starts on the latest ones.
    */
-  private async startAdmitted(input: MessageBatchInput, reservationId?: string, batchInputs: readonly MessageBatchInput[] = []): Promise<RuntimeResult> {
+  private async startAdmitted(
+    input: MessageBatchInput,
+    reservationId?: string,
+    batchInputs: readonly MessageBatchInput[] = [],
+    conversation = false,
+  ): Promise<RuntimeResult> {
     const message = [input, ...batchInputs].some(isMessage);
     const inputIds = [...new Set([...batchInputs, input].map((candidate) => candidate.id))];
     const coalesced = message ? await this.ledger.joinPending(input, batchInputs, reservationId) : undefined;
@@ -491,7 +500,7 @@ export class ChannelRuntime {
     }
     // An event alone keeps its policy: it joins a private chat's turn and waits for its own turn in a group.
     const ifBusy = message || this.context.type === "direct" ? "join" : "defer";
-    const result = this.start(input, true, ifBusy, false, reservationId, message ? "conversation" : undefined, batchInputs, undefined, message);
+    const result = this.start(input, true, ifBusy, false, reservationId, message || conversation ? "conversation" : undefined, batchInputs, undefined, message);
     if (result.kind !== "wait") await this.journal({ type: "turn.admitted", turnId: result.turnId, inputIds });
     if (result.kind === "join" && reservationId) {
       await this.ledger.settleReservation(reservationId, { kind: "release", turnId: result.turnId, reason: "joined-active-turn" });

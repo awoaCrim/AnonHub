@@ -57,6 +57,13 @@ export const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "跨对话搜索" }),
+    notifications: z
+      .looseObject({
+        maxCharacters: z.number().int().min(1).default(50_000).meta({ title: "通知链接每条内容最多", unit: "字" }),
+        perMinute: z.number().int().min(1).default(30).meta({ title: "每个通知链接每分钟最多接收", unit: "条" }),
+      })
+      .prefault({})
+      .meta({ title: "通知链接" }),
     webui: z
       .looseObject({
         enabled: z.boolean().default(false).meta({ title: "启用独立 WebUI（接管根路径 /），需要单管理员登录" }),

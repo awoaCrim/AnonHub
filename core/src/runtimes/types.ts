@@ -40,6 +40,8 @@ export type PostOptions = {
   readonly quiet?: boolean;
   /** Overrides the default event isolation for an explicitly posted turn. */
   readonly historyMode?: AgentHistoryMode;
+  /** A restart that cuts the turn off, or finds it still queued, gives the event a turn again (`ChannelRuntime.recover`). */
+  readonly durable?: boolean;
   /** Observes the real start, after a deferred turn leaves the queue. Failures only log. */
   readonly onTurnStart?: (turn: { readonly turnId: string; readonly startedAt: string }) => void | Promise<void>;
 };

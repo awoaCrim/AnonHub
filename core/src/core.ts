@@ -116,7 +116,7 @@ export interface CoreService {
   readonly config: Config;
   readonly model: ModelService;
   /** `accept` takes a connector's input (convention 09): the record is made only once its conversation is admitted. */
-  readonly messenger: Pick<Messenger, "accept" | "post" | "postAndReport" | "whisper" | "hear">;
+  readonly messenger: Pick<Messenger, "accept" | "post" | "postAndReport" | "deliver" | "whisper" | "hear">;
   readonly message: Pick<MessageBatchRegistry, "use">;
   readonly agent: Pick<Agents, "use" | "will" | "toolGroups">;
   readonly resource: Resources;

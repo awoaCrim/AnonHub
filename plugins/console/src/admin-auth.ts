@@ -81,7 +81,8 @@ export class AdminAuth {
     if (typeof credential.username !== "string" || !credential.username) throw new Error("owner_unavailable");
     return credential.username;
   }
-  private publicOrigin?: string;
+  /** The site's own address (`admin.publicOrigin`), when it is set. */
+  publicOrigin?: string;
   private allowedOrigins = new Set<string>();
   /** By the SHA-256 of their tokens. */
   private sessions = new Map<string, Omit<StoredSession, "token">>();

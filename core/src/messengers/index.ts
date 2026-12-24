@@ -11,7 +11,7 @@ import { CHANNEL_TYPE, createEvent, createMessage, isMessageRecord, type EventRe
 import type { ChannelResources, ResourceOpenResult } from "../resources/index.js";
 import type { ChannelRuntime, PostOptions, Runtimes } from "../runtimes/index.js";
 import { unfinishedInputs } from "../runtimes/recovery.js";
-import type { TurnOutcome } from "../runtimes/types.js";
+import type { RuntimeResult, TurnOutcome } from "../runtimes/types.js";
 import { MESSENGER_ERRORS } from "./errors.js";
 
 /** The private word's sender. It is not a chat member, so it never matches a tool rule's user. */
@@ -88,6 +88,24 @@ export class Messenger {
   /** `post`, resolving with what became of the event and, for a started turn, how it ended. */
   public async postAndReport(event: EventRecord, options?: PostOptions): Promise<PostResult> {
     if (this.stopped) return { kind: "closed" };
+    const result = await this.submit(event, options ?? { trigger: true, ifBusy: "defer" });
+    if (result.kind !== "run") return { kind: result.kind };
+    await this.track(result.done);
+    const outcome = await result.outcome;
+    return outcome ? { kind: "run", outcome } : { kind: "run" };
+  }
+
+  /**
+   * Hands a conversation news it waits for, resolving once it is stored: from then on a restart does not lose it, and
+   * its turn, after any running one, runs on. It fails when nothing was stored.
+   */
+  public async deliver(event: EventRecord): Promise<void> {
+    if (this.stopped) throw new AppError(MESSENGER_ERRORS.messenger_closed, { effect: "none" });
+    const result = await this.submit(event, { trigger: true, ifBusy: "defer", historyMode: "conversation", durable: true });
+    if (result.kind === "run") void this.track(result.done.catch((cause: unknown) => log.warn("messenger.turn_failed", { cause })));
+  }
+
+  private async submit(event: EventRecord, options: PostOptions): Promise<RuntimeResult> {
     const context = contextFromRecord(event);
     // Active posts bypass the reply scope, but never reach a web target that is not one of the
     // account holder's web conversations (group, notification channel or another sender).
@@ -96,7 +114,7 @@ export class Messenger {
     const bot = this.requireAccount(event.platform, event.selfId);
     const channel = await this.options.channels.resolve(context!);
     const runtime = await this.options.runtimes.get(channel, bot);
-    const result = await runtime.post(event, options ?? { trigger: true, ifBusy: "defer" });
+    const result = await runtime.post(event, options);
     log.debug("messenger.post", {
       eventType: event.eventType,
       platform: event.platform,
@@ -104,10 +122,7 @@ export class Messenger {
       result: result.kind,
       eventId: result.eventId,
     });
-    if (result.kind !== "run") return { kind: result.kind };
-    await this.track(result.done);
-    const outcome = await result.outcome;
-    return outcome ? { kind: "run", outcome } : { kind: "run" };
+    return result;
   }
 
   /**

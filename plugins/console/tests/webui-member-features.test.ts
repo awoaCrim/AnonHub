@@ -39,6 +39,7 @@ it("projects optional grants independently of plugin enablement and enforces usa
   const { topics } = installWebUI(ctx as never, auth as never, {
     assetsDir: "/nonexistent",
     searchMaxBytes: 1024,
+    notifications: { maxCharacters: 50_000, perMinute: 30 },
     features: { napcat: true, accounts: false, tenant: true },
   });
   const call = (path: string) => {

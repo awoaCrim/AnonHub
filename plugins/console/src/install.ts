@@ -99,6 +99,7 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
       assetsDir: fileURLToPath(new URL("../dist/app", import.meta.url)),
       contactEmail: config.webui.contactEmail,
       searchMaxBytes: config.search.maxMegabytes * 1024 * 1024,
+      notifications: config.notifications,
       features: {
         napcat: napcat.enabled,
         wechat: wechat.enabled,

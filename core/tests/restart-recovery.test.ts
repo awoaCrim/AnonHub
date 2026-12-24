@@ -124,7 +124,7 @@ it("answers a message whose turn a restart cut off, from the stored input, and l
   expect(currentBodies(promptTexts(second.requests[0]!.prompt))).toEqual(["CUT_OFF_QUESTION"]);
   const stored = await second.channel.conversation.storage.read();
   expect(stored.filter((entry) => JSON.stringify(entry.data).includes("CUT_OFF_QUESTION"))).toHaveLength(1);
-  expect(unfinishedInputs(stored)).toEqual({ unanswered: [], undecided: [] });
+  expect(unfinishedInputs(stored)).toEqual({ unanswered: [], undecided: [], conversation: false });
   await second.runtime.stop();
 
   const third = await boot(root, { stream: () => send("AGAIN") });
@@ -155,7 +155,7 @@ it("decides again on messages the message batch still held, and keeps what Will 
 // Production, 2026-12-21: a conversation kept from before the journal broke the read, and with it the runtime's start.
 it("reads a conversation kept from before the journal", () => {
   const before = { id: "will", type: "event", timestamp: 1, data: { type: "will.decision", eventId: "m-1", decision: "trigger", id: "w", timestamp: 1 } };
-  expect(unfinishedInputs([before as never])).toEqual({ unanswered: [], undecided: [] });
+  expect(unfinishedInputs([before as never])).toEqual({ unanswered: [], undecided: [], conversation: false });
 });
 
 it("does not answer again a turn that had begun its reply when the restart came", async () => {
@@ -205,5 +205,47 @@ it("keeps an input whose runtime could not be made, and the next runtime there a
   await waitForTask(() => expect(next.sendMessage).toHaveBeenCalledOnce());
   await next.runtime.wait();
   expect(currentBodies(promptTexts(next.requests[0]!.prompt))).toEqual(["KEPT_QUESTION"]);
-  expect(unfinishedInputs(await next.channel.conversation.storage.read())).toEqual({ unanswered: [], undecided: [] });
+  expect(unfinishedInputs(await next.channel.conversation.storage.read())).toEqual({ unanswered: [], undecided: [], conversation: false });
+});
+
+it("takes up again delivered news a restart found queued or cut off, with the conversation it belongs to", async () => {
+  const root = await conversation();
+  const news = (text: string) => ({
+    platform: "test",
+    selfId: "bot",
+    timestamp: Date.now(),
+    channel: { id: "room", type: 0 as const },
+    eventType: "external.notification",
+    text,
+    historyNote: text,
+  });
+  const entered = gate();
+  const first = await boot(root, {
+    stream: async (request) => {
+      entered.resolve();
+      await new Promise((_resolve, reject) => request.abortSignal?.addEventListener("abort", () => reject(request.abortSignal!.reason)));
+      return finish();
+    },
+  });
+  await first.runtime.handle(input("EARLIER_QUESTION"));
+  await entered.promise;
+  const messenger = new Messenger({
+    allowedChannels: () => [],
+    channels: { resolve: async () => first.channel } as never,
+    runtimes: { get: async () => first.runtime, stop: async () => {} } as never,
+    account: () => ({ platform: "test", selfId: "bot" }) as never,
+    assignee: async () => "bot",
+  });
+  // Resolves while the running turn still holds the queue.
+  await messenger.deliver(news("NEWS_ARRIVED") as never);
+  await first.runtime.stop();
+
+  let answered = false;
+  const second = await boot(root, { stream: () => (answered ? finish() : ((answered = true), send("ANSWER"))) });
+  await waitForTask(() => expect(second.sendMessage).toHaveBeenCalledOnce());
+  await second.runtime.wait();
+  const seen = JSON.stringify(second.requests[0]!.prompt);
+  expect(seen).toContain("NEWS_ARRIVED");
+  expect(seen).toContain("EARLIER_QUESTION");
+  expect(unfinishedInputs(await second.channel.conversation.storage.read())).toEqual({ unanswered: [], undecided: [], conversation: false });
 });
