@@ -54,3 +54,25 @@ it("requires a command's description of a 子 bot's call, and only of a command"
     await core.stop();
   }
 });
+
+it("offers a worker the computer's and the files' tools by themselves, and the rest from its scripts", async () => {
+  const tool = (name: string, more: Partial<AgentTool> = {}) =>
+    ({ name, description: name, inputSchema: z.strictObject({}), execute: async () => ({ ok: true }), ...more }) as AgentTool;
+  const tools = [
+    ...["computer_exec", "remote_file", "read_file", "write_file", "edit_file", "list_files", "web_search", "mcp__site__query"].map((name) => tool(name)),
+    tool("task_report", { terminal: "always" } as never),
+  ];
+  const core = await coreTools("test", { runtimeId: "test", model: "test:model", plugins: [], tools, messages: () => [] });
+  expect(core.direct.map((item) => item.name).sort()).toEqual([
+    "computer_exec",
+    "edit_file",
+    "list_files",
+    "read_file",
+    "remote_file",
+    "task_report",
+    "write_file",
+  ]);
+  // Scripts keep every tool, those included.
+  expect(core.tools).toHaveLength(tools.length);
+  await core.stop();
+});

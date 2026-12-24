@@ -140,15 +140,15 @@ it("shows a running task's finished commands and the one it is running now, then
     await waitForTask(async () => expect((await manager.steps(task.id)).steps).toHaveLength(2));
     const running = await manager.steps(task.id);
     expect(running.total).toBe(2);
-    // A call a script made is named after the script's call.
+    // The model calls the computer's commands itself, without a script.
     expect(running.steps[0]).toMatchObject({
-      id: expect.stringMatching(/^call-1\//),
+      id: "call-1",
       status: "ok",
       input: { command: "uname -a" },
       output: { output: { stdout: "ran uname -a" } },
     });
     expect(running.steps[1]).toMatchObject({
-      id: expect.stringMatching(/^call-2\//),
+      id: "call-2",
       status: "running",
       input: { command: "curl -L -o /tmp/k.tgz https://example.com/k.tgz" },
     });
@@ -159,7 +159,7 @@ it("shows a running task's finished commands and the one it is running now, then
     // The result is handed over after the task ends; stopping before that write lands leaves it writing into a removed directory.
     await waitForTask(async () => expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", notification: "delivered" }));
     const done = await manager.steps(task.id);
-    expect(done.steps.map((step) => [step.id.split("/")[0], step.tool, step.status])).toEqual([
+    expect(done.steps.map((step) => [step.id, step.tool, step.status])).toEqual([
       ["call-1", "computer_exec", "ok"],
       ["call-2", "computer_exec", "ok"],
       ["call-3", "task_report", "ok"],

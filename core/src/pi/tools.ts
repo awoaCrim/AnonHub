@@ -15,6 +15,7 @@ import {
   type AgentToolExecuteContext,
   type ToolHookContext,
 } from "@yesimbot/agent-runtime";
+import { isComputerTool } from "@yesimbot/contracts/tools";
 import type { JSONSchema7, LanguageModel } from "ai";
 import { z } from "zod/v4";
 
@@ -45,13 +46,19 @@ export interface CoreToolsOptions {
   invalid?(tool: string, args: unknown, message: string): void;
 }
 
+/** The workspace's files, which most work reads and writes one at a time, like the computer's tools. */
+const EVERYDAY_TOOLS = new Set(["read_file", "write_file", "edit_file", "list_files"]);
+
+/** Whether a worker is offered a tool by itself: with only the picture tools offered, it reached for the screen where a command would do. */
+const everyday = (name: string) => isComputerTool(name) || EVERYDAY_TOOLS.has(name);
+
 /** Core's tools as one pi extension, and the system prompt their plugins append. */
 export interface CoreTools {
   readonly extension: Extension;
   readonly tools: readonly ToolRegistration[];
   /**
-   * Tools the model calls itself rather than from a script: those that end a run (a nested call's `terminate` does not
-   * apply) and those whose result the model must see as images.
+   * Tools the model may call itself as well as from a script: those that end a run (a nested call's `terminate` does not
+   * apply), those whose result the model must see as images, and the computer's and the files' (`everyday`).
    */
   readonly direct: readonly ToolRegistration[];
   readonly prompt: string;
@@ -151,7 +158,9 @@ export async function coreTools(name: string, options: CoreToolsOptions): Promis
       }) as unknown as ToolRegistration,
     );
   }
-  const direct = new Set(admitted.filter((tool) => tool.terminal !== undefined || tool.toModelOutput !== undefined).map((tool) => tool.name));
+  const direct = new Set(
+    admitted.filter((tool) => tool.terminal !== undefined || tool.toModelOutput !== undefined || everyday(tool.name)).map((tool) => tool.name),
+  );
   return {
     extension: defineExtension({
       name,
