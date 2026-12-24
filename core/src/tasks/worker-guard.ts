@@ -13,6 +13,8 @@ const REPEATED_CALLS = 3;
 const RECENT_CALLS = 8;
 /** Changes (commands that are not read-only, file writes) listed with any result. */
 const RECENT_CHANGES = 12;
+/** What a worker says about its work rather than does. */
+export const REPORTING_TOOLS: ReadonlySet<string> = new Set(["task_report", "task_plan", "task_lessons", "group_say", "group_history"]);
 /** Workspace tools that write files. */
 const FILE_WRITES = new Set(["write_file", "edit_file"]);
 /** Input fields that say what a call did without carrying what was typed or sent. */
@@ -34,8 +36,6 @@ export class WorkerActivity {
   readonly live = new LiveSteps();
   /** When the model last answered with something in it. */
   answeredAt?: number;
-  /** Its latest call: the tool, when it started, and whether it is still under way. */
-  lastCall?: { id: string; tool: string; at: number; running: boolean };
   /** Until when the run waits out a failure of the model service. */
   outageUntil?: number;
   private total = 0;
@@ -47,7 +47,7 @@ export class WorkerActivity {
   readonly plugin: AgentPlugin = {
     name: "core.task-activity",
     afterToolCall: (call) => {
-      if (["task_report", "task_plan", "task_lessons", "group_say", "group_history"].includes(call.toolName)) return;
+      if (REPORTING_TOOLS.has(call.toolName)) return;
       this.total++;
       this.counts.set(call.toolName, (this.counts.get(call.toolName) ?? 0) + 1);
       const entry = { tool: call.toolName, detail: callDetail(call.args), outcome: callOutcome(call.result, call.isError) };
@@ -90,14 +90,6 @@ export class WorkerActivity {
   /** How many tools it called so far. */
   get calls(): number {
     return this.total;
-  }
-
-  /** What a running task has done so far, for the main conversation's overtime notice. */
-  progress(): string {
-    if (!this.total) return "它还没有调用任何工具。";
-    const counts = [...this.counts].map(([tool, count]) => `${tool} ×${count}`).join("、");
-    const recent = this.recent.map((call, index) => `${index + 1}. ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
-    return rejectedTaskReportDraft(`它到现在一共调用了 ${this.total} 次工具（${counts}），最近 ${this.recent.length} 次：\n${recent}`) + this.changes();
   }
 }
 
@@ -193,7 +185,7 @@ function callDetail(args: unknown): string {
     .join(" ");
 }
 
-function callOutcome(result: unknown, isError: boolean): string {
+export function callOutcome(result: unknown, isError: boolean): string {
   if (isError) return "出错";
   if (!result || typeof result !== "object") return "完成";
   const value = result as Record<string, unknown>;

@@ -178,7 +178,7 @@ it("lets a bot search and read the earlier work of this conversation, and none o
     });
     await manager.store.update(older.id, (row) => void (row.status = "succeeded"));
     await tick();
-    await manager.store.update(first.id, (row) => void (row.progress = "已完成"));
+    await manager.store.update(first.id, () => undefined);
     await tick();
     const { record: report } = await manager.store.create({
       key: "schedule:x",

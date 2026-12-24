@@ -192,6 +192,10 @@ export type { ScheduleScope } from "./schedule/store.js";
 
 export { taskReceipt } from "./tasks/view.js";
 
+export { planSummary } from "./tasks/plan.js";
+
+export type { TaskProgress, TaskProgressDetail } from "./tasks/progress.js";
+
 export type { DiskSkill, ModuleSkill, Skill, SkillfulPlugin } from "./skills/index.js";
 
 export { SKILL_ERRORS } from "./skills/errors.js";

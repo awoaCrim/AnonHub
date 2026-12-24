@@ -1,5 +1,5 @@
 import type { AgentTool, AgentToolExecuteContext } from "@yesimbot/agent-runtime";
-import { taskReceipt, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
+import { planSummary, taskReceipt, type TaskProgress, type TaskProgressDetail, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
 import { z } from "zod/v4";
 
 import type { Host } from "./host.js";
@@ -33,10 +33,15 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
     return value;
   };
 
+  const brief = async (rows: readonly TaskRecord[]) => {
+    const progress = await tasks().progressLines(rows);
+    return rows.map((row) => briefTask(row, progress.get(row.id)));
+  };
+
   const reads = [
     tool(
       "instance_tasks",
-      "查看本实例所有会话的后台任务（任务页上的全部任务），不只是当前会话。不带 id 返回简表：未结束的全部，已结束的最近 20 个，说明、进度和结果只取开头，conversation 是任务所属会话，schedule 是定时任务执行时它的计划 id；带 id 返回该任务的完整说明、进度、结果和待处理的人工交接，id 是计划 id 时返回它最近各次执行的简表。",
+      "查看本实例所有会话的后台任务（任务页上的全部任务），不只是当前会话。不带 id 返回简表：未结束的全部，已结束的最近 20 个，说明和结果只取开头，运行中的列出最近一步，conversation 是任务所属会话，schedule 是定时任务执行时它的计划 id；带 id 返回该任务的完整说明、结果和待处理的人工交接，还在运行的另有最近几步（做了什么、成败、耗时），id 是计划 id 时返回它最近各次执行的简表。",
       false,
       { id: z.string().max(36).optional() },
       async (value) => {
@@ -44,17 +49,17 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
         if (value.id !== undefined) {
           const id = taskId(value.id);
           const row = rows.find((item) => item.id === id);
-          if (row) return fullTask(row);
+          if (row) return fullTask(row, await tasks().progress(row));
           // A schedule's id stands for its runs (production, 2026-12-20: bots kept asking for a schedule by its id here).
           const runs = rows.filter((item) => scheduleOf(item) === id);
           if (!runs.length) throw Error("task_not_found");
-          return { schedule: id, tasks: runs.slice(0, FINISHED_SHOWN).map(briefTask) };
+          return { schedule: id, tasks: await brief(runs.slice(0, FINISHED_SHOWN)) };
         }
         const finished = (row: TaskRecord) => TERMINAL.has(row.status) || row.continuedBy !== undefined;
         const open = rows.filter((row) => !finished(row)),
           closed = rows.filter(finished);
         return {
-          tasks: [...open, ...closed.slice(0, FINISHED_SHOWN)].map(briefTask),
+          tasks: await brief([...open, ...closed.slice(0, FINISHED_SHOWN)]),
           ...(closed.length > FINISHED_SHOWN ? { olderFinished: closed.length - FINISHED_SHOWN } : {}),
         };
       },
@@ -108,7 +113,7 @@ function scheduleOf(row: TaskRecord): string | undefined {
 }
 
 /** One task in the overview: its texts clipped. */
-function briefTask(row: TaskRecord) {
+function briefTask(row: TaskRecord, progress?: TaskProgress) {
   const schedule = scheduleOf(row);
   return {
     id: row.id,
@@ -117,7 +122,8 @@ function briefTask(row: TaskRecord) {
     ...(schedule ? { schedule } : {}),
     status: row.status,
     instruction: clip(row.instruction),
-    ...(row.progress ? { progress: clip(row.progress) } : {}),
+    ...(row.plan?.length ? { plan: clip(planSummary(row.plan)) } : {}),
+    ...progress,
     ...(row.result ? { result: clip(row.result) } : {}),
     ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
     ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
@@ -127,7 +133,7 @@ function briefTask(row: TaskRecord) {
 }
 
 /** One task in full, without its internal key, captured source or notification bookkeeping. */
-function fullTask(row: TaskRecord) {
+function fullTask(row: TaskRecord, progress?: TaskProgressDetail) {
   return {
     id: row.id,
     conversation: row.channel,
@@ -136,7 +142,8 @@ function fullTask(row: TaskRecord) {
     status: row.status,
     instruction: row.instruction,
     ...(row.modelRef ? { model: row.modelRef } : {}),
-    ...(row.progress ? { progress: row.progress } : {}),
+    ...(progress ? { progress } : {}),
+    ...(row.plan?.length ? { plan: row.plan } : {}),
     ...(row.result ? { result: row.result } : {}),
     ...(row.handoff ? { handoff: row.handoff } : {}),
     ...(row.pauseReason ? { pauseReason: row.pauseReason } : {}),

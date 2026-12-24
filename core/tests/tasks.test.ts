@@ -473,12 +473,12 @@ it("task_status without an id lists short rows: every open task, the newest fini
   });
   const handoff = { id: "11111111-1111-4111-8111-111111111111", state: "pending" as const, instruction: "请登录", requestedAt: 1 };
   const rows = [
-    row(1, "running", { progress: long }),
+    row(1, "running"),
     row(2, "waiting", { handoff }),
     row(3, "waiting", { pauseReason: "context_budget", continuedBy: row(1, "running").id }),
     ...Array.from({ length: 14 }, (_, i) => row(10 + i, "succeeded")),
   ];
-  const overview = taskOverview(rows);
+  const overview = taskOverview(rows, [], [], undefined, new Map([[rows[0]!.id, { steps: 3, lastStep: "重启服务：进行中，已 3 分钟" }]]));
   expect(overview.tasks.slice(0, 2).map((task) => task.status)).toEqual(["running", "waiting"]);
   expect(overview.tasks).toHaveLength(2 + TASK_OVERVIEW_FINISHED);
   // A paused task another task carries on counts as finished.
@@ -486,7 +486,7 @@ it("task_status without an id lists short rows: every open task, the newest fini
   expect(overview.olderFinished).toBe(15 - TASK_OVERVIEW_FINISHED);
   expect(overview.tasks[1]!.handoff).toEqual({ id: handoff.id, state: "pending" });
   expect(Array.from(overview.tasks[0]!.instruction).length).toBe(101);
-  expect(overview.tasks[0]!.progress!.endsWith("…")).toBe(true);
+  expect(overview.tasks[0]).toMatchObject({ steps: 3, lastStep: "重启服务：进行中，已 3 分钟" });
   expect(Buffer.byteLength(JSON.stringify(overview), "utf8")).toBeLessThan(12_000);
   expect(overview.note).toContain("带上任务 id");
   expect(taskOverview([])).toEqual({ tasks: [], note: overview.note });

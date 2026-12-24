@@ -101,16 +101,6 @@ export class ExecutorStream {
     if (this.lines.length > TAIL_LINES) this.lines.shift();
   }
 
-  /** What a running task has done so far, for the main conversation's overtime notice. */
-  progress(): string {
-    if (!this.steps.length) return "它还没有执行任何操作。";
-    const recent = this.steps
-      .slice(-8)
-      .map((step, index) => `${index + 1}. ${step.tool} ${oneLine(step.input)}`)
-      .join("\n");
-    return `它到现在一共执行了 ${this.steps.length} 步，最近 ${Math.min(8, this.steps.length)} 步：\n${recent}`;
-  }
-
   /** The script's own lines: how the turn ended, the questions it waits on, the session, cache and quota. */
   private control(line: ScriptLine) {
     switch (line.yesimbot) {
@@ -218,6 +208,7 @@ export class ExecutorStream {
       this.steps.push(step);
     }
     if (!done) return;
+    step.endedAt ??= this.now();
     step.input = workValue(input);
     step.output = workValue(output);
     step.status = failed ? "failed" : "ok";
@@ -234,14 +225,6 @@ export function scriptCommand(platform: ComputerShell["platform"], script: strin
 
 function errorText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
-}
-
-function oneLine(input: unknown): string {
-  const value =
-    input && typeof input === "object" ? ((input as Json).command ?? (input as Json).file_path ?? (input as Json).path ?? JSON.stringify(input)) : input;
-  return String(value ?? "")
-    .replace(/\s+/g, " ")
-    .slice(0, 120);
 }
 
 /**

@@ -96,10 +96,15 @@ it("shows when a running task's model last answered and the step it is on", asyn
     const task = await tasks.create(origin, "content", "查一下", "live", []);
     const status = (tasks.plugin(origin).tools as AgentTool[]).find((tool) => tool.name === "task_status")!;
     const shown = async () => ((await status.execute({}, {} as never)) as { tasks: Record<string, unknown>[] }).tasks.find((row) => row.id === task.id)!;
-    await vi.waitFor(async () => expect(await shown()).toMatchObject({ status: "running", lastStep: expect.stringMatching(/^slow_lookup .+（还在进行）$/) }), {
-      timeout: 5000,
-    });
+    await vi.waitFor(
+      async () => expect(await shown()).toMatchObject({ status: "running", steps: 1, lastStep: expect.stringMatching(/^slow_lookup：进行中，已 /) }),
+      {
+        timeout: 5000,
+      },
+    );
     expect(await shown()).toHaveProperty("lastAnswerAt");
+    const detail = (await status.execute({ id: task.id }, {} as never)) as { progress: Record<string, unknown> };
+    expect(detail.progress).toMatchObject({ steps: 1, recentSteps: [expect.stringMatching(/^slow_lookup：进行中，已 /)], runningFor: expect.any(String) });
     release();
     await vi.waitFor(async () => expect((await tasks.store.get(task.id))?.result).toBe("查完了。"), { timeout: 5000 });
     expect(await shown()).not.toHaveProperty("lastStep");

@@ -569,6 +569,10 @@ it("lets the main agent see and manage background tasks across every conversatio
     cancel: vi.fn(async (task: string) => ({ id: task, status: "cancelled" })),
     update: vi.fn(async (task: string, instruction: string) => ({ id: task, instruction })),
     resolveHandoff: vi.fn(async (task: string) => ({ id: task, status: "running" })),
+    progress: vi.fn(async (row: { id: string }) =>
+      row.id === id(1) ? { steps: 2, recentSteps: ["查看日志：完成，1 秒", "重启服务：进行中，已 3 分钟"] } : undefined,
+    ),
+    progressLines: vi.fn(async () => new Map([[id(1), { steps: 2, lastStep: "重启服务：进行中，已 3 分钟" }]])),
   };
   Object.assign(f.core, { tasks });
   const overview = (await f.call("instance_tasks", {}, "main")) as {
@@ -580,6 +584,8 @@ it("lets the main agent see and manage background tasks across every conversatio
   expect(overview.olderFinished).toBe(2);
   expect(overview.tasks[1]).toMatchObject({ conversation: "shared-onebot-216", handoff: { id: id(9), state: "pending" } });
   expect(Array.from(overview.tasks[0]!.instruction)).toHaveLength(101);
+  expect(overview.tasks[0]).toMatchObject({ steps: 2, lastStep: "重启服务：进行中，已 3 分钟" });
+  expect(await f.call("instance_tasks", { id: id(1) }, "main")).toMatchObject({ progress: { steps: 2, recentSteps: expect.any(Array) } });
   const full = await f.call("instance_tasks", { id: id(10) }, "main");
   expect(full).toMatchObject({ id: id(10), conversation: "direct-web-bot-owner", result: "ok" });
   expect(JSON.stringify(full)).not.toMatch(/secret|"key"|notification/);

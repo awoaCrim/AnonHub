@@ -21,6 +21,7 @@ export interface WorkStep {
   output?: unknown;
   /** When it started (calls under way) or when its step was written. */
   at?: number;
+  endedAt?: number;
 }
 
 /**
@@ -89,6 +90,7 @@ export class TranscriptSteps {
       const result = toolResult(part.output ?? part.result);
       step.output = result.output;
       step.status = result.failed ? "failed" : "ok";
+      if (typeof timestamp === "number") step.endedAt = timestamp;
     }
   }
 }
@@ -139,6 +141,7 @@ export class LiveSteps {
     if (!step) return;
     step.output = workValue(output);
     step.status = failed ? "failed" : "ok";
+    step.endedAt = this.clock.now();
   }
 
   /** The step was written to the transcript, which now holds its finished calls. */

@@ -92,6 +92,7 @@ import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MIN
 import { lookUp } from "./lookup.js";
 import { botModel, selectTaskModel } from "./models.js";
 import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js";
+import { duration, recentSteps, shortWords, workSteps, type TaskProgress, type TaskProgressDetail } from "./progress.js";
 import { dangerousCommand } from "./shell-command.js";
 import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
 import { mergeSteps, StepLog, TranscriptSteps, type WorkStep } from "./steps.js";
@@ -369,7 +370,7 @@ export class Tasks {
   private stopped = false;
   private sweep?: ReturnType<typeof setInterval>;
   private overtimeSweep?: ReturnType<typeof setInterval>;
-  /** What each running task did so far, for its overtime notice and its steps under way. */
+  /** What each running task did so far, and its calls under way. */
   private readonly activities = new Map<string, WorkerActivity>();
   /** Transcripts the console read lately, each parsed only as far as it grew since (`steps`). */
   private readonly transcripts = new Map<string, TranscriptSteps>();
@@ -466,9 +467,8 @@ export class Tasks {
       });
       if (!moved) continue;
       told++;
-      const progress = (this.activities.get(record.id) ?? this.executions.get(record.id))?.progress() ?? "";
-      void Promise.resolve()
-        .then(() => this.host.overtime?.(updated, progress))
+      void this.progress(updated)
+        .then((progress) => this.host.overtime?.(updated, progress ? progressText(progress) : ""))
         .catch((error) => this.host.diagnostic(error));
     }
     if (told) this.changed();
@@ -1145,19 +1145,38 @@ export class Tasks {
     return rosterText(others, computers, self.character ? undefined : self.tools);
   }
   /**
-   * How a running task is doing (user, 2026-12-20: the main bot could not tell a stuck run from a slow one): when its
-   * model last answered, its latest step, and what it waits for now.
+   * How a running task is doing (user, 2026-12-20: the main bot could not tell a stuck run from a slow one): its latest
+   * steps, when its model last answered, and what it waits for now; nothing for a task that is not running.
    */
-  private liveness(row: TaskRecord): Record<string, string> | undefined {
+  async progress(row: TaskRecord): Promise<TaskProgressDetail | undefined> {
+    if (row.status !== "running") return undefined;
+    const now = this.clock.now();
+    const steps = workSteps((await this.steps(row.id)).steps, row.startedAt);
     const activity = this.activities.get(row.id);
-    if (!activity) return undefined;
-    const at = (ms: number) => formatForModel(ms, this.clock);
-    const call = activity.lastCall;
+    const words = activity?.lastWords ?? this.executions.get(row.id)?.final;
     return {
-      ...(activity.answeredAt ? { lastAnswerAt: at(activity.answeredAt) } : {}),
-      ...(call ? { lastStep: `${call.tool} ${at(call.at)}${call.running ? "（还在进行）" : ""}` } : {}),
-      ...(activity.outageUntil ? { waiting: `模型服务出错，${at(activity.outageUntil)} 再试` } : {}),
+      ...(row.startedAt === undefined ? {} : { runningFor: duration(now - row.startedAt) }),
+      steps: steps.length,
+      ...(steps.length ? { recentSteps: recentSteps(steps, now) } : {}),
+      ...(words ? { lastWords: shortWords(words) } : {}),
+      ...(activity?.answeredAt ? { lastAnswerAt: formatForModel(activity.answeredAt, this.clock) } : {}),
+      ...(activity?.outageUntil ? { waiting: `模型服务出错，${formatForModel(activity.outageUntil, this.clock)} 再试` } : {}),
     };
+  }
+  /** The running ones of `rows` by id, each as a list shows it: only its latest step. */
+  async progressLines(rows: readonly TaskRecord[]): Promise<ReadonlyMap<string, TaskProgress>> {
+    const running = rows.filter((row) => row.status === "running");
+    return new Map(
+      await Promise.all(
+        running.map(async (row): Promise<[string, TaskProgress]> => {
+          const { steps, recentSteps: recent, lastAnswerAt, waiting } = (await this.progress(row))!;
+          return [
+            row.id,
+            { steps, ...(recent ? { lastStep: recent.at(-1)! } : {}), ...(lastAnswerAt ? { lastAnswerAt } : {}), ...(waiting ? { waiting } : {}) },
+          ];
+        }),
+      ),
+    );
   }
   /**
    * The runs of the same work that failed in a row, up to `record` (user, 2026-12-20: a daily job was handed over again
@@ -1599,21 +1618,24 @@ export class Tasks {
         name: "task_status",
         executionKind: "communication",
         description:
-          "查看可以派活的 bot、它们最近的会话和本会话后台任务的状态；不用轮询，完成后会收到结果。不带 id 返回简表，带任务编号返回该任务的完整说明、进度和结果，带会话编号返回这个会话做过的各轮任务。",
+          "查看可以派活的 bot、它们最近的会话和本会话后台任务的状态；不用轮询，完成后会收到结果。不带 id 返回简表，带任务编号返回该任务的完整说明和结果，还在运行的另有最近几步（做了什么、成败、耗时），带会话编号返回这个会话做过的各轮任务。",
         inputSchema: z.strictObject({ id: idSchema.optional() }),
         execute: async ({ id }) => {
           if (id) {
             const thread = await this.threads.get(id);
-            return thread ? this.threadDetail(thread) : taskDetail(await own(id));
+            if (thread) return this.threadDetail(thread);
+            const row = await own(id);
+            return taskDetail(row, await this.progress(row));
           }
+          const rows = (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped");
           // A schedule's background run that told nobody is not this conversation's business; its schedule records it.
           return {
             ...taskOverview(
-              (await this.store.list(origin.channel)).filter((row) => row.kind !== "schedule" || row.notification !== "skipped"),
+              rows,
               (await this.bots()).filter(await this.usableIn(origin.channel)),
               await this.threadLines(),
               (agent) => this.unknownTools(agent),
-              (row) => this.liveness(row),
+              await this.progressLines(rows),
             ),
             ...(models && models.length > 1 ? { models: modelStates(await this.store.list(), models, this.clock) } : {}),
           };
@@ -2263,14 +2285,13 @@ export class Tasks {
               updatedAt: new Date(row.updatedAt).toISOString(),
               instruction: row.instruction,
               ...shownUpdates(row),
-              ...(row.progress ? { progress: row.progress } : {}),
               ...(row.result ? { result: row.result } : {}),
               ...(row.artifacts?.length ? { artifacts: row.artifacts } : {}),
             };
           }
           const terms = (input.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
           const found = visible.filter((row) => {
-            const text = [row.title, row.instruction, ...(row.updates ?? []), row.progress, row.result].filter(Boolean).join("\n").toLowerCase();
+            const text = [row.title, row.instruction, ...(row.updates ?? []), row.result].filter(Boolean).join("\n").toLowerCase();
             return terms.every((term) => text.includes(term));
           });
           const offset = input.offset ?? 0;
@@ -2419,7 +2440,6 @@ export class Tasks {
         // The console's steps: calls under way, then each finished one in the task's step log.
         started: (callId, tool, input) => {
           activity.live.started(callId, tool, input);
-          activity.lastCall = { id: callId, tool, at: this.clock.now(), running: true };
         },
         ended: async (callId, tool, input, output, failed) => {
           const at = this.clock.now();
@@ -2427,7 +2447,6 @@ export class Tasks {
             .append({ id: callId, tool, input, output, failed, at: activity.live.startedAt(callId) ?? at, endedAt: at })
             .catch((error) => this.host.diagnostic(error));
           activity.live.ended(callId, output, failed);
-          if (activity.lastCall?.id === callId) activity.lastCall.running = false;
           activity.live.written();
         },
         failed: (tool, message) => this.host.toolFailed?.(id, tool, message),
@@ -2922,7 +2941,7 @@ export function taskOverview(
   agents: readonly TaskAgent[] = [],
   sessions: readonly ThreadLine[] = [],
   unknownTools: (agent: TaskAgent) => readonly string[] = () => [],
-  liveness: (row: TaskRecord) => Record<string, string> | undefined = () => undefined,
+  progress: ReadonlyMap<string, TaskProgress> = new Map(),
 ) {
   const open = rows.filter((row) => !finishedTask(row));
   const closed = rows.filter(finishedTask);
@@ -2954,18 +2973,17 @@ export function taskOverview(
       instruction: clipText(row.instruction),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
-      ...(row.progress ? { progress: clipText(row.progress) } : {}),
       ...(row.plan?.length ? { plan: clipText(planSummary(row.plan)) } : {}),
       ...(row.result ? { result: clipText(row.result) } : {}),
       ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
       ...(row.pauseReason ? { pauseReason: row.pauseReason } : {}),
-      ...(row.status === "running" ? liveness(row) : {}),
+      ...progress.get(row.id),
       ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
       ...(row.timeLimitMinutes ? { timeLimitMinutes: row.timeLimitMinutes } : {}),
       ...(row.status === "running" && row.deadlineAt ? { deadlineAt: row.deadlineAt } : {}),
     })),
     ...(closed.length > TASK_OVERVIEW_FINISHED ? { olderFinished: closed.length - TASK_OVERVIEW_FINISHED } : {}),
-    note: "这是简表，说明、进度和结果只取开头；要看完整内容，带上任务 id 再查 task_status。",
+    note: "这是简表，说明和结果只取开头，运行中的只列最近一步；要看完整内容，带上任务 id 再查 task_status。",
   };
 }
 
@@ -3126,6 +3144,12 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** The worker's latest words for a result it never reported itself, or nothing. */
+/** How far a running task is, for the main conversation's overtime notice. */
+function progressText(progress: TaskProgressDetail): string {
+  if (!progress.recentSteps) return "它还没有执行任何操作。";
+  return `它这一轮做了 ${progress.steps} 步，最近 ${progress.recentSteps.length} 步：\n${progress.recentSteps.map((step, index) => `${index + 1}. ${step}`).join("\n")}`;
+}
+
 function lastWordsNote(activity: WorkerActivity): string {
   return activity.lastWords ? `\n代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n${rejectedTaskReportDraft(activity.lastWords)}` : "";
 }

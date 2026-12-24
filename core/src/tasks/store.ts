@@ -91,7 +91,6 @@ export interface TaskRecord {
   status: TaskStatus;
   createdAt: number;
   updatedAt: number;
-  progress?: string;
   handoff?: TaskHandoff;
   result?: string;
   /** Host-confirmed internal pause; this does not request human control of a device. */

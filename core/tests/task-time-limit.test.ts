@@ -122,7 +122,7 @@ it("tells the main conversation once per limit while the task keeps running, and
     expect(await manager.checkOvertime(due)).toBe(1);
     await waitForTask(() => expect(overtime).toHaveBeenCalledTimes(1));
     expect(overtime.mock.calls[0]?.[0]).toMatchObject({ id: task.id, status: "running" });
-    expect(overtime.mock.calls[0]?.[1]).toContain("一共调用了 1 次工具（probe ×1）");
+    expect(overtime.mock.calls[0]?.[1]).toMatch(/^它这一轮做了 2 步，最近 2 步：\n1\. probe：完成，.+\n2\. probe：进行中，已 .+$/);
     // Told once for this limit; the next notice comes one more limit later.
     expect(await manager.checkOvertime(due)).toBe(0);
     expect((await manager.store.get(task.id))!.deadlineAt).toBe(due + 5 * 60_000);
@@ -274,13 +274,13 @@ it("posts an overtime notice that is neither a user request nor a result, and on
     updatedAt: 0,
   };
   try {
-    await host.overtime!(record, "它到现在一共调用了 3 次工具（computer_exec ×3）");
+    await host.overtime!(record, "它这一轮做了 3 步，最近 1 步：\n1. 重启服务：完成，3 秒");
     const [event, options] = postAndReport.mock.calls[0]!;
     expect(event).toMatchObject({ eventType: "task.overtime", task: { id: record.id, status: "running" }, channel: { id: "channel" }, user: { id: "user" } });
     const text = String(event.text);
     expect(text).toContain("已经超过预计的 30 分钟，还在运行");
     expect(text).toContain("不是新的用户请求，也不是任务结果");
-    expect(text).toContain("computer_exec ×3");
+    expect(text).toContain("重启服务：完成，3 秒");
     expect(text).toContain("检查雨云服务器上的 komari 上报");
     expect(text).not.toContain("TAIL_MARK");
     for (const word of ["task_control", "extend", "update", "cancel"]) expect(text).toContain(word);

@@ -48,6 +48,7 @@ it("reads a transcript's calls with their results, parsing only what was appende
       status: "ok",
       output: { status: "succeeded", output: { exitCode: 0, stdout: "Linux denver" } },
       at: 2000,
+      endedAt: 1000,
     },
     {
       id: "b",
@@ -56,6 +57,7 @@ it("reads a transcript's calls with their results, parsing only what was appende
       status: "failed",
       output: { status: "succeeded", output: { exitCode: 1, stdout: "" } },
       at: 2000,
+      endedAt: 1000,
     },
   ]);
   // A line still being written is left for the next read.

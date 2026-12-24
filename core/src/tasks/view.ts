@@ -1,3 +1,4 @@
+import type { TaskProgressDetail } from "./progress.js";
 import type { TaskRecord } from "./store.js";
 import type { TaskThread } from "./threads.js";
 
@@ -28,14 +29,14 @@ export function taskReceipt(row: TaskRecord) {
   };
 }
 
-/** One task in full for task_status with an id: the receipt with what it was asked, its progress, plan, result and latest updates. */
-export function taskDetail(row: TaskRecord) {
+/** One task in full for task_status with an id: the receipt with what it was asked, how a running one is doing, its plan, result and latest updates. */
+export function taskDetail(row: TaskRecord, progress?: TaskProgressDetail) {
   return {
     ...taskReceipt(row),
     ...(row.title ? { title: row.title } : {}),
     instruction: row.instruction,
     ...(row.followUp ? { followUp: row.followUp } : {}),
-    ...(row.progress ? { progress: row.progress } : {}),
+    ...(progress ? { progress } : {}),
     ...(row.plan?.length ? { plan: row.plan } : {}),
     ...(row.result ? { result: row.result } : {}),
     ...(row.handoff ? { handoff: row.handoff } : {}),

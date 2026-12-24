@@ -130,6 +130,9 @@ export class ComputerActivity {
   }
 }
 
+/** What a call that did its part may say of the work it started or asked about: it goes on. */
+const UNDER_WAY = ["running", "queued", "waiting", "pending"];
+
 /** Operation results nest at most `{status, output: {exitCode | isError}}`; the depth bound keeps this total. */
 export function operationFailed(value: unknown, depth = 0): boolean {
   const result = object(value);
@@ -138,7 +141,7 @@ export function operationFailed(value: unknown, depth = 0): boolean {
     result.ok === false ||
     result.success === false ||
     (typeof result.exitCode === "number" && result.exitCode !== 0) ||
-    (typeof result.status === "string" && !["succeeded", "ok", "completed", "success"].includes(result.status)) ||
+    (typeof result.status === "string" && !["succeeded", "ok", "completed", "success", ...UNDER_WAY].includes(result.status)) ||
     (depth < 3 && result.output !== undefined && operationFailed(result.output, depth + 1))
   );
 }
