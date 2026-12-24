@@ -7,7 +7,6 @@ import { extension as mcpClient } from "koishi-plugin-yesimbot-mcp-client/extens
 import { extension as messageDebounce } from "koishi-plugin-yesimbot-message-debounce/extension";
 import { extension as modelProvider } from "koishi-plugin-yesimbot-model-provider/extension";
 import { extension as onebotUtils } from "koishi-plugin-yesimbot-onebot-utils/extension";
-import { extension as privacy } from "koishi-plugin-yesimbot-privacy/extension";
 import { extension as searchService } from "koishi-plugin-yesimbot-search-service/extension";
 import { extension as stickerManager } from "koishi-plugin-yesimbot-sticker-manager/extension";
 import { extension as usage } from "koishi-plugin-yesimbot-usage/extension";
@@ -22,7 +21,6 @@ import type { Module } from "./extensions.js";
  */
 export const EXTENSIONS: readonly Module[] = [
   modelProvider,
-  privacy,
   deviceConnection,
   searchService,
   stickerManager,

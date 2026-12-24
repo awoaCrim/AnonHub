@@ -95,8 +95,6 @@ export interface ModelServiceHost {
 
 interface Provider {
   readonly id: string;
-  /** Its requests are masked before they leave (the privacy extension's middleware applies to it). */
-  readonly privacy?: boolean;
   readonly capabilities: { chat: boolean; embedding: boolean; image?: boolean };
   chatModels(): ChatModelConfig[];
   embeddingModels(): EmbeddingModelConfig[];
@@ -153,8 +151,7 @@ export class ModelService {
   private modelsConfig = createEmptyModelsConfig();
   private defaults: { chat?: ModelId; embedding?: ModelId } = {};
   private readonly refreshListeners = new Set<() => void>();
-  /** Each with the providers it applies to (all when no test is given). */
-  private readonly middlewares = new Map<LanguageModelMiddleware, ((provider: Provider) => boolean) | undefined>();
+  private readonly middlewares = new Set<LanguageModelMiddleware>();
   private revisionValue = 0;
 
   constructor(host: ModelServiceHost, config: ModelServiceConfig) {
@@ -204,9 +201,9 @@ export class ModelService {
     };
   }
 
-  /** Wraps the chat models of every provider, or of those `applies` accepts (the privacy extension: connections that chose it). */
-  public middleware(middleware: LanguageModelMiddleware, applies?: (provider: Provider) => boolean): () => void {
-    this.middlewares.set(middleware, applies);
+  /** Wraps the chat models of every provider. */
+  public middleware(middleware: LanguageModelMiddleware): () => void {
+    this.middlewares.add(middleware);
     this.bumpRevision();
     return () => {
       if (this.middlewares.delete(middleware)) this.bumpRevision();
@@ -234,32 +231,30 @@ export class ModelService {
     const source = provider.chat!(record.modelId, cloneChatModelConfig(entry));
     const settings = Object.fromEntries(CALL_SETTINGS.flatMap((key) => (typeof entry[key] === "number" ? [[key, entry[key]]] : [])));
     const model = isModelObject(source)
-      ? [...this.middlewares]
-          .flatMap(([middleware, applies]) => (!applies || applies(provider) ? [middleware] : []))
-          .reduce(
-            (current, middleware) => wrapLanguageModel({ model: current, middleware, providerId: record.providerId, modelId: record.modelId }),
-            wrapLanguageModel({
-              model: source as LanguageModelV3,
-              middleware: [
-                // The entry's own call settings; a request that sets one itself keeps its value.
-                ...(Object.keys(settings).length ? [defaultSettingsMiddleware({ settings })] : []),
-                modelRequestContextMiddleware(context ? { sessionId: deriveChannelKey(context) } : {}),
-                createLanguageUsageMiddleware((usage) => {
-                  this.host.emit("yesimbot/model-usage", {
-                    context,
-                    modelId: record.fullId,
-                    providerId: record.providerId,
-                    providerModelId: record.modelId,
-                    kind: "chat",
-                    usage,
-                    timestamp: this.clock.now(),
-                  });
-                }),
-              ],
-              providerId: record.providerId,
-              modelId: record.modelId,
-            }),
-          )
+      ? [...this.middlewares].reduce(
+          (current, middleware) => wrapLanguageModel({ model: current, middleware, providerId: record.providerId, modelId: record.modelId }),
+          wrapLanguageModel({
+            model: source as LanguageModelV3,
+            middleware: [
+              // The entry's own call settings; a request that sets one itself keeps its value.
+              ...(Object.keys(settings).length ? [defaultSettingsMiddleware({ settings })] : []),
+              modelRequestContextMiddleware(context ? { sessionId: deriveChannelKey(context) } : {}),
+              createLanguageUsageMiddleware((usage) => {
+                this.host.emit("yesimbot/model-usage", {
+                  context,
+                  modelId: record.fullId,
+                  providerId: record.providerId,
+                  providerModelId: record.modelId,
+                  kind: "chat",
+                  usage,
+                  timestamp: this.clock.now(),
+                });
+              }),
+            ],
+            providerId: record.providerId,
+            modelId: record.modelId,
+          }),
+        )
       : source;
     const tools = provider.tools?.(record.modelId);
     const declaredCapabilities = provider.chatCapabilities?.(record.modelId);

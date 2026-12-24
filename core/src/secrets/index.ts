@@ -27,7 +27,7 @@ export function createSecretsPlugin(secrets: readonly VaultSecret[]): AgentPlugi
           appendSystemPrompt: () =>
             [
               "## 密钥",
-              "需要凭据（令牌、密码、API Key）时，在工具参数里写 {{secret:名称}}：工具执行时换成真实值，工具结果里出现的真实值会换回这个写法。不要在消息里写出或向人索要这些值；需要新的凭据时请主人在控制台的「设置 › 隐私 › 密钥」里添加。",
+              "需要凭据（令牌、密码、API Key）时，在工具参数里写 {{secret:名称}}：工具执行时换成真实值，工具结果里出现的真实值会换回这个写法。不要在消息里写出或向人索要这些值；需要新的凭据时请主人在控制台的「设置 › 密钥」里添加。",
               ...secrets.map((secret) => `- ${secret.name}${secret.note ? `：${secret.note}` : ""}`),
             ].join("\n"),
         }

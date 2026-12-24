@@ -85,7 +85,6 @@ import { platformSummary, presentPlatforms } from "./platforms-model";
  * 设置: every way to configure the bot, one category per kind, in a window over the page the user was on. The
  * sidebar keeps what is used day to day (对话, 会话管理); low-frequency management stays here.
  */
-const PRIVACY = "yesimbot-privacy";
 const route = useRoute();
 const router = useRouter();
 /** Closing goes back to the page under the window; an unsaved editor still asks first (the router's leave guard). */
@@ -95,16 +94,7 @@ function close() {
 const session = useSession();
 const panel = useTopic<PanelPayload | null>("panel");
 const plugins = useTopic<PluginsSnapshot>("plugins");
-/** 隐私 is listed only where its extension is there or may be added: a member not granted it has nothing to do there. */
-const privacyUsable = computed(
-  () =>
-    !plugins.data || plugins.data.available.some((item) => item.name === PRIVACY) || flattenPlugins(plugins.data.tree).some((entry) => entry.name === PRIVACY),
-);
-const items = computed(() =>
-  visibleSettings(session.state.features, session.state.role === "member" ? "member" : "owner").filter(
-    (item) => item !== settingsPages.privacy || privacyUsable.value,
-  ),
-);
+const items = computed(() => visibleSettings(session.state.features, session.state.role === "member" ? "member" : "owner"));
 const abilities = useAbilityIssues();
 
 /**

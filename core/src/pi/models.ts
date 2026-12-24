@@ -185,7 +185,7 @@ class PartReader {
 
 /**
  * Core's models as a pi-ai provider. Each request calls the AI SDK model Core resolved, so a connection's protocol, its
- * fixes for gateways (DSML tool calls, reasoning origin, request diagnostics), privacy masking and usage events stay the
+ * fixes for gateways (DSML tool calls, reasoning origin, request diagnostics) and usage events stay the
  * same as in the main conversation. Thinking levels are the model entry's: pi's reasoning option is not used.
  */
 export function coreModelProvider(source: CoreModelSource, ai: PiAi, clock: Clock = systemClock()): Provider {

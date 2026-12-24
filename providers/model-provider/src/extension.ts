@@ -28,8 +28,7 @@ export const extension = defineExtension({
       for (const dispose of disposers.splice(0).reverse()) dispose();
     };
     try {
-      for (const connection of activeConnections(ctx.config))
-        disposers.push(ctx.core.model.register({ ...createProvider(connection), privacy: connection.privacy === true }));
+      for (const connection of activeConnections(ctx.config)) disposers.push(ctx.core.model.register(createProvider(connection)));
     } catch (error) {
       undo();
       throw error;

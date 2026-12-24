@@ -16,7 +16,6 @@
     "koishi-plugin-yesimbot-message-debounce": "workspace:^",
     "koishi-plugin-yesimbot-model-provider": "workspace:^",
     "koishi-plugin-yesimbot-onebot-utils": "workspace:^",
-    "koishi-plugin-yesimbot-privacy": "workspace:^",
     "koishi-plugin-yesimbot-search-service": "workspace:^",
     "koishi-plugin-yesimbot-sticker-manager": "workspace:^",
     "koishi-plugin-yesimbot-usage": "workspace:^",

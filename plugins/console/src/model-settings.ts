@@ -26,7 +26,7 @@ const imageRoles = ["imageModel", "imageEditModel"] as const;
 
 const roles = ["chatModel", "auxiliaryModel", "visionModel", ...imageRoles] as const;
 
-const options = ["format", "webSearch", "privacy", "imageToolResultSupport", "imageToolResultPlacement", "imageToolResultMediaTypes"] as const;
+const options = ["format", "webSearch", "imageToolResultSupport", "imageToolResultPlacement", "imageToolResultMediaTypes"] as const;
 
 const modelFields = ["id", "toolCall", "reasoning", "thinkingLevel", "thinkingLevelMap", ...MODEL_PARAMETERS.map((item) => item.key)] as const;
 
@@ -546,7 +546,6 @@ function publicOptions(value: ObjectValue): ModelSettingsOptions {
   const result: ModelSettingsOptions = {};
   if (["chat", "responses"].includes(text(value.format))) result.format = value.format as "chat" | "responses";
   if (typeof value.webSearch === "boolean") result.webSearch = value.webSearch;
-  if (typeof value.privacy === "boolean") result.privacy = value.privacy;
   if (["native", "unsupported", "unknown"].includes(text(value.imageToolResultSupport)))
     result.imageToolResultSupport = value.imageToolResultSupport as ModelSettingsOptions["imageToolResultSupport"];
   if (["tool-output", "user-message"].includes(text(value.imageToolResultPlacement)))

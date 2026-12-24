@@ -82,7 +82,7 @@ export function classifyModelError(error: unknown): ModelFailureInfo {
       const said = redact(message.replace(/\s+/g, " ").trim()).slice(0, SAID_CHARS);
       if (status !== undefined) return { kind: classifyModelFailure(status, code, message), status, ...(said ? { said } : {}) };
     }
-    // Held back before it was sent (privacy guard): retrying the same request is refused the same way.
+    // Held back before it was sent (by this program itself): retrying the same request is refused the same way.
     if (error instanceof AppError && !error.retryable) return { kind: "refused", cause: error.code };
     if (error.name === "AbortError" || error.name === "ResponseAborted") return { kind: "cancelled" };
     if (error.name === "TimeoutError" || error.code === "ETIMEDOUT" || (typeof error.code === "string" && /_TIMEOUT$/.test(error.code)))

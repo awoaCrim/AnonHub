@@ -1,5 +1,5 @@
 <template>
-  <SettingsGroup title="密钥" class="intent-scope">
+  <SettingsGroup label="密钥" class="intent-scope">
     <template #actions>
       <Button variant="ghost" size="sm" class="rounded-full" :disabled="!ready || busy" @click="adding = true">添加</Button>
     </template>
@@ -16,7 +16,7 @@
         ><Trash class="size-4"
       /></Button>
     </GroupRow>
-    <GroupRow v-if="ready && !items.length" title="密钥" value="无" />
+    <GroupRow v-if="ready && !items.length" title="已保存" value="无" />
   </SettingsGroup>
   <Dialog :open="adding" @update:open="(open: boolean) => !busy && (adding = open)">
     <DialogContent class="rounded-[22px] sm:max-w-md" :aria-describedby="undefined">

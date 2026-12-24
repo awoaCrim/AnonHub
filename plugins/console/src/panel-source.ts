@@ -17,7 +17,6 @@ const PLUGIN_LABELS: Record<string, string> = {
   "yesimbot-search-service": "搜索服务",
   "yesimbot-sticker-manager": "表情包",
   "yesimbot-usage": "用量统计",
-  "yesimbot-privacy": "隐私保护",
 };
 
 const PLUGIN_ORDER = [

@@ -23,14 +23,13 @@ export const FEATURE_HOMES: Record<string, string> = {
   "yesimbot-model-provider": settingsPages.models.path,
   "yesimbot-image-tools": settingsPages.extensions.path,
   "yesimbot-usage": settingsPages.usage.path,
-  "yesimbot-privacy": settingsPages.privacy.path,
 };
 
 /** Resolve bookmarks and contextual links to the actual configuration editor. */
 export function featureLink(name: string): Link | undefined {
   const home = FEATURE_HOMES[name];
   if (home) {
-    if (name === "yesimbot-usage" || name === "yesimbot-model-provider" || name === "yesimbot-privacy") return { path: home };
+    if (name === "yesimbot-usage" || name === "yesimbot-model-provider") return { path: home };
     // Device connection is part of the computer card.
     return { path: home, query: { section: name === "yesimbot-device-connection" ? "computer" : name } };
   }
