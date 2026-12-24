@@ -22,8 +22,6 @@
 !platforms/**
 !docker/
 !docker/**
-# The friends' computer image is built from its own directory.
-docker/computer/
 .git
 .trellis
 .agents
