@@ -8,6 +8,7 @@ import type { DeviceInvocation } from "@yesimbot/contracts";
 import { expect, it } from "vitest";
 
 import { LocalBrowserDriver, type BrowserPage } from "../src/drivers/browser.js";
+import { EndpointLink } from "./endpoint-link.js";
 
 // Explicit opt-in: always a disposable headless browser with a new profile, never a user's browser.
 it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
@@ -54,7 +55,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
         });
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      driver = new LocalBrowserDriver({ endpoint });
+      driver = new LocalBrowserDriver(new EndpointLink(endpoint));
       const execute = async (input: unknown) => {
         const invocation = { input, conversation: { platform: "onebot" } } as unknown as DeviceInvocation;
         const result = await driver!.methods.execute!.execute(invocation, AbortSignal.timeout(10_000));
@@ -188,7 +189,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const chrome = await launchBrowser();
-    const driver = new LocalBrowserDriver({ endpoint: chrome.endpoint });
+    const driver = new LocalBrowserDriver(new EndpointLink(chrome.endpoint));
     const conversation = {
       tenantId: "11111111-1111-4111-8111-111111111111",
       platform: "yesimbot-viewer",
@@ -259,7 +260,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const chrome = await launchBrowser();
-    const driver = new LocalBrowserDriver({ endpoint: chrome.endpoint });
+    const driver = new LocalBrowserDriver(new EndpointLink(chrome.endpoint));
     const run = async (input: unknown) => {
       const invocation = {
         operationId: "33333333-3333-4333-8333-333333333333",
@@ -299,7 +300,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const chrome = await launchBrowser();
-    const driver = new LocalBrowserDriver({ endpoint: chrome.endpoint });
+    const driver = new LocalBrowserDriver(new EndpointLink(chrome.endpoint));
     const run = (input: unknown) =>
       driver.methods.execute!.execute({ input, conversation: { platform: "onebot" } } as unknown as DeviceInvocation, AbortSignal.timeout(10_000));
     const inspect = async (targetId: string) => {

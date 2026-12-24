@@ -68,16 +68,6 @@ export class LocalRuntimeHost {
       )
         throw new Error("invalid_local_tunnel_forward");
     }
-    if (
-      config.browser &&
-      (!isAbsolute(config.browser.executable ?? "") ||
-        !isAbsolute(config.browser.profileDirectory ?? "") ||
-        !Number.isInteger(config.browser.port) ||
-        config.browser.port < 1024 ||
-        config.browser.port > 65535 ||
-        [config.port, config.backendPort].includes(config.browser.port))
-    )
-      throw new Error("invalid_local_browser_config");
     this.server = createServer((req, res) => {
       this.handle(req, res).catch(() => this.json(res, 503, { message: "local_runtime_unavailable" }));
     });
@@ -172,7 +162,6 @@ export class LocalRuntimeHost {
     await this.applyPolicy(policy);
     const identity = await privateJson(join(this.config.appRoot, "data", "yesimbot", "runtime-identity.json"));
     if (identity.tenantId !== this.config.id) throw new Error("local_host_identity_mismatch");
-    await this.ensureBrowser();
     this.state = "starting";
     this.updatedAt = new Date().toISOString();
     const logDir = join(this.config.stateRoot, "logs");
@@ -339,29 +328,6 @@ export class LocalRuntimeHost {
     };
     child.once("exit", reconnect);
     child.once("error", reconnect);
-  }
-  async ensureBrowser() {
-    const b = this.config.browser;
-    if (!b) return;
-    try {
-      if ((await fetch(`http://127.0.0.1:${b.port}/json/version`, { signal: AbortSignal.timeout(1000), redirect: "error" })).ok) return;
-    } catch {}
-    await mkdir(b.profileDirectory, { recursive: true, mode: 0o700 });
-    // A dedicated, persistent interactive profile. Pausing the bot leaves its open browser tabs intact.
-    const browser = spawn(
-      b.executable,
-      [
-        `--user-data-dir=${b.profileDirectory}`,
-        `--remote-debugging-port=${b.port}`,
-        "--remote-debugging-address=127.0.0.1",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "about:blank",
-      ],
-      { detached: true, stdio: "ignore" },
-    );
-    browser.on("error", () => {});
-    browser.unref();
   }
   async close() {
     this.closing = true;

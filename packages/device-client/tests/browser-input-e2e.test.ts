@@ -9,6 +9,7 @@ import { imageDimensions } from "@yesimbot/foundation";
 import { expect, it } from "vitest";
 
 import { LocalBrowserDriver, type BrowserPage } from "../src/drivers/browser.js";
+import { EndpointLink } from "./endpoint-link.js";
 
 // The bot's own account asked for file uploads, typing into web terminals
 // (xterm, canvases) and the wheel over one part of a page. Opt-in: a disposable headless browser, never a user's.
@@ -78,7 +79,7 @@ it.skipIf(!process.env.YESIMBOT_TEST_BROWSER)(
         });
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      driver = new LocalBrowserDriver({ endpoint }, { workspaceRoot: root });
+      driver = new LocalBrowserDriver(new EndpointLink(endpoint), { workspaceRoot: root });
       const run = async (input: unknown): Promise<OperationResult> =>
         driver!.methods.execute!.execute({ input, conversation } as unknown as DeviceInvocation, AbortSignal.timeout(20_000));
       const execute = async (input: unknown) => {

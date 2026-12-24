@@ -8,7 +8,6 @@ import { z } from "zod/v4";
 
 import {
   type BrowserLink,
-  BrowserRefusal,
   type BrowserTab,
   type CdpCall,
   type CdpEvents,

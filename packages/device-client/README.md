@@ -77,7 +77,7 @@ node client.cjs quit --state ~/.yesimbot-device
 - 桌面：配置 `capabilities.desktop.endpoint` 为**本机 loopback MCP SSE 服务**；方法 `computer.desktop.execute`。当前包不内置操作系统桌面服务，需要另行安装兼容的本机 MCP 驱动。看图模型和密钥在云端工作区配置。
 - agent-desktop 桌面：配置 `capabilities.agentDesktop`（默认用客户端包里自带的 agent-desktop，也可用 `command` 指定绝对路径；各系统默认都可使用真实键鼠，`physicalInput: false` 可关闭）；方法 `computer.desktop.ui`。坐标点击、双击、悬停、拖拽和滚轮直接用真实鼠标，其余先按无障碍元素树操作，被拒时再用真实键鼠重试一次；动作后附截图。与 `desktop` 驱动互斥，仍受设备策略与操作账本约束。macOS 需在“辅助功能”里授权一次。旧配置里的 `cua` 自动迁移为 `agentDesktop`。
 - 远程桌面（可选）：`capabilities.remoteDesktop: { "port": 5900 }` 只连接本机 `127.0.0.1` 的 RFB/VNC 服务，并宣布 `desktop-stream`；还需要已配对的桌面能力和本机策略允许 `computer.desktop.remote`。这是独立的人工输入授权，不开放新的模型工具。托管 Linux 电脑镜像内置仅监听 loopback 的 x11vnc，不发布 VNC 端口；Windows/macOS 不会自动安装 VNC 服务，也不宣布未配置的能力。接管仍需云端独占租约，浏览器使用 noVNC，断线或租约到期关闭连接，输入不自动重放。旧客户端与进程内设备保留截图及原有适配；云电脑和各桌面平台需分别实机验收后再移除旧链路。
-- 浏览器：在本机设置页勾选「浏览器」，填写连接地址（默认 `http://127.0.0.1:9222/`）；也可配置 `capabilities.browser.endpoint` 为本机 loopback Chromium CDP 根地址。私聊和群聊的工具列表中可分别选择「操作浏览器」（`computer.browser.execute`）。浏览器进程需独立启动，设置页提供 Windows Edge 的启动示例；使用独立用户目录和仅限本机的远程调试端口，不能填其他电脑的地址。可用「检查连接」确认是否就绪；Firefox 等桌面操作走 agent-desktop。浏览器能力除按元素操作外，还可 `screenshot` 截取标签页画面、`click_at` 按截图像素点击（验证码、画布），`type`/`hotkey` 给网页终端和画布逐键输入、发组合键，`scroll` 在画面某处转滚轮，`upload` 把会话目录或项目目录里的文件交给网页的文件框或文件选择按钮（不弹出系统窗口），不需要桌面能力，浏览器也可以运行在单独的虚拟屏幕上。已配对设备新增此能力时，先解除配对，再保存并重新配对；升级本身不会自动开放浏览器权限。
+- 浏览器：桌面版直接使用用户平时的浏览器，在桌面版里开启。独立客户端在设置文件里配置 `capabilities.browser`：`{ "extension": true }` 用 bot 自己的浏览器，需装有本包 `extension/` 目录的扩展；`{ "program": "<浏览器程序>", "profile": "<用户数据目录>" }` 用平时的浏览器，需在浏览器的 `inspect` 页勾选允许远程调试。两种方式都不需要给浏览器加启动参数。私聊和群聊的工具列表中可分别选择「操作浏览器」（`computer.browser.execute`）。可用「检查连接」确认是否就绪；Firefox 等桌面操作走 agent-desktop。浏览器能力除按元素操作外，还可 `screenshot` 截取标签页画面、`click_at` 按截图像素点击（验证码、画布），`type`/`hotkey` 给网页终端和画布逐键输入、发组合键，`scroll` 在画面某处转滚轮，`upload` 把会话目录或项目目录里的文件交给网页的文件框或文件选择按钮（不弹出系统窗口），不需要桌面能力，浏览器也可以运行在单独的虚拟屏幕上。已配对设备新增此能力时，先解除配对，再保存并重新配对；升级本身不会自动开放浏览器权限。
 - 本机实例迁为执行端时，可设置 `capabilities.shellConversationDirectory: true`，让无显式 cwd 的命令继续使用对应会话的工作区。默认关闭以保留原有客户端行为。新增能力必须经过明确授权，不能仅改配置绕过已有配对能力限制。
 
 ## 发送与恢复
@@ -108,3 +108,4 @@ node scripts/package-device-client.mjs --output .release-local/device-client/win
 - 设置文件里的 `capabilities.cua`、`capabilities.wechat`（设备不再承载微信）。删掉这两个字段；要用桌面能力就填 `capabilities.agentDesktop`（`{}` 即可）。
 - 设置文件 `policy` 里的 `computer.desktop.cua`，改成 `computer.desktop.ui`。
 - `policy.platforms.<平台>.accounts`，直接删掉。
+- 设置文件里的 `capabilities.browser.endpoint`（浏览器调试端口地址）。改成上文「浏览器」一项的两种写法之一，或删掉。

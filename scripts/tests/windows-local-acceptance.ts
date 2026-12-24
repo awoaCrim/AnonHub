@@ -1,12 +1,11 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type { DeviceCapability, DeviceInvocation } from "@yesimbot/contracts";
 
-import { LocalDeviceTransport, LocalShellDriver, LocalFilesDriver, WindowsDesktopDriver, LocalBrowserDriver } from "../../packages/device-client/src/index.js";
+import { LocalDeviceTransport, LocalShellDriver, LocalFilesDriver, WindowsDesktopDriver } from "../../packages/device-client/src/index.js";
 
 // Run only as an explicitly launched interactive Windows acceptance task, in an isolated directory.
 /** What the drivers return, as far as this run reads it. */
@@ -16,23 +15,12 @@ interface DesktopView {
   controls: Array<{ ref: string; type: string; name: string }>;
 }
 
-interface BrowserTabs {
-  tabs: Array<{ id: string; url: string }>;
-}
-
-interface PageSnapshot {
-  snapshot: string;
-  text: string;
-  elements: Array<{ ref: string; tag: string }>;
-}
-
 const root = resolve(process.argv[2]!);
 const id = randomUUID(),
   tenantId = randomUUID();
 const conversation = { tenantId, botId: "acceptance", platform: "test", kind: "direct" as const, conversationId: "fixture" };
 const shell = new LocalShellDriver(join(root, "workspace"), true);
 const desktop = new WindowsDesktopDriver(join(root, "desktop-worker.ps1"));
-const browser = new LocalBrowserDriver({ endpoint: "http://127.0.0.1:19322" });
 const transport = await LocalDeviceTransport.open({
   directory: join(root, "ledgers", id),
   record: {
@@ -41,10 +29,10 @@ const transport = await LocalDeviceTransport.open({
     name: "isolated acceptance",
     platform: "win32",
     createdAt: Date.now(),
-    capabilities: ["workspace.files", "computer.shell", "computer.desktop", "computer.browser"],
+    capabilities: ["workspace.files", "computer.shell", "computer.desktop"],
   },
   policy: { version: 1, direct: { enabled: true, tools: ["*"] }, group: { enabled: false, tools: [] }, actors: [] },
-  drivers: [new LocalFilesDriver(join(root, "workspace")), shell, desktop, browser],
+  drivers: [new LocalFilesDriver(join(root, "workspace")), shell, desktop],
 });
 const invoke = async <T>(capability: DeviceCapability, method: string, input: unknown): Promise<T> => {
   const invocation: DeviceInvocation = { operationId: randomUUID(), capability, method, input, conversation, actors: [], expiresAt: Date.now() + 45000 };
@@ -53,7 +41,7 @@ const invoke = async <T>(capability: DeviceCapability, method: string, input: un
   return result.output as T;
 };
 const report: Record<string, unknown> = { startedAt: new Date().toISOString(), session: process.env.SESSIONNAME };
-let fixture: ReturnType<typeof spawn> | undefined, edge: ReturnType<typeof spawn> | undefined;
+let fixture: ReturnType<typeof spawn> | undefined;
 try {
   await invoke("workspace.files", "write", { path: "acceptance.txt", data: Buffer.from("local tools share this file").toString("base64") });
   const command = await invoke<{ stdout: string; cwd: string; durationMs: number }>("computer.shell", "exec", {
@@ -99,65 +87,14 @@ try {
     height: screen.height,
     screenshotBytes: Buffer.from(screen.data, "base64").length,
   };
-  await mkdir(join(root, "browser-profile"), { recursive: true });
-  const page = join(root, "fixture.html");
-  await writeFile(
-    page,
-    "<!doctype html><title>YesImBot browser acceptance</title><input aria-label=\"test input\"><button onclick=\"document.querySelector('output').textContent=document.querySelector('input').value\">Apply</button><output></output>",
-  );
-  edge = spawn(
-    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-    [
-      "--user-data-dir=" + join(root, "browser-profile"),
-      "--remote-debugging-port=19322",
-      "--no-first-run",
-      "--no-default-browser-check",
-      pathToFileURL(page).href,
-    ],
-    { stdio: "ignore" },
-  );
-  let tabs: BrowserTabs | undefined;
-  for (let i = 0; i < 40; i++) {
-    try {
-      tabs = await invoke<BrowserTabs>("computer.browser", "execute", { action: "tabs" });
-      if (tabs.tabs.some((t) => t.url === pathToFileURL(page).href)) break;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  const targetId = tabs?.tabs.find((t) => t.url === pathToFileURL(page).href)?.id;
-  if (!targetId) throw new Error("browser_fixture_unavailable");
-  let snapshot = await invoke<PageSnapshot>("computer.browser", "execute", { action: "inspect", targetId });
-  const element = (tag: string) => {
-    const found = snapshot.elements.find((e) => e.tag === tag);
-    if (!found) throw new Error("browser_element_missing: " + tag);
-    return found.ref;
-  };
-  await invoke("computer.browser", "execute", {
-    action: "fill",
-    targetId,
-    snapshot: snapshot.snapshot,
-    ref: element("INPUT"),
-    text: "browser elements work",
-  });
-  snapshot = await invoke<PageSnapshot>("computer.browser", "execute", { action: "inspect", targetId });
-  await invoke("computer.browser", "execute", {
-    action: "click",
-    targetId,
-    snapshot: snapshot.snapshot,
-    ref: element("BUTTON"),
-  });
-  snapshot = await invoke<PageSnapshot>("computer.browser", "execute", { action: "inspect", targetId });
-  if (!snapshot.text.includes("browser elements work")) throw new Error("browser_result_not_observed");
-  report.browser = { ok: true, elements: snapshot.elements.length };
   report.ok = true;
 } catch (error) {
   report.ok = false;
   report.error = error instanceof Error ? error.message : String(error);
 } finally {
   await transport.close();
-  // Only processes created by this acceptance run, never existing user windows.
-  for (const process of [fixture, edge])
-    if (process?.pid) spawn("taskkill.exe", ["/pid", String(process.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" });
+  // Only the process created by this acceptance run, never existing user windows.
+  if (fixture?.pid) spawn("taskkill.exe", ["/pid", String(fixture.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" });
   report.finishedAt = new Date().toISOString();
   await writeFile(join(root, "acceptance.json"), JSON.stringify(report, null, 2));
 }

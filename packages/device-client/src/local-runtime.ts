@@ -50,7 +50,6 @@ export async function loadLocalRuntimeConfig(file: string, tenantId: string): Pr
   config.stateDirectory = resolve(dirname(file), config.stateDirectory);
   config.workspaceRoot = resolve(dirname(file), config.workspaceRoot);
   if (config.capabilities.windows) config.capabilities.windows.workerScript = resolve(dirname(file), config.capabilities.windows.workerScript);
-  if (config.capabilities.browser && "endpoint" in config.capabilities.browser) localDesktopEndpoint(config.capabilities.browser.endpoint);
   if (config.capabilities.desktop) localDesktopEndpoint(config.capabilities.desktop.endpoint);
   if ([config.capabilities.desktop, config.capabilities.windows, config.capabilities.agentDesktop].filter(Boolean).length > 1)
     throw new Error("duplicate_local_desktop_driver");

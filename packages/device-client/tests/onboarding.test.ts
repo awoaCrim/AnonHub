@@ -14,7 +14,7 @@ import { startDashboard } from "../src/dashboard.js";
 import { deviceStateDirectory } from "../src/runtime.js";
 
 const cleanup: (() => unknown | Promise<unknown>)[] = [];
-it("announces agent-desktop and browser capabilities without allowing remote control endpoints or two desktop drivers", () => {
+it("announces agent-desktop and browser capabilities without allowing a debugging port or two desktop drivers", () => {
   const base = {
     ...initialClientConfig(),
     gateway: "https://devices.example.com",
@@ -22,16 +22,14 @@ it("announces agent-desktop and browser capabilities without allowing remote con
       files: true,
       shell: true,
       agentDesktop: { command: "/home/anon/.local/bin/agent-desktop" },
-      browser: { endpoint: "http://127.0.0.1:20422" },
+      browser: { extension: true },
     },
   };
   expect(configuredCapabilities(validateClientConfig(base))).toEqual(["workspace.files", "computer.shell", "computer.desktop", "computer.browser"]);
   expect(() => validateClientConfig({ ...base, capabilities: { ...base.capabilities, desktop: { endpoint: "http://127.0.0.1:18200/sse" } } })).toThrow(
     "duplicate_local_desktop_driver",
   );
-  expect(() => validateClientConfig({ ...base, capabilities: { ...base.capabilities, browser: { endpoint: "http://192.168.1.2:9222" } } })).toThrow(
-    "local_desktop_endpoint_required",
-  );
+  expect(() => validateClientConfig({ ...base, capabilities: { ...base.capabilities, browser: { endpoint: "http://127.0.0.1:9222/" } } })).toThrow();
 });
 afterEach(async () => {
   while (cleanup.length) await cleanup.pop()!();
@@ -108,7 +106,7 @@ it("runs file-only capabilities, preserves exactly-once operations through pause
   const credential = await pair();
   expect(JSON.stringify(await controller.snapshot())).not.toContain(credential.secret);
   await expect(save({ ...config, capabilities: { files: true, shell: true } })).rejects.toThrow("unpair_before_expanding_capabilities");
-  await expect(save({ ...config, capabilities: { ...config.capabilities, browser: { endpoint: "http://127.0.0.1:9222/" } } })).rejects.toThrow(
+  await expect(save({ ...config, capabilities: { ...config.capabilities, browser: { extension: true } } })).rejects.toThrow(
     "unpair_before_expanding_capabilities",
   );
   await controller.start();
@@ -199,23 +197,14 @@ it("diagnoses connectivity without invoking native actions or desktop operations
   expect((await controller.snapshot()).state).toBe("stopped");
 });
 
-it("checks the configured browser protocol without reading or operating pages", async () => {
-  const { controller, save, config } = await fixture();
-  const requests: string[] = [];
-  let ready = true;
-  const browser = createServer((req, res) => {
-    requests.push(req.url!);
-    res.setHeader("content-type", "application/json");
-    res.end(ready ? "[]" : "{}");
-  });
-  await new Promise<void>((resolve) => browser.listen(0, "127.0.0.1", resolve));
-  cleanup.push(() => new Promise<void>((resolve) => browser.close(() => resolve())));
-  const port = (browser.address() as { port: number }).port;
-  await save({ ...config, capabilities: { browser: { endpoint: `http://127.0.0.1:${port}/` } } });
+it("checks the configured browser without connecting to it", async () => {
+  const { controller, save, config, state } = await fixture();
+  const allow = (on: boolean) => writeFile(join(state, "Local State"), JSON.stringify({ devtools: { remote_debugging: { "user-enabled": on } } }));
+  await allow(true);
+  await save({ ...config, capabilities: { browser: { program: join(state, "browser"), profile: state } } });
   expect(await controller.diagnose()).toContainEqual(expect.objectContaining({ id: "browser", ok: true }));
-  ready = false;
+  await allow(false);
   expect(await controller.diagnose()).toContainEqual(expect.objectContaining({ id: "browser", ok: false }));
-  expect(requests).toEqual(["/json/list", "/json/list"]);
   expect((await controller.snapshot()).state).toBe("stopped");
 });
 

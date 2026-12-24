@@ -6,7 +6,7 @@ export const dashboardScript = String.raw`
   const token = location.hash.slice(1) || sessionStorage.getItem("yesimbot-local-token") || "";
   if (token) sessionStorage.setItem("yesimbot-local-token", token);
   history.replaceState(null, "", "/");
-  const errors = { local_session_required: "本机访问凭证已失效，请重新打开客户端。", stop_before_editing: "请先暂停连接，再修改设置。", config_changed: "设置已在另一个窗口修改，请刷新后重试。", unpair_before_expanding_capabilities: "增加能力或更换网关前，请先撤销并解除配对。", device_already_paired: "设备已绑定，请勿重复配对。", invalid_pairing_input: "请检查配对码和设备名称。", select_capabilities_first: "请先选择至少一种能力并保存。", pair_before_starting: "请先配对这台电脑。", pairing_failed: "配对未确认。请在云端检查是否已有新设备，再决定是否生成新码。", revocation_not_confirmed: "暂未确认撤销，凭证和账本已保留，请检查网络后重试。", device_client_already_running: "已有客户端使用此状态目录，请先关闭另一个客户端。", local_desktop_endpoint_required: "浏览器或桌面服务必须使用本机 HTTP 地址。", browser_endpoint_root_required: "浏览器地址只填 http://127.0.0.1:端口/，不要带页面路径。", client_action_failed: "操作未完成，请检查必填设置、地址和服务状态。" };
+  const errors = { local_session_required: "本机访问凭证已失效，请重新打开客户端。", stop_before_editing: "请先暂停连接，再修改设置。", config_changed: "设置已在另一个窗口修改，请刷新后重试。", unpair_before_expanding_capabilities: "增加能力或更换网关前，请先撤销并解除配对。", device_already_paired: "设备已绑定，请勿重复配对。", invalid_pairing_input: "请检查配对码和设备名称。", select_capabilities_first: "请先选择至少一种能力并保存。", pair_before_starting: "请先配对这台电脑。", pairing_failed: "配对未确认。请在云端检查是否已有新设备，再决定是否生成新码。", revocation_not_confirmed: "暂未确认撤销，凭证和账本已保留，请检查网络后重试。", device_client_already_running: "已有客户端使用此状态目录，请先关闭另一个客户端。", local_desktop_endpoint_required: "桌面服务必须使用本机 HTTP 地址。", client_action_failed: "操作未完成，请检查必填设置、地址和服务状态。" };
   let base, revision = "", busy = false, current, dirty = false, exiting = false;
   function notice(text, error = false) {
     $("notice").hidden = !text;
@@ -20,7 +20,7 @@ export const dashboardScript = String.raw`
     return result;
   }
   function capabilities() {
-    return { files: $("files").checked, shell: $("shell").checked, browser: $("browser").checked, desktop: $("desktop").checked };
+    return { files: $("files").checked, shell: $("shell").checked, desktop: $("desktop").checked };
   }
   let nativeDesktopAvailable = false;
   function nativeDesktop() {
@@ -28,7 +28,6 @@ export const dashboardScript = String.raw`
   }
   function updateCapabilities() {
     $("files-options").hidden = !$("files").checked;
-    $("browser-options").hidden = !$("browser").checked;
     $("desktop-options").hidden = !$("desktop").checked || nativeDesktop();
     $("native-desktop").hidden = !$("desktop").checked || !nativeDesktop();
   }
@@ -41,9 +40,8 @@ export const dashboardScript = String.raw`
     if(config.consoleUrl) $("open-chat").href = config.consoleUrl;
     $("workspace").value = config.workspaceRoot || "./workspaces";
     $("project-roots").value = (config.capabilities.projectRoots || []).join("\n");
-    for (const name of ["files", "shell", "browser"]) $(name).checked = !!config.capabilities[name];
+    for (const name of ["files", "shell"]) $(name).checked = !!config.capabilities[name];
     $("desktop").checked = !!(config.capabilities.desktop || config.capabilities.agentDesktop);
-    $("browser-endpoint").value = config.capabilities.browser?.endpoint || "http://127.0.0.1:9222/";
     $("desktop-endpoint").value = config.capabilities.desktop?.endpoint || "";
     updateCapabilities();
     dirty = false;
@@ -59,8 +57,6 @@ export const dashboardScript = String.raw`
     const roots = [...new Set($("project-roots").value.split("\n").map((v) => v.trim()).filter(Boolean))];
     if (caps.files && roots.length) config.capabilities.projectRoots = roots;
     else delete config.capabilities.projectRoots;
-    if (caps.browser) config.capabilities.browser = { endpoint: $("browser-endpoint").value.trim() };
-    else delete config.capabilities.browser;
     if (caps.desktop && nativeDesktop()) { config.capabilities.agentDesktop = base.capabilities.agentDesktop || {}; delete config.capabilities.desktop; }
     if (caps.desktop && !nativeDesktop()) config.capabilities.desktop = { endpoint: $("desktop-endpoint").value.trim() };
     if (!caps.desktop) for (const name of ["desktop", "agentDesktop", "cua"]) delete config.capabilities[name];
@@ -132,7 +128,7 @@ export const dashboardScript = String.raw`
     dirty = true;
     updateCapabilities();
   });
-  for (const id of ["files", "shell", "browser", "desktop"]) $(id).onchange = updateCapabilities;
+  for (const id of ["files", "shell", "desktop"]) $(id).onchange = updateCapabilities;
   $("save").onclick = () => action(async () => {
     await api("config", { config: form(), revision });
     const loaded = await api("config");

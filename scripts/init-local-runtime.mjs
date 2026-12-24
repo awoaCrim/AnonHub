@@ -37,7 +37,7 @@ await put(join(app, "local-device.json"), {
   createdAt: Date.now(),
   stateDirectory: join(root, "device"),
   workspaceRoot: join(root, "workspace"),
-  capabilities: { files: true, shell: true, windows: { workerScript: join(runtime, "desktop-worker.ps1") }, browser: { endpoint: "http://127.0.0.1:19322" } },
+  capabilities: { files: true, shell: true, windows: { workerScript: join(runtime, "desktop-worker.ps1") } },
 });
 // The host's settings, one file per module (apps/server reads `<app>/config/`).
 await mkdir(join(app, "config"), { recursive: true, mode: 0o700 });

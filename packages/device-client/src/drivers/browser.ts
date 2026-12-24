@@ -9,7 +9,6 @@ import { z } from "zod/v4";
 import type { DeviceDriver } from "../driver.js";
 import {
   BrowserRefusal,
-  EndpointLink,
   PersonalLink,
   refuse,
   targetId,
@@ -202,8 +201,7 @@ const browserInputSchema = z.discriminatedUnion("action", [
 ]);
 
 function browserLink(source: BrowserSource): BrowserLink {
-  if ("extension" in source) return new ExtensionLink();
-  return "endpoint" in source ? new EndpointLink(source.endpoint) : new PersonalLink(source.program, source.profile);
+  return "extension" in source ? new ExtensionLink() : new PersonalLink(source.program, source.profile);
 }
 
 /** A catch handler that turns a failure before any page action into a refusal, unless the operation was aborted. */
@@ -260,12 +258,13 @@ export class LocalBrowserDriver implements DeviceDriver {
   private viewing = false;
   private readonly link: BrowserLink;
   constructor(
-    source: BrowserSource,
+    /** Which browser, or a way to one of the caller's own. */
+    source: BrowserSource | BrowserLink,
     /** Where uploaded files may come from: the workspace (`workspaceRoot`) and the project folders. */
     private readonly files: { workspaceRoot?: string; projectRoots?: readonly string[] } = {},
     private readonly clock: Clock = systemClock(),
   ) {
-    this.link = browserLink(source);
+    this.link = "probe" in source ? source : browserLink(source);
   }
   private probedAt = 0;
   /**

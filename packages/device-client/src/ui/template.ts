@@ -67,13 +67,6 @@ export const dashboardHtml = `<!doctype html>
 </span>
 </label>
 <label class="choice">
-<input id="browser" type="checkbox">
-<span>
-<strong>浏览器</strong>
-<small>连接本机 Chrome 或 Edge，读取和操作网页。</small>
-</span>
-</label>
-<label class="choice">
 <input id="desktop" type="checkbox">
 <span>
 <strong>桌面操作</strong>
@@ -87,13 +80,6 @@ export const dashboardHtml = `<!doctype html>
 <label>项目目录<textarea id="project-roots" placeholder="每行一个绝对路径，例如 /home/me/code/my-app"></textarea>
 </label>
 <p class="muted">机器人的文件工具可以直接读写这些目录里的文件：改之前必须先读过，读完后文件又被改动就会拒绝写入。留空则只能使用按会话隔离的文件夹。命令行权限不受这里限制。</p>
-</div>
-<div id="browser-options" hidden>
-<label>本机浏览器连接地址<input id="browser-endpoint" type="url" placeholder="http://127.0.0.1:9222/">
-</label>
-<p class="muted">先启动开启远程调试的 Chrome 或 Edge，再填它的本机 HTTP 地址。此权限只连接这个浏览器。</p>
-<p class="muted">Windows 命令提示符示例：<code class="mono">start msedge --remote-debugging-port=9222 --remote-debugging-address=127.0.0.1 --user-data-dir="%LOCALAPPDATA%\\YesImBot-browser"</code>。macOS / Linux 用 Chrome / Chromium 搭配相同参数，并换成本机目录。</p>
-<p class="muted">已配对的电脑新增浏览器能力时，需要先解除配对，保存设置后重新配对。</p>
 </div>
 <p id="native-desktop" class="muted" hidden>当前使用客户端附带的桌面服务，无需填写服务地址。</p>
 <div id="desktop-options" hidden>

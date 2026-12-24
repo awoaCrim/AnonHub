@@ -2,7 +2,7 @@ import { runInNewContext } from "node:vm";
 
 import { expect, it, vi } from "vitest";
 
-import { configuredCapabilities, validateClientConfig } from "../src/config.js";
+import { validateClientConfig } from "../src/config.js";
 import { initialClientConfig } from "../src/controller.js";
 import { dashboardHtml, dashboardScript } from "../src/web-ui.js";
 
@@ -93,17 +93,14 @@ async function dashboard(capabilities: Record<string, unknown>, extra: Record<st
   };
 }
 
-it("round-trips browser, native desktop and shell through the local settings page", async () => {
+it("keeps the browser, native desktop and shell through the local settings page", async () => {
   const capabilities = {
     files: true,
     shell: true,
-    browser: { endpoint: "http://127.0.0.1:20422/" },
+    browser: { extension: true },
     agentDesktop: { command: "/home/anon/.local/bin/agent-desktop", physicalInput: false },
   };
   const page = await dashboard(capabilities);
-  expect(page.element("browser").checked).toBe(true);
-  expect(page.element("browser-options").hidden).toBe(false);
-  expect(page.element("browser-endpoint").value).toBe(capabilities.browser.endpoint);
   expect(page.element("desktop").checked).toBe(true);
   expect(page.element("desktop-options").hidden).toBe(true);
   const saved = await page.save();
@@ -134,24 +131,8 @@ it("edits project directories one per line, and drops them with the files capabi
   expect((await page.save()).capabilities.projectRoots).toBeUndefined();
 });
 
-it("keeps browser off until selected and supports a browser-only computer", async () => {
+it("offers no browser address: which browser is set in the settings file", async () => {
+  expect(dashboardHtml).not.toMatch(/id="browser|remote-debugging/);
   const page = await dashboard({ files: true, shell: false });
-  expect(page.element("browser").checked).toBe(false);
-  expect(page.element("browser-options").hidden).toBe(true);
   expect((await page.save()).capabilities.browser).toBeUndefined();
-  page.element("files").checked = false;
-  page.element("browser").checked = true;
-  page.element("browser").onchange!();
-  expect(page.element("browser-options").hidden).toBe(false);
-  const saved = await page.save();
-  expect(configuredCapabilities(saved)).toEqual(["computer.browser"]);
-  expect(saved.capabilities.browser).toEqual({ endpoint: "http://127.0.0.1:9222/" });
-});
-
-it("removes browser configuration when the browser capability is turned off", async () => {
-  const page = await dashboard({ files: true, browser: { endpoint: "http://127.0.0.1:9222/" } });
-  page.element("browser").checked = false;
-  page.element("browser").onchange!();
-  const saved = await page.save();
-  expect(saved.capabilities.browser).toBeUndefined();
 });

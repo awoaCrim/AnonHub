@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { LocalBrowserDriver } from "../src/drivers/browser.js";
+import { EndpointLink } from "./endpoint-link.js";
 
 const cleanup: Array<() => Promise<void>> = [];
 /** A bot call from a chat, or (on the viewer platform) the owner's screen view. */
@@ -172,7 +173,7 @@ async function browser() {
     await new Promise<void>((resolve) => sockets.close(() => resolve()));
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
-  const driver = new LocalBrowserDriver({ endpoint: `http://127.0.0.1:${(server.address() as { port: number }).port}/` });
+  const driver = new LocalBrowserDriver(new EndpointLink(`http://127.0.0.1:${(server.address() as { port: number }).port}/`));
   cleanup.push(() => driver.close());
   const execute = async (input: unknown, signal = new AbortController().signal) => driver.methods.execute!.execute(invocation(input), signal);
   const view = async () => driver.methods.execute!.execute(invocation(structuredClone(BROWSER_VIEW_READ), SCREEN_VIEW_PLATFORM), new AbortController().signal);
@@ -375,7 +376,7 @@ it("refuses, rather than reports as uncertain, failures before any page action i
   await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
   const port = (closed.address() as { port: number }).port;
   await new Promise<void>((resolve) => closed.close(() => resolve()));
-  const offline = new LocalBrowserDriver({ endpoint: `http://127.0.0.1:${port}/` });
+  const offline = new LocalBrowserDriver(new EndpointLink(`http://127.0.0.1:${port}/`));
   cleanup.push(() => offline.close());
   for (const input of [{ action: "tabs" }, { action: "navigate", targetId: "tab1", url: "https://example.test/" }])
     expect(await offline.methods.execute!.execute(invocation(input), new AbortController().signal)).toEqual({

@@ -17,10 +17,9 @@ import { DEFAULT_SHELL_JOB_LIMITS } from "./drivers/shell.js";
 
 const absolutePath = z.string().refine((value) => isAbsolute(value), "absolute_path_required");
 
-/** `BrowserSource`: the bot's own browser with this client's extension, one with a DevTools port on this computer, or the one the person uses every day. */
+/** `BrowserSource`: the bot's own browser with this client's extension, or the one the person uses every day. */
 export const browserSourceSchema = z.union([
   z.object({ extension: z.literal(true) }).strict(),
-  z.object({ endpoint: z.string().url() }).strict(),
   z.object({ program: absolutePath, profile: absolutePath }).strict(),
 ]);
 
@@ -176,8 +175,6 @@ export function validateClientConfig(value: unknown): ClientConfig {
   if (config.localGateway !== undefined) localGatewayUrl(config.localGateway, "/v1/connect");
   if (config.capabilities.desktop) localDesktopEndpoint(config.capabilities.desktop.endpoint);
   if (config.capabilities.desktop && config.capabilities.agentDesktop) throw new Error("duplicate_local_desktop_driver");
-  const browser = config.capabilities.browser;
-  if (browser && "endpoint" in browser && localDesktopEndpoint(browser.endpoint).pathname !== "/") throw new Error("browser_endpoint_root_required");
   return config;
 }
 

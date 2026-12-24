@@ -239,7 +239,7 @@ export class ClientController {
         await browser.probe(AbortSignal.timeout(4000));
         results.push({ id: "browser", ok: true, message: "本机浏览器连接可用；尚未读取或操作网页内容" });
       } catch {
-        results.push({ id: "browser", ok: false, message: "本机浏览器尚未就绪，请先用远程调试参数启动 Chrome 或 Edge，并检查连接地址" });
+        results.push({ id: "browser", ok: false, message: "本机浏览器尚未就绪，请确认浏览器已打开并允许客户端连接" });
       } finally {
         await browser.close();
       }
