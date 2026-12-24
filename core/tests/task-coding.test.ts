@@ -517,3 +517,27 @@ it("reads Codex's events in the shape of codex exec --json", () => {
   expect(stream.ended).toEqual({ reason: "completed" });
   expect(stream.steps).toMatchObject([{ tool: "bash", status: "ok" }]);
 });
+
+it("reads Muse's answer of several messages, what it did meanwhile, and the files it left", () => {
+  const stream = new ExecutorStream("muse", () => 0);
+  for (const line of lines(
+    { yesimbot: "session", cli: "muse", id: "chat-1" },
+    { type: "muse.note", id: "m1", text: "我先查一下" },
+    { type: "muse.approval", id: "a1", title: "发送一封邮件", done: false },
+    { type: "muse.approval", id: "a1", title: "发送一封邮件", done: true },
+    { type: "muse.browser", id: "b1", title: "示例网页", url: "example.com", done: true, failed: false },
+    { type: "muse.reply", id: "m2", text: "先说一半" },
+    { type: "muse.reply", id: "m2", text: "查到了。" },
+    { type: "muse.reply", id: "m3", text: "另有一张图。" },
+    { type: "muse.file", path: "/work/a.png" },
+    end("completed"),
+  ).split("\n"))
+    stream.feed(line);
+  expect(stream.session).toBe("chat-1");
+  expect(stream.final).toBe("查到了。\n\n另有一张图。\n\n存在电脑上的文件：\n- /work/a.png");
+  expect(stream.steps).toMatchObject([
+    { id: "m1", tool: "muse_note", status: "ok", input: { description: "我先查一下" } },
+    { id: "a1", tool: "muse_approval", status: "ok", input: { description: "等主人在 Muse 里批准：发送一封邮件" } },
+    { id: "b1", tool: "read_webpage", status: "ok", input: { description: "示例网页" } },
+  ]);
+});

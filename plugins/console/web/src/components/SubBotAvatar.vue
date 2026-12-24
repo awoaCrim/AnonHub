@@ -10,13 +10,15 @@ import { subBotAvatarUrl, type BotView } from "../../../src/shared/agents";
 import claude from "../assets/engines/claude.svg";
 import codex from "../assets/engines/codex.svg";
 
+const MARKS: Partial<Record<NonNullable<BotView["engine"]>, string>> = { claude, codex };
+
 /**
  * A 子 bot's picture; without one, a Claude Code or Codex bot shows that CLI's mark and any other the first character of
  * its name. `--avatar-size` sets its size (36px).
  */
 const props = defineProps<{ name: string; avatar?: string; engine?: BotView["engine"] }>();
 const url = computed(() => subBotAvatarUrl(props));
-const mark = computed(() => (props.engine ? { claude, codex }[props.engine] : undefined));
+const mark = computed(() => (props.engine ? MARKS[props.engine] : undefined));
 </script>
 <style scoped>
 .sub-bot-avatar {

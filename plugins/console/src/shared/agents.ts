@@ -23,7 +23,7 @@ export interface BotView {
   /** The directory it works in on its computer. */
   workspace?: string;
   /** What a 子 bot's work runs on, set when it is made: absent, pi; or that CLI on its computer. */
-  engine?: "claude" | "codex";
+  engine?: "claude" | "codex" | "muse";
   /** The model its work runs on (`BotsSnapshot.models`); absent: the first of those. */
   model?: string;
   /** Its picture's version, when it has one: `subBotAvatarUrl` builds the address. */
@@ -99,7 +99,7 @@ export type SubBotRequest =
       computer?: string | null;
       workspace?: string | null;
       /** Only for a new one. */
-      engine?: "pi" | "claude" | "codex";
+      engine?: "pi" | "claude" | "codex" | "muse";
       model?: string;
       lessons?: string;
     }

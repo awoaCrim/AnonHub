@@ -223,7 +223,7 @@ import WorkStepView from "./WorkStepView.vue";
 
 /** How often an open running task's steps are read again. */
 const STEPS_REFRESH_MS = 3000;
-const CODING_NAMES = { claude: "Claude Code", codex: "Codex" };
+const CODING_NAMES = { claude: "Claude Code", codex: "Codex", muse: "Muse" };
 
 type Status = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
 interface Task {
@@ -239,8 +239,8 @@ interface Task {
   agent?: string;
   /** The session of that bot it is a round of. */
   thread?: string;
-  /** The Claude Code / Codex session it sends into or watches. */
-  coding?: { cli: "claude" | "codex" };
+  /** The Claude Code / Codex / Muse session it sends into or watches. */
+  coding?: { cli: "claude" | "codex" | "muse" };
   /** The group it was handed over in. */
   group?: string;
   /** Whose conversation it came from. */

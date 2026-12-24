@@ -40,6 +40,8 @@ const LABELS: Record<string, string> = {
   coding_sessions: "查看编程会话",
   coding_session_read: "读取编程会话",
   coding_session_send: "给编程会话发消息",
+  muse_note: "Muse 的说明",
+  muse_approval: "等待批准",
 };
 /** Input fields that say what a call was about, most telling first. */
 const SUBJECT_KEYS = ["query", "q", "url", "path", "command", "title", "name", "instruction", "prompt", "id", "jobId"];

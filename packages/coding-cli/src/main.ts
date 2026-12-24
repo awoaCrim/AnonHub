@@ -4,9 +4,10 @@ import { basename, dirname, join } from "node:path";
 import { quotaOrNone, type Adapter, type Report } from "./adapter.js";
 import { claude } from "./claude/index.js";
 import { codex } from "./codex/index.js";
+import { muse } from "./muse/index.js";
 import { EXIT_CODES, type CodingCli, type Json, type ListArgs, type RunArgs, type ScriptArgs, type ScriptLine, type Timing } from "./protocol.js";
 
-const ADAPTERS: Record<CodingCli, Adapter> = { claude, codex };
+const ADAPTERS: Record<CodingCli, Adapter> = { claude, codex, muse };
 
 const TIMING: Timing = { pollMs: 1500, settleMs: 4000, startGraceMs: 30_000, askSettleMs: 2500 };
 

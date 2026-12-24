@@ -112,15 +112,15 @@ const ERRORS: Record<string, string> = {
   task_agent_name_taken: "已经有这个名字的 Bot。",
   task_agent_limit: "Bot 已经太多了。",
   task_agent_computer_unknown: "这台电脑已经不在了，请重新选择。",
-  task_agent_workspace_required: "Claude Code / Codex 要选电脑并填工作目录。",
+  task_agent_workspace_required: "Claude Code / Codex / Muse 要选电脑并填工作目录。",
   task_agent_engine_fixed: "Bot 的类型建好后不能改。",
 };
 /** What runs a 子 bot's work: pi here, or that CLI on its computer. Chosen when it is made. */
-const ENGINES = { pi: "pi", claude: "Claude Code", codex: "Codex" } as const;
+const ENGINES = { pi: "pi", claude: "Claude Code", codex: "Codex", muse: "Muse" } as const;
 const engineOptions: PickerOption[] = Object.entries(ENGINES).map(([value, label]) => ({ value, label }));
 function setEngine(value: string) {
   if (!draft.value) return;
-  draft.value.engine = value === "claude" || value === "codex" ? value : undefined;
+  draft.value.engine = value === "claude" || value === "codex" || value === "muse" ? value : undefined;
 }
 /** Its workspace as typed; blank is none. */
 const workspace = computed({
@@ -184,7 +184,7 @@ const valid = computed(
     !!draft.value &&
     !!draft.value.name.trim() &&
     !!draft.value.duty.trim() &&
-    // Claude Code / Codex works in a directory of its computer, with that CLI's own model.
+    // A CLI works in a directory of its computer, with its own model.
     (draft.value.engine ? !!draft.value.computer && !!draft.value.workspace?.trim() : !!props.bot || props.models.length < 2 || !!model.value),
 );
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */

@@ -85,7 +85,7 @@ function parse(body: Record<string, unknown>) {
     return undefined;
   if (computer !== undefined && computer !== null && (!text(computer, 80) || !computer)) return undefined;
   if (workspace !== undefined && workspace !== null && (!text(workspace, 500) || !(workspace as string).trim())) return undefined;
-  if (engine !== undefined && engine !== "pi" && engine !== "claude" && engine !== "codex") return undefined;
+  if (engine !== undefined && engine !== "pi" && engine !== "claude" && engine !== "codex" && engine !== "muse") return undefined;
   if (model !== undefined && (!text(model, LIMITS.model) || !model)) return undefined;
   return {
     name: (name as string).trim(),
@@ -97,7 +97,7 @@ function parse(body: Record<string, unknown>) {
       ...(tools === undefined ? {} : { tools: tools as string[] }),
       ...(computer === undefined ? {} : { computer: computer as string | null }),
       ...(workspace === undefined ? {} : { workspace: workspace === null ? null : (workspace as string).trim() }),
-      ...(engine === undefined ? {} : { engine: engine as "pi" | "claude" | "codex" }),
+      ...(engine === undefined ? {} : { engine: engine as "pi" | "claude" | "codex" | "muse" }),
       ...(model === undefined ? {} : { model: model as string }),
     },
   };

@@ -3,9 +3,9 @@ import { parseObject, type CodingCli, type Outcome, type ScriptLine } from "@yes
 import type { WorkStep } from "./steps.js";
 import { workValue } from "./steps.js";
 
-export const CODING_CLIS: readonly CodingCli[] = ["claude", "codex"];
+export const CODING_CLIS: readonly CodingCli[] = ["claude", "codex", "muse"];
 
-export const CLI_NAMES: Record<CodingCli, string> = { codex: "Codex", claude: "Claude Code" };
+export const CLI_NAMES: Record<CodingCli, string> = { codex: "Codex", claude: "Claude Code", muse: "Muse" };
 
 /** Lines kept of what the CLI printed that is no event, for the failure text. */
 const TAIL_LINES = 12;
@@ -74,6 +74,9 @@ export class ExecutorStream {
   /** The session's project directory, as the script found it. */
   project?: string;
   private readonly byId = new Map<string, WorkStep>();
+  /** What Muse answered, by message, and the files of its answer that were saved on the computer. */
+  private readonly replies = new Map<string, string>();
+  private readonly saved: string[] = [];
   private readonly lines: string[] = [];
 
   constructor(
@@ -92,8 +95,7 @@ export class ExecutorStream {
     const event = parseObject(text);
     if (!event) this.note(text);
     else if (typeof event.yesimbot === "string") this.control(event as ScriptLine);
-    else if (this.cli === "codex") this.codex(event);
-    else this.claude(event);
+    else this[this.cli](event);
   }
 
   private note(text: string) {
@@ -197,6 +199,30 @@ export class ExecutorStream {
         }
         return;
     }
+  }
+
+  /** Muse answers in one message or several, and the files it made come after them. */
+  private muse(event: Json) {
+    const id = String(event.id);
+    const text = typeof event.text === "string" ? event.text.trim() : "";
+    switch (event.type) {
+      case "muse.reply":
+        this.replies.set(id, text);
+        break;
+      case "muse.file":
+        this.saved.push(String(event.path));
+        break;
+      case "muse.note":
+        return this.step(id, "muse_note", { description: text }, true, false, undefined);
+      case "muse.browser":
+        return this.step(id, "read_webpage", { description: event.title, url: event.url }, event.done === true, event.failed === true, undefined);
+      case "muse.approval":
+        return this.step(id, "muse_approval", { description: `等主人在 Muse 里批准：${String(event.title)}` }, event.done === true, false, undefined);
+      default:
+        return;
+    }
+    const files = this.saved.length ? [`存在电脑上的文件：\n${this.saved.map((path) => `- ${path}`).join("\n")}`] : [];
+    this.final = [...this.replies.values(), ...files].join("\n\n");
   }
 
   private step(id: string, tool: string, input: unknown, done: boolean, failed: boolean, output: unknown) {

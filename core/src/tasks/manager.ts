@@ -1565,10 +1565,10 @@ export class Tasks {
           computer: z.string().min(1).max(80).nullable().optional().describe("用哪台电脑（编号）；null 表示不再用电脑"),
           workspace: z.string().min(1).max(500).nullable().optional().describe("它在那台电脑上的工作目录"),
           engine: z
-            .enum(["pi", "claude", "codex"])
+            .enum(["pi", ...CODING_CLIS])
             .optional()
             .describe(
-              "子 bot 用什么做事，只在新建时设：pi（默认）用这里的模型和工具；claude、codex 在它电脑的工作目录里用 Claude Code / Codex，要有 computer 和 workspace",
+              "子 bot 用什么做事，只在新建时设：pi（默认）用这里的模型和工具；claude、codex 在它电脑的工作目录里用 Claude Code / Codex；muse 把活交给主人自己的 Muse（云端助手，经那台电脑上的 muse-cli），它做出的文件存进工作目录。这三种都要有 computer 和 workspace",
             ),
           ...(models && models.length > 1
             ? {
@@ -1659,8 +1659,8 @@ export class Tasks {
         name: "coding_sessions",
         executionKind: "communication",
         description:
-          "列出这台电脑上最近的 Claude Code 和 Codex 会话，新的在前：编号、名称、项目目录、状态（运行中、在等主人回答、开在主人的终端里、后台空闲、已关闭）、最后活动，Claude 会话还有提示缓存的失效时间；另附两家当前的额度。要发消息、监视或读内容之前先看这个。" +
-          "cli 只看一家，project 只看某个目录。",
+          "列出这台电脑上最近的 Claude Code、Codex 和 Muse 会话，新的在前：编号、名称、项目目录、状态（运行中、在等主人回答、开在主人的终端里、后台空闲、已关闭）、最后活动，Claude 会话还有提示缓存的失效时间；另附各家当前的额度。要发消息、监视或读内容之前先看这个。" +
+          "cli 只看一家，project 只看某个目录（Muse 的会话不属于任何目录）。",
         inputSchema: z.strictObject({
           cli: z.enum(CODING_CLIS).optional(),
           project: z.string().min(1).max(500).optional().describe("项目目录的绝对路径"),
@@ -1674,7 +1674,7 @@ export class Tasks {
         name: "coding_session_read",
         executionKind: "communication",
         description:
-          "读电脑上一个 Claude Code 或 Codex 会话最近的内容：主人和它说的原话，它调用的工具每个一行。从最新往前翻：limit 条，before 跳过最近多少条。编号取自 coding_sessions。",
+          "读电脑上一个 Claude Code、Codex 或 Muse 会话最近的内容：主人和它说的原话，它调用的工具每个一行。从最新往前翻：limit 条，before 跳过最近多少条。编号取自 coding_sessions。",
         inputSchema: z.strictObject({
           id: z.string().min(1).max(80),
           cli: z.enum(CODING_CLIS),
@@ -1705,10 +1705,10 @@ export class Tasks {
         name: "coding_session_send",
         executionKind: "communication",
         description:
-          "给电脑上的 Claude Code 或 Codex 会话发消息，让它接着做；不带 id 就新开一个会话（要写 cli 和 project）。用主人自己的设置、MCP 和技能" +
+          "给电脑上的 Claude Code、Codex 或 Muse 会话发消息，让它接着做；不带 id 就新开一个会话（要写 cli 和 project）。用主人自己的设置、MCP 和技能" +
           (this.limits.codingSkipPermissions ? "，权限全开" : "，权限按主人在电脑上的设置") +
           "。后台进行，立即返回任务编号；这一轮结束、被中止、出错、额度用完、或它向主人提问时，结果会自己回到这里，不用轮询。" +
-          "不写 message 只监视：跟着会话正在做的这一轮（比如主人在终端里开的），结束时报告；会话没在运行就立刻告知。开在主人终端里或正在运行的会话不能发消息，只能监视。会话在等主人回答它的问题时，把主人的回答写成 message 发给它。task_control 的 cancel 会停下发出去的这一轮。",
+          "不写 message 只监视（Muse 不支持）：跟着会话正在做的这一轮（比如主人在终端里开的），结束时报告；会话没在运行就立刻告知。开在主人终端里或正在运行的会话不能发消息，只能监视。会话在等主人回答它的问题时，把主人的回答写成 message 发给它。task_control 的 cancel 会停下发出去的这一轮。",
         inputSchema: z.strictObject({
           id: z.string().min(1).max(80).optional().describe("接着哪个会话；不写是新会话"),
           cli: z.enum(CODING_CLIS).optional().describe("写了 id 或新会话时必填"),
@@ -1798,7 +1798,7 @@ export class Tasks {
         "委派后用一句话告诉对方交给后台在做什么，然后继续聊；不要自己再同时做同一件事。" +
         "后台任务正在用电脑时，不要同时操作同一个页面或窗口。电脑工具返回 computer_user_controlled 表示用户正在接管电脑，不要重试或绕过，等用户交还。\n" +
         "委派成功只表示任务已受理，不代表完成。\n" +
-        "电脑上的 Claude Code / Codex 会话用 coding_sessions、coding_session_read、coding_session_send 管：看它们的状态和额度、读内容、发消息或监视，不要自己建后台任务去开终端操作。",
+        "电脑上的 Claude Code / Codex / Muse 会话用 coding_sessions、coding_session_read、coding_session_send 管：看它们的状态和额度、读内容、发消息或监视，不要自己建后台任务去开终端操作。",
     };
   }
   /**

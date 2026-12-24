@@ -235,7 +235,7 @@ async function sandbox() {
 const lastOf = (lines: Record<string, unknown>[]) => lines.at(-1) as Record<string, unknown>;
 const endOf = (lines: Record<string, unknown>[]) => lines.find((line) => line.yesimbot === "end") as { reason: string; detail?: string };
 
-it("lists sessions of both CLIs with title, state, cache expiry and quota", async () => {
+it("lists sessions of the CLIs with title, state, cache expiry and quota", async () => {
   const box = await sandbox();
   await writeFile(
     box.transcript,
@@ -267,6 +267,7 @@ it("lists sessions of both CLIs with title, state, cache expiry and quota", asyn
   expect((result as { quota: Record<string, unknown> }).quota).toEqual({
     claude: "Current session: 2% used · resets 5pm\nCurrent week (all models): 39% used",
     codex: null,
+    muse: null,
   });
 
   // Without a live agent the transcript's own title says what it is; a project filter narrows the list.
@@ -674,7 +675,7 @@ it("says which directory is missing, and which CLI is not installed", async () =
   expect(endOf(await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "x" }, undefined, env)).detail).toContain("没有安装 codex");
   // A computer without Claude Code still lists what is there.
   const listed = (await box.script({ cmd: "list" }, undefined, env)).find((line) => line.yesimbot === "result");
-  expect(listed).toEqual({ yesimbot: "result", sessions: [], quota: { claude: null, codex: null } });
+  expect(listed).toEqual({ yesimbot: "result", sessions: [], quota: { claude: null, codex: null, muse: null } });
 });
 
 it("reports why a Codex turn failed with what the CLI logged as an error", async () => {

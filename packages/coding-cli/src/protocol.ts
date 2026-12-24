@@ -3,7 +3,7 @@
  * script prints JSON lines on stdout: `list`, `read` and `stop` print one `result`, `run` forwards the CLI's own events
  * between its lines and closes with one `end`. The exit code says the same as the last line (`EXIT_CODES`).
  */
-export type CodingCli = "claude" | "codex";
+export type CodingCli = "claude" | "codex" | "muse";
 
 /** How a turn ended. `refused`: nothing was sent. */
 export type CodingEnd = "completed" | "stopped" | "failed" | "asking" | "idle" | "refused";
