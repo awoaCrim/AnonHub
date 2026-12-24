@@ -17,8 +17,9 @@ import { DEFAULT_SHELL_JOB_LIMITS } from "./drivers/shell.js";
 
 const absolutePath = z.string().refine((value) => isAbsolute(value), "absolute_path_required");
 
-/** `BrowserSource`: a browser with a DevTools port on this computer, or the one the person uses every day. */
+/** `BrowserSource`: the bot's own browser with this client's extension, one with a DevTools port on this computer, or the one the person uses every day. */
 export const browserSourceSchema = z.union([
+  z.object({ extension: z.literal(true) }).strict(),
   z.object({ endpoint: z.string().url() }).strict(),
   z.object({ program: absolutePath, profile: absolutePath }).strict(),
 ]);

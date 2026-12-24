@@ -9,6 +9,7 @@ import { z } from "zod/v4";
 
 import { remoteDebuggingAllowed } from "../browser-access.js";
 import { localDesktopEndpoint } from "../config.js";
+import { BrowserRequests } from "./browser-requests.js";
 
 const linkLog = logger("yesimbot.device-browser");
 
@@ -27,11 +28,11 @@ const START_WAIT_MS = 15_000;
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
 
 /**
- * The browser the bot uses: `endpoint`, one started for it with a DevTools port, or the one the person uses every day
- * (`program`, with its user data directory `profile`), which lets programs in once the person ticked "Allow remote
- * debugging for this browser instance" on its inspect page.
+ * The browser the bot uses: `extension`, its own browser with this client's extension installed; the one the person uses
+ * every day (`program`, with its user data directory `profile`), which lets programs in once the person ticked "Allow
+ * remote debugging for this browser instance" on its inspect page; or `endpoint`, one started with a DevTools port.
  */
-export type BrowserSource = { readonly endpoint: string } | { readonly program: string; readonly profile: string };
+export type BrowserSource = { readonly extension: true } | { readonly endpoint: string } | { readonly program: string; readonly profile: string };
 
 export interface BrowserTab {
   readonly id: string;
@@ -48,6 +49,8 @@ export interface CdpResults {
   "Page.navigate": { loaderId?: string; errorText?: string };
   "Runtime.evaluate": { result?: { value?: unknown; objectId?: string }; exceptionDetails?: unknown };
   "DOM.setFileInputFiles": unknown;
+  "DOM.resolveNode": { object: { objectId?: string } };
+  "Runtime.callFunctionOn": { exceptionDetails?: unknown };
   "Page.setInterceptFileChooserDialog": unknown;
   "Page.captureScreenshot": { data?: string };
   "Input.dispatchKeyEvent": unknown;
@@ -59,7 +62,7 @@ export interface CdpResults {
 
 export type CdpCall = <M extends keyof CdpResults>(method: M, params?: unknown) => Promise<CdpResults[M]>;
 
-type CdpEvents = (method: string, params: Record<string, unknown>) => void;
+export type CdpEvents = (method: string, params: Record<string, unknown>) => void;
 
 /** One operation's hold on a tab. `opened()` refuses when it cannot connect; `close()` lets go; aborting the signal breaks it. */
 export interface TabConnection {
@@ -99,12 +102,8 @@ export function refuse(signal: AbortSignal, code: string) {
   };
 }
 
-export function browserLink(source: BrowserSource): BrowserLink {
-  return "endpoint" in source ? new EndpointLink(source.endpoint) : new PersonalLink(source.program, source.profile);
-}
-
 /** A browser started for the bot: tabs over its DevTools HTTP endpoint, each operation on a connection of its own. */
-class EndpointLink implements BrowserLink {
+export class EndpointLink implements BrowserLink {
   readonly shared = false;
   private readonly targets = new Map<string, string>();
   constructor(private readonly endpoint: string) {
@@ -229,13 +228,6 @@ function openTab(url: string, signal: AbortSignal, onEvent?: CdpEvents): TabConn
   return { call, opened, close, terminate: () => socket.terminate() };
 }
 
-interface Pending {
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (error: Error) => void;
-  readonly timeout: ReturnType<typeof setTimeout>;
-  readonly session?: string;
-}
-
 const messageSchema = z.object({
   id: z.number().optional(),
   method: z.string().optional(),
@@ -245,20 +237,19 @@ const messageSchema = z.object({
   sessionId: z.string().optional(),
 });
 
-/** Pages of the browser itself (settings, extensions, DevTools), which are the person's alone. */
-const OWN_PAGES = /^(?:edge|chrome|brave|vivaldi|devtools|chrome-extension|chrome-untrusted):/i;
+/** Pages of the browser itself (settings, extensions, DevTools): the person's alone, and closed to extensions. */
+export const OWN_PAGES = /^(?:edge|chrome|brave|vivaldi|devtools|chrome-extension|chrome-untrusted):/i;
 
 /**
  * The person's everyday browser. It shows a prompt for every new connection, so there is one for as long as both run,
  * and each operation attaches to its tab over it. The browser answers no DevTools HTTP request in this mode.
  */
-class PersonalLink implements BrowserLink {
+export class PersonalLink implements BrowserLink {
   readonly shared = true;
   private socket?: WebSocket;
   /** Settles when the person answered the prompt, or the browser closed. */
   private approval?: Promise<void>;
-  private sequence = 0;
-  private readonly pending = new Map<number, Pending>();
+  private readonly requests = new BrowserRequests();
   private readonly sessions = new Map<string, CdpEvents>();
   constructor(
     private readonly program: string,
@@ -288,7 +279,7 @@ class PersonalLink implements BrowserLink {
       signal.removeEventListener("abort", close);
       if (!session) return;
       this.sessions.delete(session);
-      this.fail((request) => request.session === session);
+      this.requests.interrupt(session);
       const sessionId = session;
       session = undefined;
       // Gone already when the tab or the browser closed.
@@ -357,7 +348,7 @@ class PersonalLink implements BrowserLink {
     socket.on("close", () => {
       if (this.socket === socket) this.socket = undefined;
       this.sessions.clear();
-      this.fail(() => true);
+      this.requests.interrupt();
     });
     await new Promise<void>((resolve, reject) => {
       socket.once("open", resolve);
@@ -399,37 +390,13 @@ class PersonalLink implements BrowserLink {
   }
 
   private request(method: string, params: Record<string, unknown>, signal?: AbortSignal, session?: string): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      const socket = this.socket;
-      if (signal?.aborted || socket?.readyState !== WebSocket.OPEN) return reject(new Error("browser_interrupted"));
-      const id = ++this.sequence;
-      const timeout = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error("browser_request_timeout"));
-      }, REQUEST_MS);
-      this.pending.set(id, { resolve, reject, timeout, ...(session ? { session } : {}) });
-      socket.send(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }));
-    });
+    return this.requests.send(this.socket, { method, params, ...(session ? { sessionId: session } : {}) }, signal, session);
   }
 
   private receive(raw: string) {
     const message = messageSchema.safeParse(JSON.parse(raw)).data;
     if (!message) return;
     if (message.method && message.sessionId) this.sessions.get(message.sessionId)?.(message.method, message.params ?? {});
-    const request = this.pending.get(message.id ?? -1);
-    if (!request) return;
-    this.pending.delete(message.id!);
-    clearTimeout(request.timeout);
-    if (message.error) request.reject(new Error("browser_action_failed"));
-    else request.resolve(message.result);
-  }
-
-  private fail(which: (request: Pending) => boolean) {
-    for (const [id, request] of this.pending) {
-      if (!which(request)) continue;
-      clearTimeout(request.timeout);
-      this.pending.delete(id);
-      request.reject(new Error("browser_interrupted"));
-    }
+    this.requests.settle(message);
   }
 }

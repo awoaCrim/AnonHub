@@ -15,6 +15,7 @@ test("managed computer enables loopback desktop for a new config and leaves an e
     const file = join(directory, "config.json"),
       fresh = JSON.parse(readFileSync(file, "utf8"));
     assert.deepEqual(fresh.capabilities.remoteDesktop, { port: 5900 });
+    assert.deepEqual(fresh.capabilities.browser, { extension: true });
     assert.equal(statSync(file).mode & 0o077, 0);
     fresh.capabilities.remoteDesktop = { port: 5901 };
     fresh.gateway = "https://preserved.example";

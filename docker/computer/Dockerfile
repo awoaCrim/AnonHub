@@ -18,10 +18,12 @@ RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/a
 RUN usermod -l bot -d /home/bot -m node && groupmod -n bot node
 
 COPY vendor/client /opt/yesimbot-client
-COPY entrypoint.sh write-config.mjs /opt/computer/
+COPY entrypoint.sh write-config.mjs install-extension.mjs /opt/computer/
+COPY vendor/extension /opt/computer/extension
 RUN chmod 0755 /opt/computer/entrypoint.sh /opt/yesimbot-client/agent-desktop-linux-x64 /opt/yesimbot-client/agent-desktop-linux-clipboard-owner \
  && /opt/yesimbot-client/agent-desktop-linux-x64 version \
- && node /opt/yesimbot-client/client.cjs version
+ && node /opt/yesimbot-client/client.cjs version \
+ && xvfb-run node /opt/computer/install-extension.mjs /usr/bin/chromium /opt/computer/extension /opt/anonhub-browser /etc/chromium/policies/managed
 
 USER bot
 WORKDIR /home/bot

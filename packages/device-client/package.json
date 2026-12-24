@@ -30,6 +30,7 @@
     "@yesimbot/device-store": "workspace:^",
     "@yesimbot/foundation": "workspace:^",
     "jpeg-js": "^0.4.4",
+    "mime-types": "^3.0.2",
     "pngjs": "^7.0.0",
     "ws": "^8.18.0",
     "zod": "^3.25.76"

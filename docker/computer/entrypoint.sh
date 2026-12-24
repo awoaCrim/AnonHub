@@ -29,12 +29,12 @@ openbox &
 # (another hostname) would keep Chromium from starting, and only this container ever runs it.
 rm -f "$HOME/.config/chromium/SingletonLock" "$HOME/.config/chromium/SingletonSocket" "$HOME/.config/chromium/SingletonCookie"
 # Its accessibility tree stays off (no ACCESSIBILITY_ENABLED): once anything has read the tree, Debian's
-# Chromium 156 crashes as soon as text is typed into the address bar. Pages are driven through the browser tool
-# (DevTools); agent-desktop sees the window only on screenshots.
+# Chromium 156 crashes as soon as text is typed into the address bar. Pages are driven through the browser tool,
+# whose extension the image installed by policy: no debugging port. agent-desktop sees the window only on screenshots.
 (
   while true; do
     chromium --no-sandbox --disable-dev-shm-usage --no-first-run --no-default-browser-check \
-      --force-renderer-accessibility --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+      --force-renderer-accessibility \
       --user-data-dir="$HOME/.config/chromium" --window-position=0,0 --window-size=1600,1000 about:blank \
       > /tmp/chromium.log 2>&1
     sleep 2

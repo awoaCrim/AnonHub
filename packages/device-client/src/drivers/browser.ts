@@ -8,8 +8,9 @@ import { z } from "zod/v4";
 
 import type { DeviceDriver } from "../driver.js";
 import {
-  browserLink,
   BrowserRefusal,
+  EndpointLink,
+  PersonalLink,
   refuse,
   targetId,
   type BrowserLink,
@@ -18,6 +19,7 @@ import {
   type CdpCall,
   type TabConnection,
 } from "./browser-link.js";
+import { ExtensionLink } from "./extension-link.js";
 
 const browserLog = logger("yesimbot.device-browser");
 /** A failure with nothing to receive it: the cause goes to the log under `event`. */
@@ -198,6 +200,11 @@ const browserInputSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
+
+function browserLink(source: BrowserSource): BrowserLink {
+  if ("extension" in source) return new ExtensionLink();
+  return "endpoint" in source ? new EndpointLink(source.endpoint) : new PersonalLink(source.program, source.profile);
+}
 
 /** A catch handler that turns a failure before any page action into a refusal, unless the operation was aborted. */
 const namedKeys: Record<string, { key: string; code: string; keyCode: number; text?: string }> = {

@@ -26,7 +26,8 @@ const config = {
     // agent-desktop, the copy shipped with the client; this screen is the bot's own, so real input is fine.
     agentDesktop: { physicalInput: true },
     remoteDesktop: { port: 5900 },
-    browser: { endpoint: "http://127.0.0.1:9222/" },
+    // The browser the image starts, through the extension it installed there.
+    browser: { extension: true },
   },
 };
 mkdirSync(state, { recursive: true, mode: 0o700 });

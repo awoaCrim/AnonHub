@@ -22,5 +22,10 @@ echo "client $3"
 
 [ -f "$work/client/agent-desktop-linux-x64" ] || { echo "this client release has no agent-desktop"; exit 1; }
 
+grep -q '"/extension"' "$work/client/client.cjs" || { echo "this client release cannot drive the browser through the extension"; exit 1; }
+
+# The extension the client drives the browser through; the image packs and installs it.
+cp -R "$here/../../packages/device-client/extension" "$work/extension"
+
 rm -f "$work/client.zip" "$work/client.json"
 rm -rf "$here/vendor" && mv "$work" "$here/vendor"
