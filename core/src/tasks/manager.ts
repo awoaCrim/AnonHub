@@ -80,6 +80,8 @@ import {
   previousTaskContext,
   requestCarriers,
   taskContextText,
+  turnMessages,
+  turnOpening,
   workerTaskContext,
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
@@ -1433,7 +1435,7 @@ export class Tasks {
     const limits = this.limits;
     const minutes = this.minutes;
     /** The model input of this conversation's latest request: what a task created in that turn inherits. */
-    let latest: { turnId: string; messages: readonly ModelMessage[] } | undefined;
+    let latest: { turnId: string; messages: readonly ModelMessage[]; opening: string | undefined } | undefined;
     const own = (id: string) => this.owned(id, origin.channel);
     const models = this.host.modelChoices?.(origin);
     const profiles = this.host.modelProfiles?.(origin) ?? {};
@@ -1459,7 +1461,7 @@ export class Tasks {
         executionKind: "communication",
         description:
           "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置，这里能用哪些看 task_status；交给负责这项工作的 bot。每个 bot 可以有多个会话，各自带着之前的经过，所有对话共用：同一件事的后续写 session 接着那个会话，换了一件事写 sessionTitle 新开一个（标题说清这件事）；bot 有哪些会话见 task_status。同一个会话一次只做一轮，正在做时新的一轮排在后面，要同时做就新开会话。它们不直接对用户说话，结果回到你这里，核实后再转述；对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号。" +
-          "它能看到委派时的对话，instruction 写清要做什么和期望的结果；对方提的要求照原话带上前提、范围和例外，你的推测、记忆和图片里看到的写明出处，不写成要求；价格、汇率、状态这类会变的值让它现查，不附旧值；长材料先写进工作目录，只给路径；网页上的事只写网址和要做什么，不指定浏览器，也不要求用桌面操作。后台不按只读拦工具：只该查看、或有不能碰的东西时写明。" +
+          "它只看到你委派的这一轮对话，更早的看不到：这件事要用到的前情写进 instruction，无关的事和对方的私事不写；instruction 写清要做什么和期望的结果；对方提的要求照原话带上前提、范围和例外，你的推测、记忆和图片里看到的写明出处，不写成要求；价格、汇率、状态这类会变的值让它现查，不附旧值；长材料先写进工作目录，只给路径；网页上的事只写网址和要做什么，不指定浏览器，也不要求用桌面操作。后台不按只读拦工具：只该查看、或有不能碰的东西时写明。" +
           `最多同时运行 ${limits.maxRunning} 个，多的排队；互不依赖的事分成几个任务一起委派。`,
         inputSchema: z.strictObject({
           agent: z.string().min(1).max(40).describe("交给哪个 bot：写它的名字"),
@@ -1496,7 +1498,7 @@ export class Tasks {
             origin,
             execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event")),
           );
-          const inherited = latest?.turnId === execution.turnId ? latest.messages : undefined;
+          const inherited = latest?.turnId === execution.turnId ? turnMessages(latest.messages, latest.opening) : undefined;
           // The main bot says which of the bot's sessions the work goes into, or opens one with a title of its own.
           if (!input.session === !input.sessionTitle) throw taskError(TASK_ERRORS.task_session_choice);
           const thread = input.session ? await this.threads.get(input.session) : undefined;
@@ -1760,9 +1762,9 @@ export class Tasks {
         })),
         "core",
       ),
-      // Recorded for every request so a task created in this turn inherits exactly what the main agent saw.
+      // Recorded for every request so a task created in this turn inherits exactly what the main agent saw of it.
       prepareStep: (messages, context) => {
-        latest = { turnId: context.turnId, messages };
+        latest = { turnId: context.turnId, messages, opening: latest?.turnId === context.turnId ? latest.opening : turnOpening(messages) };
       },
       appendSystemPrompt: () =>
         "## 自己做还是交给后台\n" +
@@ -2491,7 +2493,7 @@ export class Tasks {
         record = await this.store.update(id, (row) => {
           row.conversation = String(session.id);
         });
-      // The model writes scripts that call the tools; it calls itself only those that end the run or show images.
+      // The model writes scripts that call the tools; those of `direct` it may also call itself.
       await session.configure(
         {
           model: pi.modelRef(modelKey),

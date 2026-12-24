@@ -431,7 +431,7 @@ it("offers the cross-chat skill to the real web main and service worker across t
   expect(main[0].tools).toContain("task_create");
   expect(main[0].tools).not.toContain("relay_to_conversation");
   expect(workers[0].tools).toContain("relay_to_conversation");
-  expect(workers[0].prompt).toContain("以下是委派这项任务时主对话的上下文");
+  expect(workers[0].prompt).toContain("以下是委派这项任务的那一轮主对话");
   expect(workers[0].prompt).toContain("PARENT_BODY_NOT_FOR_WORKER");
   expect(f.bot.sent).toEqual([]);
 });

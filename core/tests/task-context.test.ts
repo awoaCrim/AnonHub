@@ -8,7 +8,7 @@ import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { createModelInputPlugin } from "../src/runtimes/model-input.js";
-import { inheritedTaskContext, workerTaskContext } from "../src/tasks/context.js";
+import { inheritedTaskContext, turnMessages, turnOpening, workerTaskContext } from "../src/tasks/context.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { captureTaskSource } from "../src/tasks/source.js";
 import { toolActors } from "../src/tool-policy.js";
@@ -185,24 +185,29 @@ it("turns the parent model input into a bounded read-only transcript that keeps 
     },
     { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "write_file", output: { type: "json", value: { ok: true } } }] },
   ] as never;
-  const full = inheritedTaskContext(messages)!;
+  // The turn opens with its first request; what comes in while it runs belongs to it.
+  const opening = turnOpening((messages as { role: string }[]).slice(0, 6) as never);
+  const later = [...(messages as unknown[]), { role: "user", content: "顺便用深色" }] as never;
+  expect(turnOpening(later)).toBe("顺便用深色");
+  const turn = turnMessages(later, opening);
+  const full = inheritedTaskContext(turn)!;
   const text = (full as { content: string }).content;
-  expect(text).toMatch(/^以下是委派这项任务时主对话的上下文/);
+  expect(text).toMatch(/^以下是委派这项任务的那一轮主对话/);
   expect(text).not.toContain("SYSTEM_PROMPT_SECRET");
   expect(text).toContain('调用 write_file：{"path":"report.html"}');
   expect(text).toContain('write_file 返回：{"ok":true}');
   expect(text).toContain("NEWEST 看看这张\n[图片]");
-  // Of the turns before, only what was said.
-  expect(text).toContain("上次查到了");
-  expect(text).not.toMatch(/EARLIER_|HEARTBEAT_REPORT/);
-  expect(text.indexOf("OLDEST")).toBeLessThan(text.indexOf("NEWEST"));
+  expect(text).toContain("顺便用深色");
+  // Nothing of the turns before: other matters, and people's private affairs.
+  expect(text).not.toMatch(/OLDEST|上次查到了|EARLIER_|HEARTBEAT_REPORT/);
   expect(text).not.toContain("更早的内容已省略");
   // Over the limit the oldest blocks go first, and the omission is said.
-  const bounded = (inheritedTaskContext(messages, 600) as { content: string }).content;
-  expect(bounded).toContain("NEWEST");
-  expect(bounded).not.toContain("OLDEST");
+  const bounded = (inheritedTaskContext(turn, 420) as { content: string }).content;
+  expect(bounded).toContain("write_file 返回");
+  expect(bounded).not.toContain("NEWEST");
   expect(bounded).toContain("（更早的内容已省略）");
-  expect(Buffer.byteLength(bounded)).toBeLessThanOrEqual(600);
+  expect(Buffer.byteLength(bounded)).toBeLessThanOrEqual(420);
+  expect(turnMessages(later, undefined)).toEqual([]);
   expect(inheritedTaskContext([])).toBeUndefined();
   expect(inheritedTaskContext([{ role: "system", content: "only system" }] as never)).toBeUndefined();
 });
@@ -253,7 +258,7 @@ it("gives a worker the conversation of the turn that delegated it, before the de
     } as never);
     await waitForTask(async () => expect((await manager.store.get(created.id))?.notification).toBe("delivered"));
     const first = prompts[0]!;
-    expect(first).toContain("以下是委派这项任务时主对话的上下文");
+    expect(first).toContain("以下是委派这项任务的那一轮主对话");
     expect(first).toContain("PARENT_CONTEXT_MARK");
     expect(first).toContain("调用 write_file");
     expect(first.indexOf("PARENT_CONTEXT_MARK")).toBeLessThan(first.indexOf("Render report.html"));
