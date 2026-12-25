@@ -55,6 +55,12 @@
         <span class="field-name">工作目录</span>
         <Input v-model="workspace" maxlength="500" placeholder="/home/me/project" class="font-mono" />
       </label>
+      <div class="flex min-h-10 items-center justify-between gap-4">
+        <span class="field-name flex items-center"
+          >全实例共用<HelpTip label="全实例共用" text="开启后所有会话（包括群里的人）都能派活给它，用的是它的工具、电脑和账号"
+        /></span>
+        <Switch :model-value="!!draft.shared" aria-label="全实例共用" @update:model-value="draft.shared = $event === true ? true : undefined" />
+      </div>
       <div v-if="!draft.engine" class="field">
         <span class="field-name">工具</span>
         <ToggleGroup v-model="toolSelection" type="multiple" variant="outline" size="sm" :spacing="2" class="flex-wrap justify-start" aria-label="工具">
@@ -91,10 +97,12 @@ import type { PickerOption } from "../lib/picker";
 import { toast, toastErrors } from "../lib/toast";
 import BotFileWindow from "./BotFileWindow.vue";
 import BotSessions from "./BotSessions.vue";
+import HelpTip from "./HelpTip.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { Switch } from "./ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /**
@@ -171,6 +179,7 @@ function dirty(id: Tab): boolean {
       (now.computer ?? "") !== (saved.value.computer ?? "") ||
       (now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ||
       now.model !== saved.value.model ||
+      !!now.shared !== !!saved.value.shared ||
       now.tools.join("\n") !== saved.value.tools.join("\n")
     );
   return now[id] !== saved.value[id];
@@ -247,6 +256,7 @@ async function save() {
           workspace: now.workspace?.trim() || null,
           ...(!props.bot && now.engine ? { engine: now.engine } : {}),
           ...(now.model !== saved.value.model ? { model: now.model } : {}),
+          ...(!!now.shared !== !!saved.value.shared ? { shared: !!now.shared } : {}),
         }
       : {}),
     ...(props.bot && dirty("lessons") ? { lessons: now.lessons } : {}),

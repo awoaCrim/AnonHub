@@ -75,7 +75,7 @@ function chatMessage(message: GroupMessage): ChatMessage {
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
-  const { name, duty, persona, tools, computer, workspace, engine, model, lessons, remove, ...rest } = body;
+  const { name, duty, persona, tools, computer, workspace, engine, model, shared, lessons, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
   if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
@@ -86,6 +86,7 @@ function parse(body: Record<string, unknown>) {
   if (computer !== undefined && computer !== null && (!text(computer, 80) || !computer)) return undefined;
   if (workspace !== undefined && workspace !== null && (!text(workspace, 500) || !(workspace as string).trim())) return undefined;
   if (engine !== undefined && engine !== "pi" && engine !== "claude" && engine !== "codex" && engine !== "muse") return undefined;
+  if (shared !== undefined && typeof shared !== "boolean") return undefined;
   if (model !== undefined && (!text(model, LIMITS.model) || !model)) return undefined;
   return {
     name: (name as string).trim(),
@@ -99,6 +100,7 @@ function parse(body: Record<string, unknown>) {
       ...(workspace === undefined ? {} : { workspace: workspace === null ? null : (workspace as string).trim() }),
       ...(engine === undefined ? {} : { engine: engine as "pi" | "claude" | "codex" | "muse" }),
       ...(model === undefined ? {} : { model: model as string }),
+      ...(shared === undefined ? {} : { shared }),
     },
   };
 }

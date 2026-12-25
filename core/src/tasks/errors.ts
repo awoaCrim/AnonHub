@@ -56,6 +56,11 @@ export const TASK_ERRORS = defineErrors({
     user: "已经有 bot 叫这个名字。",
     status: 409,
   },
+  task_agent_not_yours: {
+    model: "这个子 bot 不归这个会话，只能派活给它，不能改或删；是否共用也只有主人的网页聊天能设。没有保存。",
+    user: "只有主人能改这个 Bot。",
+    status: 403,
+  },
   task_character_unavailable: {
     model: "现在不能配置普通 bot（角色扮演没有开启），没有保存。可以改用子 bot，或请主人在网页里开启角色扮演。",
     user: "角色扮演没有开启，不能配置普通 Bot。",

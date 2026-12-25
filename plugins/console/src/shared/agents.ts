@@ -24,6 +24,8 @@ export interface BotView {
   workspace?: string;
   /** What a 子 bot's work runs on, set when it is made: absent, pi; or that CLI on its computer. */
   engine?: "claude" | "codex" | "muse";
+  /** Whether every conversation of the instance may hand it work. */
+  shared?: true;
   /** The model its work runs on (`BotsSnapshot.models`); absent: the first of those. */
   model?: string;
   /** Its picture's version, when it has one: `subBotAvatarUrl` builds the address. */
@@ -101,6 +103,7 @@ export type SubBotRequest =
       /** Only for a new one. */
       engine?: "pi" | "claude" | "codex" | "muse";
       model?: string;
+      shared?: boolean;
       lessons?: string;
     }
   | { name: string; remove: true };

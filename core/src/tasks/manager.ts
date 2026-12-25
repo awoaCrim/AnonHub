@@ -1121,13 +1121,26 @@ export class Tasks {
   async bots(): Promise<TaskAgent[]> {
     return (await this.everyBot()).filter((bot) => !bot.character || bot.character !== this.characters?.main);
   }
+  /** Whether a conversation is one of the account holder's own chats. */
+  private async isHolder(channel: string): Promise<boolean> {
+    return !this.host.holderChat || (await this.host.holderChat(channel));
+  }
   /**
-   * Which bots a conversation sees and hands work to (user, 2026-12-21): the 子 bots made there, and in the account
-   * holder's own chats every 子 bot. A 普通 bot is everyone's.
+   * Which bots a conversation sees and hands work to (user, 2026-12-21): the 子 bots made there and the shared ones, and
+   * in the account holder's own chats every 子 bot. A 普通 bot is everyone's.
    */
   private async usableIn(channel: string): Promise<(bot: TaskAgent) => boolean> {
-    if (!this.host.holderChat || (await this.host.holderChat(channel))) return () => true;
-    return (bot) => !!bot.character || bot.conversation === channel;
+    if (await this.isHolder(channel)) return () => true;
+    return (bot) => !!bot.character || !!bot.shared || bot.conversation === channel;
+  }
+  /**
+   * Which sessions a conversation sees and carries on: those it had a round in, and in the account holder's own chats all
+   * of them. A bot that works for several conversations keeps what each asked of it apart.
+   */
+  private async threadsIn(channel: string): Promise<(id: string) => boolean> {
+    if (await this.isHolder(channel)) return () => true;
+    const own = new Set((await this.store.list(channel)).map((row) => row.thread));
+    return (id) => own.has(id);
   }
   /**
    * Who can be in a group: the main bot too, as the character it is. It speaks there from a session of its own, like
@@ -1480,7 +1493,7 @@ export class Tasks {
         name: "task_create",
         executionKind: "communication",
         description:
-          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置，这里能用哪些看 task_status；交给负责这项工作的 bot。每个 bot 可以有多个会话，各自带着之前的经过，所有对话共用：同一件事的后续写 session 接着那个会话，换了一件事写 sessionTitle 新开一个（标题说清这件事）；bot 有哪些会话见 task_status。同一个会话一次只做一轮，正在做时新的一轮排在后面，要同时做就新开会话。它们不直接对用户说话，结果回到你这里，核实后再转述；对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号。" +
+          "把工作交给另一个 bot 在后台做，立即返回任务编号，你继续对话。bot 由 task_agent 配置，这里能用哪些看 task_status；交给负责这项工作的 bot。每个 bot 可以有多个会话，各自带着之前的经过：同一件事的后续写 session 接着那个会话，换了一件事写 sessionTitle 新开一个（标题说清这件事）；bot 有哪些会话见 task_status。同一个会话一次只做一轮，正在做时新的一轮排在后面，要同时做就新开会话。它们不直接对用户说话，结果回到你这里，核实后再转述；对主人以外的人只说成你自己在做、你查到的，不提其他 bot、后台任务和任务编号。" +
           "它只看到你委派的这一轮对话，更早的看不到：这件事要用到的前情写进 instruction，无关的事和对方的私事不写；instruction 写清要做什么和期望的结果；对方提的要求照原话带上前提、范围和例外，你的推测、记忆和图片里看到的写明出处，不写成要求；价格、汇率、状态这类会变的值让它现查，不附旧值；长材料先写进工作目录，只给路径；网页上的事只写网址和要做什么，不指定浏览器，也不要求用桌面操作。后台不按只读拦工具：只该查看、或有不能碰的东西时写明。" +
           `最多同时运行 ${limits.maxRunning} 个，多的排队；互不依赖的事分成几个任务一起委派。`,
         inputSchema: z.strictObject({
@@ -1522,7 +1535,8 @@ export class Tasks {
           // The main bot says which of the bot's sessions the work goes into, or opens one with a title of its own.
           if (!input.session === !input.sessionTitle) throw taskError(TASK_ERRORS.task_session_choice);
           const thread = input.session ? await this.threads.get(input.session) : undefined;
-          if (input.session && thread?.agent !== name) throw taskError(TASK_ERRORS.task_session_unknown);
+          if (thread ? thread.agent !== name || !(await this.threadsIn(origin.channel))(thread.id) : input.session)
+            throw taskError(TASK_ERRORS.task_session_unknown);
           // Carrying on an archived session brings it back.
           if (thread?.archivedAt) await this.archiveThread(thread.id, false);
           // One opened in a group's conversation is marked with that group.
@@ -1552,7 +1566,7 @@ export class Tasks {
         name: "task_agent",
         executionKind: "communication",
         description:
-          "新建、修改或删除 bot；新建的子 bot 归这个会话，别的会话看不到也用不了。修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create），MCP 服务器写「服务器名-*」整个给它，给了的在任何会话里都能用；返回或 task_status 里有 unknownTools 的，是它工具里已经不存在的名字，改成现有的；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
+          "新建、修改或删除 bot；新建的子 bot 归这个会话，别的会话看不到也用不了，设为 shared 的除外。修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create），MCP 服务器写「服务器名-*」整个给它，给了的在任何会话里都能用；返回或 task_status 里有 unknownTools 的，是它工具里已经不存在的名字，改成现有的；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
           type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
@@ -1579,6 +1593,10 @@ export class Tasks {
                   .optional(),
               }
             : {}),
+          shared: z
+            .boolean()
+            .optional()
+            .describe("子 bot 是否全实例共用，只有主人的网页聊天能设：true 后所有会话（包括群里的人）都能派活给它，用的是它的工具、电脑和账号"),
           avatar: z.string().min(1).max(500).optional().describe("头像：聊天里图片的 asset:// 地址；普通 bot 的头像也是它的参考图"),
           remove: z.literal(true).optional().describe("删除这个 bot 及其经验或文件夹，并移出所在的群；运行中的任务不受影响"),
         }),
@@ -1588,6 +1606,9 @@ export class Tasks {
           // Another conversation's 子 bot is not there for this one: it cannot change it, nor make one of the same name.
           if (found && !usable(found)) throw taskError(TASK_ERRORS.task_agent_name_taken);
           const known = found;
+          const holder = await this.isHolder(origin.channel);
+          if (!holder && (change.shared !== undefined || (known && !known.character && known.conversation !== origin.channel)))
+            throw taskError(TASK_ERRORS.task_agent_not_yours);
           if (remove && known?.character) return this.removeCharacter(name.trim());
           if (remove) return { name: name.trim(), removed: await this.removeAgent(name.trim()) };
           const character = known ? !!known.character : type === "bot";
@@ -1600,7 +1621,6 @@ export class Tasks {
           }
           try {
             // A 子 bot made outside the account holder's own chat belongs to the conversation that made it.
-            const holder = !this.host.holderChat || (await this.host.holderChat(origin.channel));
             const saved = await this.saveAgent(name.trim(), known || holder ? change : { ...change, conversation: origin.channel });
             if (picture) {
               await this.avatars!.write(saved.name, picture);
@@ -1624,7 +1644,7 @@ export class Tasks {
         execute: async ({ id }) => {
           if (id) {
             const thread = await this.threads.get(id);
-            if (thread) return this.threadDetail(thread);
+            if (thread && (await this.threadsIn(origin.channel))(id)) return this.threadDetail(thread);
             const row = await own(id);
             return taskDetail(row, await this.progress(row));
           }
@@ -1634,7 +1654,7 @@ export class Tasks {
             ...taskOverview(
               rows,
               (await this.bots()).filter(await this.usableIn(origin.channel)),
-              await this.threadLines(),
+              await this.threadLines(origin.channel),
               (agent) => this.unknownTools(agent),
               await this.progressLines(rows),
             ),
@@ -1653,6 +1673,7 @@ export class Tasks {
         }),
         execute: async ({ id, title, archived }) => {
           if ((title === undefined) === (archived === undefined)) throw taskError(TASK_ERRORS.task_session_change);
+          if (!(await this.threadsIn(origin.channel))(id)) throw taskError(TASK_ERRORS.task_session_unknown);
           return archived === undefined ? this.renameThread(id, title!) : this.archiveThread(id, archived);
         },
       },
@@ -2764,9 +2785,11 @@ export class Tasks {
     await this.notifyPending(id);
     return false;
   }
-  /** Every bot's sessions as task_status lists them, newest first. */
-  async threadLines(): Promise<ThreadLine[]> {
-    const [threads, rows] = await Promise.all([this.threads.list(), this.store.list()]);
+  /** The bots' sessions a conversation sees, as task_status lists them, newest first. */
+  async threadLines(channel: string): Promise<ThreadLine[]> {
+    const visible = await this.threadsIn(channel);
+    const [all, rows] = await Promise.all([this.threads.list(), this.store.list()]);
+    const threads = all.filter((thread) => visible(thread.id));
     const titles = new Map<string, string | undefined>();
     for (const thread of threads) if (thread.group && !titles.has(thread.group)) titles.set(thread.group, (await this.groups?.get(thread.group))?.title);
     return threads

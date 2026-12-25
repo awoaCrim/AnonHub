@@ -29,7 +29,9 @@ const execution = (id: string) => ({ turnId: `turn-${id}`, toolCallId: id, messa
 async function harness() {
   const path = await mkdtemp(join(tmpdir(), "yib-task-agent-scope-"));
   dirs.push(path);
-  const model = new MockLanguageModelV3({ doStream: async () => new Promise(() => {}) });
+  const model = new MockLanguageModelV3({
+    doStream: ({ abortSignal }) => new Promise((_, reject) => abortSignal?.addEventListener("abort", () => reject(abortSignal.reason))),
+  });
   const manager = new Tasks(path, {
     prepare: async () => ({ config: { model, tools: [] } }),
     holderChat: (channel) => channel === origins.owner.channel,
@@ -66,5 +68,34 @@ it("gives a 子 bot to the conversation that made it, and lets the account holde
   // The account holder changes any of them; the conversation it belongs to stays.
   await call("owner", "task_agent", { name: "poe2", duty: "PoE2 造车与交易" });
   expect(await manager.agents.get("poe2")).toMatchObject({ duty: "PoE2 造车与交易", conversation: "guild-room" });
+  await manager.stop();
+});
+
+it("lets every conversation hand work to a shared 子 bot, each in sessions of its own, and only the account holder change it", async () => {
+  const { manager, call, names } = await harness();
+  await call("owner", "task_agent", { name: "general", duty: "通用调研", shared: true });
+  expect(await manager.agents.get("general")).toMatchObject({ shared: true });
+  expect(await names("group")).toEqual(["general"]);
+
+  const task = { title: "查一下", instruction: "查点东西", timeLimitMinutes: 5, agent: "general" };
+  await call("owner", "task_create", { ...task, sessionTitle: "主人的事" });
+  await call("group", "task_create", { ...task, sessionTitle: "群里的事" });
+  const sessions = async (where: "owner" | "group" | "other") =>
+    ((await call(where, "task_status", {})) as { agents: { sessions?: { id: string; title: string }[] }[] }).agents[0]!.sessions ?? [];
+  expect((await sessions("owner")).map((item) => item.title).sort()).toEqual(["主人的事", "群里的事"].sort());
+  expect((await sessions("group")).map((item) => item.title)).toEqual(["群里的事"]);
+  expect(await sessions("other")).toEqual([]);
+  const owners = (await sessions("owner")).find((item) => item.title === "主人的事")!.id;
+  const unknown = { ok: false, error: { code: "task_session_unknown" } };
+  await expect(call("group", "task_create", { ...task, session: owners })).resolves.toMatchObject(unknown);
+  await expect(call("group", "task_session", { id: owners, title: "改名" })).resolves.toMatchObject(unknown);
+  await expect(call("group", "task_status", { id: owners })).resolves.not.toHaveProperty("rounds");
+
+  const refused = { ok: false, error: { code: "task_agent_not_yours" } };
+  await expect(call("group", "task_agent", { name: "general", duty: "别的" })).resolves.toMatchObject(refused);
+  await expect(call("group", "task_agent", { name: "general", remove: true })).resolves.toMatchObject(refused);
+  await expect(call("group", "task_agent", { name: "mine", duty: "群里的", shared: true })).resolves.toMatchObject(refused);
+  await call("owner", "task_agent", { name: "general", shared: false });
+  expect(await names("group")).toEqual([]);
   await manager.stop();
 });

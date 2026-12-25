@@ -124,6 +124,9 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
   expect((await h.post({ name: "运维", lessons: long })).body).toMatchObject({ lessons: long });
   await h.post({ name: "运维", lessons: "改配置前先备份。" });
   expect((await h.post({ name: "运维", computer: null })).body).not.toHaveProperty("computer");
+  expect((await h.post({ name: "运维", shared: true })).body).toMatchObject({ shared: true });
+  expect((await h.post({ name: "运维", shared: "yes" })).status).toBe(400);
+  expect((await h.post({ name: "运维", shared: false })).body).not.toHaveProperty("shared");
   // A duty has no length limit: a whole handover goes in.
   const handover = "服务器上的运维\n" + "- 交接：这一步照原样做\n".repeat(5_000);
   expect((await h.post({ name: "运维", duty: handover })).body).toMatchObject({ duty: handover.trim() });

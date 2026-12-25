@@ -46,9 +46,14 @@ export interface TaskAgent {
   readonly model?: string;
   /**
    * The conversation it belongs to (storage key), the one that made it; absent: the account holder's. Only that
-   * conversation and the account holder's own chats see it and hand it work (user, 2026-12-21).
+   * conversation and the account holder's own chats see it and hand it work (user, 2026-12-21), unless it is `shared`.
    */
   readonly conversation?: string;
+  /**
+   * Every conversation of the instance may hand it work (user, 2026-12-25), each in sessions of its own; only the account
+   * holder sets it, and only they and the conversation it belongs to change the bot.
+   */
+  readonly shared?: true;
 }
 
 /**
@@ -105,6 +110,7 @@ export interface TaskAgentChange {
   model?: string;
   /** The conversation it belongs to, set when it is made and never changed. */
   conversation?: string;
+  shared?: boolean;
 }
 
 /**
@@ -154,6 +160,7 @@ export class AgentRegistry {
       const engine = current ? current.engine : change.engine === "pi" ? undefined : change.engine;
       const model = change.model ?? current?.model;
       const conversation = current ? current.conversation : change.conversation;
+      const shared = change.shared ?? current?.shared;
       return {
         name,
         duty: change.duty ?? current?.duty ?? "",
@@ -164,6 +171,7 @@ export class AgentRegistry {
         ...(engine ? { engine } : {}),
         ...(model ? { model } : {}),
         ...(conversation ? { conversation } : {}),
+        ...(shared ? { shared: true as const } : {}),
       };
     }) as Promise<TaskAgent>;
   }
