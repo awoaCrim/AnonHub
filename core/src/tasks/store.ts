@@ -14,16 +14,7 @@ import { isTaskSource, type TaskSource } from "./source.js";
 /** Work handed to a bot, or a silent schedule's run. */
 export type TaskKind = "task" | "schedule";
 
-export type TaskStatus = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
-
-export interface TaskHandoff {
-  id: string;
-  state: "pending" | "resolved" | "cancelled";
-  instruction: string;
-  deviceId?: string;
-  requestedAt: number;
-  resolvedAt?: number;
-}
+export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
 
 export interface TaskRecord {
   id: string;
@@ -56,7 +47,7 @@ export interface TaskRecord {
   notice?: HeartbeatNotice;
   /** The first delegation, unchanged by what follows. */
   instruction: string;
-  /** What it was told after the delegation, oldest first: supplements, later work, a handoff's resolution. */
+  /** What it was told after the delegation, oldest first: supplements, later work. */
   updates?: string[];
   /** Where in `updates` the latest run's work starts; unset while the first delegation is the work. */
   roundFrom?: number;
@@ -91,10 +82,7 @@ export interface TaskRecord {
   status: TaskStatus;
   createdAt: number;
   updatedAt: number;
-  handoff?: TaskHandoff;
   result?: string;
-  /** Host-confirmed internal pause; this does not request human control of a device. */
-  pauseReason?: "context_budget";
   artifacts?: string[];
   /** `skipped`: a schedule task found nothing worth telling, so the main conversation never heard of it. */
   notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete" | "skipped";
@@ -102,8 +90,6 @@ export interface TaskRecord {
   startedAt?: number;
   /** Carries on unfinished work: created in the turn that received that task's result (`depth` counts the chain). */
   continues?: { taskId: string; depth: number };
-  /** A budget-paused task whose remaining work a later task took over; it no longer waits for anything. */
-  continuedBy?: string;
   /** Tasks of the same conversation this one starts after (once each has stopped running); it gets their reports. */
   after?: string[];
   /**
@@ -172,8 +158,6 @@ export class TaskStore {
             row.continues.depth > 100)
         )
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "continuation" });
-        if (row.continuedBy !== undefined && (typeof row.continuedBy !== "string" || !/^[a-f0-9-]{36}$/.test(row.continuedBy)))
-          throw taskError(TASK_ERRORS.task_store_invalid, { detail: "continuation" });
         if (
           row.after !== undefined &&
           (!Array.isArray(row.after) ||
@@ -186,7 +170,6 @@ export class TaskStore {
         if (row.title !== undefined && typeof row.title !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "title" });
         if (row.asked !== undefined && typeof row.asked !== "string") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "asked" });
         if (row.heard !== undefined && typeof row.heard !== "number") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "heard" });
-        if (row.pauseReason !== undefined && row.pauseReason !== "context_budget") throw taskError(TASK_ERRORS.task_store_invalid, { detail: "pauseReason" });
         if (row.archivedAt !== undefined && !Number.isSafeInteger(row.archivedAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "archivedAt" });
         if (row.ranAt !== undefined && !Number.isSafeInteger(row.ranAt)) throw taskError(TASK_ERRORS.task_store_invalid, { detail: "ranAt" });
         if (row.interruptions !== undefined && !Number.isSafeInteger(row.interruptions))
@@ -200,18 +183,6 @@ export class TaskStore {
           (row.deadlineAt !== undefined && !Number.isSafeInteger(row.deadlineAt))
         )
           throw taskError(TASK_ERRORS.task_store_invalid, { detail: "timeLimitMinutes" });
-        const h = row.handoff;
-        if (
-          h &&
-          (!/^[a-f0-9-]{36}$/.test(h.id) ||
-            !["pending", "resolved", "cancelled"].includes(h.state) ||
-            typeof h.instruction !== "string" ||
-            !h.instruction.trim() ||
-            h.instruction.length > 2000 ||
-            !Number.isFinite(h.requestedAt) ||
-            (h.deviceId !== undefined && !/^[a-f0-9-]{36}$/.test(h.deviceId)))
-        )
-          throw taskError(TASK_ERRORS.task_store_invalid, { detail: "handoff" });
       }
       this.records = new Map(rows.map((row) => [row.id, row]));
       for (const record of this.records.values()) {
@@ -282,7 +253,7 @@ export class TaskStore {
       if (!row) throw taskError(TASK_ERRORS.task_not_found);
       change(row);
       // A task that starts again is no longer archived: the console shows it while it runs.
-      if (!finishedTask(row)) delete row.archivedAt;
+      if (!terminalTask(row.status)) delete row.archivedAt;
       row.updatedAt = this.clock.now();
       return structuredClone(row);
     });
@@ -297,7 +268,7 @@ export class TaskStore {
       const changed: string[] = [];
       for (const id of new Set(ids)) {
         const row = rows.get(id);
-        if (!row || !finishedTask(row) || !!row.archivedAt === archived) continue;
+        if (!row || !terminalTask(row.status) || !!row.archivedAt === archived) continue;
         if (archived) row.archivedAt = this.clock.now();
         else delete row.archivedAt;
         changed.push(id);
@@ -336,10 +307,8 @@ export class TaskStore {
   }
 }
 
+/** Nothing more will happen by itself: it ended. */
 export const terminalTask = (status: TaskStatus) => ["succeeded", "failed", "cancelled", "unknown"].includes(status);
-
-/** Nothing more will happen: it ended, or a later task carries on its work. */
-export const finishedTask = (row: Pick<TaskRecord, "status" | "continuedBy">) => terminalTask(row.status) || row.continuedBy !== undefined;
 
 /** An optional whole number within the bounds. */
 export function withinBudget(value: unknown, bounds: { readonly min: number; readonly max: number }): boolean {

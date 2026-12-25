@@ -63,19 +63,6 @@ async function harness(steps: Step[], hold?: Promise<void>) {
   return { manager, prompts, executed, notify };
 }
 
-it("keeps a waiting task's report when the main conversation ends it", async () => {
-  const { manager } = await harness([]);
-  const { record } = await manager.store.create({ ...origin, key: "waiting", kind: "task", instruction: "上传 komari-agent" });
-  await manager.store.update(record.id, (row) => {
-    row.status = "waiting";
-    row.result = "已经上传并校验 /tmp/komari-agent，sha256 一致；剩下启动服务。";
-  });
-  const cancelled = await manager.cancel(record.id, origin.channel);
-  expect(cancelled.status).toBe("cancelled");
-  expect(cancelled.result).toBe("已经上传并校验 /tmp/komari-agent，sha256 一致；剩下启动服务。\n（主对话已结束这项任务；已完成的外部操作不会自动撤销。）");
-  await manager.stop();
-});
-
 it("keeps what a running task did, and its last words, when it is cancelled", async () => {
   let release!: () => void;
   const hold = new Promise<void>((resolve) => (release = resolve));

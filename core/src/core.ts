@@ -59,9 +59,14 @@ const SCHEDULE_HISTORY_MESSAGES = 60;
 
 const log = logger("yesimbot.core");
 
-/** What a background run asks the user to do by hand is checked before it is passed on: most of it the bot can do. */
-const HANDOFF_CHECK =
-  "带 handoff 的是后台想请对方亲自做的事，转达前先核对它是不是委派的那件事、是不是真的只有对方能做（登录、验证码、扫码、实体操作、只有对方知道的信息）；做事约定和授权允许、你或新的后台任务能做的（打开开关或面板选项、查日志、装软件、改配置、换下载源）就自己接着做或委派，不转给对方。";
+/**
+ * No task waits for the user (user, 2026-12-25): one that cannot go on ends and says what it lacks, and the main bot
+ * deals with it. Most of what such a report asks of the user the bot can do itself.
+ */
+const BLOCKED_WORK =
+  "报告说缺登录、验证码、扫码、授权或信息才没做完的，由你接手：先核对它是不是委派的那件事、是不是真的只有对方能做；做事约定和授权允许、你或新的后台任务能做的（打开开关或面板选项、查日志、装软件、改配置、换下载源）就自己接着做或委派，不转给对方。真的只有对方能做的，在对话里说清具体要什么，";
+/** A schedule's run is not carried on: the next one starts anew. */
+const NEXT_RUN = "条件齐了等下次执行，等不及的就另外委派。";
 // Preview, 2026-12-20: background work failed for a day on a used-up model while the main bot let it be; a model picked
 // for one run alone fails again on the next.
 const MODEL_SWITCH =
@@ -464,18 +469,6 @@ export class YesImBotCore implements CoreService {
         if (!scope) throw taskError(TASK_ERRORS.task_conversation_missing);
         this.workerModel(record, scope);
       },
-      canResumeHandoff: async (record) => {
-        const scope = await this.channels.storedContext(record.channel);
-        if (!scope) return false;
-        const channel = await this.channels.resolve(scope);
-        if (`${channel.conversation.currentSessionId()}.jsonl` !== record.session) return false;
-        this.workerModel(record, scope);
-        const deviceId = record.handoff?.deviceId;
-        if (!deviceId) return true;
-        const device = (await this.devices.list()).find((item) => item.deviceId === deviceId);
-        return !!device?.online && !this.devices.isUserControlled(deviceId);
-      },
-      handoffInProgress: (record) => !!record.handoff?.deviceId && this.devices.isUserControlled(record.handoff.deviceId),
       diagnostic: (error) => log.warn("task.failed", { ...errorFields(error) }),
       toolCatalog: () => ({ names: builtinToolDeclarations().map((item) => item.name), groups: this.agent.toolGroups() }),
       holderChat: async (channel) => {
@@ -583,8 +576,6 @@ export class YesImBotCore implements CoreService {
           signal.throwIfAborted();
         }
         return {
-          deviceId: device(),
-          currentDeviceId: device,
           modelRef: chat.fullId,
           modelLimit: chat.entry.limit,
           images: nativeImageInput.mode === "native",
@@ -626,10 +617,7 @@ export class YesImBotCore implements CoreService {
         const streak = await this.tasks.failureStreak(record);
         // A silent schedule's finding: the conversation's bot tells it in its own words, its process unseen.
         if (record.kind === "schedule") {
-          const notice =
-            record.status === "failed" || record.status === "unknown"
-              ? scheduledFailure(scope, record, streak)
-              : scheduledNotice(scope, record, this.config.tasks.handoffHours);
+          const notice = record.status === "failed" || record.status === "unknown" ? scheduledFailure(scope, record, streak) : scheduledNotice(scope, record);
           const posted = await this.messenger.postAndReport(notice, {
             trigger: true,
             ifBusy: "defer",
@@ -658,7 +646,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `${streakNote(streak)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts, pauseReason: record.pauseReason, ...(record.handoff?.state === "pending" ? { handoff: record.handoff.instruction, handoffExpiry: `超过 ${this.config.tasks.handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户：报告是后台自己说的，转告时保留其中的前提和限定，它没核实的不说成已确认。没完成又没有被真正阻塞时（内部预算暂停、只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做（已经交给别的任务接手的除外），不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${HANDOFF_CHECK}不转给的，先用 task_control 的 cancel 结束那个等待中的任务（它做过的不会撤销）。${MODEL_SWITCH}`,
+            text: `${streakNote(streak)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts })}。判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户：报告是后台自己说的，转告时保留其中的前提和限定，它没核实的不说成已确认。没完成又没有被真正阻塞时（只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做，不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${BLOCKED_WORK}条件齐了用 task_control 的 update 让那个任务接着做。${MODEL_SWITCH}`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -801,18 +789,17 @@ function conversationLine(record: MessageRecord): string {
 }
 
 /** A silent schedule's background run found something worth telling: its conversation's bot tells it. */
-function scheduledNotice(scope: ChannelContext, record: TaskRecord, handoffHours: number) {
+function scheduledNotice(scope: ChannelContext, record: TaskRecord) {
   const title = record.instruction.split("\n")[0]?.trim() || "定时任务";
   const result = record.result?.trim() ?? "";
-  const handoff = record.handoff?.state === "pending" ? record.handoff.instruction : undefined;
   return {
     ...taskEventBase(scope),
     eventType: "task.result" as const,
     task: { id: record.id, status: record.status },
     text:
-      `${title}刚在后台做完，有件事要告诉对方（不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts, ...(handoff ? { handoff, handoffExpiry: `超过 ${handoffHours} 小时没有处理，任务会自动结束` } : {}) })}。` +
+      `${title}刚在后台做完，有件事要告诉对方（不是新的用户请求）：${JSON.stringify({ status: record.status, result, artifacts: record.artifacts })}。` +
       "接着当前对话自然地说：先说结论，一般一条短消息，细节等对方追问，不提后台和检查过程。分清已核实的和不确定的。" +
-      `对话里已经说过的就用 finish 结束。${HANDOFF_CHECK}`,
+      `对话里已经说过的就用 finish 结束。${BLOCKED_WORK}${NEXT_RUN}`,
     historyNote: `${title}在后台执行后交给你转告的结果：${result}`,
   };
 }
@@ -836,7 +823,9 @@ function scheduledFailure(scope: ChannelContext, record: TaskRecord, streak: Awa
     task: { id: record.id, status: record.status },
     text:
       `${streakNote(streak)}${title}这次按计划在后台执行时没有完成（这不是新的用户请求）：${JSON.stringify({ status: record.status, result })}。` +
-      "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决，需要对方处理的就告诉对方。" +
+      "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决。" +
+      BLOCKED_WORK +
+      NEXT_RUN +
       MODEL_SWITCH +
       "对话里已经说过的同一个问题不再重复。",
     historyNote: `${title}在后台执行时没有完成：${result}`,

@@ -205,33 +205,53 @@ it("lists a task's steps from a given one on, for the owner only", async () => {
 
 // User, 2026-12-02: a heartbeat is the bot's own routine and does not belong in 后台活动.
 // User, 2026-12-08: a schedule's run is a temporary agent, not activity to follow.
-it("leaves every schedule's runs out of the list, a heartbeat's too, except one that waits for the user", async () => {
+it("leaves every schedule's runs out of the list, a heartbeat's too", async () => {
   const h = await fixture("succeeded");
   h.current.schedules = [
     { id: "beat", purpose: "heartbeat" },
     { id: "daily", purpose: "task" },
   ];
   const add = (key: string) => h.tasks.store.create({ key, channel: "web:owner", session: "today", kind: "schedule", instruction: key });
-  const run = (await add("schedule:beat:2026-12-02T08:30:00Z")).record;
-  const daily = (await add("schedule:daily:2026-12-02T08:00:00Z")).record;
+  await add("schedule:beat:2026-12-02T08:30:00Z");
+  await add("schedule:daily:2026-12-02T08:00:00Z");
   const listed = async () => ((await h.call("GET", "/yesimbot/api/v1/tasks")).body as { items: { id: string }[] }).items.map((task) => task.id);
   expect(await listed()).toEqual([h.original.id]);
-  await h.tasks.store.update(run.id, (task) => (task.status = "waiting"));
-  await h.tasks.store.update(daily.id, (task) => (task.status = "waiting"));
-  expect((await listed()).sort()).toEqual([h.original.id, run.id, daily.id].sort());
 });
 
-it("lists a run in a group once it used a tool or waits for the user, not what a bot only said there", async () => {
+it("lists a run in a group once it used a tool, not what a bot only said there", async () => {
   const h = await fixture("succeeded");
   const add = async (key: string, kind: "task" | "schedule" = "computer") => {
     const { record } = await h.tasks.store.create({ key, channel: "web:owner", session: "today", kind, instruction: key, agent: "运维", group: "g1" });
     return record.id;
   };
-  const [talk, work, handoff, scheduled] = [await add("talk"), await add("work"), await add("handoff"), await add("scheduled", "schedule")];
+  const [talk, work, scheduled] = [await add("talk"), await add("work"), await add("scheduled", "schedule")];
   await h.tasks.store.update(work, (task) => (task.workedAt = 1));
-  await h.tasks.store.update(handoff, (task) => (task.handoff = { id: "h", state: "pending" } as never));
   const listed = ((await h.call("GET", "/yesimbot/api/v1/tasks")).body as { items: { id: string }[] }).items.map((task) => task.id);
-  expect(listed.sort()).toEqual([h.original.id, work, handoff].sort());
+  expect(listed.sort()).toEqual([h.original.id, work].sort());
   expect(listed).not.toContain(talk);
   expect(listed).not.toContain(scheduled);
+});
+
+// A page left open during a restart asks for tasks before Core is up: the answer is "not ready", without
+// reading the unregistered service (which made Koishi warn on every restart).
+it("answers 'not ready' before Core is up, without reading the service", async () => {
+  const routes = new Map<string, (http: unknown) => unknown>();
+  const topics = new TopicRegistry();
+  const ctx = {
+    get: (_name: string): unknown => undefined,
+    get yesimbot(): never {
+      throw new Error("read before Core is up");
+    },
+    on: vi.fn(),
+    inject: vi.fn(),
+    server: {
+      get: (path: string, handler: (http: unknown) => unknown) => routes.set("GET " + path, handler),
+      post: (path: string, handler: (http: unknown) => unknown) => routes.set("POST " + path, handler),
+    },
+  };
+  installTasks(ctx as never, { sessionFromCookie: () => ({ role: "owner" }), sameOrigin: () => true } as never, topics, async () => []);
+  const http = { status: 200, body: undefined as unknown, set: vi.fn(), get: () => "", query: {} };
+  await routes.get("GET /yesimbot/api/v1/tasks")!(http);
+  expect(http).toMatchObject({ status: 503, body: { message: "tasks_unavailable" } });
+  await expect(topics.get("tasks")!.get({ role: "owner" } as never)).rejects.toThrow("runtime_not_ready");
 });

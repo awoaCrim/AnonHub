@@ -1094,7 +1094,7 @@ it("tells which tools a 子 bot was given, those every worker has and its comput
   expect(has([], "generate_image")).toBe(true);
 });
 
-it("does not resume a schedule's run or a paused task another task took over", async () => {
+it("does not resume a schedule's run", async () => {
   const { manager } = await harness([]);
   try {
     const { record: run } = await manager.store.create({ ...origin, key: "s", kind: "schedule", instruction: "心跳检查「x」" });
@@ -1108,13 +1108,6 @@ it("does not resume a schedule's run or a paused task another task took over", a
     const update = (id: string) => control.execute({ id, action: "update", instruction: "再查一次" }, { turnId: "t", toolCallId: id, messages: [] } as never);
     expect(await update(run.id)).toMatchObject({ error: { code: "task_already_finished" }, executionStatus: "not_started", changed: false });
     expect(await update("00000000-0000-4000-8000-000000000000")).toMatchObject({ error: { code: "task_not_found" }, executionStatus: "not_started" });
-    const { record: paused } = await manager.store.create({ ...origin, key: "p", kind: "task", instruction: "整理" });
-    await manager.store.update(paused.id, (row) => {
-      row.status = "waiting";
-      row.pauseReason = "context_budget";
-      row.continuedBy = run.id;
-    });
-    await expect(manager.update(paused.id, "接着整理", origin.channel)).rejects.toMatchObject({ code: "task_already_finished" });
   } finally {
     await manager.stop();
   }

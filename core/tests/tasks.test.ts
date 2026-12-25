@@ -25,9 +25,9 @@ it("persists task records on the Windows file-flush path", async () => {
   try {
     const { record } = await store.create(input);
     await store.update(record.id, (row) => {
-      row.status = "waiting";
+      row.status = "failed";
     });
-    expect(await new TaskStore(path).get(record.id)).toMatchObject({ status: "waiting", instruction: input.instruction });
+    expect(await new TaskStore(path).get(record.id)).toMatchObject({ status: "failed", instruction: input.instruction });
   } finally {
     Object.defineProperty(process, "platform", platform);
   }
@@ -96,7 +96,7 @@ it("runs the worker independently, reports once, and keeps execution tools out o
       return {
         stream: convertArrayToReadableStream([
           { type: "stream-start", warnings: [] },
-          { type: "tool-call", toolCallId: "report-1", toolName: "task_report", input: JSON.stringify({ status: "waiting", result: "请提供目标文件名" }) },
+          { type: "tool-call", toolCallId: "report-1", toolName: "task_report", input: JSON.stringify({ status: "failed", result: "请提供目标文件名" }) },
           {
             type: "finish",
             finishReason: { unified: "tool-calls", raw: "tool-calls" },
@@ -112,7 +112,7 @@ it("runs the worker independently, reports once, and keeps execution tools out o
   await manager.start();
   const task = await manager.create({ channel: "channel-a", session: "first.jsonl" }, "computer", "inspect", "key");
   await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-  expect((await manager.store.get(task.id))?.status).toBe("waiting");
+  expect((await manager.store.get(task.id))?.status).toBe("failed");
   expect(notify).toHaveBeenCalledTimes(1);
   expect(seen).toContain("task_report");
   expect(seen).not.toContain("send_message");
@@ -200,7 +200,7 @@ it("bounds the actual worker provider continuation after a huge command result",
   }
 });
 
-it("marks over-budget context waiting without sending a provider request or replaying tools", async () => {
+it("fails over-budget context without sending a provider request or replaying tools", async () => {
   const { Tasks } = await import("../src/tasks/manager.js");
   const { MockLanguageModelV3 } = await import("ai/test");
   const { path } = await fixture();
@@ -216,86 +216,12 @@ it("marks over-budget context waiting without sending a provider request or repl
   try {
     const task = await manager.create({ channel: "a", session: "s" }, "computer", "inspect " + "x".repeat(200000), "huge");
     await vi.waitFor(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    expect((await manager.store.get(task.id))?.status).toBe("waiting");
+    expect((await manager.store.get(task.id))?.status).toBe("failed");
     expect((await manager.store.get(task.id))?.result).toContain("上下文预算");
     expect(stream).not.toHaveBeenCalled();
   } finally {
     await manager.stop();
   }
-});
-
-it("persists human handoffs, requires explicit matching acknowledgement, and resumes only once", async () => {
-  const { Tasks } = await import("../src/tasks/manager.js");
-  const { MockLanguageModelV3, convertArrayToReadableStream } = await import("ai/test");
-  const { path } = await fixture();
-  let step = 0;
-  const deviceId = "11111111-1111-4111-8111-111111111111";
-  const model = new MockLanguageModelV3({
-    doStream: async () => ({
-      stream: convertArrayToReadableStream([
-        { type: "stream-start", warnings: [] },
-        {
-          type: "tool-call",
-          toolCallId: "report-" + ++step,
-          toolName: "task_report",
-          input: JSON.stringify(
-            step === 1
-              ? { status: "waiting", result: "等待用户完成登录", handoff: "请在电脑上完成登录，然后交还电脑。" }
-              : { status: "succeeded", result: "已核实登录并继续剩余工作" },
-          ),
-        },
-        { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } },
-      ]),
-    }),
-  });
-  const canResume = vi.fn(async () => false);
-  // The worker switched computers before asking for help: the handoff names the one it is on now.
-  const prepare = vi.fn(async () => ({ deviceId: "99999999-9999-4999-8999-999999999999", currentDeviceId: () => deviceId, config: { model } }));
-  const host = { prepare, canResumeHandoff: canResume, notify: async () => "delivered" as const, diagnostic: vi.fn(), changed() {} };
-  const first = new Tasks(path, host);
-  await first.start();
-  const created = await first.create({ channel: "channel-a", session: "first.jsonl" }, "computer", "检查登录", "handoff");
-  await vi.waitFor(async () => expect((await first.store.get(created.id))?.status).toBe("waiting"));
-  const pending = (await first.store.get(created.id))!.handoff!;
-  expect(pending).toMatchObject({ state: "pending", deviceId });
-  await first.stop();
-  const resumed = new Tasks(path, host);
-  await resumed.start();
-  expect((await resumed.store.get(created.id))?.handoff).toEqual(pending);
-  expect(prepare).toHaveBeenCalledTimes(1);
-  await resumed.update(created.id, "登录的是原来那个账号", "channel-a");
-  expect((await resumed.store.get(created.id))?.status).toBe("waiting");
-  expect(prepare).toHaveBeenCalledTimes(1);
-  await expect(resumed.resolveHandoff(created.id, pending.id, "", "another-channel")).rejects.toThrow("task_not_found");
-  await expect(resumed.resolveHandoff(created.id, "22222222-2222-4222-8222-222222222222")).rejects.toThrow("task_handoff_stale");
-  await expect(resumed.resolveHandoff(created.id, pending.id)).rejects.toThrow("task_handoff_not_ready");
-  canResume.mockResolvedValue(true);
-  const attempts = await Promise.allSettled([resumed.resolveHandoff(created.id, pending.id), resumed.resolveHandoff(created.id, pending.id)]);
-  expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-  await vi.waitFor(async () => expect((await resumed.store.get(created.id))?.status).toBe("succeeded"));
-  expect(prepare).toHaveBeenCalledTimes(2);
-  expect((await resumed.store.get(created.id))?.handoff?.state).toBe("resolved");
-  expect(host.diagnostic).not.toHaveBeenCalled();
-  await resumed.stop();
-});
-
-it("cancelling a waiting handoff prevents stale completion from resuming it", async () => {
-  const { Tasks } = await import("../src/tasks/manager.js");
-  const { path, store } = await fixture();
-  const task = (await store.create(input)).record;
-  const id = "11111111-1111-4111-8111-111111111111";
-  await store.update(task.id, (row) => {
-    row.status = "waiting";
-    row.handoff = { id, state: "pending", instruction: "请处理", requestedAt: Date.now() };
-  });
-  const prepare = vi.fn();
-  const manager = new Tasks(path, { prepare, notify: async () => "delivered", diagnostic() {}, changed() {} });
-  await manager.start();
-  await manager.cancel(task.id);
-  await expect(manager.resolveHandoff(task.id, id)).rejects.toThrow("task_handoff_stale");
-  expect((await manager.store.get(task.id))?.handoff?.state).toBe("cancelled");
-  expect(prepare).not.toHaveBeenCalled();
-  await manager.stop();
 });
 
 it("carries on unfinished work from a task result turn, closes the paused task it continues, and stops a long chain", async () => {
@@ -335,14 +261,12 @@ it("carries on unfinished work from a task result turn, closes the paused task i
         platform: "web",
         selfId: "bot",
         channel: { id: "owner", type: 1 },
-        task: { id, status: "waiting" },
+        task: { id, status: "failed" },
         text: "result",
       } as never);
-    // A task paused by the internal budget, as the store keeps it.
     const { record: paused } = await manager.store.create({ ...input, key: "paused", channel: "channel-a" });
     await manager.store.update(paused.id, (row) => {
-      row.status = "waiting";
-      row.pauseReason = "context_budget";
+      row.status = "failed";
     });
     // In the turn that received its result, a new task carries on its work.
     const next = (await create.execute({ sessionTitle: "工作", agent: "接续", timeLimitMinutes: 30, instruction: "接着做剩余步骤" }, {
@@ -353,7 +277,6 @@ it("carries on unfinished work from a task result turn, closes the paused task i
     // The model reads which task it carries on; the store keeps the chain depth.
     expect(next.continues).toBe(paused.id);
     expect((await manager.store.get(next.id))?.continues).toEqual({ taskId: paused.id, depth: 1 });
-    expect((await manager.store.get(paused.id))?.continuedBy).toBe(next.id);
     // A user's own request starts a new chain.
     const fresh = (await create.execute({ sessionTitle: "工作", agent: "新请求", timeLimitMinutes: 30, instruction: "新的请求" }, {
       turnId: "user",
@@ -402,11 +325,11 @@ it("rejects malformed continuation links when loading the store", async () => {
     createdAt: 1,
     updatedAt: 1,
   };
-  for (const bad of [{ continues: { taskId: "x", depth: 1 } }, { continues: { taskId: row.id, depth: 0 } }, { continuedBy: "nope" }]) {
+  for (const bad of [{ continues: { taskId: "x", depth: 1 } }, { continues: { taskId: row.id, depth: 0 } }]) {
     await writeFile(join(path, "tasks.json"), JSON.stringify([{ ...row, ...bad }]));
     await expect(new TaskStore(path).load()).rejects.toThrow("task_store_invalid");
   }
-  await writeFile(join(path, "tasks.json"), JSON.stringify([{ ...row, continues: { taskId: row.id, depth: 2 }, continuedBy: row.id }]));
+  await writeFile(join(path, "tasks.json"), JSON.stringify([{ ...row, continues: { taskId: row.id, depth: 2 } }]));
   await expect(new TaskStore(path).load()).resolves.toBeUndefined();
 });
 
@@ -425,15 +348,13 @@ it("archives finished tasks only, keeps them for task_status, and brings back a 
   expect(taskOverview(await store.list()).tasks.map((row) => row.id)).toEqual(expect.arrayContaining([done.id, open.id]));
   expect(await store.archive([done.id], false)).toEqual([done.id]);
   expect((await store.get(done.id))?.archivedAt).toBeUndefined();
-  // A paused task another one carries on counts as finished; told to go on itself, it shows again.
+  // Told to go on, an archived task shows again.
   await store.update(open.id, (row) => {
-    row.status = "waiting";
-    row.continuedBy = done.id;
+    row.status = "failed";
   });
   expect(await store.archive([open.id], true)).toEqual([open.id]);
   await store.update(open.id, (row) => {
     row.status = "queued";
-    delete row.continuedBy;
   });
   expect((await store.get(open.id))?.archivedAt).toBeUndefined();
   await writeFile(join(path, "tasks.json"), JSON.stringify([{ ...(await store.get(done.id)), archivedAt: "yesterday" }]));
@@ -471,20 +392,11 @@ it("task_status without an id lists short rows: every open task, the newest fini
     result: long,
     ...extra,
   });
-  const handoff = { id: "11111111-1111-4111-8111-111111111111", state: "pending" as const, instruction: "请登录", requestedAt: 1 };
-  const rows = [
-    row(1, "running"),
-    row(2, "waiting", { handoff }),
-    row(3, "waiting", { pauseReason: "context_budget", continuedBy: row(1, "running").id }),
-    ...Array.from({ length: 14 }, (_, i) => row(10 + i, "succeeded")),
-  ];
+  const rows = [row(1, "running"), row(2, "queued"), ...Array.from({ length: 14 }, (_, i) => row(10 + i, "succeeded"))];
   const overview = taskOverview(rows, [], [], undefined, new Map([[rows[0]!.id, { steps: 3, lastStep: "重启服务：进行中，已 3 分钟" }]]));
-  expect(overview.tasks.slice(0, 2).map((task) => task.status)).toEqual(["running", "waiting"]);
+  expect(overview.tasks.slice(0, 2).map((task) => task.status)).toEqual(["running", "queued"]);
   expect(overview.tasks).toHaveLength(2 + TASK_OVERVIEW_FINISHED);
-  // A paused task another task carries on counts as finished.
-  expect(overview.tasks[2]).toMatchObject({ status: "waiting", continuedBy: rows[0]!.id, pauseReason: "context_budget" });
-  expect(overview.olderFinished).toBe(15 - TASK_OVERVIEW_FINISHED);
-  expect(overview.tasks[1]!.handoff).toEqual({ id: handoff.id, state: "pending" });
+  expect(overview.olderFinished).toBe(14 - TASK_OVERVIEW_FINISHED);
   expect(Array.from(overview.tasks[0]!.instruction).length).toBe(101);
   expect(overview.tasks[0]).toMatchObject({ steps: 3, lastStep: "重启服务：进行中，已 3 分钟" });
   expect(Buffer.byteLength(JSON.stringify(overview), "utf8")).toBeLessThan(12_000);

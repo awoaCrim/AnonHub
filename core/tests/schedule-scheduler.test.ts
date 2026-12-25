@@ -593,7 +593,7 @@ describe("ScheduleScheduler", () => {
       scheduler.stop();
     });
     it("records how a silent schedule's background run ended", async () => {
-      const ended = (status: "failed" | "cancelled" | "unknown" | "waiting") =>
+      const ended = (status: "failed" | "cancelled" | "unknown" | "succeeded") =>
         vi.fn<BackgroundRunner["runScheduled"]>(async (_event, request) => ({
           kind: "run",
           task: {
@@ -606,12 +606,12 @@ describe("ScheduleScheduler", () => {
             status,
             createdAt: 0,
             updatedAt: 0,
-            notification: status === "waiting" ? "delivered" : "skipped",
+            notification: status === "succeeded" ? "delivered" : "skipped",
             ...(status === "failed" ? { result: "模型服务额度不足。\n已执行的操作不会自动重跑。" } : {}),
           },
         }));
       const outcomes: unknown[] = [];
-      for (const status of ["failed", "cancelled", "unknown", "waiting"] as const) {
+      for (const status of ["failed", "cancelled", "unknown", "succeeded"] as const) {
         const own = { ...qq, channelId: `private:${status}`, userId: status };
         scheduler.stop();
         scheduler = newScheduler(store, { post: trigger }, { runScheduled: ended(status) });
@@ -631,7 +631,7 @@ describe("ScheduleScheduler", () => {
         ["failed", "failed", false, "task_failed"],
         ["cancelled", "interrupted", false, "task_stopped"],
         ["unknown", "interrupted", false, "task_unconfirmed"],
-        ["waiting", "completed", true, undefined],
+        ["succeeded", "completed", true, undefined],
       ]);
       scheduler.stop();
     });

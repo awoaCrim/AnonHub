@@ -223,15 +223,14 @@ it("leaves a command too hard to undo to the main conversation", async () => {
     [
       { tool: "computer_exec", input: { command: "ssh root@203.0.113.7 'reboot'" } },
       { tool: "computer_exec", input: { command: "rm -rf /tmp/komari-agent-1.5.11" } },
-      { tool: "task_report", input: { status: "waiting", result: "需要重启服务器：ssh root@203.0.113.7 'reboot'，让新内核生效" } },
+      { tool: "task_report", input: { status: "failed", result: "需要重启服务器：ssh root@203.0.113.7 'reboot'，让新内核生效" } },
     ],
     { outcome: succeeded },
   );
   expect(executed).toEqual(["rm -rf /tmp/komari-agent-1.5.11"]);
   expect(prompts[1]).toContain("dangerous_command");
   expect(prompts[1]).toContain("会关机或重启机器");
-  expect(record).toMatchObject({ status: "waiting" });
-  expect(record.handoff).toBeUndefined();
+  expect(record).toMatchObject({ status: "failed" });
 });
 
 // The owner approves such a command on the console's card (or refuses it); the task runs it once, exactly as asked.

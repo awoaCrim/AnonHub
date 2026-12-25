@@ -143,7 +143,6 @@ const moduleConfig = defineModuleConfig(
         maxSubagents: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.maxSubagents).meta({ title: "同时运行子代理上限" }),
         lookupSteps: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.lookupSteps).meta({ title: "当场查证最多步数" }),
         lookupSeconds: z.number().int().min(10).default(DEFAULT_TASK_LIMITS.lookupSeconds).meta({ title: "当场查证最长时间", unit: "秒" }),
-        handoffHours: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.handoffHours).meta({ title: "人工交接有效期", unit: "小时" }),
         outageMinutes: z.number().int().min(1).default(DEFAULT_TASK_LIMITS.outageMinutes).meta({ title: "模型故障时最长等待", unit: "分钟" }),
         codingSkipPermissions: z.boolean().default(DEFAULT_TASK_LIMITS.codingSkipPermissions).meta({ title: "Claude Code / Codex 会话免确认" }),
       })

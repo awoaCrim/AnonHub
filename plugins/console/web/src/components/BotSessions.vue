@@ -101,7 +101,6 @@ const TITLE_MAX = 40;
 const STATUS: Record<string, string> = {
   queued: "等待执行",
   running: "执行中",
-  waiting: "需要补充",
   succeeded: "已完成",
   failed: "未完成",
   cancelled: "已取消",

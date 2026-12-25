@@ -50,39 +50,6 @@ it("sorts background tasks newest first inside each group", () => {
   scope.stop();
 });
 
-it("ends a paused task that another task carries on, and keeps a user's waiting task open", () => {
-  const task = (id: string, extra: Record<string, unknown>) => ({ id, instruction: id, channel: "c", session: "s", status: "waiting", updatedAt: 1, ...extra });
-  const topic = vue.reactive({
-    data: {
-      items: [task("continued", { pauseReason: "context_budget", continuedBy: "next" }), task("paused", { pauseReason: "context_budget" }), task("ask", {})],
-    },
-    failed: false,
-    unavailable: false,
-  });
-  const scope = vue.effectScope();
-  const state = scope.run(() =>
-    load(
-      "TaskPanel.vue",
-      {
-        vue: { ...vue, onBeforeUnmount() {} },
-        "../lib/use-topic": { useTopic: () => topic },
-        "../lib/api": { api: vi.fn(), ApiError: class {} },
-        "../lib/editor-guard": { trackEditor() {} },
-        "../lib/use-conversation-names": { useConversationNames: () => (scope: { channelId: string }) => `群 ${scope.channelId}` },
-      },
-      vue.reactive({ conversation: { channel: "c", session: "s" } }),
-    ),
-  )!;
-  const groups = state.groups!.value as Array<{ label: string; items: Array<{ id: string }> }>;
-  expect(groups.find((group) => group.label === "需要你处理")!.items.map((item) => item.id)).toEqual(["paused", "ask"]);
-  expect(groups.find((group) => group.label === "已结束")!.items.map((item) => item.id)).toEqual(["continued"]);
-  const label = state.statusLabel as unknown as (task: unknown) => string;
-  expect(label(topic.data.items[0])).toBe("已暂停，后续任务接着做");
-  expect(label(topic.data.items[1])).toBe("已暂停");
-  expect(label(topic.data.items[2])).toBe("需要补充");
-  scope.stop();
-});
-
 it("opens a task without steps on what it was asked to do, and keeps that tab one click away", async () => {
   const topic = vue.reactive({
     data: { items: [{ id: "t", instruction: "第一件事", delegation: "后续：第二件事", channel: "c", session: "s", status: "running", updatedAt: 1 }] },

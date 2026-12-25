@@ -293,13 +293,6 @@ const sections: Section[] = [
       },
       { path: ["tasks", "lookupSeconds"], label: "当场查证时间", help: "对话最多等子代理这么久，到时用已经查到的回答", unit: "秒", min: 10 },
       {
-        path: ["tasks", "handoffHours"],
-        label: "人工交接有效期",
-        help: "任务需要你亲自处理（例如登录）时会停下来等你，超过这个时间没有处理就自动结束",
-        unit: "小时",
-        min: 1,
-      },
-      {
         path: ["tasks", "codingSkipPermissions"],
         label: "编程会话免确认",
         help: "bot 发给 Claude Code 和 Codex 的工作不逐项请求许可，直接执行。关闭后按你在电脑上给它们设的权限执行，需要许可的操作会停下来或被拒绝",

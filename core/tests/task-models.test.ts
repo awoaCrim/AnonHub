@@ -34,7 +34,7 @@ function reportingModel(onRequest: () => void = () => {}) {
       return {
         stream: convertArrayToReadableStream([
           { type: "stream-start", warnings: [] },
-          { type: "tool-call", toolCallId: "report", toolName: "task_report", input: JSON.stringify({ status: "waiting", result: "needs next instruction" }) },
+          { type: "tool-call", toolCallId: "report", toolName: "task_report", input: JSON.stringify({ status: "failed", result: "needs next instruction" }) },
           {
             type: "finish",
             finishReason: { unified: "tool-calls", raw: "tool-calls" },
@@ -151,7 +151,7 @@ describe("background-task model policy", () => {
     try {
       const record = await manager.create(origin, "content", "legacy host", "legacy");
       await waitForTask(async () => expect((await manager.store.get(record.id))?.notification).toBe("delivered"));
-      expect((await manager.store.get(record.id))?.status).toBe("waiting");
+      expect((await manager.store.get(record.id))?.status).toBe("failed");
       expect(record).not.toHaveProperty("modelRef");
       expect((await new TaskStore(path).get(record.id))?.modelRef).toBeUndefined();
     } finally {
@@ -165,7 +165,7 @@ describe("background-task model policy", () => {
     const manager = new Tasks(path, { modelChoices: () => ["p:new"], prepare, notify: async () => "delivered", diagnostic() {}, changed() {} });
     const { record } = await manager.store.create({ ...origin, kind: "task", key: "same", instruction: "original", modelRef: "p:old" });
     await manager.store.update(record.id, (row) => {
-      row.status = "waiting";
+      row.status = "failed";
     });
     const existing = await manager.store.get(record.id);
     expect(await manager.create(origin, "computer", "replacement", "same", [], { model: "p:other" })).toEqual(existing);
@@ -190,7 +190,7 @@ describe("background-task model policy", () => {
     });
     const { record } = await manager.store.create({ ...origin, kind: "task", key: "legacy", instruction: "old task" });
     await manager.store.update(record.id, (row) => {
-      row.status = "waiting";
+      row.status = "failed";
     });
     await manager.start();
     try {
@@ -243,17 +243,15 @@ describe("background-task model policy", () => {
       ).toEqual(rejected);
       expect(await manager.store.list()).toHaveLength(0);
 
-      const { record } = await manager.store.create({ ...origin, kind: "task", key: "waiting", instruction: "keep", modelRef: "p:second" });
+      const { record } = await manager.store.create({ ...origin, kind: "task", key: "stopped", instruction: "keep", modelRef: "p:second" });
       await manager.store.update(record.id, (row) => {
-        row.status = "waiting";
-        row.handoff = { id: "22222222-2222-4222-8222-222222222222", state: "pending", instruction: "login", requestedAt: 0 };
+        row.status = "failed";
       });
       const before = await manager.store.get(record.id);
       expect(await invoke("task_control", { id: record.id, action: "update", instruction: "must not append" }, "update")).toMatchObject({
         executionStatus: "not_started",
         changed: false,
       });
-      await expect(manager.resolveHandoff(record.id, before!.handoff!.id)).rejects.toThrow("task_model_not_allowed");
       expect(await manager.store.get(record.id)).toEqual(before);
 
       const create = manager.store.create.bind(manager.store);
@@ -342,7 +340,6 @@ describe("Core worker model dispatch", () => {
     expect((explicit.config.model as { modelId: string }).modelId).toBe("alternate");
     await explicit.release?.();
     const count = setup.mock.calls.length;
-    await expect(host.canResumeHandoff!({ ...record, modelRef: "test:main" })).rejects.toThrow("task_model_not_allowed");
     unregister();
     await expect(host.prepare({ ...record, modelRef: "test:worker" }, new AbortController().signal)).rejects.toThrow("task_model_unavailable");
     expect(setup).toHaveBeenCalledTimes(count);

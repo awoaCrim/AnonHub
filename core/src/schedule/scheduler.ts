@@ -257,7 +257,7 @@ export class ScheduleScheduler {
       } else {
         const task = result.task;
         notified = task.notification === "delivered";
-        status = task.status === "succeeded" || task.status === "waiting" ? "completed" : task.status === "failed" ? "failed" : "interrupted";
+        status = task.status === "succeeded" ? "completed" : task.status === "failed" ? "failed" : "interrupted";
         if (task.status === "failed") reason = "task_failed";
         else if (task.status === "cancelled") reason = "task_stopped";
         else if (task.status === "unknown") reason = "task_unconfirmed";

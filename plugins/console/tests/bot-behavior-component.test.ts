@@ -252,7 +252,6 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
     "tasks.maxSubagents",
     "tasks.lookupSteps",
     "tasks.lookupSeconds",
-    "tasks.handoffHours",
     "tasks.codingSkipPermissions",
   ]);
   expect(rows("定时任务和心跳")).toEqual([

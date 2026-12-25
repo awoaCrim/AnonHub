@@ -424,7 +424,7 @@ it("authorizes the next round of a stopped task steered by task_control by the r
             type: "tool-call",
             toolCallId: `call-${results}`,
             toolName: report ? "task_report" : "computer_exec",
-            input: JSON.stringify(report ? { status: steered ? "succeeded" : "waiting", result: "done" } : {}),
+            input: JSON.stringify(report ? { status: steered ? "succeeded" : "failed", result: "done" } : {}),
           },
           { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" }, usage: { inputTokens: { total: 10 }, outputTokens: { total: 1 } } },
         ]),
@@ -446,7 +446,7 @@ it("authorizes the next round of a stopped task steered by task_control by the r
         toolCallId: "delegate",
         messages: [parentMessage()],
       } as never);
-    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("waiting"), { timeout: 10_000 });
+    await waitForTask(async () => expect((await manager.store.get(created.id))?.status).toBe("failed"), { timeout: 10_000 });
     // Steered from a turn with no chat message of its own.
     await tools
       .find((tool) => tool.name === "task_control")!
@@ -455,7 +455,7 @@ it("authorizes the next round of a stopped task steered by task_control by the r
         toolCallId: "steer",
         messages: [],
       } as never);
-    // It ended waiting: the word is the next round of its session, for the same requester.
+    // It ended: the word is the next round of its session, for the same requester.
     const next = async () => (await manager.store.list()).find((row) => row.id !== created.id);
     await waitForTask(async () => expect((await next())?.status).toBe("succeeded"), { timeout: 10_000 });
     expect(await next()).toMatchObject({ thread: (await manager.store.get(created.id))!.thread });

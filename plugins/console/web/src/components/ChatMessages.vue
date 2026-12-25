@@ -149,7 +149,7 @@ function choose(choice: string) {
   scrollToEnd(true);
   void props.chat.send(choice);
 }
-const OUTCOME: Record<string, string> = { failed: "没有完成", waiting: "等你处理", cancelled: "已取消", unknown: "结果未确认" };
+const OUTCOME: Record<string, string> = { failed: "没有完成", cancelled: "已取消", unknown: "结果未确认" };
 /** The list is in the message already, so its address carries it; a cut emoji's half cannot be in an address. */
 const listFile = ({ name, text }: { name: string; text: string }): ChatAttachment => ({
   kind: "file",

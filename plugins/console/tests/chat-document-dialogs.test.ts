@@ -126,13 +126,12 @@ interface BackgroundTask {
   delegation: string;
   channel: string;
   session: string;
-  status: "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
   updatedAt: number;
   /** Only in records from before reminders were dropped. */
   dismissedAt?: number;
   result?: string;
   notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete";
-  handoff?: { id: string; state: "pending"; instruction: string; deviceId?: string };
 }
 
 interface TaskBindings {
@@ -143,7 +142,7 @@ interface TaskBindings {
   openTask(task: BackgroundTask, event?: MouseEvent): void;
   updateOpen(open: boolean): void;
   restoreFocus(event: Event): void;
-  act(task: BackgroundTask, action: "cancel" | "update" | "resolve-handoff"): Promise<void>;
+  act(task: BackgroundTask, action: "cancel"): Promise<void>;
 }
 
 /** The open task's steps, none in these tests. */
@@ -236,16 +235,14 @@ it("opens a running task on its newest call, lists every call as a tab in order,
   }
 });
 it("lists an interrupted task with the finished ones and leaves checking it to the bot", async () => {
-  const task = backgroundTask({ handoff: { id: "stale-handoff", state: "pending", instruction: "过期的人工操作" }, notification: "delivered" });
-  const waiting = backgroundTask({ id: "waiting", status: "waiting", instruction: "补充目标文件名" });
+  const task = backgroundTask({ notification: "delivered" });
   // Records from before keep the time their reminder was closed; it no longer means anything.
   const closedEarlier = backgroundTask({ id: "closed-earlier", updatedAt: 0.5, dismissedAt: 2 });
   const succeeded = backgroundTask({ id: "succeeded", status: "succeeded", notification: "unknown", updatedAt: 0 });
-  const c = taskPanel([task, waiting, closedEarlier, succeeded, backgroundTask({ id: "other-session", session: "yesterday" })]);
+  const c = taskPanel([task, closedEarlier, succeeded, backgroundTask({ id: "other-session", session: "yesterday" })]);
   try {
     expect(c.state.groups.value.map(({ label, items }) => [label, items.map(({ id }) => id)])).toEqual([
       ["正在工作", []],
-      ["需要你处理", [waiting.id]],
       // An earlier session's task shows too: the panel lists every conversation's work.
       ["已结束", [task.id, "other-session", closedEarlier.id, succeeded.id]],
     ]);
@@ -341,8 +338,8 @@ it("clears a previous task error when opening another detail dialog", async () =
   }
 });
 
-it("cancels a waiting task, and offers no box to write to it", async () => {
-  const task = backgroundTask({ status: "waiting" });
+it("cancels a running task, and offers no box to write to it", async () => {
+  const task = backgroundTask({ status: "running" });
   const cancelled = { ...task, status: "cancelled" as const, result: "任务已取消" };
   const c = taskPanel([task]);
   try {
@@ -357,17 +354,16 @@ it("cancels a waiting task, and offers no box to write to it", async () => {
   }
 });
 
-it("shows task content, handoff, and results only in its detail dialog and preserves all task actions", async () => {
+it("shows a task's content and result only in its detail dialog", async () => {
   const task = {
     id: "task-1",
     instruction: "整理资料\n完整任务正文",
     delegation: "整理资料\n完整任务正文",
-    status: "waiting",
+    status: "running",
     channel: "web:owner",
     session: "today",
     updatedAt: 1,
     result: "完整执行结果",
-    handoff: { id: "handoff-1", state: "pending", instruction: "需要人工填写验证码", deviceId: "computer" },
   };
   const request = vi.fn(async (path: string, body?: unknown) => (path.startsWith(STEPS_PATH) ? NO_STEPS : body ? task : { items: [task] }));
   const discard = vi.fn(async () => false);
@@ -389,7 +385,7 @@ it("shows task content, handoff, and results only in its detail dialog and prese
   try {
     const closed = await c.render();
     expect(closed.list).toContain("整理资料");
-    expect(closed.list).not.toMatch(/完整任务正文|完整执行结果|验证码|<(details|summary)[\s>]/);
+    expect(closed.list).not.toMatch(/完整任务正文|完整执行结果|<(details|summary)[\s>]/);
     c.state.openTask(task);
     const opened = await c.render();
     expect(opened.list).not.toContain("完整任务正文");
@@ -398,20 +394,8 @@ it("shows task content, handoff, and results only in its detail dialog and prese
     const pane = opened.dialog.slice(opened.dialog.indexOf('id="task-pane"'));
     expect(pane).not.toContain("完整执行结果");
     expect(opened.dialog).toMatch(/结果[\s\S]*完整执行结果/);
-    expect(opened.dialog).toContain("验证码");
-    expect(opened.dialog).toContain("已处理，继续任务");
-    expect(opened.dialog).toContain("取消任务");
     c.state.updateOpen(false);
     expect(discard).not.toHaveBeenCalled();
-    expect(c.state.selected.value).toBeUndefined();
-    c.state.openTask(task);
-    await c.state.act(task, "resolve-handoff");
-    expect(request).toHaveBeenCalledWith("/yesimbot/api/v1/tasks/update", {
-      id: task.id,
-      action: "resolve-handoff",
-      handoffId: "handoff-1",
-    });
-    await c.state.updateOpen(false);
     expect(c.state.selected.value).toBeUndefined();
   } finally {
     c.dispose();

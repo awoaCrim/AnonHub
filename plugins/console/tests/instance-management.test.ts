@@ -542,12 +542,11 @@ it("lets the main agent see and manage background tasks across every conversatio
       channel: "shared-onebot-216",
       session: "s.jsonl",
       kind: "task",
-      status: "waiting",
-      instruction: "等人工",
+      status: "queued",
+      instruction: "排队中",
       createdAt: 2,
       updatedAt: 4,
       key: "k2",
-      handoff: { id: id(9), state: "pending", reason: "登录" },
     },
     ...Array.from({ length: 22 }, (_, n) => ({
       id: id(10 + n),
@@ -568,7 +567,6 @@ it("lets the main agent see and manage background tasks across every conversatio
     store: { list: vi.fn(async () => rows) },
     cancel: vi.fn(async (task: string) => ({ id: task, status: "cancelled" })),
     update: vi.fn(async (task: string, instruction: string) => ({ id: task, instruction })),
-    resolveHandoff: vi.fn(async (task: string) => ({ id: task, status: "running" })),
     progress: vi.fn(async (row: { id: string }) =>
       row.id === id(1) ? { steps: 2, recentSteps: ["查看日志：完成，1 秒", "重启服务：进行中，已 3 分钟"] } : undefined,
     ),
@@ -582,7 +580,7 @@ it("lets the main agent see and manage background tasks across every conversatio
   expect(overview.tasks.map((task) => task.id).slice(0, 2)).toEqual([id(1), id(2)]);
   expect(overview.tasks).toHaveLength(22);
   expect(overview.olderFinished).toBe(2);
-  expect(overview.tasks[1]).toMatchObject({ conversation: "shared-onebot-216", handoff: { id: id(9), state: "pending" } });
+  expect(overview.tasks[1]).toMatchObject({ conversation: "shared-onebot-216" });
   expect(Array.from(overview.tasks[0]!.instruction)).toHaveLength(101);
   expect(overview.tasks[0]).toMatchObject({ steps: 2, lastStep: "重启服务：进行中，已 3 分钟" });
   expect(await f.call("instance_tasks", { id: id(1) }, "main")).toMatchObject({ progress: { steps: 2, recentSteps: expect.any(Array) } });
@@ -602,8 +600,6 @@ it("lets the main agent see and manage background tasks across every conversatio
   // The receipt names the task and its state; the instruction just written is not echoed back.
   expect(await f.call("instance_task_control", { id: id(1), action: "update", instruction: "  也看看日志  " }, "main")).not.toHaveProperty("instruction");
   expect(tasks.update).toHaveBeenCalledWith(id(1), "也看看日志");
-  expect(await f.call("instance_task_control", { id: id(2), action: "resolve_handoff", handoffId: id(9) }, "main")).toMatchObject({ status: "running" });
-  expect(tasks.resolveHandoff).toHaveBeenCalledWith(id(2), id(9), "");
   // Interrupted tasks have no reminder to close any more; the main conversation checks them itself.
   expect(await f.call("instance_task_control", { id: id(1), action: "dismiss" }, "main")).toEqual({ error: "invalid_instance_request" });
   expect(await f.call("instance_task_control", { id: id(1), action: "update" }, "main")).toEqual({ error: "invalid_instance_request" });

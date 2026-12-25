@@ -19,11 +19,6 @@ export interface TaskLimits {
   /** The longest the turn waits for it (seconds). */
   readonly lookupSeconds: number;
   /**
-   * A handoff nobody handled for this long ends its task (SakuraFrp check-ins waited 2.5–4.6 days while the daily
-   * schedule kept creating new tasks).
-   */
-  readonly handoffHours: number;
-  /**
    * While the model service is down (rate limit, unavailable, network, timeout) a task waits, longer each time, and
    * carries on; it fails once it has waited this long without getting anywhere (minutes). One wait of 60 s used to be
    * all: 500s and network drops that outlasted it failed tasks that had not run a single tool.
@@ -41,7 +36,6 @@ export const DEFAULT_TASK_LIMITS: TaskLimits = {
   maxSubagents: 3,
   lookupSteps: 15,
   lookupSeconds: 120,
-  handoffHours: 24,
   outageMinutes: 30,
   codingSkipPermissions: true,
 };

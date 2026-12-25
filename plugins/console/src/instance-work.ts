@@ -5,7 +5,7 @@ import { z } from "zod/v4";
 import type { Host } from "./host.js";
 
 /** Fixed task failures a tool may name; anything else is `instance_operation_failed`. */
-export const WORK_ERRORS = ["task_not_found", "task_handoff_stale", "task_handoff_not_ready", "task_model_not_allowed", "task_model_unavailable"] as const;
+export const WORK_ERRORS = ["task_not_found", "task_model_not_allowed", "task_model_unavailable"] as const;
 
 const TASK_ID = /^[a-f0-9-]{36}$/;
 
@@ -41,7 +41,7 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
   const reads = [
     tool(
       "instance_tasks",
-      "查看本实例所有会话的后台任务（任务页上的全部任务），不只是当前会话。不带 id 返回简表：未结束的全部，已结束的最近 20 个，说明和结果只取开头，运行中的列出最近一步，conversation 是任务所属会话，schedule 是定时任务执行时它的计划 id；带 id 返回该任务的完整说明、结果和待处理的人工交接，还在运行的另有最近几步（做了什么、成败、耗时），id 是计划 id 时返回它最近各次执行的简表。",
+      "查看本实例所有会话的后台任务（任务页上的全部任务），不只是当前会话。不带 id 返回简表：未结束的全部，已结束的最近 20 个，说明和结果只取开头，运行中的列出最近一步，conversation 是任务所属会话，schedule 是定时任务执行时它的计划 id；带 id 返回该任务的完整说明和结果，还在运行的另有最近几步（做了什么、成败、耗时），id 是计划 id 时返回它最近各次执行的简表。",
       false,
       { id: z.string().max(36).optional() },
       async (value) => {
@@ -55,7 +55,7 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
           if (!runs.length) throw Error("task_not_found");
           return { schedule: id, tasks: await brief(runs.slice(0, FINISHED_SHOWN)) };
         }
-        const finished = (row: TaskRecord) => TERMINAL.has(row.status) || row.continuedBy !== undefined;
+        const finished = (row: TaskRecord) => TERMINAL.has(row.status);
         const open = rows.filter((row) => !finished(row)),
           closed = rows.filter(finished);
         return {
@@ -69,13 +69,12 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
   const writes = [
     tool(
       "instance_task_control",
-      "管理本实例任一会话的后台任务：cancel 取消（已经发生的外部操作不会撤销）；update 把补充或后续要求交给它（instruction），已经结束的会带着之前的完整经过接着做；resolve_handoff 在用户说已完成人工处理后继续（handoffId 取自 instance_tasks，instruction 可写处理说明）。先用 instance_tasks 看清是哪个任务。",
+      "管理本实例任一会话的后台任务：cancel 取消（已经发生的外部操作不会撤销）；update 把补充或后续要求交给它（instruction），已经结束的会带着之前的完整经过接着做。先用 instance_tasks 看清是哪个任务。",
       true,
       {
         id: z.string().max(36),
-        action: z.enum(["cancel", "update", "resolve_handoff"]),
+        action: z.enum(["cancel", "update"]),
         instruction: z.string().max(32000).optional(),
-        handoffId: z.string().max(36).optional(),
       },
       async (value, authorize) => {
         const id = taskId(value.id);
@@ -88,7 +87,6 @@ export function createWorkTools(ctx: Host, tool: InstanceToolFactory): { reads: 
             if (!instruction) throw Error("invalid_instance_request");
             return taskReceipt(await tasks().update(id, instruction));
           }
-          if (value.action === "resolve_handoff") return taskReceipt(await tasks().resolveHandoff(id, taskId(value.handoffId), instruction ?? ""));
         } catch (cause) {
           // A task model error carries its code; the plain ones are their message.
           const code = cause instanceof Error ? ("code" in cause && typeof cause.code === "string" ? cause.code : cause.message) : "";
@@ -125,8 +123,6 @@ function briefTask(row: TaskRecord, progress?: TaskProgress) {
     ...(row.plan?.length ? { plan: clip(planSummary(row.plan)) } : {}),
     ...progress,
     ...(row.result ? { result: clip(row.result) } : {}),
-    ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
-    ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -145,10 +141,7 @@ function fullTask(row: TaskRecord, progress?: TaskProgressDetail) {
     ...(progress ? { progress } : {}),
     ...(row.plan?.length ? { plan: row.plan } : {}),
     ...(row.result ? { result: row.result } : {}),
-    ...(row.handoff ? { handoff: row.handoff } : {}),
-    ...(row.pauseReason ? { pauseReason: row.pauseReason } : {}),
     ...(row.continues ? { continues: row.continues } : {}),
-    ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
     ...(row.artifacts?.length ? { artifacts: row.artifacts } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

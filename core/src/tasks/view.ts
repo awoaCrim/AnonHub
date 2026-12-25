@@ -23,9 +23,6 @@ export function taskReceipt(row: TaskRecord) {
     ...(row.coding ? { coding: { cli: row.coding.cli, project: row.coding.project, ...(row.coding.session ? { session: row.coding.session } : {}) } } : {}),
     ...(row.after?.length ? { after: row.after } : {}),
     ...(row.continues ? { continues: row.continues.taskId } : {}),
-    ...(row.handoff?.state === "pending" ? { handoff: { id: row.handoff.id, state: row.handoff.state } } : {}),
-    ...(row.pauseReason ? { pauseReason: row.pauseReason } : {}),
-    ...(row.continuedBy ? { continuedBy: row.continuedBy } : {}),
   };
 }
 
@@ -39,7 +36,6 @@ export function taskDetail(row: TaskRecord, progress?: TaskProgressDetail) {
     ...(progress ? { progress } : {}),
     ...(row.plan?.length ? { plan: row.plan } : {}),
     ...(row.result ? { result: row.result } : {}),
-    ...(row.handoff ? { handoff: row.handoff } : {}),
     ...(row.artifacts?.length ? { artifacts: row.artifacts } : {}),
     ...(row.interruptions ? { interruptions: row.interruptions } : {}),
     createdAt: row.createdAt,

@@ -174,36 +174,18 @@
             <ChatMarkdown v-else-if="delegationShown" class="delegation" :text="selected.delegation" />
             <ChatMarkdown v-else-if="resultShown" class="delegation" :text="selected.result!" />
           </section>
-          <!-- What a task waits for stays at the window's bottom edge. -->
-          <div v-if="pendingHandoff(selected)" class="task-bar">
-            <p class="bar-note">{{ selected.handoff.instruction }}</p>
-            <Button type="button" :disabled="!!busy" @click="act(selected, 'resolve-handoff')">已处理，继续任务</Button>
-          </div>
         </div>
       </DialogContent>
     </Dialog>
   </section>
 </template>
 <script setup lang="ts">
-import {
-  Archive,
-  ArrowLeft,
-  Check,
-  ClipboardCheck,
-  HelpCircle as CircleHelp,
-  Clock as Clock3,
-  DocumentText as FileText,
-  Loader as LoaderCircle,
-  Minus,
-  StopCircle,
-  User as UserRound,
-  X,
-} from "reicon-vue";
+import { Archive, ArrowLeft, Check, ClipboardCheck, Clock as Clock3, DocumentText as FileText, Loader as LoaderCircle, Minus, StopCircle, X } from "reicon-vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { BotView } from "../../../src/shared/agents";
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
-import { api, ApiError } from "../lib/api";
+import { api } from "../lib/api";
 import type { conversationName } from "../lib/conversation-names";
 import { documentPreview } from "../lib/document-summary";
 import { trackEditor } from "../lib/editor-guard";
@@ -225,7 +207,7 @@ import WorkStepView from "./WorkStepView.vue";
 const STEPS_REFRESH_MS = 3000;
 const CODING_NAMES = { claude: "Claude Code", codex: "Codex", muse: "Muse" };
 
-type Status = "queued" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "unknown";
+type Status = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
 interface Task {
   id: string;
   instruction: string;
@@ -245,15 +227,11 @@ interface Task {
   group?: string;
   /** Whose conversation it came from. */
   scope?: Parameters<typeof conversationName>[0];
-  handoff?: { id: string; state: "pending" | "resolved" | "cancelled"; instruction: string; deviceId?: string };
   status: Status;
   updatedAt: number;
   result?: string;
   artifacts?: string[];
   notification?: "pending" | "claimed" | "delivered" | "unknown" | "obsolete" | "skipped";
-  pauseReason?: "context_budget";
-  /** A later task carries on this paused task's work; it waits for nothing. */
-  continuedBy?: string;
 }
 /** The `tasks` topic: the tasks, and the bots' sessions they are rounds of. */
 interface Snapshot {
@@ -273,15 +251,13 @@ const props = defineProps<{
 const labels: Record<Status, string> = {
   queued: "等待执行",
   running: "执行中",
-  waiting: "需要补充",
   succeeded: "已完成",
   failed: "未完成",
   cancelled: "已取消",
   unknown: "已中断",
 };
-const live = (status: Status) => ["queued", "running", "waiting"].includes(status);
-/** Still open: queued, running, or waiting for something — not a paused task another task carries on. */
-const active = (task: Task) => live(task.status) && !task.continuedBy;
+const live = (status: Status) => status === "queued" || status === "running";
+const active = (task: Task) => live(task.status);
 /** How many approvals and always-allowed tools the panel lists above the tasks. */
 const approvals = ref(0);
 const taskList = ref<HTMLElement>(),
@@ -314,17 +290,9 @@ trackEditor(
   () => !!busy.value,
 );
 function iconFor(task: Task) {
-  if (pendingHandoff(task)) return UserRound;
-  return { queued: Clock3, running: LoaderCircle, waiting: CircleHelp, succeeded: Check, failed: X, cancelled: X, unknown: Minus }[task.status];
+  return { queued: Clock3, running: LoaderCircle, succeeded: Check, failed: X, cancelled: X, unknown: Minus }[task.status];
 }
-function pendingHandoff(task: Task): task is Task & { handoff: NonNullable<Task["handoff"]> } {
-  return task.status === "waiting" && task.handoff?.state === "pending";
-}
-function statusLabel(task: Task) {
-  if (task.continuedBy) return "已暂停，后续任务接着做";
-  if (task.status === "waiting" && task.pauseReason === "context_budget") return "已暂停";
-  return pendingHandoff(task) ? "等待你处理" : labels[task.status];
-}
+const statusLabel = (task: Task) => labels[task.status];
 function title(task: Task) {
   const line = (task.title ?? task.instruction).split("\n")[0]?.slice(0, 100) ?? "";
   // Shown as plain text: without the Markdown marks the instruction may carry.
@@ -411,7 +379,6 @@ const ended = computed(() => newestFirst(scoped.value.filter((t) => !active(t)))
 /** Who is at work now comes first, each with the session it works in (user, 2026-12-18). */
 const groups = computed(() => [
   { label: "正在工作", working: true, items: newestFirst(scoped.value.filter((t) => t.status === "queued" || t.status === "running")) },
-  { label: "需要你处理", items: newestFirst(scoped.value.filter((t) => t.status === "waiting" && !t.continuedBy)) },
   { label: "已结束", items: ended.value },
 ]);
 const shownGroups = computed(() => groups.value.filter((group) => group.items.length));
@@ -489,27 +456,21 @@ async function refresh() {
     loading.value = false;
   }
 }
-async function act(task: Task, action: "cancel" | "resolve-handoff") {
+async function act(task: Task, action: "cancel") {
   if (busy.value) return;
   busy.value = task.id;
   try {
     const updated = await api<Task>("/yesimbot/api/v1/tasks/update", {
       id: task.id,
       action,
-      ...(action === "resolve-handoff" ? { handoffId: task.handoff?.id } : {}),
     });
     if (disposed) return;
     items.value = items.value.map((item) => (item.id === updated.id ? updated : item));
     error.value = "";
     if (!(await refresh()) && !disposed) error.value = "操作已保存，暂时无法刷新任务列表，请稍后重试。";
-  } catch (cause) {
+  } catch {
     if (disposed) return;
-    error.value =
-      cause instanceof ApiError && cause.code === "task_handoff_not_ready"
-        ? "请先交还电脑并确认电脑在线；若原会话已结束，此任务无法继续。"
-        : cause instanceof ApiError && cause.code === "task_handoff_stale"
-          ? "这次交接已结束或已更新，请刷新任务状态。"
-          : "未能确认操作结果，请查看最新状态后再试。";
+    error.value = "未能确认操作结果，请查看最新状态后再试。";
   } finally {
     busy.value = "";
   }
@@ -594,7 +555,7 @@ onBeforeUnmount(() => {
 .task-layout {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
@@ -719,22 +680,6 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.bar-note {
-  flex-basis: 100%;
-  font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.task-bar {
-  display: flex;
-  flex-wrap: wrap;
-  grid-area: 3 / 2;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 12px 32px;
-  border-top: 1px solid var(--group-line);
-}
 .task-back {
   display: none;
   justify-self: start;
@@ -752,10 +697,6 @@ onBeforeUnmount(() => {
   }
   .task-head {
     padding: 20px 96px 12px 24px;
-  }
-  .task-bar {
-    grid-area: 3 / 1;
-    padding: 12px 16px;
   }
   .task-layout.tab-open .task-head,
   .task-layout.tab-open .task-side,

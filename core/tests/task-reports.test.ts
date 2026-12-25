@@ -86,7 +86,8 @@ it("rejects malformed report values and oversize fields as correctable local err
     { input: { status: 12, result: "local report only" }, code: "task_report_status_invalid" },
     { input: { status: "failed", result: " " }, code: "task_report_result_invalid" },
     { input: { status: "failed", result: "x".repeat(30_001) }, code: "task_report_result_invalid" },
-    { input: { status: "waiting", result: "draft", handoff: "x".repeat(2001) }, code: "task_report_handoff_invalid" },
+    // No task waits for the user (user, 2026-12-25).
+    { input: { status: "waiting", result: "draft" }, code: "task_report_status_invalid" },
     { input: { status: "failed", result: "draft", artifacts: Array.from({ length: 31 }, () => "asset://location") }, code: "task_report_artifacts_invalid" },
     { input: { status: "failed", result: "draft", artifacts: ["x".repeat(2049)] }, code: "task_report_artifacts_invalid" },
     { input: { status: "failed", result: "draft", extra: true }, code: "task_report_fields_invalid" },
@@ -116,48 +117,6 @@ it("rejects malformed report values and oversize fields as correctable local err
     await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
     expect(await manager.store.get(task.id)).toMatchObject({ status: "succeeded", result: "corrected report", artifacts: ["asset://existing-resource"] });
     expect(requests).toBe(bad.length + 1);
-    expect(diagnostic).not.toHaveBeenCalled();
-  } finally {
-    await manager.stop();
-  }
-});
-
-// Responses task a8b5688a, 2026-12-14: shown handoff as a required non-empty string, the worker sent "," "无" and " "
-// with a succeeded report and was refused nine times. An empty handoff is no handoff.
-it.each([null, "", "  "])("accepts a succeeded report whose handoff is %j as one without a handoff", async (handoff) => {
-  let requests = 0;
-  const model = new MockLanguageModelV3({
-    doStream: async () => toolStream("task_report", { status: "succeeded", result: "整理完成", handoff }, "report-" + ++requests),
-  });
-  const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
-  try {
-    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "summarize", "empty-handoff");
-    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    const record = (await manager.store.get(task.id))!;
-    expect(record).toMatchObject({ status: "succeeded", result: "整理完成" });
-    expect(record.handoff).toBeUndefined();
-    expect(requests).toBe(1);
-    expect(diagnostic).not.toHaveBeenCalled();
-  } finally {
-    await manager.stop();
-  }
-});
-
-// Production, 2026-12: 33 finished reports carried a real handoff and were refused, costing each worker a turn.
-it("keeps a finished report's handoff as part of its result instead of refusing it", async () => {
-  let requests = 0;
-  const result = "渲染器已返回 renderer_unavailable，未生成图片；未发送消息。";
-  const model = new MockLanguageModelV3({
-    doStream: async () => toolStream("task_report", { status: "failed", result, handoff: "请检查后台服务" }, "report-" + ++requests),
-  });
-  const { manager, diagnostic } = await fixture(async () => ({ config: { model } }));
-  try {
-    const task = await manager.create({ channel: "channel", session: "s.jsonl" }, "content", "render HTML", "report");
-    await waitForTask(async () => expect((await manager.store.get(task.id))?.notification).toBe("delivered"));
-    const record = (await manager.store.get(task.id))!;
-    expect(record).toMatchObject({ status: "failed", result: `${result}\n\n需要用户处理：请检查后台服务` });
-    expect(record.handoff).toBeUndefined();
-    expect(requests).toBe(1);
     expect(diagnostic).not.toHaveBeenCalled();
   } finally {
     await manager.stop();
@@ -224,7 +183,6 @@ it("keeps an unaccepted report as an unverified draft when the correction reques
     expect(record.result).toContain("未完成部分。".repeat(1000));
     expect(record.result).toContain("模型服务的说明：SECRET_PROVIDER_BODY");
     expect(record.result).not.toMatch(/PRIVATE_TOKEN|PRIVATE_REQUEST/);
-    expect(record.handoff).toBeUndefined();
     expect(requests).toBe(2);
   } finally {
     await manager.stop();
@@ -254,7 +212,6 @@ it("keeps unknown external effects unknown when a subsequent model request fails
     expect(record.result).toContain("模型认证失败");
     expect(record.result).toContain("模型服务的说明：SECRET_PROVIDER_BODY");
     expect(record.result).not.toMatch(/PRIVATE_OPERATION_ERROR|PRIVATE_REQUEST/);
-    expect(record.handoff).toBeUndefined();
     expect(execute).toHaveBeenCalledTimes(1);
     expect(requests).toBe(2);
   } finally {

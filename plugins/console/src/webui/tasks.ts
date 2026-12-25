@@ -33,12 +33,12 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
   const listed = async () => {
     const rows = await tasks().store.list();
     // What a bot only said in a group is in the group; a run that did something there is work to follow.
-    const talk = (task: (typeof rows)[number]) => !!task.group && task.kind !== "schedule" && !task.workedAt && task.handoff?.state !== "pending";
+    const talk = (task: (typeof rows)[number]) => !!task.group && task.kind !== "schedule" && !task.workedAt;
     // A schedule's run (a heartbeat's too) is a temporary agent, thrown away once it reports: no activity to follow
-    // (user, 2026-12-08). One that waits for the user still shows.
+    // (user, 2026-12-08).
     // What the main bot hands over from its conversation in a group is that group's work too.
     const channels = new Map((await groups()).map((group) => [groupStorage(group.id), group.id]));
-    const shown = rows.filter((task) => !task.archivedAt && !talk(task) && (task.status === "waiting" || task.kind !== "schedule"));
+    const shown = rows.filter((task) => !task.archivedAt && !talk(task) && task.kind !== "schedule");
     // Whose conversation each task came from: the panel shows every conversation's work and names the others.
     const scopes = new Map(
       await Promise.all(
@@ -126,7 +126,7 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
     try {
       const session = auth.sessionFromCookie(http.get("cookie"));
       const body = (await readAdminLoginBody(http, 12000)) as Record<string, unknown>;
-      if (Object.keys(body).some((key) => !["id", "action", "handoffId"].includes(key)) || typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))
+      if (Object.keys(body).some((key) => !["id", "action"].includes(key)) || typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))
         throw Error("invalid_task_request");
       if (auth.sessionFromCookie(http.get("cookie")) !== session) {
         http.status = 401;
@@ -134,17 +134,11 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
         return;
       }
       if (body.action === "cancel") http.body = await tasks().cancel(body.id);
-      else if (body.action === "resolve-handoff" && typeof body.handoffId === "string" && /^[a-f0-9-]{36}$/.test(body.handoffId))
-        http.body = await tasks().resolveHandoff(body.id, body.handoffId);
       else throw Error("invalid_task_request");
     } catch (error) {
       http.status = 400;
-      const code = error instanceof Error && error.name === "AppError" && "code" in error && typeof error.code === "string" ? error.code : undefined;
-      const modelError = code === "task_model_not_allowed" || code === "task_model_unavailable";
-      http.body =
-        modelError || (code && ["task_not_found", "task_handoff_stale", "task_handoff_not_ready"].includes(code))
-          ? { message: code, ...(modelError ? { code } : {}) }
-          : { message: "task_update_failed" };
+      const missing = error instanceof Error && error.name === "AppError" && "code" in error && error.code === "task_not_found";
+      http.body = { message: missing ? "task_not_found" : "task_update_failed" };
     }
   });
 }
