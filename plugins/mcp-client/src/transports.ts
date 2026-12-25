@@ -134,9 +134,10 @@ async function connectToStdioServer(
   const transport = new StdioClientTransport({ command: server.command, args: server.args, env, maxBufferSize: Number.POSITIVE_INFINITY, stderr: "pipe" });
   // Environment values may carry credentials: they are masked wherever `redact` runs.
   for (const value of Object.values(env ?? {})) registerSecret(value);
+  const decoder = new TextDecoder();
   let partial = "";
   transport.stderr?.on("data", (chunk: Buffer) => {
-    const lines = (partial + chunk.toString("utf8")).split("\n");
+    const lines = (partial + decoder.decode(chunk, { stream: true })).split("\n");
     partial = lines.pop() ?? "";
     for (const line of lines) if (line.trim()) stderr(redact(line));
   });

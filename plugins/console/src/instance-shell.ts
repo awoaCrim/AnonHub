@@ -39,7 +39,7 @@ export function runShell(
     // Error output joins standard output in the shell itself, so the two keep the order they were written in.
     const child = spawn("/bin/sh", ["-c", `exec 2>&1\n${command}`], { cwd, env, detached: true, stdio: ["ignore", "pipe", "ignore"] });
     let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString("utf8")));
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
     const stop = () => {
       try {
         process.kill(-child.pid!, "SIGTERM");
