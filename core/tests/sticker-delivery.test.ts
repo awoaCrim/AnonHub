@@ -16,7 +16,7 @@ const preview: Call = { toolName: "sticker_preview", input: { sticker_id: sticke
 const sticker = (continued = false): Call => ({ toolName: "sticker_send", input: { sticker_id: stickerId, continue: continued } });
 const text = (_continued = false, texts = ["hello"]): Call => ({
   toolName: "send_message",
-  input: { parts: texts.map((text) => ({ kind: "text", text })), mode: "raw" },
+  input: { done: false, parts: texts.map((text) => ({ kind: "text", text })), mode: "raw" },
 });
 
 function scriptedModel(steps: readonly (Call | Call[])[]) {
@@ -163,6 +163,6 @@ describe("Core and Sticker viewed delivery", () => {
     expect(JSON.stringify(result.sendMessage.mock.calls[1])).toContain("另一个补充");
     expect(result.model.doStreamCalls).toHaveLength(2);
     expect(result.textTool.description).toContain("默认一条说完整");
-    expect(result.textTool.description).toContain("不结束本轮");
+    expect(result.textTool.description).toContain("发送成功就结束本轮");
   });
 });

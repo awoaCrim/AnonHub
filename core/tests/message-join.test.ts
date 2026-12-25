@@ -51,14 +51,14 @@ function step(text?: string, tools: { name: string; input?: object }[] = []) {
 const sends = new WeakSet<object>();
 /** Web chat shows only what send_message sends. Sending does not end the turn; the fixture then finishes it. */
 function say(text: string) {
-  const result = step(undefined, [{ name: "send_message", input: { messages: [text] } }]);
+  const result = step(undefined, [{ name: "send_message", input: { done: true, messages: [text] } }]);
   sends.add(result);
   return result;
 }
 
 /** The same on a chat platform, whose send_message takes parts. */
 function sayParts(text: string) {
-  const result = step(undefined, [{ name: "send_message", input: { parts: [{ kind: "text", text }] } }]);
+  const result = step(undefined, [{ name: "send_message", input: { done: true, parts: [{ kind: "text", text }] } }]);
   sends.add(result);
   return result;
 }

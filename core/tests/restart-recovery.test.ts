@@ -100,7 +100,7 @@ function input(text: string): MessageRecord {
   };
 }
 
-const send = (text: string) => step([{ name: "send_message", input: { parts: [{ kind: "text", text }] } }]);
+const send = (text: string) => step([{ name: "send_message", input: { done: false, parts: [{ kind: "text", text }] } }]);
 const finish = () => step([{ name: "finish" }]);
 
 it("answers a message whose turn a restart cut off, from the stored input, and leaves an answered one alone", async () => {

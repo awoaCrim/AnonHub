@@ -56,7 +56,9 @@ const shopper: ModelScript = (request) => {
   const sent = request.messages.some((message, index) => index > last && (message.tool_calls ?? []).some((call) => call.function.name === "send_message"));
   if (sent) return { toolCalls: [{ name: "finish", input: {} }] };
   const result = request.messages.slice(last).find((message) => message.role === "tool");
-  return { toolCalls: [{ name: "send_message", input: { messages: [text(result?.content).includes("订单已创建") ? "订单已创建" : "需要先批准"] } }] };
+  return {
+    toolCalls: [{ name: "send_message", input: { messages: [text(result?.content).includes("订单已创建") ? "订单已创建" : "需要先批准"], done: true } }],
+  };
 };
 
 beforeAll(async () => {

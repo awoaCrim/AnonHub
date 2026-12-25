@@ -286,7 +286,7 @@ describe("generate_image tool", () => {
       resources,
     });
 
-    await expect(send.execute({ parts: [{ kind: "text", text: result.sendMessageMarkup[0]! }] }, toolContext())).resolves.toMatchObject({
+    await expect(send.execute({ done: true, parts: [{ kind: "text", text: result.sendMessageMarkup[0]! }] }, toolContext())).resolves.toMatchObject({
       ok: true,
       messageIds: ["message-1"],
       count: 1,

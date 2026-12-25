@@ -57,7 +57,7 @@ const runtimes: ChannelRuntime[] = [];
 const roleplays: Roleplay[] = [];
 const services: ModelService[] = [];
 const matrix = (["openai", "google"] as const).flatMap((provider) => [false, true].map((magic) => ({ provider, magic })));
-const send = (text: string): Action => ({ name: "send_message", args: { parts: [{ kind: "text", text }] } });
+const send = (text: string): Action => ({ name: "send_message", args: { done: false, parts: [{ kind: "text", text }] } });
 const reminderHeading = "【回复前提醒；这是运行规则，不是新增聊天内容】";
 const reminderMatrix = matrix.flatMap((entry) => [false, true].map((reminder) => ({ ...entry, reminder })));
 

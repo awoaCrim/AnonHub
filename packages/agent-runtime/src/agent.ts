@@ -47,7 +47,7 @@ const MAX_MODEL_RETRIES = 5;
 const runtimeLog = logger("yesimbot.agent-runtime");
 
 const TERMINAL_TOOL_RECOVERY_PROMPT =
-  "The previous step used a non-terminal tool and stopped before completing the turn. Continue now by calling exactly one available terminal tool. Use finish when available; send_message only sends a message and does not end the turn. Do not call an intermediate tool and do not reply with assistant text; this is an internal repair step.";
+  "The previous step used a non-terminal tool and stopped before completing the turn. Continue now by calling exactly one available terminal tool. Use finish when available. Do not call an intermediate tool and do not reply with assistant text; this is an internal repair step.";
 
 /** Steps the repair request after the step limit may take: a report a pre-send review may hold back
  * once, its resubmission, the terminal call, and one spare. */
@@ -758,7 +758,9 @@ export function createAgent(config: AgentConfig): Agent {
     try {
       await ensureInit();
       isTerminalToolCall = createTerminalToolCallMatcher(frozenTools, acceptedTerminalCalls);
-      const terminalToolNames = new Set(frozenTools.filter((tool) => tool.terminal === true || typeof tool.terminal === "function").map((tool) => tool.name));
+      // A repair offers the tools that always end the turn; one that ends it by its input or result may start more work.
+      const endingTools = frozenTools.filter((tool) => tool.terminal === true);
+      const terminalToolNames = new Set((endingTools.length ? endingTools : frozenTools.filter((tool) => tool.terminal)).map((tool) => tool.name));
       const reportTools = (config.stepLimitReportTools ?? []).filter((name) => !terminalToolNames.has(name) && frozenTools.some((tool) => tool.name === name));
       await emitInternal({ type: "turn.start", turnId: request.turnId });
 

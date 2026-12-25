@@ -14,6 +14,7 @@ import {
   type ChannelResources,
 } from "../resources/index.js";
 import { toolActors } from "../tool-policy.js";
+import { SEND_DONE_RULE, sendDone, sendEndsTurn } from "./reply-tools.js";
 import type { ReplyDeliveryNotice, ReplySendFailureNotice } from "./reply.js";
 
 /** Same bound as the chat-platform sender's `parts`. */
@@ -57,8 +58,8 @@ export interface WebReplyToolSet {
 /**
  * Web chat's `send_message`. Each item of `messages` is one literal Markdown bubble, sent in order; only what this
  * tool sends is shown to the user, so model text stays internal exactly as on other platforms. Unlike the
- * chat-platform sender there is no pacing, element parsing, sticker or other channel. Like it, sending never ends
- * the turn (send/finish separation, confirmed 2026-11-05): the model checks the result and calls `finish`.
+ * chat-platform sender there is no pacing, element parsing, sticker or other channel. Like it, a send marked `done`
+ * ends the turn once it went out.
  */
 export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyToolSet {
   let tail: Promise<unknown> = Promise.resolve();
@@ -178,12 +179,12 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
   };
   const tool: AgentTool<WebSendInput, WebSendOutput> = {
     name: "send_message",
-    terminal: false,
+    terminal: sendEndsTurn,
     description: webSendDescription(),
     inputSchema: webSendSchema(options.innerThought),
     execute: async (input, execution) => {
       const value = input as unknown as Record<string, unknown>;
-      const keys = ["messages", "choices", ...(options.innerThought ? ["inner_thought"] : [])];
+      const keys = ["messages", "done", "choices", ...(options.innerThought ? ["inner_thought"] : [])];
       const messages = value?.messages;
       const choices = value?.choices;
       if (
@@ -194,6 +195,7 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
         messages.length < 1 ||
         messages.length > MAX_WEB_MESSAGES ||
         !messages.every((text): text is string => typeof text === "string" && text.trim().length > 0) ||
+        typeof value.done !== "boolean" ||
         (value.inner_thought !== undefined && typeof value.inner_thought !== "string") ||
         (choices !== undefined &&
           (!Array.isArray(choices) ||
@@ -206,7 +208,7 @@ export function createWebReplyTools(options: WebReplyToolsOptions): WebReplyTool
           ok: false,
           error: {
             name: "InvalidInput",
-            message: `messages 必须是 1–${MAX_WEB_MESSAGES} 条非空文本；choices 若提供须是 1–${MAX_CHOICES} 个不重复的短选项（每项不超过 ${MAX_CHOICE_CHARS} 字）；没有发出任何内容`,
+            message: `messages 必须是 1–${MAX_WEB_MESSAGES} 条非空文本；done 必须填 true 或 false；choices 若提供须是 1–${MAX_CHOICES} 个不重复的短选项（每项不超过 ${MAX_CHOICE_CHARS} 字）；没有发出任何内容`,
           },
           sent: [],
           failedAt: 0,
@@ -262,13 +264,14 @@ function webSendDescription(): string {
 messages 按顺序发送，每一项显示为一条消息，内容是 Markdown（段落、列表、代码块、表格都可以），原样显示，不用转义。默认一条说完整；确有两个独立的话题或动作时才分成几条。不按字数、句号或空行机械拆分；完整的代码块、表格、命令和精确引用放在同一条里。
 发文件或图片：单独占一项，整项只写一个元素，如 <file src="workspace:///报告.pdf"/> 或 <img src="workspace:///图.png"/>，用资源的真实 URI。任何类型的文件都可以：图片不超过 ${OUTPUT_IMAGE_MAX_BYTES / 1024 / 1024} MB，电脑上的文件不超过 ${MAX_FILE_TRANSFER_BYTES / 1024 / 1024} MB（超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB 的要电脑在线才能下载），其他文件不超过 ${RESOURCE_MAX_BYTES / 1024 / 1024} MB；文件名默认用原文件名，可加 title="名称.后缀" 另起。用户会看到预览或下载。Markdown 正文里的元素不会被解析；不支持 <at>、表情包或发往其他频道。
 需要对方在几个明确的选项里挑一个，或点一下就能接着往下时（例如「替我发 / 先等等」「继续」），可以加 choices（最多 ${MAX_CHOICES} 个短选项），它们显示在最后一条消息下面，对方点哪个就当作他回复了那一项；开放式的问题不用它，也不要每条都加。
-本工具只发送消息，不结束本轮：需要先简短确认再工作时，可以先发确认，再继续调用工具；确认任务完成且消息发送结果符合预期后，单独调用 finish 结束本轮。不要在同一步并行调用 send_message 和 finish。
+${SEND_DONE_RULE}
 失败时 sent 是已显示的消息；不要重发已显示的内容，也不要换别的工具重发。`;
 }
 
 function webSendSchema(innerThought: boolean) {
   const send = z.strictObject({
     messages: z.array(z.string().min(1)).min(1).max(MAX_WEB_MESSAGES).describe("按顺序发送的消息，每项是一条完整的 Markdown 消息"),
+    done: sendDone,
     choices: z
       .array(z.string().min(1).max(MAX_CHOICE_CHARS))
       .min(1)

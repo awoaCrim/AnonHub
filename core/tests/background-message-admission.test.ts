@@ -70,7 +70,13 @@ async function fixture(blockAt: "tool" | "finish", batch?: "ordinary" | "will" |
       const chunks: LanguageModelV3StreamPart[] = [{ type: "stream-start", warnings: [] }];
       if (useTool) chunks.push({ type: "tool-call", toolCallId: "background-lookup", toolName: "lookup", input: "{}" });
       else if (afterSend) chunks.push({ type: "tool-call", toolCallId: `finish-${++callNumber}`, toolName: "finish", input: "{}" });
-      else chunks.push({ type: "tool-call", toolCallId: `answer-${++callNumber}`, toolName: "send_message", input: JSON.stringify({ messages: [answer] }) });
+      else
+        chunks.push({
+          type: "tool-call",
+          toolCallId: `answer-${++callNumber}`,
+          toolName: "send_message",
+          input: JSON.stringify({ done: false, messages: [answer] }),
+        });
       chunks.push({
         type: "finish",
         finishReason: { unified: "tool-calls", raw: undefined },

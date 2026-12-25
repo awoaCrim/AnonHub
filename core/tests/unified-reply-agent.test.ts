@@ -124,14 +124,14 @@ async function run(steps: Step[], options: { failedPpostHistory?: boolean; cance
     deps.slot.clear();
   }
 }
-const send = (parts: object[]): Call => ({ toolName: "send_message", input: { parts } });
+const send = (parts: object[]): Call => ({ toolName: "send_message", input: { done: false, parts } });
 
 describe("send_message formatting prompt", () => {
   it.each([{ stickerAvailable: false }, { stickerAvailable: true }])("requires plain text without Markdown for %j", ({ stickerAvailable }) => {
     const description = authoredDescription(stickerAvailable);
     expect(description).toContain("消息正文使用普通文本，不使用 Markdown 格式。");
     expect(description).toContain("parts 顺序就是发送顺序");
-    expect(description).toContain("本工具只发送消息，不结束本轮");
+    expect(description).toContain("发送成功就结束本轮");
     expect(description).not.toMatch(/两段文字之间|固定数量或搭配|看过并不意味着/);
     if (stickerAvailable) {
       expect(description).toContain('{kind:"sticker",sticker_id:"..."}');

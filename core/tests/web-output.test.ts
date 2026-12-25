@@ -19,7 +19,7 @@ afterEach(async () => {
   for (const dispose of cleanup.splice(0)) await dispose();
 });
 type Step = { text?: string; tool?: string; input?: unknown; fail?: boolean; refused?: string };
-const say = (...messages: string[]): Step => ({ tool: "send_message", input: { messages } });
+const say = (...messages: string[]): Step => ({ tool: "send_message", input: { done: false, messages } });
 const finish: Step = { tool: "finish" };
 
 async function fixture(steps: Step[], options: { platform?: string; reject?: boolean; current?: boolean } = {}) {
@@ -110,7 +110,7 @@ async function fixture(steps: Step[], options: { platform?: string; reject?: boo
   return { run, activity, createMessage, sendMessage, delivered, requests, archive, lookup, channel, runtime };
 }
 const sentTexts = (f: { createMessage: { mock: { calls: unknown[][] } } }) => f.createMessage.mock.calls.map((call) => call[1] as Part[]);
-it("publishes literal Markdown through the web send_message; sending does not end the turn", async () => {
+it("publishes literal Markdown through the web send_message; a send that is not done goes on", async () => {
   const answer = "## 标题\n\n**重点**\n\n```html\n<div>原文</div>\n```\n\n第二段";
   const f = await fixture([say(answer), finish]);
   const outcome = await f.run();
@@ -128,6 +128,25 @@ it("publishes literal Markdown through the web send_message; sending does not en
   expect(JSON.stringify(send)).toContain("Markdown");
   expect(JSON.stringify(f.requests[0].prompt)).toContain("不会作为聊天消息显示");
 });
+// Owner, 2026-12-25: a request of its own just to call finish was a quarter of the main conversation's input.
+it("ends the turn with a send marked done, without another request", async () => {
+  const f = await fixture([{ tool: "send_message", input: { messages: ["好了"], done: true } }]);
+  expect(await f.run()).toMatchObject({ status: "done", delivered: true });
+  expect(sentTexts(f)).toEqual([[textPart("好了")]]);
+  expect(f.requests).toHaveLength(1);
+});
+it("goes on after a send marked done that did not go out, and shows the model why", async () => {
+  const f = await fixture([{ tool: "send_message", input: { messages: ["好了"], done: true } }, finish], { reject: true });
+  expect(await f.run()).toMatchObject({ status: "done", delivered: false });
+  expect(f.requests).toHaveLength(2);
+  expect(JSON.stringify(f.requests[1].prompt)).toContain("SendFailed");
+});
+it("refuses a send that does not say whether the turn is done", async () => {
+  const f = await fixture([{ tool: "send_message", input: { messages: ["好了"] } }, finish]);
+  await f.run();
+  expect(sentTexts(f)).toEqual([]);
+  expect(f.requests).toHaveLength(2);
+});
 it("sends each item as its own message, in order", async () => {
   const f = await fixture([say("先说结论：可以。", "补充一点：要先备份。"), finish]);
   expect(await f.run()).toMatchObject({ status: "done", delivered: true });
@@ -136,7 +155,10 @@ it("sends each item as its own message, in order", async () => {
 });
 // User, 2026-11-18: clickable replies in the web chat.
 it("offers clickable choices under the last message only, and refuses invalid choices without sending", async () => {
-  const f = await fixture([{ tool: "send_message", input: { messages: ["要我替你发吗？", "发之前我再念一遍。"], choices: ["替我发", "先等等"] } }, finish]);
+  const f = await fixture([
+    { tool: "send_message", input: { done: false, messages: ["要我替你发吗？", "发之前我再念一遍。"], choices: ["替我发", "先等等"] } },
+    finish,
+  ]);
   expect(await f.run()).toMatchObject({ status: "done", delivered: true });
   const sent = sentTexts(f);
   expect(sent[0]).toEqual([textPart("要我替你发吗？")]);
@@ -146,12 +168,12 @@ it("offers clickable choices under the last message only, and refuses invalid ch
   expect(JSON.stringify(send)).toContain('"choices"');
 
   for (const choices of [[], ["同一个", "同一个"], ["a", "b", "c", "d", "e"], ["好", "x".repeat(41)]]) {
-    const bad = await fixture([{ tool: "send_message", input: { messages: ["问"], choices } }, finish]);
+    const bad = await fixture([{ tool: "send_message", input: { done: false, messages: ["问"], choices } }, finish]);
     expect(await bad.run()).toMatchObject({ delivered: false });
     expect(bad.createMessage).not.toHaveBeenCalled();
   }
   // One is enough when all there is to do is go on.
-  const one = await fixture([{ tool: "send_message", input: { messages: ["第 3 号说完了"], choices: ["继续"] } }, finish]);
+  const one = await fixture([{ tool: "send_message", input: { done: false, messages: ["第 3 号说完了"], choices: ["继续"] } }, finish]);
   expect(await one.run()).toMatchObject({ delivered: true });
   expect(sentTexts(one)[0]![1]).toEqual({ type: "choices", options: ["继续"] });
 });

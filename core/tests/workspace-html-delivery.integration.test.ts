@@ -52,7 +52,9 @@ it("delivers the renderer artifact through the active Core parts protocol as an 
         expect(sendMessage).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(options.prompt)).toContain("image-message-1");
       }
-      expect(options.tools?.find((tool) => tool.type === "function" && tool.name === "send_message")).toMatchObject({ inputSchema: { required: ["parts"] } });
+      expect(options.tools?.find((tool) => tool.type === "function" && tool.name === "send_message")).toMatchObject({
+        inputSchema: { required: ["parts", "done"] },
+      });
       return {
         stream: new ReadableStream<LanguageModelV3StreamPart>({
           start(controller) {
@@ -61,7 +63,7 @@ it("delivers the renderer artifact through the active Core parts protocol as an 
               type: "tool-call",
               toolCallId: `send-${requests}`,
               toolName: requests === 2 ? "finish" : "send_message",
-              input: JSON.stringify(requests === 2 ? {} : { parts: [{ kind: "text", text: rendered.sendMessageMarkup }] }),
+              input: JSON.stringify(requests === 2 ? {} : { done: false, parts: [{ kind: "text", text: rendered.sendMessageMarkup }] }),
             });
             controller.enqueue({
               type: "finish",

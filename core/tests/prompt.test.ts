@@ -92,7 +92,7 @@ describe("Core's system prompt", () => {
     const tool = authoredDescription(false);
     expect(tool).toContain("默认一条说完整；确有两个独立的话题或动作时才分成不同 parts");
     expect(tool).toContain("完整代码、命令与精确引用不拆散");
-    expect(tool).toContain("不结束本轮");
+    expect(tool).toContain("发送成功就结束本轮");
     expect(tool).not.toMatch(/sticker_id|预览/);
   });
 });

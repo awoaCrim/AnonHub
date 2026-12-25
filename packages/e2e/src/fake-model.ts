@@ -21,7 +21,7 @@ export interface ModelRequest {
 
 /**
  * An OpenAI-compatible model service on loopback. By default it answers every conversation turn by sending `reply`
- * once through `send_message` and then calling `finish`; tests replace `script` for other behaviour.
+ * once through `send_message`, which ends the turn; tests replace `script` for other behaviour.
  */
 export class FakeModel {
   readonly requests: ModelRequest[] = [];
@@ -190,7 +190,7 @@ export function sentThisTurn(request: ModelRequest): boolean {
 }
 
 /**
- * Sends `text` once per turn, then finishes. Picks the `send_message` shape the host offers: chat platforms take
+ * Sends `text` once per turn, which ends it. Picks the `send_message` shape the host offers: chat platforms take
  * `parts`, the web chat takes `messages`.
  */
 export function replyOnce(text: string | ((request: ModelRequest) => string)): ModelScript {
@@ -201,18 +201,22 @@ export function replyOnce(text: string | ((request: ModelRequest) => string)): M
     if (!send) return { text: "摘要" };
     const value = typeof text === "function" ? text(request) : text;
     const properties = send.function.parameters?.properties ?? {};
-    return { toolCalls: [{ name: "send_message", input: "messages" in properties ? { messages: [value] } : { parts: [{ kind: "text", text: value }] } }] };
+    return {
+      toolCalls: [
+        { name: "send_message", input: "messages" in properties ? { messages: [value], done: true } : { parts: [{ kind: "text", text: value }], done: true } },
+      ],
+    };
   };
 }
 
-/** Calls `name` once this turn, sends back what it returned, then finishes. */
+/** Calls `name` once this turn, then sends back what it returned, which ends it. */
 export function callThenReport(name: string, input: (request: ModelRequest) => Record<string, unknown>): ModelScript {
   return (request) => {
     if (!request.tools.some((tool) => tool.function.name === "send_message")) return { text: "摘要" };
     if (!calledThisTurn(request, name)) return { toolCalls: [{ name, input: input(request) }] };
     if (sentThisTurn(request)) return { toolCalls: [{ name: "finish", input: {} }] };
     const result = request.messages.filter((message) => message.role === "tool").pop()?.content;
-    return { toolCalls: [{ name: "send_message", input: { messages: [typeof result === "string" ? result : JSON.stringify(result)] } }] };
+    return { toolCalls: [{ name: "send_message", input: { messages: [typeof result === "string" ? result : JSON.stringify(result)], done: true } }] };
   };
 }
 

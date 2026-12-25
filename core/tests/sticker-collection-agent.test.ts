@@ -73,6 +73,7 @@ describe("actual SDK classified chat collection to modern reply", () => {
       {
         toolName: "send_message",
         input: {
+          done: false,
           parts: [
             { kind: "text", text: "before" },
             { kind: "sticker", sticker_id: stickerId },

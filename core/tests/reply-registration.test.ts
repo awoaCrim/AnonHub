@@ -155,7 +155,7 @@ describe("actual Runtimes reply registration boundary", () => {
     if (!send) throw new Error("missing sender");
     unregister();
     unregister();
-    const result = await send.execute({ parts: [{ kind: "text", text: "must not send after disposal" }] }, {
+    const result = await send.execute({ done: false, parts: [{ kind: "text", text: "must not send after disposal" }] }, {
       turnId: "turn",
       toolCallId: "send",
       messages: [],
@@ -214,7 +214,7 @@ describe("actual Runtimes reply registration boundary", () => {
     const send = selectedAgent().tools?.find((tool) => tool.name === "send_message");
     if (!send) throw new Error("missing sender");
     expect(
-      await send.execute({ parts: [{ kind: "text", text: "new generation" }] }, { turnId: "turn", toolCallId: "send", messages: [] } as never),
+      await send.execute({ done: false, parts: [{ kind: "text", text: "new generation" }] }, { turnId: "turn", toolCallId: "send", messages: [] } as never),
     ).toMatchObject({ ok: true });
     expect(f.bot.sendMessage).toHaveBeenCalledOnce();
   });

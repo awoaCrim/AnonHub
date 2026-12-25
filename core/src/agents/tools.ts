@@ -490,7 +490,7 @@ export function createFinishTool(options: { innerThought?: boolean } = {}): Agen
   return {
     name: "finish",
     terminal: true,
-    description: `明确结束本轮，不发送任何消息。send_message 不会结束本轮；完成任务并检查发送结果后，或确定无需回应时，单独调用本工具。不要与尚未完成的发送或其他工作并行调用。保持沉默是一个完整的选择，不需要为了确认收到或维持礼貌而发言。${
+    description: `不发送任何消息，直接结束本轮：不需要回应时，或之前的 send_message 填了 done=false、后来没有别的要说时调用。不要与发送或其他工作并行调用。保持沉默是一个完整的选择，不需要为了确认收到或维持礼貌而发言。${
       options.innerThought ? "\n不发言时可以在 inner_thought 写一句为什么不说话；它是私有行为判断，不会发送。" : ""
     }`,
     inputSchema: options.innerThought ? z.object({ inner_thought: z.string().describe("私有行为判断，不会发送").optional() }) : z.object({}),

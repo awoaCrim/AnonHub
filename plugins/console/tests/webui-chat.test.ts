@@ -39,7 +39,7 @@ const userMessages = (request: LanguageModelV3CallOptions) => request.prompt.fil
 /** Web chat shows only what send_message sends. */
 function webSend(request: LanguageModelV3CallOptions, toolCallId: string, ...messages: string[]): LanguageModelV3StreamPart {
   sentTurns.set(currentModelRequestContext()?.turnId, userMessages(request));
-  return { type: "tool-call", toolCallId, toolName: "send_message", input: JSON.stringify({ messages }) };
+  return { type: "tool-call", toolCallId, toolName: "send_message", input: JSON.stringify({ messages, done: false }) };
 }
 
 function finishAfterSend(request: LanguageModelV3CallOptions): { stream: ReadableStream<LanguageModelV3StreamPart> } | undefined {

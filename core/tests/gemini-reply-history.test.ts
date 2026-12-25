@@ -42,7 +42,7 @@ const currentQuestion = "SYNTHETIC_CURRENT_QUESTION";
 const firstAnswer = "SYNTHETIC_DELIVERED_ANSWER_ONE";
 const secondAnswer = "SYNTHETIC_DELIVERED_ANSWER_TWO";
 const liveSignature = "ZmFrZS1saXZlLXNpZ25hdHVyZQ==";
-const send = (text: string): Call => ({ name: "send_message", args: { parts: [{ kind: "text", text }], inner_thought: "PRIVATE_PLAN" } });
+const send = (text: string): Call => ({ name: "send_message", args: { done: false, parts: [{ kind: "text", text }], inner_thought: "PRIVATE_PLAN" } });
 
 function containing(request: WireRequest, text: string): number {
   return request.contents.findIndex((message) => message.parts.some((part) => part.text?.includes(text)));

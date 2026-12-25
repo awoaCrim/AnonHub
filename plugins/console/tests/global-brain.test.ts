@@ -145,7 +145,7 @@ it("posts the account holder's private word into a chat, answers privately in th
   const f = await fixture();
   f.script.push(
     { tool: "reply_owner", input: { text: "好的，我少聊游戏" } },
-    { tool: "send_message", input: { parts: [{ kind: "text", text: "大家今天聊点别的吧" }] } },
+    { tool: "send_message", input: { done: false, parts: [{ kind: "text", text: "大家今天聊点别的吧" }] } },
     { tool: "finish", input: {} },
   );
 
@@ -195,7 +195,7 @@ it("gives web conversations tools to list, read and relay, returning the other t
 
   f.script.push(
     { tool: "reply_owner", input: { text: "收到，我去说" } },
-    { tool: "send_message", input: { parts: [{ kind: "text", text: "主人说今晚八点开会" }] } },
+    { tool: "send_message", input: { done: false, parts: [{ kind: "text", text: "主人说今晚八点开会" }] } },
     { tool: "finish", input: {} },
   );
   const relayed = await execute("relay_to_conversation", { conversation: f.key, text: "告诉大家今晚八点开会" });
@@ -570,7 +570,7 @@ it("delegates from a real channel runtime, executes once, and reports back throu
       }
       if (request.prompt.includes("E2E_EXECUTED_SENTINEL") && !replied) {
         replied = true;
-        return { tool: "send_message", input: { parts: [{ kind: "text", text: "后台操作已完成" }] } };
+        return { tool: "send_message", input: { done: true, parts: [{ kind: "text", text: "后台操作已完成" }] } };
       }
       if (!created) {
         created = true;

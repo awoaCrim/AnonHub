@@ -168,8 +168,8 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     expect(f.settleReservation).toHaveBeenCalledOnce();
   });
   it("sends twice without continue and finishes separately", async () => {
-    const ack = { toolName: "send_message", input: { parts: [text("acknowledgement")] } };
-    const result = { toolName: "send_message", input: { parts: [text("result")] } };
+    const ack = { toolName: "send_message", input: { done: false, parts: [text("acknowledgement")] } };
+    const result = { toolName: "send_message", input: { done: false, parts: [text("result")] } };
     const f = await fixture([ack, result, finish]);
     await f.handle();
     expect(f.prompts).toHaveLength(3);
@@ -182,7 +182,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
   it("sticker-only delivery with real platform IDs commits the active Will reservation", async () => {
     const f = await fixture([
       { toolName: "sticker_preview", input: { sticker_id: stickerId } },
-      { toolName: "send_message", input: { parts: [{ kind: "sticker", sticker_id: stickerId }] } },
+      { toolName: "send_message", input: { done: false, parts: [{ kind: "sticker", sticker_id: stickerId }] } },
     ]);
     await f.handle();
     expect(f.sendMessage).toHaveBeenCalledOnce();
@@ -197,7 +197,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     const f = await fixture(
       [
         { toolName: "sticker_preview", input: { sticker_id: stickerId } },
-        { toolName: "send_message", input: { parts: [{ kind: "sticker", sticker_id: stickerId }] } },
+        { toolName: "send_message", input: { done: false, parts: [{ kind: "sticker", sticker_id: stickerId }] } },
         finish,
       ],
       { send: async () => [] },
@@ -208,7 +208,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     expect(f.notices).toEqual([]);
   });
   it("a confirmed prefix commits Will and stays readable after actual SDK cancellation", async () => {
-    const f = await fixture([{ toolName: "send_message", input: { parts: [text("confirmed"), text("never")] } }]);
+    const f = await fixture([{ toolName: "send_message", input: { done: false, parts: [text("confirmed"), text("never")] } }]);
     // Interrupt the actual SDK agent owned by this fixture without changing production visibility.
     const agent = Reflect.get(f.runtime, "agent") as Agent;
     f.ctx.on("yesimbot/delivered", () => {
@@ -225,7 +225,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     const pending = new Promise<string[]>((done) => {
       resolve = done;
     });
-    const f = await fixture([{ toolName: "send_message", input: { parts: [text("late actual")] } }], { send: () => pending });
+    const f = await fixture([{ toolName: "send_message", input: { done: false, parts: [text("late actual")] } }], { send: () => pending });
     const run = f.handle();
     await vi.waitFor(() => expect(f.sendMessage).toHaveBeenCalledOnce());
     await f.runtime.stop();
@@ -242,7 +242,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     expect(f.notices).toHaveLength(1);
   });
   it("delivers only main-authored parts and keeps the complete normal role material", async () => {
-    const f = await fixture([{ toolName: "send_message", input: { parts: [text("main authored")], inner_thought: "PRIVATE" } }]);
+    const f = await fixture([{ toolName: "send_message", input: { done: false, parts: [text("main authored")], inner_thought: "PRIVATE" } }]);
     await f.handle();
     expect(f.sendMessage).toHaveBeenCalledOnce();
     expect(JSON.stringify(f.prompts)).toContain("FULL NORMAL MAIN ROLE");
@@ -263,13 +263,13 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     expect([...collectDeliveredSourceRecords(await f.channel.conversation.storage.read()).values()]).toEqual([]);
   });
   it("a stale reply boundary blocks transport before any output", async () => {
-    const f = await fixture([{ toolName: "send_message", input: { parts: [text("must not send")] } }], { replyStillCurrent: () => false });
+    const f = await fixture([{ toolName: "send_message", input: { done: false, parts: [text("must not send")] } }], { replyStillCurrent: () => false });
     await f.handle();
     expect(f.sendMessage).not.toHaveBeenCalled();
     expect([...collectDeliveredSourceRecords(await f.channel.conversation.storage.read()).values()]).toEqual([]);
   });
   it("explicit channel delivery lets a notify event author a reply without ordinary history", async () => {
-    const f = await fixture([{ toolName: "send_message", input: { parts: [text("notification delivered")] } }]);
+    const f = await fixture([{ toolName: "send_message", input: { done: false, parts: [text("notification delivered")] } }]);
     await f.channel.conversation.storage.append(createEntry("message", { role: "user", id: "ordinary", timestamp: 1, content: "ORDINARY PRIVATE HISTORY" }));
     const outcome = await f.runtime.post(notifyWebhookEvent, {
       trigger: true,
@@ -285,7 +285,7 @@ describe("actual ChannelRuntime modern reply boundaries", () => {
     ]);
   });
   it("silent notify events block authored sending and cannot read ordinary history", async () => {
-    const f = await fixture([{ toolName: "send_message", input: { parts: [text("must not send")] } }, finish]);
+    const f = await fixture([{ toolName: "send_message", input: { done: false, parts: [text("must not send")] } }, finish]);
     await f.channel.conversation.storage.append(createEntry("message", { role: "user", id: "ordinary", timestamp: 1, content: "ORDINARY PRIVATE HISTORY" }));
     const outcome = await f.runtime.post(notifyWebhookEvent, { trigger: true, ifBusy: "defer", delivery: "silent", historyMode: "event" });
     if (outcome.kind === "run") await outcome.done;

@@ -48,7 +48,7 @@ afterAll(async () => {
 const names = callableTools;
 const called = calledTool;
 const report = (result: string): ModelStep => ({ toolCalls: [{ name: "task_report", input: { status: "succeeded", result, notify: true } }] });
-const say = (text: string): ModelStep => ({ toolCalls: [{ name: "send_message", input: { messages: [text] } }] });
+const say = (text: string): ModelStep => ({ toolCalls: [{ name: "send_message", input: { messages: [text], done: true } }] });
 const finish: ModelStep = { toolCalls: [{ name: "finish", input: {} }] };
 /** Says it once, then ends the turn. */
 const once = (request: ModelRequest, text: string) => {

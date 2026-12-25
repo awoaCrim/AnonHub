@@ -473,7 +473,11 @@ describe("ChannelRuntime scheduling", () => {
             .mocked(createAgent)
             .mock.calls.at(-1)?.[0]
             .tools?.find((tool) => tool.name === "send_message");
-          await send?.execute?.({ parts: [{ kind: "text", text: "签到好了" }] }, { toolCallId: "call", turnId: "turn-sent", abortSignal: undefined } as never);
+          await send?.execute?.({ done: false, parts: [{ kind: "text", text: "签到好了" }] }, {
+            toolCallId: "call",
+            turnId: "turn-sent",
+            abortSignal: undefined,
+          } as never);
           state.active = null;
           yield { type: "turn.done", turnId: "turn-sent" };
         })(),
@@ -693,7 +697,11 @@ describe("ChannelRuntime scheduling", () => {
       const send = tools.find((tool) => tool.name === "send_message");
       const finish = tools.find((tool) => tool.name === "finish");
       expect(tools.map((tool) => tool.name)).toContain("ctx_expand");
-      expect(send?.terminal).toBe(false);
+      const ends = send?.terminal as (input: unknown, output: unknown) => boolean;
+      expect(ends({ done: true }, { ok: true })).toBe(true);
+      expect(ends({ done: false }, { ok: true })).toBe(false);
+      // The model sees why it did not go out.
+      expect(ends({ done: true }, { ok: false, sent: ["1"], failedAt: 1 })).toBe(false);
       expect(finish?.terminal).toBe(true);
     } finally {
       await value.stop();
@@ -1154,6 +1162,7 @@ describe("ChannelRuntime scheduling", () => {
           .tools?.find((tool) => tool.name === "send_message");
         await send?.execute?.(
           {
+            done: false,
             parts: [
               { kind: "text", text: "first" },
               { kind: "text", text: "second" },
@@ -1201,7 +1210,10 @@ describe("ChannelRuntime scheduling", () => {
           .mocked(createAgent)
           .mock.calls.at(-1)?.[0]
           .tools?.find((tool) => tool.name === "send_message");
-        await send?.execute?.({ parts: [{ kind: "text", text: "hello" }] }, { toolCallId: "call", turnId: "turn-transient", abortSignal: undefined });
+        await send?.execute?.(
+          { done: false, parts: [{ kind: "text", text: "hello" }] },
+          { toolCallId: "call", turnId: "turn-transient", abortSignal: undefined },
+        );
         state.active = null;
         yield { type: "turn.done", turnId: "turn-transient" };
       })(),
@@ -1294,7 +1306,7 @@ describe("ChannelRuntime scheduling", () => {
           .mock.calls.at(-1)?.[0]
           .tools?.find((tool) => tool.name === "send_message");
         state.active = "turn-send";
-        await send?.execute?.({ parts: [{ kind: "text", text: "hello" }], ...input }, {
+        await send?.execute?.({ done: false, parts: [{ kind: "text", text: "hello" }], ...input }, {
           toolCallId: "call",
           turnId: "turn-send",
           abortSignal: undefined,
@@ -1640,7 +1652,10 @@ describe("Runtimes identity", () => {
       expect(setup.mock.calls.at(-1)?.[1]).toBe(oldBot);
       const oldSend = oldAgent.tools?.find((tool) => tool.name === "send_message");
       state.active = "before";
-      await oldSend?.execute?.({ parts: [{ kind: "text", text: "before reconnect" }], mode: "raw" }, { toolCallId: "before", turnId: "before", messages: [] });
+      await oldSend?.execute?.(
+        { done: false, parts: [{ kind: "text", text: "before reconnect" }], mode: "raw" },
+        { toolCallId: "before", turnId: "before", messages: [] },
+      );
       expect(oldBot.sendMessage).toHaveBeenCalledOnce();
       oldBot.sendMessage.mockRejectedValue(new Error("old transport closed"));
 
@@ -1665,7 +1680,10 @@ describe("Runtimes identity", () => {
       const newSend = newAgent.tools?.find((tool) => tool.name === "send_message");
       state.active = "after";
       await expect(
-        newSend?.execute?.({ parts: [{ kind: "text", text: "after reconnect" }], mode: "raw" }, { toolCallId: "after", turnId: "after", messages: [] }),
+        newSend?.execute?.(
+          { done: false, parts: [{ kind: "text", text: "after reconnect" }], mode: "raw" },
+          { toolCallId: "after", turnId: "after", messages: [] },
+        ),
       ).resolves.toMatchObject({ ok: true });
       expect(newBot.sendMessage).toHaveBeenCalledOnce();
       expect(oldBot.sendMessage).toHaveBeenCalledOnce();
@@ -2030,7 +2048,7 @@ describe("Runtimes identity", () => {
       expect(firstAgent?.stop).not.toHaveBeenCalled();
 
       const result = await send?.execute?.(
-        { parts: [{ kind: "text", text: "made before the change" }], mode: "raw" },
+        { done: false, parts: [{ kind: "text", text: "made before the change" }], mode: "raw" },
         { toolCallId: "send", turnId: "running", messages: [] },
       );
       expect(JSON.stringify(result)).not.toContain("DeliveryNotAllowed");
@@ -2557,7 +2575,7 @@ describe("agent message protocol enforcement", () => {
           .mocked(createAgent)
           .mock.calls.at(-1)?.[0]
           .tools?.find((tool) => tool.name === "send_message");
-        await send?.execute?.({ parts: [{ kind: "text", text: "这条没有拿到 messageId" }] }, {
+        await send?.execute?.({ done: false, parts: [{ kind: "text", text: "这条没有拿到 messageId" }] }, {
           toolCallId: "call",
           turnId: "turn-empty",
           abortSignal: undefined,
@@ -2591,7 +2609,7 @@ describe("agent message protocol enforcement", () => {
           .mocked(createAgent)
           .mock.calls.at(-1)?.[0]
           .tools?.find((tool) => tool.name === "send_message");
-        const outcome = await send?.execute?.({ parts: [{ kind: "text", text: "真实送达" }] }, {
+        const outcome = await send?.execute?.({ done: false, parts: [{ kind: "text", text: "真实送达" }] }, {
           toolCallId: "call",
           turnId: "turn-delivered",
           abortSignal: undefined,
