@@ -141,6 +141,8 @@ export function installChat(ctx: Host, auth: AdminAuth, topics: TopicRegistry) {
       admissions.get(message.data.messageId)?.();
       signal.emit();
     });
+    // The snapshot lists the models to pick from and names the default one.
+    scope.on("yesimbot/model-registry-changed", () => signal.emit());
     // The bot's emoji reactions in web conversations, kept with the conversation list.
     const disposeReactions = scope.yesimbot.agent.use({
       id: "yesimbot-web-chat",

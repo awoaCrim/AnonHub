@@ -140,6 +140,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         },
       }),
     ];
+    scope.on("yesimbot/model-registry-changed", () => signal.emit());
     scope.on("dispose", () => {
       for (const stop of off) stop();
       if (core === current) core = undefined;

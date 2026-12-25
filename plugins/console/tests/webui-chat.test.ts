@@ -24,6 +24,7 @@ import { ConfigStore } from "../src/config/store.js";
 import { buildConversationIndex, readConversationDetail } from "../src/conversation-history.js";
 import { installInstanceManagement } from "../src/instance-management.js";
 import { relayChatUsername } from "../src/relay-chat-identity.js";
+import type { ChatSnapshot } from "../src/shared/chat.js";
 import { webChatContext, webConversationContext } from "../src/webui/chat-bot.js";
 import { CHAT_PATH, CHAT_PENDING_LIMIT, installChat, MAX_TEXT } from "../src/webui/chat.js";
 import { installEvents } from "../src/webui/events.js";
@@ -185,6 +186,23 @@ async function fixture() {
   };
   return { root, ctx, online, host, core, nativeMessenger, channels, bot, handle, finish, topics, chat, call, auth, cookie };
 }
+
+it("tells the page when a model is added or the default one changes, with no message in between", async () => {
+  const f = await fixture();
+  const chat = f.topics.get("chat")!;
+  const read = async () => (await chat.get({ role: "owner" } as never)) as ChatSnapshot;
+  const heard = vi.fn();
+  cleanup.push(chat.subscribe(heard));
+
+  f.core.model.register({ id: "test", capabilities: { chat: true, embedding: false }, chatModels: () => [{ id: "new" }], embeddingModels: () => [] });
+  expect(heard).toHaveBeenCalled();
+  expect((await read()).models).toEqual([expect.objectContaining({ id: "test:new" })]);
+
+  heard.mockClear();
+  await f.core.reconfigure({ ...f.core.config, chatModel: "test:new" });
+  expect(heard).toHaveBeenCalled();
+  expect((await read()).defaultModel).toBe("test:new");
+});
 
 it("never puts an interface button into the web chat snapshot", async () => {
   const f = await fixture();

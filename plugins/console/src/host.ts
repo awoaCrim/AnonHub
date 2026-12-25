@@ -167,5 +167,7 @@ export interface Host {
   on(event: "yesimbot/event", listener: (event: YesImBotEvent) => unknown): () => void;
   on(event: "yesimbot/turn", listener: (event: TurnEvent) => unknown): () => void;
   on(event: "yesimbot/model-usage", listener: () => unknown): () => void;
+  /** The model lists or the default models changed; the event comes just before the new ones are in place. */
+  on(event: "yesimbot/model-registry-changed", listener: () => unknown): () => void;
   on(event: "yesimbot/message", listener: (message: { data: { platform: string; selfId: string; messageId: string } }) => unknown): () => void;
 }
