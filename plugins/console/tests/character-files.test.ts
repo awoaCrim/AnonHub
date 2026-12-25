@@ -17,12 +17,16 @@ import { ui } from "./fixtures/ui";
 function setup<T>(file: string, imports: Record<string, unknown>, props: object = {}) {
   const { descriptor } = parse(readFileSync(new URL(`../web/src/components/${file}`, import.meta.url), "utf8"));
   const module = { exports: {} as { default: { setup: (props: unknown, context: unknown) => T } } };
-  runInNewContext(ts.transpileModule(compileScript(descriptor, { id: file }).content, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
-    module,
-    exports: module.exports,
-    URLSearchParams,
-    require: (name: string) => imports[name] ?? ui(name) ?? (name.endsWith(".vue") ? { default: {} } : {}),
-  });
+  runInNewContext(
+    ts.transpileModule(compileScript(descriptor, { id: file }).content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ESNext } })
+      .outputText,
+    {
+      module,
+      exports: module.exports,
+      URLSearchParams,
+      require: (name: string) => imports[name] ?? ui(name) ?? (name.endsWith(".vue") ? { default: {} } : {}),
+    },
+  );
   const emit = vi.fn(),
     toast = vi.fn();
   imports["../lib/toast"] = { toast, toastErrors() {} };
@@ -39,6 +43,9 @@ interface MemoryBindings {
   save(): Promise<boolean>;
   reset(): void;
   remove(item: unknown): Promise<void>;
+  opened: vue.Ref<string>;
+  conversations: vue.ComputedRef<{ channel: string; topics: { name: string }[] }[]>;
+  shown: vue.ComputedRef<{ name: string; entries: { id: string }[] } | undefined>;
 }
 
 const memory = (id: string, text: string, revision = 1) => ({ id, channel: "c", topic: "t", text, revision, updatedAt: 0 });
@@ -55,7 +62,7 @@ function memoryFile(api: ReturnType<typeof vi.fn>) {
   });
 }
 
-it("reads the memories as one file and saves only the changed ones", async () => {
+it("reads every memory and saves only the changed ones", async () => {
   const api = vi.fn(async (_url: string, body?: Record<string, unknown>): Promise<unknown> => {
     if (body) return memory(body.id as string, body.text as string, 2);
     return { memories: [memory("a", "甲"), memory("b", "乙")] };
@@ -65,12 +72,12 @@ it("reads the memories as one file and saves only the changed ones", async () =>
   expect(h.state.items.value.map((item) => item.id)).toEqual(["a", "b"]);
   h.state.drafts.b = "乙改了";
   await vue.nextTick();
-  expect(h.emit).toHaveBeenLastCalledWith("state", { dirty: true, text: "甲\n\n乙改了" });
+  expect(h.emit).toHaveBeenLastCalledWith("state", { dirty: true });
   expect(await h.state.save()).toBe(true);
   const writes = api.mock.calls.filter(([, body]) => body);
   expect(writes).toEqual([["/yesimbot/api/v1/memory", { action: "update", id: "b", revision: 1, text: "乙改了" }]]);
   await vue.nextTick();
-  expect(h.emit).toHaveBeenLastCalledWith("state", { dirty: false, text: "甲\n\n乙改了" });
+  expect(h.emit).toHaveBeenLastCalledWith("state", { dirty: false });
   h.state.drafts.a = " ";
   expect(await h.state.save()).toBe(false);
   expect(h.state.error.value).toContain("不能为空");
@@ -79,6 +86,24 @@ it("reads the memories as one file and saves only the changed ones", async () =>
   await h.state.remove(h.state.items.value[0]);
   expect(api).toHaveBeenLastCalledWith("/yesimbot/api/v1/memory", { action: "delete", id: "a", revision: 1 });
   expect(h.state.items.value.map((item) => item.id)).toEqual(["b"]);
+  h.dispose();
+});
+
+it("lists the topics by conversation, the latest changed first, and opens the one that cannot be saved", async () => {
+  const row = (id: string, channel: string, topic: string, updatedAt: number) => ({ ...memory(id, id), channel, topic, updatedAt });
+  const api = vi.fn(async () => ({
+    memories: [row("a", "群", "旧主题", 1), row("b", "群", "新主题", 5), row("c", "私聊", "常用", 9), row("d", "群", "旧主题", 2)],
+  }));
+  const h = memoryFile(api);
+  await vi.waitFor(() => expect(h.state.loaded.value).toBe(true));
+  expect(h.state.conversations.value.map(({ channel, topics }) => [channel, topics.map((topic) => topic.name)])).toEqual([
+    ["私聊", ["常用"]],
+    ["群", ["新主题", "旧主题"]],
+  ]);
+  expect(h.state.shown.value?.name).toBe("常用");
+  h.state.drafts.d = "";
+  expect(await h.state.save()).toBe(false);
+  expect(h.state.shown.value).toMatchObject({ name: "旧主题", entries: [{ id: "a" }, { id: "d" }] });
   h.dispose();
 });
 

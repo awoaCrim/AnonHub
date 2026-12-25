@@ -1,26 +1,52 @@
 <template>
-  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
-    <LoadingRows v-if="loading && !loaded" class="px-5" label="正在读取记忆" />
-    <p v-if="loaded && !items.length" class="px-5 py-1 font-mono text-[13px] text-muted-foreground">暂无记忆</p>
-    <template v-for="(item, index) in items" :key="item.id">
-      <h3 v-if="item.channel !== items[index - 1]?.channel" class="heading font-semibold"># {{ sourceOf(item) }}</h3>
-      <h4 v-if="item.channel !== items[index - 1]?.channel || item.topic !== items[index - 1]?.topic" class="heading font-medium">## {{ item.topic }}</h4>
-      <section class="entry" :data-memory-id="item.id">
+  <LoadingRows v-if="loading && !loaded" class="px-5 py-4" label="正在读取记忆" />
+  <p v-else-if="loaded && !shown" class="px-5 py-4 text-sm text-muted-foreground">暂无记忆</p>
+  <div v-else-if="shown" class="memory" :class="{ 'topic-open': opened }">
+    <nav class="topics" aria-label="记忆主题">
+      <section v-for="conversation in conversations" :key="conversation.channel" class="conversation">
+        <h3 class="conversation-name">{{ sourceOf(conversation.channel) }}</h3>
+        <button
+          v-for="topic in conversation.topics"
+          :key="topic.key"
+          type="button"
+          class="topic"
+          :class="{ active: topic.key === shown.key }"
+          :aria-current="topic.key === shown.key || undefined"
+          @click="opened = topic.key"
+        >
+          <span class="min-w-0 flex-1">{{ topic.name }}</span>
+          <span v-if="unsaved.has(topic.key)" class="size-1.5 shrink-0 rounded-full bg-primary" role="img" aria-label="未保存"></span>
+        </button>
+      </section>
+    </nav>
+    <article :key="shown.key" class="note">
+      <header class="note-head">
+        <Button variant="ghost" size="icon-sm" class="note-back rounded-full" aria-label="返回主题列表" @click="opened = ''"><ArrowLeft2 /></Button>
+        <h4 class="note-title">{{ shown.name }}</h4>
+      </header>
+      <section v-for="item in shown.entries" :key="item.id" class="intent-scope entry" :data-memory-id="item.id">
         <div class="entry-text" :data-text="`${drafts[item.id]} `">
           <textarea v-model="drafts[item.id]" rows="1" spellcheck="false" :aria-label="documentTitle(item.text)" :disabled="busy"></textarea>
         </div>
         <div class="entry-meta">
-          <span class="truncate">{{ formatTime(item.updatedAt) }}</span>
-          <Button variant="ghost" size="icon-sm" class="ml-auto rounded-full" aria-label="删除这段记忆" :disabled="busy" @click="remove(item)"
-            ><Trash2 class="size-4"
+          <time>{{ formatTime(item.updatedAt) }}</time>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            class="intent-target rounded-full"
+            aria-label="删除这段记忆"
+            title="删除这段记忆"
+            :disabled="busy"
+            @click="remove(item)"
+            ><Trash2
           /></Button>
         </div>
       </section>
-    </template>
+    </article>
   </div>
 </template>
 <script setup lang="ts">
-import { Trash2 } from "reicon-vue";
+import { ArrowLeft2, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 
 import { api, ApiError } from "../lib/api";
@@ -43,32 +69,53 @@ interface Memory {
   source?: Pick<ConversationChannelSummary, "type" | "platform" | "channelId" | "guildId" | "userId" | "selfId">;
 }
 
+interface Topic {
+  key: string;
+  name: string;
+  updatedAt: number;
+  entries: Memory[];
+}
+
 /**
- * The main bot's MEMORY.md (user, 2026-12-02): every conversation's notes by topic, as one text, each entry edited in
- * place. They stay separate records underneath, with their own revision, so `save` writes only the changed ones.
+ * The main bot's MEMORY.md: its topics by conversation on the left, the open one's entries on the right, each edited in
+ * place (user, 2026-12-25; as one long text the conversations, topics and entries could not be told apart). A narrow
+ * window shows one of the two. Every entry has its own revision, so `save` writes only the changed ones.
  */
-const emit = defineEmits<{ state: [value: { dirty: boolean; text: string }] }>();
+const emit = defineEmits<{ state: [value: { dirty: boolean }] }>();
 const conversationName = useConversationNames();
 const items = ref<Memory[]>([]),
   drafts = reactive<Record<string, string>>({}),
   loaded = ref(false),
   loading = ref(false),
+  opened = ref(""),
   busy = ref(false),
   error = ref("");
 const changed = computed(() => items.value.filter((item) => drafts[item.id] !== item.text));
+const unsaved = computed(() => new Set(changed.value.map(topicKey)));
+/** Conversations and their topics, the latest changed first, as the bot is shown them. */
+const conversations = computed(() => {
+  const topics = new Map<string, Map<string, Topic>>();
+  for (const item of items.value) {
+    const own = topics.get(item.channel) ?? new Map<string, Topic>();
+    topics.set(item.channel, own);
+    const topic = own.get(item.topic) ?? { key: topicKey(item), name: item.topic, updatedAt: 0, entries: [] };
+    own.set(item.topic, topic);
+    topic.entries.push(item);
+    topic.updatedAt = Math.max(topic.updatedAt, item.updatedAt);
+  }
+  return [...topics]
+    .map(([channel, own]) => ({ channel, topics: [...own.values()].sort((left, right) => right.updatedAt - left.updatedAt) }))
+    .sort((left, right) => right.topics[0]!.updatedAt - left.topics[0]!.updatedAt);
+});
+/** The open topic; until one is chosen, the first. */
+const shown = computed(() => {
+  const all = conversations.value.flatMap((conversation) => conversation.topics);
+  return all.find((topic) => topic.key === opened.value) ?? all[0];
+});
 watch(
-  [
-    () => changed.value.length > 0,
-    () =>
-      items.value
-        .map((item) => drafts[item.id])
-        .filter(Boolean)
-        .join("\n\n"),
-  ],
-  ([dirty, text]) => emit("state", { dirty, text }),
-  {
-    immediate: true,
-  },
+  () => changed.value.length > 0,
+  (dirty) => emit("state", { dirty }),
+  { immediate: true },
 );
 toastErrors(
   error,
@@ -79,6 +126,9 @@ toastErrors(
 let disposed = false;
 onBeforeUnmount(() => (disposed = true));
 
+function topicKey(item: Memory) {
+  return `${item.channel}/${item.topic}`;
+}
 function accept(item: Memory) {
   drafts[item.id] = item.text;
 }
@@ -111,6 +161,7 @@ async function save(): Promise<boolean> {
     for (const item of changed.value) {
       const text = drafts[item.id]!;
       if (!text.trim()) {
+        opened.value = topicKey(item);
         error.value = "记忆正文不能为空，不要的请删除。";
         return false;
       }
@@ -128,8 +179,9 @@ async function save(): Promise<boolean> {
   } catch (cause) {
     if (disposed) return false;
     if (cause instanceof ApiError && cause.code === "memory_revision_conflict") {
-      const conflicting = changed.value[0]?.id;
-      await load(conflicting);
+      const conflicting = changed.value[0];
+      if (conflicting) opened.value = topicKey(conflicting);
+      await load(conflicting?.id);
       error.value = "有一段记忆刚在别处更新，已显示最新内容。";
     } else error.value = "没有全部保存，请重试。";
     return false;
@@ -159,24 +211,86 @@ async function remove(item: Memory) {
   }
 }
 
-function sourceOf(item: Memory) {
-  return item.source ? conversationName(item.source) : "已删除的会话";
+function sourceOf(channel: string) {
+  const item = items.value.find((row) => row.channel === channel);
+  return item?.source ? conversationName(item.source) : "已删除的会话";
 }
 void load();
 defineExpose({ save, reset });
 </script>
 <style scoped>
 @reference "../styles/app.css";
-.heading {
-  @apply font-mono text-foreground;
-  padding: 8px 20px 0;
-  font-size: 13px;
-  line-height: 1.75;
+.memory {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.topics {
+  flex: 0 0 256px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 12px;
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
+}
+.conversation + .conversation {
+  margin-top: 24px;
+}
+.conversation-name {
+  @apply truncate text-xs font-medium text-muted-foreground;
+  padding: 0 12px 8px;
+}
+.topic {
+  @apply text-sm text-foreground;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  text-align: left;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.topic:hover {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.topic.active {
+  @apply font-medium;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.note {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 20px;
+}
+.note-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.note-title {
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+.note-back {
+  display: none;
 }
 .entry {
-  padding: 8px 20px;
+  padding: 12px 12px 4px;
+  border-radius: 12px;
 }
-.entry:focus-within {
+.entry + .entry {
+  margin-top: 12px;
+}
+.entry:is(:hover, :focus-within) {
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 /* The hidden copy of the text sizes the box, also while the tab is not shown. */
@@ -185,11 +299,11 @@ defineExpose({ save, reset });
 }
 .entry-text::after,
 .entry-text > textarea {
-  @apply font-mono text-foreground;
+  @apply text-foreground;
   grid-area: 1 / 1;
   min-width: 0;
-  font-size: 13px;
-  line-height: 1.75;
+  font-size: 14px;
+  line-height: 24px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -205,15 +319,30 @@ defineExpose({ save, reset });
   background: transparent;
   outline: none;
 }
-/* Its time and 删除 open under the entry being worked on; the rest reads as one text. */
 .entry-meta {
   @apply text-xs text-muted-foreground;
-  display: none;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
   min-height: 32px;
 }
-.entry:focus-within .entry-meta {
-  display: flex;
+@container (max-width: 599px) {
+  .topics {
+    flex: 1;
+  }
+  .topic.active {
+    @apply font-normal;
+    background: none;
+  }
+  .topic-open > .topics,
+  .memory:not(.topic-open) > .note {
+    display: none;
+  }
+  .note-back {
+    display: inline-flex;
+  }
+  .note-head {
+    padding-left: 4px;
+  }
 }
 </style>

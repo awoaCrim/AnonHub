@@ -1,6 +1,6 @@
 <template>
   <Dialog :open="open" @update:open="!$event && emit('close')">
-    <DialogContent class="flex h-[min(520px,88dvh)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[680px]" :aria-describedby="undefined">
+    <DialogContent class="flex h-[min(720px,88dvh)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[960px]" :aria-describedby="undefined">
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
       <DialogHeader class="editor-bar flex-row items-center gap-3 border-b text-left" :class="$slots.actions ? 'pr-44' : 'pr-14'">
         <button

@@ -4,7 +4,7 @@
     :open="open"
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
-    :text="{ persona: soul, memory: memory.text, agents, config: undefined, sessions: undefined }[tab]"
+    :text="{ persona: soul, memory: undefined, agents, config: undefined, sessions: undefined }[tab]"
     :busy="busy || state.busy || state.loading"
     :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
@@ -119,7 +119,7 @@ const tab = ref<CharacterFile>("persona"),
   agents = ref(""),
   preset = ref(""),
   model = ref(""),
-  memory = ref({ dirty: false, text: "" }),
+  memory = ref({ dirty: false }),
   memoryFile = ref<InstanceType<typeof MemoryFile>>(),
   pictureInput = ref<HTMLInputElement>(),
   busy = ref(false),
