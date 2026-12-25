@@ -59,9 +59,9 @@ export interface DesktopClientState {
   readonly addresses?: readonly string[];
   /**
    * The person's browser the bot works in (`path` absent while no Chromium browser is found; `chosen`: the person picked
-   * it; `inspect`: its page where the person lets programs in, while they have not). Missing in apps older than it.
+   * it; `installed`: whether it has the AnonHub extension). Missing in apps older than it.
    */
-  readonly browser?: { readonly path?: string; readonly chosen: boolean; readonly inspect?: string };
+  readonly browser?: { readonly path?: string; readonly chosen: boolean; readonly installed?: boolean };
   /** A change is under way; the others wait for it. */
   readonly busy: boolean;
   /** The app's own version and update; absent where the app does not update itself (a development build). */
@@ -91,6 +91,8 @@ export interface DesktopClientBridge {
    * program is no browser the bot can use; the previous one stays. Missing in apps older than it.
    */
   chooseBrowser?(auto?: boolean): Promise<DesktopClientState>;
+  /** Shows the extension's folder and copies the address of the browser's extensions page. Missing in apps older than it. */
+  installExtension?(): Promise<void>;
   /** Local mode: the password that signs in to the bot here. Missing in apps older than it. */
   setPassword?(password: string): Promise<DesktopClientState>;
   connect(): Promise<void>;

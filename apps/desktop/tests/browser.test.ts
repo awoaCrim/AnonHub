@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { appExecutable, browserProfile, type BrowserSystem, findBrowser, inspectAddress } from "../src/browser.js";
+import { appExecutable, browserProfile, type BrowserSystem, extensionsAddress, findBrowser } from "../src/browser.js";
 
 function system(platform: NodeJS.Platform, files: string[], registry: Record<string, string> = {}, env: NodeJS.ProcessEnv = {}): BrowserSystem {
   return {
@@ -93,8 +93,8 @@ describe("browserProfile", () => {
     expect(browserProfile("/usr/bin/google-chrome-stable", system("linux", []))).toBe("/Users/someone/.config/google-chrome");
   });
 
-  it("names the page where the person lets the bot in", () => {
-    expect(inspectAddress("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe")).toBe("edge://inspect/#remote-debugging");
-    expect(inspectAddress("/usr/bin/chromium")).toBe("chrome://inspect/#remote-debugging");
+  it("names the page where the person installs the extension", () => {
+    expect(extensionsAddress("C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe")).toBe("edge://extensions/");
+    expect(extensionsAddress("/usr/bin/chromium")).toBe("chrome://extensions/");
   });
 });

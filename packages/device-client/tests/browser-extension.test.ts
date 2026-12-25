@@ -36,7 +36,7 @@ async function extension(answer: Answer, origin = "chrome-extension://abc") {
 }
 
 function link() {
-  const created = new ExtensionLink(PORT);
+  const created = new ExtensionLink(undefined, PORT);
   cleanup.push(() => created.close());
   return created;
 }

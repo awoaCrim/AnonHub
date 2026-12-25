@@ -9,7 +9,7 @@
     <GroupRow
       v-if="browserState && client.chooseBrowser"
       title="浏览器"
-      help="bot 在你平时用的这个浏览器里做网页上的事，用的是你的登录状态；你没让它动的标签页，它不碰。第一次用之前，要在浏览器里允许它连接：复制设置地址，粘贴到浏览器的地址栏打开，勾选「允许远程调试」。之后浏览器每次重新打开，bot 第一次用时会弹出提示，点「允许」就行。"
+      help="bot 在你平时用的这个浏览器里做网页上的事，用的是你的登录状态；你没让它动的标签页，它不碰。第一次用之前要装 AnonHub 扩展：点「安装扩展」，在浏览器地址栏粘贴已复制的地址并打开，打开「开发人员模式」，再把弹出的 AnonHub-extension 文件夹拖进那个页面，或点「加载解压缩的扩展」选它。之后扩展随客户端更新。bot 操作网页时，浏览器顶部可能提示 AnonHub 正在调试，点「取消」会中断 bot 的操作。"
       :detail="browserState.path"
       :value="browserState.path ? undefined : '没有找到'"
       tone="danger"
@@ -18,10 +18,10 @@
     >
       <Button v-if="browserState.chosen" variant="ghost" size="sm" type="button" :disabled="locked" @click="autoBrowser">自动查找</Button>
       <Button variant="outline" size="sm" type="button" :disabled="locked" @click="chooseBrowser">更改</Button>
-      <template v-if="browserState.inspect" #below>
+      <template v-if="browserState.installed === false && client.installExtension" #below>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <span class="text-sm text-destructive">还没允许 bot 连接</span>
-          <Button variant="outline" size="sm" type="button" @click="copyInspect">复制设置地址</Button>
+          <span class="text-sm text-destructive">还没装扩展</span>
+          <Button variant="outline" size="sm" type="button" @click="installExtension">安装扩展</Button>
         </div>
       </template>
     </GroupRow>
@@ -116,14 +116,7 @@ async function run(action: () => Promise<DesktopClientState | void>, failure: st
 const setAutostart = (on: boolean) => run(() => props.client.setAutostart(on), "没能更改开机时启动", "已保存");
 const chooseWorkspace = () => run(() => props.client.chooseWorkspace(), "没能更改工作目录");
 const chooseBrowser = () => run(() => props.client.chooseBrowser!(), "bot 用不了这个程序，请选 Edge、Chrome 这类浏览器");
-async function copyInspect() {
-  try {
-    await navigator.clipboard.writeText(browserState.value!.inspect!);
-    toast("已复制，粘贴到浏览器地址栏打开");
-  } catch {
-    toast("没能复制", "danger");
-  }
-}
+const installExtension = () => run(() => props.client.installExtension!(), "没能打开扩展文件夹", "扩展页地址已复制，粘贴到浏览器地址栏打开");
 const autoBrowser = () => run(() => props.client.chooseBrowser!(true), "没能换浏览器");
 
 const connect = () => run(() => props.client.connect(), "没能打开连接页面");

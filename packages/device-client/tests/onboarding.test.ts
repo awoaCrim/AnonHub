@@ -199,12 +199,10 @@ it("diagnoses connectivity without invoking native actions or desktop operations
 
 it("checks the configured browser without connecting to it", async () => {
   const { controller, save, config, state } = await fixture();
-  const allow = (on: boolean) => writeFile(join(state, "Local State"), JSON.stringify({ devtools: { remote_debugging: { "user-enabled": on } } }));
-  await allow(true);
-  await save({ ...config, capabilities: { browser: { program: join(state, "browser"), profile: state } } });
-  expect(await controller.diagnose()).toContainEqual(expect.objectContaining({ id: "browser", ok: true }));
-  await allow(false);
+  await save({ ...config, capabilities: { browser: { extension: true, personal: { program: join(state, "browser"), profile: state } } } });
   expect(await controller.diagnose()).toContainEqual(expect.objectContaining({ id: "browser", ok: false }));
+  await writePrivateJson(join(state, "Default", "Preferences"), { extensions: { settings: { id: { path: "id/1.0_0", manifest: { name: "AnonHub" } } } } });
+  expect(await controller.diagnose()).toContainEqual(expect.objectContaining({ id: "browser", ok: true }));
   expect((await controller.snapshot()).state).toBe("stopped");
 });
 

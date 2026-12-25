@@ -7,17 +7,7 @@ import { AppError, type Clock, errorFields, logger, newId, resolveInside, system
 import { z } from "zod/v4";
 
 import type { DeviceDriver } from "../driver.js";
-import {
-  BrowserRefusal,
-  PersonalLink,
-  refuse,
-  targetId,
-  type BrowserLink,
-  type BrowserSource,
-  type BrowserTab,
-  type CdpCall,
-  type TabConnection,
-} from "./browser-link.js";
+import { BrowserRefusal, refuse, targetId, type BrowserLink, type BrowserSource, type BrowserTab, type CdpCall, type TabConnection } from "./browser-link.js";
 import { ExtensionLink } from "./extension-link.js";
 
 const browserLog = logger("yesimbot.device-browser");
@@ -200,10 +190,6 @@ const browserInputSchema = z.discriminatedUnion("action", [
     .strict(),
 ]);
 
-function browserLink(source: BrowserSource): BrowserLink {
-  return "extension" in source ? new ExtensionLink() : new PersonalLink(source.program, source.profile);
-}
-
 /** A catch handler that turns a failure before any page action into a refusal, unless the operation was aborted. */
 const namedKeys: Record<string, { key: string; code: string; keyCode: number; text?: string }> = {
   Return: { key: "Enter", code: "Enter", keyCode: 13, text: "\r" },
@@ -264,12 +250,12 @@ export class LocalBrowserDriver implements DeviceDriver {
     private readonly files: { workspaceRoot?: string; projectRoots?: readonly string[] } = {},
     private readonly clock: Clock = systemClock(),
   ) {
-    this.link = "probe" in source ? source : browserLink(source);
+    this.link = "probe" in source ? source : new ExtensionLink(source.personal);
   }
   private probedAt = 0;
   /**
    * Not reachable yet (e.g. started together with the browser): look again every 30 s, in the background. In the
-   * person's own browser they may switch the access on and off at any time, so it is looked at again either way.
+   * person's own browser they may switch the extension on and off at any time, so it is looked at again either way.
    */
   healthy() {
     if ((!this.available || this.link.shared) && !this.stopped && this.clock.now() - this.probedAt > 30_000)
@@ -315,7 +301,7 @@ export class LocalBrowserDriver implements DeviceDriver {
     }
   }
   private tabs(signal: AbortSignal, passive?: boolean): Promise<BrowserTab[]> {
-    // The person's browser is available while they allow it (`probe`), whether or not it is connected right now.
+    // The person's browser is available while it has the extension (`probe`), whether or not it is running right now.
     return this.link.shared ? this.link.tabs(signal, passive) : this.noting(this.link.tabs(signal));
   }
   /** Mutations must be visible where the bot has the browser to itself; the person's own browser stays on their tab. */

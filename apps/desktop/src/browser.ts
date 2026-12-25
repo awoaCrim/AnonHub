@@ -23,7 +23,7 @@ export const realSystem: BrowserSystem = {
     }),
 };
 
-/** Executables of Chromium browsers the bot can drive over DevTools; anything else (Firefox, Safari) it cannot. */
+/** Executables of Chromium browsers, which take the AnonHub extension; anything else (Firefox, Safari) does not. */
 const CHROMIUM_EXECUTABLES = new Set(["msedge.exe", "chrome.exe", "brave.exe", "vivaldi.exe", "thorium.exe"]);
 
 /** Where Windows browsers install themselves, under a programs folder; their user data is beside `Application` in the local application data. */
@@ -130,7 +130,7 @@ function windowsFolders(system: BrowserSystem): string[] {
   return WINDOWS_PROGRAMS.flatMap((parts) => bases.map((base) => [base, ...parts].join("\\")));
 }
 
-/** Where the person's browser keeps their profile and says how to reach it; absent for a program that is no known browser. */
+/** Where the person's browser keeps their profiles and extensions; absent for a program that is no known browser. */
 export function browserProfile(program: string, system: BrowserSystem = realSystem): string | undefined {
   if (system.platform === "win32") {
     const installed = WINDOWS_PROGRAMS.find((parts) => program.toLowerCase().endsWith(`\\${parts.join("\\")}`.toLowerCase()))?.slice(0, -2);
@@ -156,9 +156,9 @@ export function browserProfile(program: string, system: BrowserSystem = realSyst
   return folder && join(system.home, ".config", folder);
 }
 
-/** The browser's page where the person lets programs in; browsers open it only from their own address bar. */
-export function inspectAddress(program: string): string {
+/** The browser's page where the person installs the extension; browsers open it only from their own address bar. */
+export function extensionsAddress(program: string): string {
   const name = basename(program.replaceAll("\\", "/")).toLowerCase();
   const scheme = /edge/.test(name) ? "edge" : name.startsWith("brave") ? "brave" : name.startsWith("vivaldi") ? "vivaldi" : "chrome";
-  return `${scheme}://inspect/#remote-debugging`;
+  return `${scheme}://extensions/`;
 }

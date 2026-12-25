@@ -10,6 +10,7 @@ const bridge: DesktopClientBridge = {
   setAutostart: (on) => ipcRenderer.invoke("client:autostart", on),
   chooseWorkspace: () => ipcRenderer.invoke("client:workspace"),
   chooseBrowser: (auto) => ipcRenderer.invoke("client:browser", auto === true),
+  installExtension: () => ipcRenderer.invoke("client:extension"),
   setPassword: (password) => ipcRenderer.invoke("client:password", password),
   connect: () => ipcRenderer.invoke("client:connect"),
   disconnect: () => ipcRenderer.invoke("client:disconnect"),

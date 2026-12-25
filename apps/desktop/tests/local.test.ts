@@ -68,7 +68,7 @@ it("lets the bot use the real mouse and keyboard, on computers set up before tha
   expect(next).toEqual({ ...made, capabilities: { ...next.capabilities, projectRoots: ["/work"] } });
   expect(next.capabilities.agentDesktop).toEqual({ command: "/app/agent-desktop" });
   expect(next.capabilities.browser).toBeUndefined();
-  const browser = { program: "/Applications/Edge", profile: "/Users/someone/Edge" };
+  const browser = { extension: true, personal: { program: "/Applications/Edge", profile: "/Users/someone/Edge" } } as const;
   await prepareLocal(paths, { ...tools, browser });
   expect((await read(device)).capabilities.browser).toEqual(browser);
 });

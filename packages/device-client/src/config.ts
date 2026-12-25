@@ -17,11 +17,10 @@ import { DEFAULT_SHELL_JOB_LIMITS } from "./drivers/shell.js";
 
 const absolutePath = z.string().refine((value) => isAbsolute(value), "absolute_path_required");
 
-/** `BrowserSource`: the bot's own browser with this client's extension, or the one the person uses every day. */
-export const browserSourceSchema = z.union([
-  z.object({ extension: z.literal(true) }).strict(),
-  z.object({ program: absolutePath, profile: absolutePath }).strict(),
-]);
+/** `BrowserSource`: the bot's own browser, or with `personal` the one the person uses every day. */
+export const browserSourceSchema = z
+  .object({ extension: z.literal(true), personal: z.object({ program: absolutePath, profile: absolutePath }).strict().optional() })
+  .strict();
 
 export const clientConfigSchema = z
   .object({

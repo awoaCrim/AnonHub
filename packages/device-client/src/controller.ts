@@ -237,9 +237,9 @@ export class ClientController {
       const browser = new LocalBrowserDriver(config.capabilities.browser);
       try {
         await browser.probe(AbortSignal.timeout(4000));
-        results.push({ id: "browser", ok: true, message: "本机浏览器连接可用；尚未读取或操作网页内容" });
+        results.push({ id: "browser", ok: true, message: "本机浏览器可用；尚未读取或操作网页内容" });
       } catch {
-        results.push({ id: "browser", ok: false, message: "本机浏览器尚未就绪，请确认浏览器已打开并允许客户端连接" });
+        results.push({ id: "browser", ok: false, message: "本机浏览器尚未就绪，请确认浏览器里已安装并启用 AnonHub 扩展" });
       } finally {
         await browser.close();
       }

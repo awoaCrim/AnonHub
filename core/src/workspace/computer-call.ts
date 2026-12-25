@@ -25,12 +25,9 @@ const BROWSER_REJECTIONS: Record<string, string> = {
     "截图失败，没有执行动作。页面可能正在跳转或已关闭：先 tabs 确认这个 targetId 还在，再重试 screenshot；还在但仍失败就 navigate 重新打开。",
   browser_tab_not_found: "没有这个 targetId，标签页可能已关闭或被替换（跳转、弹窗关闭后常见）。先 tabs 重新选择现在的标签页。",
   browser_unavailable: "浏览器当前连不上或正在忙于上一个操作。稍等几秒后先 tabs 再试；一直不行再如实告诉用户浏览器不可用。",
-  browser_debugging_off:
-    "这台电脑的浏览器还没允许 bot 连接，没有执行。请这台电脑的主人在 AnonHub 客户端的「设置 → 平台 → 客户端 → 浏览器」里复制地址，粘贴到浏览器地址栏打开，勾选允许远程调试。勾好之前这台电脑上的网页做不了，换一台电脑或如实说明，不改用桌面操作网页。",
-  browser_approval_pending:
-    "浏览器在电脑上弹出了「允许远程调试」的提示，正等这台电脑的主人点允许，没有执行。告诉主人去点一下；点过之后再调用就能用，主人没回应前不要反复调用。",
-  browser_approval_denied: "这台电脑的浏览器没有接受连接（主人点了取消，或浏览器关了），没有执行。再调用会重新弹出提示：先问过主人再试。",
-  browser_not_started: "这台电脑的浏览器没能启动，没有执行。先用命令行查它的进程和安装情况；仍不行就如实说明。",
+  browser_extension_missing:
+    "这台电脑的浏览器还没装 AnonHub 扩展，没有执行。请这台电脑的主人在 AnonHub 客户端的「设置 → 平台 → 客户端 → 浏览器」里点「安装扩展」。装好之前这台电脑上的网页做不了，换一台电脑或如实说明，不改用桌面操作网页。",
+  browser_not_started: "这台电脑的浏览器没能启动，或启动后扩展没有连上，没有执行。先用命令行查它的进程和安装情况；仍不行就如实说明。",
   stale_browser_snapshot: "页面已变化，ref 失效，没有执行动作。先 inspect 取最新 page，再用新的 ref。",
   invalid_browser_input:
     "参数不对，电脑端没有执行。对照工具说明检查 action 和各个字段：ref 用 inspect 返回的 e0、e1，navigate 只能打开 http、https 或 file 网址。改正后重试，不要原样重复。",

@@ -13,10 +13,11 @@ const describe = ({ id, title, url, pendingUrl }) => ({ id: String(id), title: t
 
 const methods = {
   tabs: async () => (await chrome.tabs.query({ windowType: "normal" })).map(describe),
-  open: async ({ url }) => {
+  // `background`: in the person's own browser, where their tab and window stay in front.
+  open: async ({ url, background }) => {
     const [window] = await chrome.windows.getAll({ windowTypes: ["normal"] });
-    if (window) return describe(await chrome.tabs.create({ url, windowId: window.id }));
-    return describe((await chrome.windows.create({ url })).tabs[0]);
+    if (window) return describe(await chrome.tabs.create({ url, windowId: window.id, active: !background }));
+    return describe((await chrome.windows.create({ url, focused: !background })).tabs[0]);
   },
   close: async ({ tab }) => void (await chrome.tabs.remove(Number(tab))),
   attach: async ({ tab }) => void (await chrome.debugger.attach({ tabId: Number(tab) }, PROTOCOL)),
@@ -42,9 +43,16 @@ async function release() {
     if (target.attached && target.tabId) await chrome.debugger.detach({ tabId: target.tabId }).catch(() => {});
 }
 
+/** Loaded from the app's folder, its files change when the app updates: the new ones are taken as the client is back. */
+async function update() {
+  const { version } = await (await fetch(chrome.runtime.getURL("manifest.json"))).json();
+  if (version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+}
+
 function connect() {
   if (socket && socket.readyState <= WebSocket.OPEN) return;
   socket = new WebSocket(CLIENT);
+  socket.onopen = () => void update();
   socket.onmessage = ({ data }) => void answer(JSON.parse(data));
   socket.onclose = () => {
     void release();

@@ -1,34 +1,20 @@
-import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
-
-import { errorFields, httpFetch, logger, systemClock } from "@yesimbot/foundation";
-import WebSocket from "ws";
 import { z } from "zod/v4";
-
-import { remoteDebuggingAllowed } from "../browser-access.js";
-import { BrowserRequests } from "./browser-requests.js";
-
-const linkLog = logger("yesimbot.device-browser");
 
 export const targetId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
-/** How long a call waits for the person to answer the browser's 「允许远程调试」 prompt; the prompt stays open after it. */
-const APPROVAL_WAIT_MS = 30_000;
-
-/** How long the person's browser may take to start and listen. */
-const START_WAIT_MS = 15_000;
-
-/** The largest message taken from the person's browser: a whole-tab screenshot of a large screen. */
-const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
-
 /**
- * The browser the bot uses: `extension`, its own browser with this client's extension installed; or the one the person
- * uses every day (`program`, with its user data directory `profile`), which lets programs in once the person ticked
- * "Allow remote debugging for this browser instance" on its inspect page.
+ * The browser the bot uses, always reached through this client's extension in it: one of its own, or with `personal`
+ * the one the person uses every day (`program`, with its user data directory `profile`).
  */
-export type BrowserSource = { readonly extension: true } | { readonly program: string; readonly profile: string };
+export interface BrowserSource {
+  readonly extension: true;
+  readonly personal?: PersonalBrowser | undefined;
+}
+
+export interface PersonalBrowser {
+  readonly program: string;
+  readonly profile: string;
+}
 
 export interface BrowserTab {
   readonly id: string;
@@ -72,9 +58,9 @@ export interface TabConnection {
 export interface BrowserLink {
   /** Whether the person works in this browser too: tabs are then used where they are, never brought to the front. */
   readonly shared: boolean;
-  /** Rejects while the browser cannot be used. Never starts it or asks the person anything. */
+  /** Rejects while the browser cannot be used. Never starts it. */
   probe(signal: AbortSignal): Promise<void>;
-  /** `passive`: only looks (the owner's screen view), so it neither starts the browser nor asks the person. */
+  /** `passive`: only looks (the owner's screen view), so it does not start the browser. */
   tabs(signal: AbortSignal, passive?: boolean): Promise<BrowserTab[]>;
   tab(id: string, signal: AbortSignal, onEvent?: CdpEvents): TabConnection;
   /** The new tab's ID; absent when the browser did not tell it. */
@@ -98,175 +84,5 @@ export function refuse(signal: AbortSignal, code: string) {
   };
 }
 
-const messageSchema = z.object({
-  id: z.number().optional(),
-  method: z.string().optional(),
-  params: z.record(z.string(), z.unknown()).optional(),
-  result: z.unknown(),
-  error: z.unknown(),
-  sessionId: z.string().optional(),
-});
-
 /** Pages of the browser itself (settings, extensions, DevTools): the person's alone, and closed to extensions. */
 export const OWN_PAGES = /^(?:edge|chrome|brave|vivaldi|devtools|chrome-extension|chrome-untrusted):/i;
-
-/**
- * The person's everyday browser. It shows a prompt for every new connection, so there is one for as long as both run,
- * and each operation attaches to its tab over it. The browser answers no DevTools HTTP request in this mode.
- */
-export class PersonalLink implements BrowserLink {
-  readonly shared = true;
-  private socket?: WebSocket;
-  /** Settles when the person answered the prompt, or the browser closed. */
-  private approval?: Promise<void>;
-  private readonly requests = new BrowserRequests();
-  private readonly sessions = new Map<string, CdpEvents>();
-  constructor(
-    private readonly program: string,
-    private readonly profile: string,
-  ) {}
-
-  async probe() {
-    if (!(await remoteDebuggingAllowed(this.profile))) throw new BrowserRefusal("browser_debugging_off");
-  }
-
-  async tabs(signal: AbortSignal, passive = false): Promise<BrowserTab[]> {
-    if (passive && this.socket?.readyState !== WebSocket.OPEN) throw new BrowserRefusal("browser_not_connected");
-    await this.connected(signal);
-    const { targetInfos } = z
-      .object({ targetInfos: z.array(z.object({ targetId, type: z.string(), title: z.string(), url: z.string() })) })
-      .parse(await this.request("Target.getTargets", {}, signal));
-    return targetInfos
-      .filter((target) => target.type === "page" && !OWN_PAGES.test(target.url))
-      .map((target) => ({ id: target.targetId, title: target.title.slice(0, 1000), url: target.url.slice(0, 4096) }));
-  }
-
-  tab(id: string, signal: AbortSignal, onEvent?: CdpEvents): TabConnection {
-    let session: string | undefined;
-    let closed = false;
-    const close = () => {
-      closed = true;
-      signal.removeEventListener("abort", close);
-      if (!session) return;
-      this.sessions.delete(session);
-      this.requests.interrupt(session);
-      const sessionId = session;
-      session = undefined;
-      // Gone already when the tab or the browser closed.
-      if (this.socket?.readyState === WebSocket.OPEN) this.request("Target.detachFromTarget", { sessionId }).catch(() => {});
-    };
-    signal.addEventListener("abort", close, { once: true });
-    const opened = async () => {
-      const attached = z.object({ sessionId: z.string() }).parse(await this.request("Target.attachToTarget", { targetId: id, flatten: true }, signal));
-      session = attached.sessionId;
-      if (closed) return close();
-      if (onEvent) this.sessions.set(session, onEvent);
-      // A tab behind others otherwise counts as hidden and unfocused; the person's own tab stays in front.
-      await this.request("Emulation.setFocusEmulationEnabled", { enabled: true }, signal, session);
-    };
-    const call: CdpCall = <M extends keyof CdpResults>(method: M, params: unknown = {}): Promise<CdpResults[M]> =>
-      closed || !session
-        ? Promise.reject(new Error("browser_interrupted"))
-        : (this.request(method, params as Record<string, unknown>, signal, session) as Promise<CdpResults[M]>);
-    return { call, opened: () => opened().catch(refuse(signal, "browser_unavailable")), close, terminate: close };
-  }
-
-  async open(url: string, signal: AbortSignal) {
-    const tabs = await this.tabs(signal);
-    const created = await this.request("Target.createTarget", { url, background: true, ...(tabs.length ? {} : { newWindow: true }) }, signal).catch(
-      refuse(signal, "browser_tab_not_opened"),
-    );
-    return z.object({ targetId }).safeParse(created).data?.targetId;
-  }
-
-  async closeTab(id: string, signal: AbortSignal) {
-    await this.connected(signal);
-    await this.request("Target.closeTarget", { targetId: id }, signal).catch(refuse(signal, "browser_tab_not_closed"));
-  }
-
-  close() {
-    this.socket?.terminate();
-  }
-
-  /** The connection, once the person let it in; starts their browser when it is not running. */
-  private async connected(signal: AbortSignal): Promise<void> {
-    if (this.socket?.readyState === WebSocket.OPEN) return;
-    this.approval ??= this.connect(signal).finally(() => (this.approval = undefined));
-    const approval = this.approval;
-    // Answered after this call gave up waiting: the next one finds the connection, or asks again.
-    approval.catch(() => {});
-    const waited = new AbortController();
-    try {
-      await Promise.race([
-        approval,
-        delay(APPROVAL_WAIT_MS, undefined, { signal: AbortSignal.any([signal, waited.signal]) }).then(() => {
-          throw new BrowserRefusal("browser_approval_pending");
-        }),
-      ]);
-    } finally {
-      waited.abort();
-    }
-  }
-
-  private async connect(signal: AbortSignal): Promise<void> {
-    if (!(await remoteDebuggingAllowed(this.profile))) throw new BrowserRefusal("browser_debugging_off");
-    const address = (await this.address()) ?? (await this.start(signal));
-    // No handshake timeout: it completes when the person answers.
-    const socket = new WebSocket(address, { maxPayload: MAX_MESSAGE_BYTES });
-    this.socket = socket;
-    socket.on("message", (raw) => this.receive(String(raw)));
-    socket.on("close", () => {
-      if (this.socket === socket) this.socket = undefined;
-      this.sessions.clear();
-      this.requests.interrupt();
-    });
-    await new Promise<void>((resolve, reject) => {
-      socket.once("open", resolve);
-      socket.on("error", (error) => {
-        linkLog.warn("device_browser.connection_failed", { ...errorFields(error) });
-        reject(new BrowserRefusal("browser_approval_denied"));
-      });
-      socket.once("close", () => reject(new BrowserRefusal("browser_approval_denied")));
-    });
-  }
-
-  /** Where the running browser listens. The file outlives the browser, so its port must answer too. */
-  private async address(): Promise<string | undefined> {
-    const file = await readFile(join(this.profile, "DevToolsActivePort"), "utf8").catch(() => "");
-    const found = /^(\d{1,5})\r?\n(\/devtools\/browser\/[\w-]+)\s*$/.exec(file);
-    if (!found) return undefined;
-    try {
-      const response = await httpFetch(`http://127.0.0.1:${found[1]}/json/version`, { purpose: "internal", timeoutMs: 2_000, maxBytes: 64 * 1024 });
-      await response.cancel();
-    } catch {
-      return undefined;
-    }
-    return `ws://127.0.0.1:${found[1]}${found[2]}`;
-  }
-
-  /** The person's browser, as if they had opened it. */
-  private async start(signal: AbortSignal): Promise<string> {
-    const child = spawn(this.program, [], { cwd: dirname(this.program), detached: true, stdio: "ignore" });
-    child.once("error", (error) => linkLog.warn("device_browser.start_failed", { ...errorFields(error) }));
-    child.unref();
-    const clock = systemClock();
-    const deadline = clock.now() + START_WAIT_MS;
-    while (clock.now() < deadline) {
-      await delay(300, undefined, { signal });
-      const address = await this.address();
-      if (address) return address;
-    }
-    throw new BrowserRefusal("browser_not_started");
-  }
-
-  private request(method: string, params: Record<string, unknown>, signal?: AbortSignal, session?: string): Promise<unknown> {
-    return this.requests.send(this.socket, { method, params, ...(session ? { sessionId: session } : {}) }, signal, session);
-  }
-
-  private receive(raw: string) {
-    const message = messageSchema.safeParse(JSON.parse(raw)).data;
-    if (!message) return;
-    if (message.method && message.sessionId) this.sessions.get(message.sessionId)?.(message.method, message.params ?? {});
-    this.requests.settle(message);
-  }
-}

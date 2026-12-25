@@ -1,18 +1,23 @@
+import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { errorFields, logger } from "@yesimbot/foundation";
+import { errorFields, logger, systemClock } from "@yesimbot/foundation";
 import { lookup } from "mime-types";
 import WebSocket, { WebSocketServer } from "ws";
 import { z } from "zod/v4";
 
+import { extensionInstalled } from "../browser-access.js";
 import {
   type BrowserLink,
+  BrowserRefusal,
   type BrowserTab,
   type CdpCall,
   type CdpEvents,
   type CdpResults,
   OWN_PAGES,
+  type PersonalBrowser,
   refuse,
   type TabConnection,
   targetId,
@@ -23,6 +28,12 @@ const linkLog = logger("yesimbot.device-browser");
 
 /** Where the extension (`extension/background.js`) dials this client. */
 const EXTENSION_PORT = 20422;
+
+/** How long a running browser may take to dial in: its extension tries every second. */
+const DIAL_WAIT_MS = 2_500;
+
+/** How long the person's browser may take to start and dial in. */
+const START_WAIT_MS = 15_000;
 
 /** The largest message taken from the browser: a whole-tab screenshot of a large screen. */
 const MAX_MESSAGE_BYTES = 64 * 1024 * 1024;
@@ -59,17 +70,22 @@ interface Attachment {
 }
 
 /**
- * The bot's own browser, reached through this client's extension in it: the extension dials this computer's loopback
- * port and passes DevTools commands on, so the browser runs without a debugging port and asks nobody.
+ * A browser reached through this client's extension in it: the extension dials this computer's loopback port and passes
+ * DevTools commands on, so the browser runs without a debugging port and asks nobody. The person's own (`personal`) is
+ * started when it is not running; the bot's own is kept running by its computer.
  */
 export class ExtensionLink implements BrowserLink {
-  readonly shared = false;
+  readonly shared: boolean;
   private readonly server: WebSocketServer;
   private socket?: WebSocket;
   private readonly requests = new BrowserRequests();
   private readonly attachments = new Map<string, Attachment>();
 
-  constructor(port = EXTENSION_PORT) {
+  constructor(
+    private readonly personal?: PersonalBrowser,
+    port = EXTENSION_PORT,
+  ) {
+    this.shared = !!personal;
     this.server = new WebSocketServer({
       host: "127.0.0.1",
       port,
@@ -83,10 +99,15 @@ export class ExtensionLink implements BrowserLink {
   }
 
   async probe(signal: AbortSignal) {
-    await this.tabs(signal);
+    if (this.connected || !this.personal) await this.tabs(signal);
+    else await this.requireExtension(this.personal);
   }
 
-  async tabs(signal: AbortSignal): Promise<BrowserTab[]> {
+  async tabs(signal: AbortSignal, passive = false): Promise<BrowserTab[]> {
+    if (this.personal && !this.connected) {
+      if (passive) throw new BrowserRefusal("browser_not_connected");
+      await this.reach(this.personal, signal);
+    }
     const tabs = z.array(tabSchema).parse(await this.request("tabs", {}, signal));
     return tabs.filter((tab) => !OWN_PAGES.test(tab.url)).map(({ id, title, url }) => ({ id, title: title.slice(0, 1000), url: url.slice(0, 4096) }));
   }
@@ -116,7 +137,7 @@ export class ExtensionLink implements BrowserLink {
   }
 
   async open(url: string, signal: AbortSignal) {
-    const created = await this.request("open", { url }, signal).catch(refuse(signal, "browser_tab_not_opened"));
+    const created = await this.request("open", { url, background: this.shared }, signal).catch(refuse(signal, "browser_tab_not_opened"));
     return tabSchema.safeParse(created).data?.id;
   }
 
@@ -129,12 +150,37 @@ export class ExtensionLink implements BrowserLink {
     this.server.close();
   }
 
+  private get connected() {
+    return this.socket?.readyState === WebSocket.OPEN;
+  }
+
+  /** The person's browser, started as if they had opened it when it does not dial in by itself. */
+  private async reach(browser: PersonalBrowser, signal: AbortSignal): Promise<void> {
+    await this.requireExtension(browser);
+    if (await this.dialled(DIAL_WAIT_MS, signal)) return;
+    const child = spawn(browser.program, [], { cwd: dirname(browser.program), detached: true, stdio: "ignore" });
+    child.once("error", (error) => linkLog.warn("device_browser.start_failed", { ...errorFields(error) }));
+    child.unref();
+    if (!(await this.dialled(START_WAIT_MS, signal))) throw new BrowserRefusal("browser_not_started");
+  }
+
+  private async requireExtension(browser: PersonalBrowser): Promise<void> {
+    if (!(await extensionInstalled(browser.profile))) throw new BrowserRefusal("browser_extension_missing");
+  }
+
+  private async dialled(ms: number, signal: AbortSignal): Promise<boolean> {
+    const clock = systemClock();
+    const deadline = clock.now() + ms;
+    while (!this.connected && clock.now() < deadline) await delay(100, undefined, { signal });
+    return this.connected;
+  }
+
   private accept(socket: WebSocket) {
-    // The extension's worker started anew: only its latest connection answers.
-    this.socket?.terminate();
+    socket.on("error", (error) => linkLog.warn("device_browser.connection_failed", { ...errorFields(error) }));
+    // A second browser or profile with the extension: the one in use keeps its place, the other tries again later.
+    if (this.connected) return socket.close();
     this.socket = socket;
     socket.on("message", (raw) => this.receive(String(raw)));
-    socket.on("error", (error) => linkLog.warn("device_browser.connection_failed", { ...errorFields(error) }));
     socket.on("close", () => {
       if (this.socket !== socket) return;
       this.socket = undefined;
@@ -159,7 +205,7 @@ export class ExtensionLink implements BrowserLink {
   private async hold(id: string, holder: CdpEvents) {
     let attachment = this.attachments.get(id);
     if (!attachment) {
-      attachment = { attached: this.request("attach", { tab: id }), holders: new Set() };
+      attachment = { attached: this.attach(id), holders: new Set() };
       this.attachments.set(id, attachment);
     }
     attachment.holders.add(holder);
@@ -169,6 +215,16 @@ export class ExtensionLink implements BrowserLink {
       if (this.attachments.get(id) === attachment) this.attachments.delete(id);
       throw cause;
     }
+  }
+
+  private async attach(id: string) {
+    await this.request("attach", { tab: id });
+    if (!this.shared) return;
+    const send = (method: string, params: Record<string, unknown>) => this.request("send", { tab: id, method, params }, undefined, id);
+    // A tab behind others otherwise counts as hidden and unfocused; the person's own tab stays in front.
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    // Nor is such a tab drawn, and a screenshot waits for its next frame: casting it keeps it drawn until it is let go of.
+    await send("Page.startScreencast", { format: "jpeg", quality: 1, maxWidth: 1, maxHeight: 1 });
   }
 
   private letGo(id: string, holder: CdpEvents) {

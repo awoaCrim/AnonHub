@@ -5,11 +5,12 @@ import { join } from "node:path";
 
 import { DESKTOP_DEVICE_HEADER, type DesktopClientState } from "@yesimbot/contracts/platforms";
 import type { DeviceStatus } from "@yesimbot/device-client";
-import { remoteDebuggingAllowed } from "@yesimbot/device-client/browser-access";
+import { extensionInstalled } from "@yesimbot/device-client/browser-access";
 import { httpFetch, systemClock } from "@yesimbot/foundation";
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   type IpcMainInvokeEvent,
@@ -27,7 +28,7 @@ import {
 import { promises as originalFs } from "original-fs";
 
 import { autostartEnabled, setAutostart } from "./autostart.js";
-import { appExecutable, browserProfile, findBrowser, inspectAddress, realSystem } from "./browser.js";
+import { appExecutable, browserProfile, extensionsAddress, findBrowser, realSystem } from "./browser.js";
 import {
   CANCEL_URL,
   CONNECT_URL,
@@ -40,6 +41,7 @@ import {
   trustPage,
   UPDATE_URL,
 } from "./connect-page.js";
+import { extensionFolder, placeExtension } from "./extension.js";
 import { missingFiles } from "./install-check.js";
 import {
   consoleOrigin,
@@ -80,6 +82,8 @@ const READY_TIMEOUT_MS = 120_000;
 /** How long the host may take to stop before the app exits anyway (the host's own limit is 30 s). */
 const STOP_TIMEOUT_MS = 35_000;
 const RESTART_MS = 3_000;
+/** How often the browser is looked at while it has no extension: it writes one down some seconds after it is installed. */
+const EXTENSION_POLL_MS = 3_000;
 /** The window's sign-in is renewed well before the console's session (at most 168 hours) ends. */
 const RENEW_MS = 6 * 3600_000;
 const HIDDEN = "--hidden";
@@ -138,8 +142,8 @@ let device: Device | undefined;
 let siteDevice: string | undefined;
 let window: BrowserWindow | undefined;
 let tray: Tray | undefined;
-/** The person's browser the bot works in; `allowed`: they let programs in on its inspect page. */
-let browser: { readonly program: string; readonly profile: string; readonly allowed: boolean } | undefined;
+/** The person's browser the bot works in; `installed`: it has the AnonHub extension. */
+let browser: { readonly program: string; readonly profile: string; readonly installed: boolean } | undefined;
 let quitting = false;
 let busy = false;
 /** The website does not match this app (`siteMismatch`): its page is replaced by the mismatch page and the device stays off. */
@@ -183,6 +187,7 @@ async function start(): Promise<void> {
   // Before the bot and the device start: they and every command they run take this PATH.
   if (process.platform !== "win32") process.env.PATH = mergePath(await loginShellPath(process.env.SHELL || userInfo().shell || "/bin/sh"), process.env.PATH);
   const paths = localPaths(root);
+  await placeExtension(root);
   await lookForBrowser((await readInstance(root))?.browser);
   instance = await prepareLocal(paths, tools);
   const link = await readRemote(root);
@@ -202,6 +207,7 @@ async function start(): Promise<void> {
         ?.request({ type: "reconnect" })
         .catch((error: unknown) => appLog(`error reconnect after resume: ${error instanceof Error ? error.message : String(error)}`)),
   );
+  setInterval(() => browser?.installed === false && void refreshBrowser(), EXTENSION_POLL_MS).unref();
   if (app.isPackaged) updates.start();
   if (app.isPackaged) void checkInstall();
   if (app.isPackaged && !existsSync(join(root, "autostart-set"))) await startWithSignIn(true);
@@ -643,32 +649,39 @@ function deviceChanged(status: DeviceStatus): void {
 /** The bot has no browser it may use: said first in the tray, as the settings page says it. */
 function browserItem(): MenuItemConstructorOptions[] {
   if (!browser) return [{ label: "没有找到 bot 能用的浏览器", enabled: false }];
-  return browser.allowed ? [] : [{ label: "浏览器还没允许 bot 连接", enabled: false }];
+  return browser.installed ? [] : [{ label: "浏览器还没装 AnonHub 扩展", click: installExtension }];
 }
 
 /** Finds the person's browser (`chosen`, else one on this computer) and what the bot is told of it. */
 async function lookForBrowser(chosen: string | undefined): Promise<void> {
   const program = chosen && realSystem.exists(chosen) ? chosen : await findBrowser();
   const profile = program && browserProfile(program);
-  browser = program && profile ? { program, profile, allowed: await browserAllowed(profile) } : undefined;
+  browser = program && profile ? { program, profile, installed: await hasExtension(profile) } : undefined;
   tools = {
     agentDesktop: existsSync(agentDesktop) ? agentDesktop : undefined,
-    ...(browser ? { browser: { program: browser.program, profile: browser.profile } } : {}),
+    ...(browser ? { browser: { extension: true, personal: { program: browser.program, profile: browser.profile } } } : {}),
   };
 }
 
-/** The person ticks it in the browser and comes back to this window: read again then. */
+/** The person installs or removes it in the browser and comes back to this window: read again then. */
 async function refreshBrowser(): Promise<void> {
   const current = browser;
   if (!current) return;
-  const allowed = await browserAllowed(current.profile);
-  if (browser !== current || allowed === current.allowed) return;
-  browser = { ...current, allowed };
+  const installed = await hasExtension(current.profile);
+  if (browser !== current || installed === current.installed) return;
+  browser = { ...current, installed };
   refreshTray();
 }
 
-function browserAllowed(profile: string): Promise<boolean> {
-  return remoteDebuggingAllowed(profile).catch((error: unknown) => {
+/** What only the person can do in their browser is laid out for them: the folder to drag in, and the page's address to paste. */
+function installExtension(): void {
+  if (!browser) return;
+  clipboard.writeText(extensionsAddress(browser.program));
+  shell.showItemInFolder(extensionFolder(root));
+}
+
+function hasExtension(profile: string): Promise<boolean> {
+  return extensionInstalled(profile).catch((error: unknown) => {
     appLog(`error browser state: ${error instanceof Error ? error.message : String(error)}`);
     return false;
   });
@@ -709,8 +722,7 @@ function clientState(): DesktopClientState {
     autostart: autostartEnabled(),
     workspace: workspaceDirectory(localPaths(root), instance),
     browser: {
-      ...(browser ? { path: browser.program } : {}),
-      ...(browser && !browser.allowed ? { inspect: inspectAddress(browser.program) } : {}),
+      ...(browser ? { path: browser.program, installed: browser.installed } : {}),
       chosen: !!instance.browser,
     },
     connection: mode,
@@ -762,6 +774,7 @@ function answerPages(): void {
     await chooseBrowser(auto);
     return clientState();
   });
+  handle("client:extension", () => installExtension());
   handle("client:notify", (_event, title, body) => {
     if (typeof title !== "string" || typeof body !== "string") throw new Error("client_input_invalid");
     announce(title.slice(0, 100), body.slice(0, 300));
