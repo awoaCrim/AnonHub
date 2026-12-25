@@ -2,7 +2,7 @@ import type { Agent, AgentPlugin } from "@yesimbot/agent-runtime";
 import { createEventEntry, createInternalEvent } from "@yesimbot/agent-runtime";
 import type { Part } from "@yesimbot/contracts/parts";
 import { replyChannelId } from "@yesimbot/contracts/platforms";
-import { errorFields, isRecord, type Clock, type Logger } from "@yesimbot/foundation";
+import { errorFields, isRecord, type Logger } from "@yesimbot/foundation";
 
 import type { WillBatchDecision, WillState } from "../agents/will.js";
 import type { ChannelContext } from "../channels/index.js";
@@ -14,23 +14,20 @@ import type { ChannelRuntimeOptions, RuntimeResult } from "./types.js";
 
 /**
  * Decides what becomes of each input: asks Will, collects inputs the message-batch plugin holds back, picks the input a
- * batch answers, says which turn takes it (`route`), and keeps a reply from leaving before the inputs that came while it
- * was written are part of it. Starting the turn itself stays with the runtime (`startAdmitted`).
+ * batch answers, and says which turn takes it (`route`). Starting the turn itself stays with the runtime (`startAdmitted`).
  *
- * Until a turn's reply is on its way, newer input belongs to that turn; from then on it waits for the next one.
+ * Until a turn's reply is on its way, newer input belongs to that turn's next request; from then on it waits for the next
+ * turn. A written reply always goes out: newer input never holds it back.
  */
 export class AdmissionGate {
   private controller: MessageBatchController | undefined;
   private readonly pendingInputs = new Map<string, MessageBatchInput>();
-  /** Replies waiting for the held inputs to be let through. */
-  private readonly waiting = new Set<() => void>();
 
   public constructor(
     private readonly deps: {
       readonly options: ChannelRuntimeOptions;
       readonly context: ChannelContext;
       readonly selfId: string;
-      readonly clock: Clock;
       readonly logger: Logger;
       readonly ledger: TurnLedger;
       readonly agent: () => Agent;
@@ -65,7 +62,6 @@ export class AdmissionGate {
     const controller = this.controller;
     this.controller = undefined;
     this.pendingInputs.clear();
-    this.released();
     return Promise.resolve(controller?.stop?.()).catch((cause) => this.deps.logger.warn("runtime.message_batch_stop_failed", { cause }));
   }
 
@@ -98,70 +94,22 @@ export class AdmissionGate {
     return { join: turnId, ...(tracker ? { tracker } : {}) };
   }
 
-  /**
-   * Holds a conversation turn's first reply until everything said meanwhile is in it, for as long as the message-batch
-   * plugin allows; what comes after that is answered next.
-   */
+  /** Notes which inputs each model request saw, and when a conversation turn's reply leaves for this channel. */
   public plugin(): AgentPlugin {
     return {
       name: "core.admission",
       prepareStep: (_messages, { turnId, messages }) => {
         const tracker = this.deps.ledger.trackerOf(turnId);
         if (!tracker) return;
-        for (const message of messages ?? []) tracker.unread.delete(message.id);
+        if (tracker.awaiting.size && messages) tracker.seen = new Set(messages.map((message) => message.id));
         // A reply that did not get through leaves the turn open again.
         tracker.sending = false;
       },
-      beforeToolCall: async (call, { turnId, signal }) => {
+      beforeToolCall: (call, { turnId }) => {
         const tracker = this.deps.ledger.trackerOf(turnId);
-        if (call.toolName !== "send_message" || !tracker?.acceptsUserInput || !this.deps.ledger.open(tracker) || !this.repliesHere(call.args)) return;
-        const now = this.deps.clock.now();
-        const left = (tracker.heldSince ??= now) + (this.controller?.maxWaitMs ?? Number.POSITIVE_INFINITY) - now;
-        if (left > 0) await this.settled(left, signal);
-        if (left > 0 && tracker.unread.size > 0) {
-          this.deps.logger.info("runtime.reply_held", { turnId, unreadCount: tracker.unread.size });
-          return { type: "block", reason: "这条回复还没有发出：写它的时候又来了新消息。把前后几条当成一次说的话，看完再发一份完整的回复。" };
-        }
-        tracker.sending = true;
+        if (call.toolName === "send_message" && tracker?.acceptsUserInput && this.repliesHere(call.args)) tracker.sending = true;
       },
     };
-  }
-
-  /** Resolves once no input is on its way in or held back, the time is up, or the turn is cut off. */
-  private async settled(maxMs: number, signal?: AbortSignal): Promise<void> {
-    let ended = signal?.aborted === true;
-    let resume: () => void = () => {};
-    const end = () => {
-      ended = true;
-      resume();
-    };
-    /** Waits for one thing, or the end. */
-    const until = (start: (resolve: () => void) => void) =>
-      new Promise<void>((resolve) => {
-        resume = resolve;
-        start(resolve);
-      });
-    const over = () => ended || this.deps.stopped();
-    const release = () => resume();
-    const timer = Number.isFinite(maxMs) ? setTimeout(end, maxMs) : undefined;
-    signal?.addEventListener("abort", end, { once: true });
-    try {
-      do {
-        if (this.pendingInputs.size > 0 && !over()) await until(() => this.waiting.add(release));
-        // The runtime's queue: an input being stored is not held yet, and a batch being let through has not reached its turn.
-        if (!over()) await until((resolve) => void this.deps.schedule(async () => resolve()));
-      } while (this.pendingInputs.size > 0 && !over());
-    } finally {
-      this.waiting.delete(release);
-      signal?.removeEventListener("abort", end);
-      clearTimeout(timer);
-    }
-  }
-
-  private released(): void {
-    if (this.pendingInputs.size > 0) return;
-    for (const resolve of this.waiting) resolve();
-    this.waiting.clear();
   }
 
   private repliesHere(args: unknown): boolean {
@@ -224,8 +172,6 @@ export class AdmissionGate {
         this.pendingInputs.delete(input.id);
         pending.push(input);
       }
-      // Those waiting go on after this batch, whose turn is settled in this same task.
-      this.released();
       if (pending.length === 0) return;
       const latest = pending.at(-1)!;
 

@@ -32,8 +32,8 @@ export class MessageDebounceController implements MessageBatchController {
   public constructor(
     private readonly schedule: ScheduleTimer,
     private readonly quietMilliseconds: number,
-    /** The longest a batch is held, counted from its first input, and a written reply is kept back for newer ones. */
-    public readonly maxWaitMs: number,
+    /** The longest a batch is held, counted from its first input. */
+    private readonly maxWaitMs: number,
     private readonly flushMessages: FlushMessages,
     private readonly flushInputs: FlushInputs | undefined,
     private readonly logger: Logger,

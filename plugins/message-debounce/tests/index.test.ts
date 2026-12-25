@@ -100,7 +100,6 @@ describe("message debounce extension", () => {
 
   it("hands a batch over once its first message has waited the longest allowed, and starts the next one anew", async () => {
     const { controller, flush, plugin } = await setupController();
-    expect(controller.maxWaitMs).toBe(30_000);
     for (let index = 0; index < 4; index += 1) {
       controller.enqueue(message(String(index), "user"));
       await vi.advanceTimersByTimeAsync(index < 3 ? 9_000 : 2_999);
@@ -117,8 +116,12 @@ describe("message debounce extension", () => {
   });
 
   it("always waits out one quiet period, also when the longest wait is set shorter", async () => {
-    const { controller, plugin } = await setupController(groupContext, { quietSeconds: 60 });
-    expect(controller.maxWaitMs).toBe(60_000);
+    const { controller, flush, plugin } = await setupController(groupContext, { quietSeconds: 60 });
+    controller.enqueue(message("one", "user"));
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(flush).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(flush).toHaveBeenCalledOnce();
     plugin.stop();
   });
 

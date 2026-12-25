@@ -39,10 +39,7 @@
           @update:model-value="setDebounce($event)"
         />
       </GroupRow>
-      <GroupRow
-        v-if="debounce.entry?.enabled"
-        title="最多等待"
-        help="消息一直不停时，从第一条算起最多等这么久就处理；写好的回复最多也为新消息等这么久。比上面的等待时间短时按上面的算"
+      <GroupRow v-if="debounce.entry?.enabled" title="最多等待" help="消息一直不停时，从第一条算起最多等这么久就处理。比上面的等待时间短时按上面的算"
         ><span class="flex w-32 items-center gap-2"
           ><Input
             class="min-w-0 flex-1 rounded-[10px] border-transparent bg-group-tile shadow-none dark:bg-group-tile"

@@ -662,7 +662,7 @@ it("keeps web chat fixed while allowing its own model to change", async () => {
   expect((await f.chat.snapshot()).conversations?.map((item) => item.id)).toEqual([""]);
 });
 
-it("keeps the running Core request on a follow-up and answers both messages in one reply", async () => {
+it("keeps the running Core request on a follow-up, sends its reply, then answers the follow-up", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
@@ -703,10 +703,6 @@ it("keeps the running Core request on a follow-up and answers both messages in o
     embeddingModels: () => [],
     chat: () => model,
   });
-  const turns: string[] = [];
-  f.ctx.on("yesimbot/turn", ({ turnId, active }) => {
-    if (active) turns.push(turnId);
-  });
   expect((await f.call(undefined, { text: "first request", clientId: randomUUID() })).status).toBe(202);
   await vi.waitFor(() => expect(prompts).toHaveLength(1));
   expect((await f.call(undefined, { text: "follow-up request", clientId: randomUUID() })).status).toBe(202);
@@ -716,16 +712,15 @@ it("keeps the running Core request on a follow-up and answers both messages in o
       ["follow-up request", "sent"],
     ]);
   });
-  // The follow-up waits for the next request; the running one is not cancelled, but its reply is not sent.
+  // The follow-up waits; the running request is not cancelled and its reply is sent.
   expect(firstSignal?.aborted).toBe(false);
   expect(prompts).toHaveLength(1);
   releaseFirst();
   await vi.waitFor(async () => {
     const snapshot = await f.chat.snapshot();
     expect(snapshot.typing).toBe(false);
-    expect(snapshot.messages.map((message) => message.text)).toEqual(["first request", "follow-up request", "answer to the follow-up"]);
+    expect(snapshot.messages.map((message) => message.text)).toEqual(["first request", "follow-up request", "answer to the first", "answer to the follow-up"]);
   });
-  expect(new Set(turns).size).toBe(1);
   expect(prompts[0]).not.toContain("follow-up request");
   expect(prompts[1]).toContain("first request");
   // The request names the follow-up as current, at its end.

@@ -157,7 +157,7 @@ async function fixture(options: {
   return { runtime, channel, requests, finished, events, createMessage, sendMessage, activity, delivered, input, event };
 }
 
-it.each([false, true])("keeps the running request but not its reply: a message sent meanwhile gets one reply with the first (group: %s)", async (group) => {
+it.each([false, true])("sends the reply it was writing, then answers a message sent meanwhile in the same turn's next request (group: %s)", async (group) => {
   const entered = gate();
   const release = gate();
   const send = group ? sayParts : say;
@@ -190,11 +190,12 @@ it.each([false, true])("keeps the running request but not its reply: a message s
   expect(JSON.stringify(f.requests[0]!.options.prompt)).not.toContain("USER_B_UNIQUE");
   const prompt = JSON.stringify(f.requests[1]!.options.prompt);
   for (const text of ["USER_A_UNIQUE", "USER_B_UNIQUE"]) expect(prompt.split(text)).toHaveLength(2);
-  expect(prompt).toContain("这条回复还没有发出");
+  expect(prompt).toContain("FIRST_ANSWER");
   expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["USER_B_UNIQUE"]);
   const sent = (group ? f.sendMessage : f.createMessage).mock.calls;
-  expect(sent).toHaveLength(1);
-  expect(JSON.stringify(sent)).toContain("LATEST_ANSWER");
+  expect(sent).toHaveLength(2);
+  expect(JSON.stringify(sent[0])).toContain("FIRST_ANSWER");
+  expect(JSON.stringify(sent[1])).toContain("LATEST_ANSWER");
 });
 
 it("gives a message sent after the reply went out a turn of its own, one turn for all of them", async () => {
@@ -227,7 +228,7 @@ it("gives a message sent after the reply went out a turn of its own, one turn fo
   expect(JSON.stringify(f.requests[1]!.options.prompt)).toContain("USER_B_UNIQUE");
 });
 
-it("says why a turn failed when nothing was sent for the messages it took", async () => {
+it("says why a turn failed when a message that joined before its reply got no answer", async () => {
   const entered = gate();
   const release = gate();
   const f = await fixture({
@@ -248,7 +249,7 @@ it("says why a turn failed when nothing was sent for the messages it took", asyn
   expect((await f.runtime.handle(f.input("FAIL_B"))).kind).toBe("join");
   release.resolve();
   if (first.kind !== "run") throw Error("expected run");
-  expect(await first.outcome).toMatchObject({ status: "failed", delivered: false });
+  expect(await first.outcome).toMatchObject({ status: "failed", delivered: true });
   const ended = f.activity.mock.calls.map(([event]) => event as { active: boolean; failure?: string }).filter((event) => !event.active);
   expect(ended).toHaveLength(1);
   expect(ended[0]!.failure).toBeTruthy();
@@ -384,7 +385,7 @@ it("does not interrupt an admitted group turn for a Will wait message", async ()
   expect(f.finished[0]!.status).toBe("done");
 });
 
-it("holds the reply while a batch is held back, then answers the whole batch at once", async () => {
+it("never holds a written reply for a batch still held back, and answers that batch in the next turn", async () => {
   const entered = gate();
   const release = gate();
   const pending: MessageBatchInput[] = [];
@@ -418,17 +419,16 @@ it("holds the reply while a batch is held back, then answers the whole batch at 
   await entered.promise;
   await f.runtime.handle(f.input("BATCH_B"));
   release.resolve();
-  // The reply is written, and waits: the batch that belongs to it is still held back.
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await vi.waitFor(() => expect(f.finished).toHaveLength(1));
+  expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("BATCH_REPLY_0")]]);
   await f.runtime.handle(f.input("BATCH_C"));
-  expect(f.createMessage).not.toHaveBeenCalled();
   await flush(pending.splice(0));
   await f.runtime.wait();
-  const turnId = f.requests[0]!.turnId;
+  const [first, second] = f.requests.map((request) => request.turnId);
+  expect(second).not.toBe(first);
   expect(batches()).toEqual([
-    { inputCount: 1, route: "run", turnId },
-    { inputCount: 2, route: "join", turnId },
+    { inputCount: 1, route: "run", turnId: first },
+    { inputCount: 2, route: "run", turnId: second },
   ]);
-  expect(f.requests.map((request) => request.turnId)).toEqual([turnId, turnId]);
-  expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("BATCH_REPLY_1")]]);
+  expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("BATCH_REPLY_0")], [textPart("BATCH_REPLY_1")]]);
 });

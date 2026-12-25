@@ -109,13 +109,11 @@ describe("QQ through NapCat", () => {
     for (const text of ["连发第一句", "连发第二句"]) expect(model.turns()[0]!.prompt).toContain(text);
   });
 
-  it("takes group messages sent before its reply went out into that reply, and later ones into the next turn", async () => {
+  it("sends a written group reply at once while messages are held back, and answers those in the next turn", async () => {
     const from = host.output().length;
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    const reply = replyOnce((request) =>
-      currentMessage(request).includes("补充二") ? "一起回答" : currentMessage(request).includes("回答之后") ? "下一轮" : "只看到第一句",
-    );
+    const reply = replyOnce((request) => (currentMessage(request).includes("补充二") ? "一起回答" : "只看到第一句"));
     model.script = async (request) => {
       if (model.turns().length === 1) await held;
       return reply(request);
@@ -129,19 +127,12 @@ describe("QQ through NapCat", () => {
     } finally {
       release();
     }
-    await waitUntil(() => sendsTo(GROUP).length === 1, 20_000, debug);
-    napcat.groupMessage(GROUP, FRIEND, "回答之后", { atSelf: true });
     await waitUntil(() => sendsTo(GROUP).length === 2, 20_000, debug);
     await settle();
-    expect(sendsTo(GROUP).map((send) => send.text)).toEqual(["一起回答", "下一轮"]);
-    const [first, second, third] = batches(from);
-    expect([first, second]).toMatchObject([
-      { inputCount: 1, route: "run" },
-      { inputCount: 2, route: "join" },
-    ]);
-    expect(second!.turnId).toBe(first!.turnId);
-    expect(third).toMatchObject({ inputCount: 1 });
-    expect(third!.turnId).not.toBe(first!.turnId);
+    expect(sendsTo(GROUP).map((send) => send.text)).toEqual(["只看到第一句", "一起回答"]);
+    const [first, second] = batches(from);
+    expect([first, second]).toMatchObject([{ inputCount: 1, route: "run" }, { inputCount: 2 }]);
+    expect(second!.turnId).not.toBe(first!.turnId);
   });
 
   it("never reaches the model for a stranger or a group that is not allowed", async () => {

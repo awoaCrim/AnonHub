@@ -113,7 +113,6 @@ export class ChannelRuntime {
       options,
       context: this.context,
       selfId: this.selfId,
-      clock: this.clock,
       logger: this.logger,
       ledger: this.ledger,
       agent: () => this.agent,
@@ -481,9 +480,9 @@ export class ChannelRuntime {
   }
 
   /**
-   * A new message never cuts the running model request. While the running conversation turn has not replied, it becomes
-   * part of that turn; after the reply, or behind a background or event turn, it waits in one queued turn, which later
-   * messages update so it starts on the latest ones.
+   * A new message never cuts the running model request. While the running conversation turn has not replied, it goes
+   * to that turn's next request and the reply being written still goes out; after the reply, or behind a background or
+   * event turn, it waits in one queued turn, which later messages update so it starts on the latest ones.
    */
   private async startAdmitted(
     input: MessageBatchInput,
@@ -587,7 +586,7 @@ export class ChannelRuntime {
     try {
       if (route) {
         this.agent.send(input, { ifBusy: "join", ...batchOptions });
-        for (const joined of [input, ...contextMessages]) if (isMessage(joined)) route.tracker?.unread.add(joined.id);
+        for (const joined of [input, ...contextMessages]) if (isMessage(joined)) route.tracker?.awaiting.add(joined.id);
         return { kind: "join", eventId: input.id, turnId: route.join };
       }
       stream = this.agent.run(input, {
@@ -602,7 +601,7 @@ export class ChannelRuntime {
     const tracker: TurnDeliveryTracker = {
       acceptsUserInput: hasUserInput && !silent && turnHistoryMode === "conversation",
       delivered: false,
-      unread: new Set(),
+      awaiting: new Set(),
       sending: false,
       active: true,
       settled: false,
@@ -726,7 +725,7 @@ export class ChannelRuntime {
       this.logger.warn("runtime.turn.consume_failed", { turnId, cause });
     } finally {
       for (const id of started) {
-        this.announcer.announce(id, false, undefined, id === failure?.turnId && !tracker.delivered ? failure.text : undefined);
+        this.announcer.announce(id, false, undefined, id === failure?.turnId && this.ledger.unanswered(tracker) ? failure.text : undefined);
         this.announcer.clearQuiet(id);
       }
       tracker.active = false;

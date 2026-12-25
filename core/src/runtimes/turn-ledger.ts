@@ -12,11 +12,11 @@ export interface TurnDeliveryTracker {
   readonly acceptsUserInput: boolean;
   turnId?: string;
   delivered: boolean;
-  /** User input that joined the running turn since its latest model request. */
-  readonly unread: Set<string>;
-  /** When its reply first had to wait for newer input. */
-  heldSince?: number;
-  /** Its reply passed the last check and is on its way to the platform. */
+  /** User input that joined the running turn and no model request that saw it has delivered a reply to yet. */
+  readonly awaiting: Set<string>;
+  /** The inputs the turn's latest model request saw, while some joined input awaits a reply. */
+  seen?: ReadonlySet<string>;
+  /** Its reply is on its way to the platform. */
   sending: boolean;
   /** A tool that posts to the channel was called, whether or not it got through. */
   sendAttempted?: boolean;
@@ -100,9 +100,15 @@ export class TurnLedger {
     return tracker.active && !tracker.sending && !tracker.delivered;
   }
 
-  /** Records a delivered message; the first one commits the Will reservation. */
+  /** Whether the turn owes a reply: it delivered nothing, or input that joined it has not been answered. */
+  public unanswered(tracker: TurnDeliveryTracker): boolean {
+    return !tracker.delivered || tracker.awaiting.size > 0;
+  }
+
+  /** Records a delivered message: it answers the joined input its request saw; the first one commits the Will reservation. */
   public recordDelivered(turnId: string, messageId: string): void {
     const tracker = this.trackers.get(turnId);
+    for (const id of tracker?.seen ?? []) tracker?.awaiting.delete(id);
     if (!tracker?.active || tracker.settled || tracker.delivered) return;
     tracker.delivered = true;
     tracker.deliveredMessageId = messageId;
