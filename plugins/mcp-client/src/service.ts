@@ -493,7 +493,7 @@ export class McpService {
       context: scope,
       channel: channelStorageDirectory(scope),
       ...(actorId ? { actorId } : {}),
-      subject: { kind: "mcp-tool" as const, server: entry.serverName, tool: entry.upstreamToolName, name: entry.tool.name, args: input },
+      subject: { server: entry.serverName, tool: entry.upstreamToolName, name: entry.tool.name, args: input },
     };
     const live = approvals.current(request);
     const provided = observation.code;

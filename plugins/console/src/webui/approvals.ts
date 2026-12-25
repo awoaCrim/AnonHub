@@ -103,8 +103,8 @@ function view(record: ApprovalRecord, scope: ApprovalView["scope"]): ApprovalVie
     channel: record.channel,
     ...(scope ? { scope } : {}),
     createdAt: record.createdAt,
-    ...(subject.kind === "mcp-tool"
-      ? { kind: "mcp-tool", server: subject.server, tool: subject.tool, detail: redact(JSON.stringify(subject.args, null, 2)) }
-      : { kind: "task-command", taskId: subject.taskId, detail: redact(subject.command), reason: subject.reason }),
+    server: subject.server,
+    tool: subject.tool,
+    detail: redact(JSON.stringify(subject.args, null, 2)),
   };
 }

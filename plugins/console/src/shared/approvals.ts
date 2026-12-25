@@ -1,5 +1,5 @@
 /** A request waiting for the owner, as the console's card shows it. */
-export type ApprovalView = {
+export interface ApprovalView {
   readonly id: string;
   /** What the chat's `确认 <短码>` names. */
   readonly code: string;
@@ -7,12 +7,11 @@ export type ApprovalView = {
   /** Whose conversation asked. */
   readonly scope?: ApprovalScope;
   readonly createdAt: number;
-  /** The call's arguments as JSON, or the command; known secrets masked. */
+  readonly server: string;
+  readonly tool: string;
+  /** The call's arguments as JSON; known secrets masked. */
   readonly detail: string;
-} & (
-  | { readonly kind: "mcp-tool"; readonly server: string; readonly tool: string }
-  | { readonly kind: "task-command"; readonly taskId: string; readonly reason: string }
-);
+}
 
 /** Whose conversation a request came from, to name it by. */
 export interface ApprovalScope {

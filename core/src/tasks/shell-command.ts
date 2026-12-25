@@ -151,26 +151,6 @@ const PROGRAMS: Record<string, ArgumentRule> = {
 };
 
 /** `/`, the home directory and the system directories, with or without a trailing `/` or `/*`. */
-const BROAD_PATH = /^(?:\/|~|\$HOME|\$\{HOME\}|\/(?:etc|usr|var|boot|bin|sbin|lib|lib64|opt|root|home|srv|dev|proc|sys))\/?\*?$/;
-/** A program name where a command starts, also after `sudo` or an opening quote (`ssh host 'reboot'`). */
-const AT = String.raw`(?:^|[\s;&|('"\`])(?:sudo\s+)?`;
-const END = String.raw`(?=$|[\s;&|'")\`])`;
-const DANGERS: readonly (readonly [RegExp, string])[] = [
-  [new RegExp(`${AT}(?:mkfs(?:\\.\\w+)?|mkswap|wipefs|sfdisk|sgdisk)${END}`), "会改写磁盘分区或文件系统"],
-  [new RegExp(`${AT}(?:fdisk|parted)\\s+(?!-l${END}|--list${END})`), "会改写磁盘分区或文件系统"],
-  [/\bdd\s[^;&|\n]*\bof=\/dev\//, "会直接写磁盘设备"],
-  [new RegExp(`${AT}(?:shutdown|reboot|poweroff|halt)${END}`), "会关机或重启机器"],
-  [new RegExp(`${AT}init\\s+[06]${END}`), "会关机或重启机器"],
-  [/\bsystemctl\s+(?:-\S+\s+)*(?:reboot|poweroff|halt|kexec)\b/, "会关机或重启机器"],
-  [/(?:^|[^>])>\s*["']?[^\s;&|'"]*authorized_keys\b/, "会覆盖 SSH 登录密钥"],
-  [/\b(?:rm|mv|shred)\s[^;&|\n]*authorized_keys\b/, "会删除或移走 SSH 登录密钥"],
-  [/\biptables\b[^;&|\n]*\s(?:-F|--flush|-P\s+INPUT\s+DROP)(?=$|\s)/, "可能把远程连接挡在防火墙外"],
-  [/\bnft\s+flush\s+ruleset\b/, "可能把远程连接挡在防火墙外"],
-  [/\bufw\s+(?:--force\s+)?(?:enable|reset|default\s+deny)\b/, "可能把远程连接挡在防火墙外"],
-  [/\bcrontab\s+(?:-u\s+\S+\s+)?-r\b/, "会删除全部定时任务"],
-  [new RegExp(`${AT}(?:userdel|deluser)${END}`), "会删除系统账号"],
-];
-
 type ArgumentRule = (args: readonly string[]) => boolean;
 
 /**
@@ -190,24 +170,6 @@ export function readOnlyCommand(command: string): boolean {
       return rule !== undefined && rule(args);
     })
   );
-}
-
-/**
- * Why a command is too hard to undo for a background task to run on its own, if it is: shutting down, wiping disks,
- * deleting system directories, replacing the SSH login keys, emptying the firewall. The main conversation decides
- * those (harness item 4, approval before dangerous commands, 2026-11-20). Matched in the raw text, so it also
- * catches them inside `ssh host '…'` or `bash -c '…'`; a read-only command is never dangerous.
- */
-export function dangerousCommand(command: unknown): string | undefined {
-  if (typeof command !== "string" || readOnlyCommand(command)) return undefined;
-  for (const match of command.matchAll(/(?:^|[\s;&|('"`])(rm|chmod|chown)\s+([^;&|\n'"`]*)/g)) {
-    const words = match[2]!.trim().split(/\s+/);
-    const recursive = words.some((word) => /^-[A-Za-z]*[rR]/.test(word) || word === "--recursive");
-    if (match[1] === "rm" && words.includes("--no-preserve-root")) return "会删除整个系统";
-    if (recursive && words.some((word) => BROAD_PATH.test(word)))
-      return match[1] === "rm" ? "会递归删除系统目录或整个主目录" : "会递归改动系统目录或整个主目录的权限";
-  }
-  return DANGERS.find(([pattern]) => pattern.test(command))?.[1];
 }
 
 function anyArguments(): boolean {

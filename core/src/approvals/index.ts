@@ -15,7 +15,7 @@ const DDL = [
     id TEXT NOT NULL PRIMARY KEY,
     code TEXT NOT NULL,
     channel TEXT NOT NULL,
-    context TEXT,
+    context TEXT NOT NULL,
     actor_id TEXT,
     subject TEXT NOT NULL,
     binding TEXT NOT NULL,
@@ -36,20 +36,15 @@ const DDL = [
   )`,
 ] as const;
 
-/** What an approval lets happen once. */
-export type ApprovalSubject =
-  /** A call of an MCP server's tool that may change something outside, with exactly these arguments. */
-  | {
-      readonly kind: "mcp-tool";
-      readonly server: string;
-      /** The server's own name for it, which an always-allow rule names. */
-      readonly tool: string;
-      /** The name the bot calls it by. */
-      readonly name: string;
-      readonly args: unknown;
-    }
-  /** A command a background task found too hard to undo to run on its own. */
-  | { readonly kind: "task-command"; readonly taskId: string; readonly command: string; readonly reason: string };
+/** What an approval lets happen once: a call of an MCP server's tool that may change something outside, with exactly these arguments. */
+export interface ApprovalSubject {
+  readonly server: string;
+  /** The server's own name for it, which an always-allow rule names. */
+  readonly tool: string;
+  /** The name the bot calls it by. */
+  readonly name: string;
+  readonly args: unknown;
+}
 
 export type ApprovalStatus = "pending" | "approved" | "denied" | "used" | "superseded";
 
@@ -62,8 +57,8 @@ export interface ApprovalRecord {
   readonly code: string;
   /** The conversation it was asked in (`channelStorageDirectory`). */
   readonly channel: string;
-  /** The conversation itself, which hears a decision made in the console; a task's command has none, the task hears it. */
-  readonly context?: ChannelContext;
+  /** The conversation itself, which hears a decision made in the console. */
+  readonly context: ChannelContext;
   /** Who asked for the call, and so the only one who may approve it in the chat. */
   readonly actorId?: string;
   readonly subject: ApprovalSubject;
@@ -82,7 +77,7 @@ export interface ApprovalRule {
 }
 
 export interface ApprovalRequest {
-  readonly context?: ChannelContext;
+  readonly context: ChannelContext;
   readonly channel: string;
   readonly actorId?: string;
   readonly subject: ApprovalSubject;
@@ -92,7 +87,7 @@ interface Row {
   id: string;
   code: string;
   channel: string;
-  context: string | null;
+  context: string;
   actor_id: string | null;
   subject: string;
   status: ApprovalStatus;
@@ -145,7 +140,7 @@ export class Approvals {
         id,
         code(),
         request.channel,
-        request.context ? JSON.stringify(request.context) : null,
+        JSON.stringify(request.context),
         request.actorId ?? null,
         JSON.stringify(request.subject),
         binding(request),
@@ -170,7 +165,7 @@ export class Approvals {
   }
 
   /**
-   * Approves or denies a pending request. `always` also allows its tool from now on (an MCP tool only). A decision made
+   * Approves or denies a pending request. `always` also allows its tool from now on. A decision made
    * in the console is told to whoever waits on it.
    */
   public async decide(id: string, decision: "approve" | "deny", via: ApprovalVia, options: { readonly always?: boolean } = {}): Promise<ApprovalRecord> {
@@ -186,7 +181,7 @@ export class Approvals {
         via,
         id,
       );
-      if (decision === "approve" && options.always && current.subject.kind === "mcp-tool")
+      if (decision === "approve" && options.always)
         db.prepare("INSERT OR IGNORE INTO approvals_rules (id, server, tool, created_at) VALUES (?, ?, ?, ?)").run(
           newId(),
           current.subject.server,
@@ -272,7 +267,7 @@ function caller(request: ApprovalRequest): string {
 
 /** What is to happen, its arguments last. */
 function target(subject: ApprovalSubject): string[] {
-  return subject.kind === "mcp-tool" ? ["mcp-tool", subject.server, subject.tool, canonical(subject.args)] : ["task-command", subject.taskId, subject.command];
+  return [subject.server, subject.tool, canonical(subject.args)];
 }
 
 function code(): string {
@@ -286,7 +281,7 @@ function record(row: Row): ApprovalRecord {
     id: row.id,
     code: row.code,
     channel: row.channel,
-    ...(row.context ? { context: JSON.parse(row.context) as ChannelContext } : {}),
+    context: JSON.parse(row.context) as ChannelContext,
     ...(row.actor_id ? { actorId: row.actor_id } : {}),
     subject: JSON.parse(row.subject) as ApprovalSubject,
     status: row.status,

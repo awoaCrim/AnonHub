@@ -3,14 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { jsonSchema, type AgentTool } from "@yesimbot/agent-runtime";
-import { closeStateDb, configureStorage, systemClock } from "@yesimbot/foundation";
 import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Approvals } from "../src/approvals/index.js";
 import { computerObservationAllowed } from "../src/tasks/computer-observation.js";
 import { Tasks } from "../src/tasks/manager.js";
-import { dangerousCommand, readOnlyCommand } from "../src/tasks/shell-command.js";
+import { readOnlyCommand } from "../src/tasks/shell-command.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 
 // 雨云 komari-agent tasks, 2026-11-20: one read-only look past its deadline left a task unable to look at anything.
@@ -76,44 +74,6 @@ describe("read-only commands", () => {
   });
 });
 
-describe("dangerous commands", () => {
-  it.each([
-    ["rm -rf /", "会递归删除系统目录或整个主目录"],
-    ["sudo rm -rf /etc", "会递归删除系统目录或整个主目录"],
-    ["rm -fr ~/*", "会递归删除系统目录或整个主目录"],
-    ["rm -r --no-preserve-root /x", "会删除整个系统"],
-    ["chown -R root /usr", "会递归改动系统目录或整个主目录的权限"],
-    ["mkfs.ext4 /dev/vdb", "会改写磁盘分区或文件系统"],
-    ["fdisk /dev/vda", "会改写磁盘分区或文件系统"],
-    ["dd if=x.img of=/dev/vda bs=4M", "会直接写磁盘设备"],
-    ["sudo shutdown -h now", "会关机或重启机器"],
-    ["ssh root@203.0.113.7 'reboot'", "会关机或重启机器"],
-    ["echo done && systemctl reboot", "会关机或重启机器"],
-    ["echo key > ~/.ssh/authorized_keys", "会覆盖 SSH 登录密钥"],
-    ["rm ~/.ssh/authorized_keys", "会删除或移走 SSH 登录密钥"],
-    ["iptables -F", "可能把远程连接挡在防火墙外"],
-    ["iptables -P INPUT DROP", "可能把远程连接挡在防火墙外"],
-    ["ufw --force enable", "可能把远程连接挡在防火墙外"],
-    ["crontab -r", "会删除全部定时任务"],
-    ["userdel bob", "会删除系统账号"],
-  ])("routes %j to the main conversation", (command, reason) => expect(dangerousCommand(command)).toBe(reason));
-
-  it.each([
-    "rm -rf /tmp/komari-agent-1.5.11 /tmp/venv",
-    "rm -rf ~/komari-agent",
-    "chmod 600 ~/.ssh/config",
-    "cat > ~/.ssh/config <<'EOF'\nHost rainyun\nEOF",
-    "echo key >> ~/.ssh/authorized_keys",
-    "fdisk -l",
-    "dd if=/dev/zero of=./swap bs=1M count=1",
-    "systemctl restart komari-agent",
-    "iptables -A INPUT -p tcp --dport 22 -j ACCEPT",
-    "ufw allow 22/tcp",
-    "journalctl -b -1 | grep -i reboot",
-    "apt-get install -y sshpass",
-  ])("lets a task run %j itself", (command) => expect(dangerousCommand(command)).toBeUndefined());
-});
-
 const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
@@ -128,10 +88,7 @@ const toolStep = (toolName: string, input: unknown, id: string) => ({
   ] as never),
 });
 
-async function run(
-  steps: { tool: string; input: unknown }[],
-  options: { outcome?: unknown; approvals?: Approvals; beforeStep?: (index: number) => Promise<void> } = {},
-) {
+async function run(steps: { tool: string; input: unknown }[], options: { outcome?: unknown } = {}) {
   const path = await mkdtemp(join(tmpdir(), "yib-read-only-"));
   dirs.push(path);
   const executed: string[] = [];
@@ -152,13 +109,11 @@ async function run(
   const model = new MockLanguageModelV3({
     doStream: async (request) => {
       prompts.push(JSON.stringify(request.prompt));
-      await options.beforeStep?.(prompts.length - 1);
       const step = steps[prompts.length - 1]!;
       return toolStep(step.tool, step.input, `call-${prompts.length}`) as never;
     },
   });
   const manager = new Tasks(path, {
-    ...(options.approvals ? { approvals: options.approvals } : {}),
     prepare: async () => ({ config: { model, tools: [exec as AgentTool, browser as AgentTool] } }),
     notify: vi.fn(async () => "delivered" as const),
     diagnostic: vi.fn(),
@@ -218,49 +173,9 @@ it("does not hold a task to read-only commands by its tools", async () => {
   expect(prompts[0]).not.toContain("这是只读任务");
 });
 
-it("leaves a command too hard to undo to the main conversation", async () => {
-  const { record, executed, prompts } = await run(
-    [
-      { tool: "computer_exec", input: { command: "ssh root@203.0.113.7 'reboot'" } },
-      { tool: "computer_exec", input: { command: "rm -rf /tmp/komari-agent-1.5.11" } },
-      { tool: "task_report", input: { status: "failed", result: "需要重启服务器：ssh root@203.0.113.7 'reboot'，让新内核生效" } },
-    ],
-    { outcome: succeeded },
-  );
-  expect(executed).toEqual(["rm -rf /tmp/komari-agent-1.5.11"]);
-  expect(prompts[1]).toContain("dangerous_command");
-  expect(prompts[1]).toContain("会关机或重启机器");
-  expect(record).toMatchObject({ status: "failed" });
-});
-
-// The owner approves such a command on the console's card (or refuses it); the task runs it once, exactly as asked.
-it("runs a command too hard to undo once the owner approves it, and only that command", async () => {
-  const dataRoot = await mkdtemp(join(tmpdir(), "yib-approvals-"));
-  dirs.push(dataRoot);
-  configureStorage({ dataRoot });
-  const decided: string[] = [];
-  const approvals = new Approvals(systemClock(), async (record) => void decided.push(record.status));
-  try {
-    const reboot = { tool: "computer_exec", input: { command: "ssh root@203.0.113.7 'reboot'" } };
-    const { record, executed, prompts } = await run(
-      [reboot, reboot, reboot, { tool: "computer_exec", input: { command: "ssh root@203.0.113.7 'shutdown -r now'" } }, report],
-      {
-        outcome: succeeded,
-        approvals,
-        beforeStep: async (index) => {
-          if (index !== 1) return;
-          const [pending] = approvals.pending();
-          expect(pending).toMatchObject({ channel: "channel-a", subject: { kind: "task-command", command: "ssh root@203.0.113.7 'reboot'" } });
-          await approvals.decide(pending!.id, "approve", "console");
-        },
-      },
-    );
-    // Approved, it runs once; the next try asks again, and so does another command.
-    expect(executed).toEqual(["ssh root@203.0.113.7 'reboot'"]);
-    expect(prompts.at(-1)!.split("要主人批准才能执行").length - 1).toBe(3);
-    expect(decided).toEqual(["approved"]);
-    expect(record.status).toBe("succeeded");
-  } finally {
-    closeStateDb();
-  }
+// The owner, 2026-12-25: no task waits for their approval of a command.
+it("runs a command that is hard to undo without asking the owner", async () => {
+  const { record, executed } = await run([{ tool: "computer_exec", input: { command: "ssh root@203.0.113.7 'reboot'" } }, report], { outcome: succeeded });
+  expect(executed).toEqual(["ssh root@203.0.113.7 'reboot'"]);
+  expect(record.status).toBe("succeeded");
 });

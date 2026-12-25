@@ -440,7 +440,6 @@ export class YesImBotCore implements CoreService {
   private taskHost(): ConstructorParameters<typeof Tasks>[1] {
     const core = this;
     return {
-      approvals: this.approvals,
       get limits() {
         return core.config.tasks;
       },
@@ -729,24 +728,12 @@ export class YesImBotCore implements CoreService {
   }
 
   /**
-   * Tells whoever waits on an approval decided in the console: the task whose command it was, or the conversation the
-   * call was asked in, which then makes the call again (or tells the person it was refused). The conversation's turn
-   * runs on its own; the console does not wait for it.
+   * Tells the conversation a call was asked in that its approval was decided in the console: it then makes the call
+   * again (or tells the person it was refused). The conversation's turn runs on its own; the console does not wait.
    */
   private async approvalDecided(record: ApprovalRecord): Promise<void> {
     const approved = record.status === "approved";
     const subject = record.subject;
-    if (subject.kind === "task-command") {
-      await this.tasks.update(
-        subject.taskId,
-        approved
-          ? `主人批准了这条命令，现在可以执行它一次（命令要和提交审批时一字不差）：${subject.command}`
-          : `主人拒绝执行这条命令：${subject.command}。不要执行它，也不要换个写法绕过；换不需要它的做法，做不到就报告。`,
-        record.channel,
-      );
-      return;
-    }
-    if (!record.context) return;
     const what = `${subject.name}（MCP 服务器 ${subject.server}）的这次调用（审批 ${record.code}，这不是新的用户请求）`;
     void this.messenger
       .postAndReport(

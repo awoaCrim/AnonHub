@@ -492,7 +492,7 @@ describe("mcp-client confirmation gate", () => {
 
     await call("coffee");
     const [asked] = approvals.pending();
-    expect(asked).toMatchObject({ subject: { kind: "mcp-tool", server: "luckin", tool: "createOrder", name: "luckin-createOrder", args: { item: "coffee" } } });
+    expect(asked).toMatchObject({ subject: { server: "luckin", tool: "createOrder", name: "luckin-createOrder", args: { item: "coffee" } } });
     await approvals.decide(asked!.id, "approve", "console");
     expect(outputText(await call("coffee"))).toBe("upstream-ok");
     expect(outputText(await call("coffee"))).toContain("confirmation_required");

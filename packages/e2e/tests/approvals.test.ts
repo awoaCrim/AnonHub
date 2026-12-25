@@ -88,8 +88,8 @@ it("holds a call that changes something outside until the owner approves it in t
   await waitUntil(async () => (await owner.botMessages()).some((message) => message.text === "需要先批准"), 30_000, debug);
   expect(await calls()).toEqual([]);
 
-  const { pending } = await owner.call<{ pending: { id: string; kind: string; server: string; tool: string; detail: string }[] }>("approvals");
-  expect(pending).toMatchObject([{ kind: "mcp-tool", server: "shop", tool: "create_order" }]);
+  const { pending } = await owner.call<{ pending: { id: string; server: string; tool: string; detail: string }[] }>("approvals");
+  expect(pending).toMatchObject([{ server: "shop", tool: "create_order" }]);
   expect(JSON.parse(pending[0]!.detail)).toEqual({ item: "咖啡" });
   await owner.call("approvals/decide", { id: pending[0]!.id, decision: "approve" });
 

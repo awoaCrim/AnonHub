@@ -38,9 +38,9 @@ it("shows a command in full with its exit code, output and errors", () => {
       tool: "computer_exec",
       input: { command: "rm -rf /" },
       status: "failed",
-      output: { status: "rejected", code: "dangerous_command", message: "这条命令会删除整个系统" },
+      output: { status: "rejected", code: "computer_desktop_busy", message: "桌面正在被占用" },
     }).outputs,
-  ).toEqual([{ label: "说明", text: "dangerous_command：这条命令会删除整个系统", error: true }]);
+  ).toEqual([{ label: "说明", text: "computer_desktop_busy：桌面正在被占用", error: true }]);
 });
 
 it("never shows what was typed into a page or the desktop", () => {

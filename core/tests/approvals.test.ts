@@ -13,7 +13,7 @@ const call = (args: unknown, actorId = "20001") => ({
   context,
   channel: "guild-onebot-300",
   actorId,
-  subject: { kind: "mcp-tool" as const, server: "shop", tool: "create_order", name: "shop-create_order", args },
+  subject: { server: "shop", tool: "create_order", name: "shop-create_order", args },
 });
 
 let dataRoot: string;

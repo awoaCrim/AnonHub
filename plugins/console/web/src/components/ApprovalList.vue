@@ -4,7 +4,7 @@
     <button v-for="item in pending" :key="item.id" type="button" class="side-row plain-row" :disabled="!!busy" @click="selectedId = item.id">
       <span class="plain-icon text-primary"><ShieldAlert class="size-4" /></span>
       <span class="min-w-0 flex-1">
-        <strong class="plain-title" :class="{ 'font-mono': item.kind === 'task-command' }">{{ heading(item) }}</strong>
+        <strong class="plain-title">{{ item.tool }}</strong>
         <span class="side-row-meta"
           ><span v-if="item.scope" class="truncate">{{ conversationOf(item.scope) }}</span
           ><span v-if="item.scope" aria-hidden="true">·</span><time class="shrink-0">{{ formatTime(item.createdAt) }}</time></span
@@ -38,19 +38,17 @@
     <DialogContent class="max-h-[90dvh] overflow-y-auto rounded-[22px] sm:max-w-xl" :aria-describedby="undefined">
       <template v-if="selected">
         <DialogHeader>
-          <DialogTitle>{{ selected.kind === "mcp-tool" ? selected.tool : "执行命令" }}</DialogTitle>
+          <DialogTitle>{{ selected.tool }}</DialogTitle>
           <p class="text-sm text-muted-foreground">
-            <template v-if="selected.kind === 'mcp-tool'">{{ selected.server }} · </template
-            ><template v-if="selected.scope">{{ conversationOf(selected.scope) }} · </template>{{ formatTime(selected.createdAt) }}
+            {{ selected.server }} · <template v-if="selected.scope">{{ conversationOf(selected.scope) }} · </template>{{ formatTime(selected.createdAt) }}
           </p>
         </DialogHeader>
-        <p v-if="selected.kind === 'task-command'" class="text-sm">{{ selected.reason }}</p>
         <pre class="max-h-[50dvh] overflow-auto rounded-xl bg-muted p-4 font-mono text-[13px] leading-relaxed break-all whitespace-pre-wrap">{{
           selected.detail
         }}</pre>
         <div class="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" :disabled="!!busy" @click="decide(selected, 'deny')">拒绝</Button>
-          <Button v-if="selected.kind === 'mcp-tool'" type="button" variant="outline" :disabled="!!busy" @click="decide(selected, 'always')">总是允许</Button>
+          <Button type="button" variant="outline" :disabled="!!busy" @click="decide(selected, 'always')">总是允许</Button>
           <Button type="button" :disabled="!!busy" @click="decide(selected, 'approve')">批准</Button>
         </div>
       </template>
@@ -83,10 +81,6 @@ watch(
   (count) => emit("count", count),
   { immediate: true },
 );
-
-function heading(item: ApprovalView) {
-  return item.kind === "mcp-tool" ? item.tool : item.detail.split("\n")[0];
-}
 
 async function decide(item: ApprovalView, decision: "approve" | "always" | "deny") {
   busy.value = item.id;
