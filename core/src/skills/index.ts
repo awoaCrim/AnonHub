@@ -3,7 +3,6 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
 import { AppError, logger, resolveInside, writeFileAtomic } from "@yesimbot/foundation";
-import type { ModelMessage } from "ai";
 import matter from "gray-matter";
 
 import type { ContextPart } from "../agents/context-part.js";
@@ -14,7 +13,7 @@ import { SKILL_ERRORS } from "./errors.js";
 
 const log = logger("yesimbot.skills");
 
-const SKILL_URI = /^skill:\/\/([a-z0-9-]+)\/([^?#%]+)$/;
+export const SKILL_URI = /^skill:\/\/([a-z0-9-]+)\/([^?#%]+)$/;
 
 /**
  * Instructions for one kind of work, read only when the work comes up: the system prompt lists each skill's name and
@@ -30,8 +29,10 @@ export interface ModuleSkill {
   readonly description: string;
   /** SKILL.md, or what makes it when the skill is read (for text that has to be fetched). */
   readonly instructions: string | (() => Promise<string>);
-  /** Tools that come with the skill: the conversation's model sees them only after reading the skill. */
+  /** Tools that come with the skill: outside the account holder's own chats the model uses them only after reading it (`DeferredSkillTools`). */
   readonly tools?: readonly string[];
+  /** Its tools are an outside server's, as many as that brings: they wait for the skill in every conversation. */
+  readonly external?: true;
 }
 
 /** A skill the operator keeps on disk (`skillPaths`): its SKILL.md, and the directory its other files resolve in. */
@@ -145,75 +146,28 @@ export function mergeSkills(skills: readonly Skill[]): Skill[] {
   return [...merged.values()];
 }
 
-/** The catalog in the system prompt; nothing when the conversation has no skills. */
-export function createSkillsPlugin(skills: readonly Skill[]): AgentPlugin {
+/** The catalog in the system prompt; nothing when the conversation has no skills. `deferred`: some of their tools wait for the read. */
+export function createSkillsPlugin(skills: readonly Skill[], deferred = false): AgentPlugin {
   return {
     name: "core.skills",
     appendSystemPrompt: () =>
       skills.length
         ? [
             "## 技能",
-            "技能是做某类事的完整说明。要做的事和下面某个技能对得上时，先用 read 读 skill://<技能名>/SKILL.md，再照着做；有的技能带专用工具，读过说明后才会出现。",
+            `技能是做某类事的完整说明。要做的事和下面某个技能对得上时，先用 read 读 skill://<技能名>/SKILL.md，再照着做${deferred ? "；有的技能带专用工具，说明写在 SKILL.md 里，读过才能调用" : ""}。`,
             ...skills.map((skill) => `- ${skill.name}：${skill.description}`),
           ].join("\n")
         : undefined,
   };
 }
 
-/** The skills whose SKILL.md the model read in these messages. */
-export function readSkillNames(messages: readonly ModelMessage[]): Set<string> {
-  const read = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== "assistant" || typeof message.content === "string") continue;
-    for (const part of message.content) {
-      if (part.type !== "tool-call" || part.toolName !== "read") continue;
-      const uri = (part.input as { uri?: unknown } | undefined)?.uri;
-      const match = typeof uri === "string" ? SKILL_URI.exec(uri) : null;
-      if (match?.[2] === "SKILL.md") read.add(match[1]!);
-    }
-  }
-  return read;
-}
-
-/**
- * The skills read in a session. Their tools stay until the session ends, even once a summary has replaced the read:
- * the tool list leads every request, and each change to it costs the provider cache of the whole prefix.
- */
-export class SkillsRead {
-  private session = "";
-  private names = new Set<string>();
-
-  public constructor(private readonly currentSession: () => string) {}
-
-  /** Adds what these messages read; returns every skill read in the current session. */
-  public see(messages: readonly ModelMessage[]): ReadonlySet<string> {
-    const session = this.currentSession();
-    if (session !== this.session) {
-      this.session = session;
-      this.names = new Set();
-    }
-    for (const name of readSkillNames(messages)) this.names.add(name);
-    return this.names;
-  }
-}
-
-/** The tools a request leaves out: those of skills not read yet. */
-export function unreadSkillTools(skills: readonly Skill[], read: ReadonlySet<string>): Set<string> {
-  const kept = new Set(skills.flatMap((skill) => ("tools" in skill && read.has(skill.name) ? (skill.tools ?? []) : [])));
-  return new Set(skills.flatMap((skill) => ("tools" in skill && !read.has(skill.name) ? (skill.tools ?? []) : [])).filter((name) => !kept.has(name)));
-}
-
-/**
- * A call to a tool of a skill not yet read becomes the read of that skill: the model gets the instructions now and the
- * tool from its next step.
- */
-export function readSkillInstead(skills: readonly Skill[], toolName: string): { toolName: string; input: string } | undefined {
-  const skill = skills.find((candidate) => "tools" in candidate && candidate.tools?.includes(toolName));
-  return skill ? { toolName: "read", input: JSON.stringify({ uri: `skill://${skill.name}/SKILL.md` }) } : undefined;
-}
-
 export function isSkillUri(uri: string): boolean {
   return uri.startsWith("skill://");
+}
+
+/** The address of a skill's SKILL.md: what is read there stays whole in every request that shows it. */
+export function isSkillInstructions(uri: unknown): uri is string {
+  return typeof uri === "string" && SKILL_URI.exec(uri)?.[2] === "SKILL.md";
 }
 
 /** `skill://<name>/SKILL.md`, or another file of a skill on disk; anything else is not found. */

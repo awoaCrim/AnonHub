@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
-import { callableTools, FakeModel, type ModelRequest, type ModelScript } from "../src/fake-model.js";
+import { FakeModel, type ModelRequest, type ModelScript } from "../src/fake-model.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 import { WebChatClient } from "../src/web-client.js";
 
@@ -45,7 +45,9 @@ const toolCalls = (request: ModelRequest) =>
 
 /** Orders a coffee; once told the owner approved it, orders it again with the same arguments; reports each result. */
 const shopper: ModelScript = (request) => {
-  if (!callableTools(request).includes(TOOL)) return { toolCalls: [{ name: "read", input: { uri: "skill://shop/SKILL.md" } }] };
+  // An outside server's tools wait for its skill.
+  if (!request.messages.some((message) => (message.tool_calls ?? []).some((call) => call.function.arguments.includes("skill://shop/SKILL.md"))))
+    return { toolCalls: [{ name: "read", input: { uri: "skill://shop/SKILL.md" } }] };
   const calls = toolCalls(request);
   const approved = Math.max(
     -1,

@@ -67,6 +67,7 @@ export class FakeModel {
   }
 
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    request.setEncoding("utf8");
     let body = "";
     for await (const chunk of request) body += String(chunk);
     if (request.method !== "POST" || !request.url?.endsWith("/chat/completions")) {

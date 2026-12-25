@@ -83,6 +83,8 @@ export interface ChannelRuntimeOptions {
   readonly plugins: readonly SkillfulPlugin[];
   /** The skills this conversation may read; a skill's tools stay out of a request until the model has read it. */
   readonly skills?: readonly Skill[];
+  /** The account holder's own chat: its tool list has the tools of the instance's own skills in full. */
+  readonly residentSkillTools?: boolean;
   /** Resolved once before plugin setup; Core owns its stable prompt placement. */
   readonly roleProfile?: MainAgentRoleProfile;
   readonly messageBatch?: MessageBatchPlugin;

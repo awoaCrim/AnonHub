@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { ModelMessage } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ChatAccount } from "../src/accounts.js";
@@ -11,17 +10,7 @@ import { createReadTool } from "../src/agents/tools.js";
 import { channelDirectoryName, type ChannelContext } from "../src/channels/index.js";
 import { ChannelResources } from "../src/resources/index.js";
 import { loadDiskSkills } from "../src/skills/disk.js";
-import {
-  createSkillsPlugin,
-  openSkill,
-  readSkillInstead,
-  readSkillNames,
-  Skills,
-  SkillsRead,
-  unreadSkillTools,
-  type DiskSkill,
-  type ModuleSkill,
-} from "../src/skills/index.js";
+import { createSkillsPlugin, openSkill, Skills, type DiskSkill, type ModuleSkill } from "../src/skills/index.js";
 
 let root: string;
 beforeEach(async () => {
@@ -49,8 +38,6 @@ async function skillDir(name: string, frontmatter: string, files: Record<string,
   }
   return dir;
 }
-
-const readCall = (uri: string): ModelMessage => ({ role: "assistant", content: [{ type: "tool-call", toolCallId: uri, toolName: "read", input: { uri } }] });
 
 describe("skills on disk", () => {
   it("finds a directory's SKILL.md and nested skills, first of a name winning", async () => {
@@ -182,31 +169,8 @@ describe("a skill in the conversation", () => {
     const prompt = await createSkillsPlugin([admin]).appendSystemPrompt!({} as never);
     expect(prompt).toContain("- instance-admin：查看和管理实例");
     expect(prompt).toContain("skill://<技能名>/SKILL.md");
+    expect(prompt).not.toContain("读过才能调用");
+    expect(await createSkillsPlugin([admin], true).appendSystemPrompt!({} as never)).toContain("读过才能调用");
     expect(await createSkillsPlugin([]).appendSystemPrompt!({} as never)).toBeUndefined();
-  });
-
-  it("turns a call to one of its tools, made before reading it, into the read of the skill", () => {
-    expect(readSkillInstead([admin], "instance_config_write")).toEqual({ toolName: "read", input: JSON.stringify({ uri: "skill://instance-admin/SKILL.md" }) });
-    expect(readSkillInstead([admin], "no_such_tool")).toBeUndefined();
-  });
-
-  it("keeps its tools out of a request until the model has read its SKILL.md", () => {
-    const shared: ModuleSkill = { name: "work", description: "后台工作", instructions: "#", tools: ["instance_tasks"] };
-    expect([...unreadSkillTools([admin, shared], new Set())].sort()).toEqual(["instance_config_write", "instance_tasks"]);
-    // Another file of the skill is not its instructions, nor is a mention of the address.
-    expect(readSkillNames([readCall("skill://instance-admin/notes.md"), { role: "user", content: "skill://work/SKILL.md" }])).toEqual(new Set());
-    expect(readSkillNames([readCall("skill://instance-admin/SKILL.md")])).toEqual(new Set(["instance-admin"]));
-    expect(unreadSkillTools([admin], new Set(["instance-admin"]))).toEqual(new Set());
-    // A tool two skills bring comes with either.
-    expect(unreadSkillTools([admin, shared], new Set(["work"]))).toEqual(new Set(["instance_config_write"]));
-  });
-
-  it("keeps a read skill for the rest of its session, after a summary has replaced the read, and forgets it in the next", () => {
-    let session = "s1";
-    const read = new SkillsRead(() => session);
-    expect(read.see([readCall("skill://instance-admin/SKILL.md")])).toEqual(new Set(["instance-admin"]));
-    expect(read.see([{ role: "user", content: "summary" }])).toEqual(new Set(["instance-admin"]));
-    session = "s2";
-    expect(read.see([{ role: "user", content: "summary" }])).toEqual(new Set());
   });
 });

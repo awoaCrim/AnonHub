@@ -426,10 +426,9 @@ it("offers the cross-chat skill to the real web main and service worker across t
   expect(main.length).toBeGreaterThan(0);
   expect(workers.length).toBeGreaterThan(0);
   for (const request of [...main, ...workers]) expect(request.prompt).toContain("- cross-chat：");
-  // Like Muse, the main agent relays directly once it has read the skill, and a background task, which has the skill's
-  // tools from the start, inherits the conversation it came from.
+  // Like Muse, the main agent relays directly, and a background task inherits the conversation it came from.
   expect(main[0].tools).toContain("task_create");
-  expect(main[0].tools).not.toContain("relay_to_conversation");
+  expect(main[0].tools).toContain("relay_to_conversation");
   expect(workers[0].tools).toContain("relay_to_conversation");
   expect(workers[0].prompt).toContain("以下是委派这项任务的那一轮主对话");
   expect(workers[0].prompt).toContain("PARENT_BODY_NOT_FOR_WORKER");

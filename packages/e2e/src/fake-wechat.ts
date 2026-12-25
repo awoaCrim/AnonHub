@@ -128,6 +128,7 @@ export class FakeWechat {
     const parts = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     let body: unknown;
     if (request.method === "POST") {
+      request.setEncoding("utf8");
       let text = "";
       for await (const chunk of request) text += String(chunk);
       body = text ? JSON.parse(text) : undefined;

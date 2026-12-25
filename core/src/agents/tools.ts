@@ -24,7 +24,7 @@ import { prepareVideoForModel } from "../resources/video-compression.js";
 import { contextBlocksInput, contextLoadInput, type ContextWorkspace, type ContextBlocksInput, type ContextLoadInput } from "../runtimes/context-workspace.js";
 import { RUNTIME_ERRORS } from "../runtimes/errors.js";
 import { VIDEO_READS_PER_TURN } from "../runtimes/media-projection.js";
-import { isSkillUri, openSkill, type Skill } from "../skills/index.js";
+import { isSkillInstructions, isSkillUri, openSkill, type Skill } from "../skills/index.js";
 import { toolActors } from "../tool-policy.js";
 import { describeImageBytes } from "./image-preview.js";
 
@@ -291,6 +291,8 @@ export function createReadTool(
 
       const mediaType = detectedImageType ?? opened.mediaType;
       if (!detectedImageType && isPdf(opened.bytes)) return readPdf(uri, opened.filename, opened.bytes);
+      // A SKILL.md is followed as a whole, its tools' definitions at the end included.
+      if (isSkillInstructions(uri)) return { uri, filename: opened.filename, mediaType, text: new TextDecoder().decode(opened.bytes) };
       if (!detectedImageType) return { uri, filename: opened.filename, mediaType, text: describeBytes(opened.bytes, mediaType) };
 
       let metadata = describeBytes(opened.bytes, detectedImageType);

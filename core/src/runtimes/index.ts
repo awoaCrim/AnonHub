@@ -232,6 +232,7 @@ export class Runtimes {
         tasks: this.tasks,
         plugins,
         skills,
+        residentSkillTools: isOwnerChat(botContext.platform, botContext.type),
         roleProfile,
         // A registered runtime keeps delivering after a settings change until it is replaced (`replaceWhenIdle`).
         replyStillCurrent: () => !this.stopped && providerCurrent(),

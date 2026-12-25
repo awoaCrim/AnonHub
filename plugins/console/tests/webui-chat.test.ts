@@ -211,7 +211,7 @@ it("never puts an interface button into the web chat snapshot", async () => {
   expect(await f.chat.snapshot()).not.toHaveProperty("actions");
 });
 
-it("updates its own configuration through a real web-origin service task, and offers the main agent the same change once it reads the skill", async () => {
+it("updates its own configuration through a real web-origin service task, and offers the main agent the same change", async () => {
   const f = await fixture();
   vi.mocked(f.core.model.resolveChatModel).mockRestore();
   Object.assign(f.core, { messenger: f.nativeMessenger });
@@ -312,10 +312,8 @@ it("updates its own configuration through a real web-origin service task, and of
   expect(loader.config.plugins[path]).toEqual({ title: "after", apiKey: "saved-secret", future: { retained: true } });
   expect(writeConfig).toHaveBeenCalledTimes(1);
   expect(seen.some((request) => request.worker && request.tools.includes("instance_config_write"))).toBe(true);
-  // The main agent gets the instance tools with the skill that explains them.
   const main = seen.filter((request) => !request.worker);
-  expect(main[0]!.tools).not.toContain("instance_config_write");
-  expect(main[1]!.tools).toContain("instance_config_write");
+  expect(main[0]!.tools).toContain("instance_config_write");
 });
 
 it("runs the real Core agent with its registered role, memory plugin and retained private history", async () => {

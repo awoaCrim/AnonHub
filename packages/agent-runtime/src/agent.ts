@@ -3,7 +3,6 @@ import { errorFields, logger } from "@yesimbot/foundation";
 import {
   APICallError,
   isLoopFinished,
-  NoSuchToolError,
   stepCountIs,
   streamText,
   wrapLanguageModel,
@@ -178,11 +177,6 @@ export interface AgentConfig {
    * replaces the request for this step; throwing prevents the provider request.
    */
   beforeModelRequest?: AgentModelRequestGuard;
-  /**
-   * A call to a tool this step did not offer: return another call to make instead (its input as a JSON string), or
-   * nothing to answer it with the unavailable-tool error.
-   */
-  repairUnavailableToolCall?: (call: { toolName: string; input: string }) => { toolName: string; input: string } | undefined;
   /** Public action summary, awaited before a local tool call reaches execution. */
   beforeToolPreamble?: (context: { turnId: string; text: string; toolName: string }) => Promise<void>;
   /** Synchronous main-model observation before the next request; stepNumber is turn-global. */
@@ -854,15 +848,6 @@ export function createAgent(config: AgentConfig): Agent {
                 ]
               : [isLoopFinished(), stepCountIs(maxSteps), allToolCallsTerminal(frozenTools, acceptedTerminalCalls)],
           abortSignal,
-          ...(config.repairUnavailableToolCall
-            ? {
-                experimental_repairToolCall: async ({ toolCall, error }) => {
-                  if (!NoSuchToolError.isInstance(error)) return null;
-                  const repaired = config.repairUnavailableToolCall!({ toolName: toolCall.toolName, input: toolCall.input });
-                  return repaired ? { ...toolCall, ...repaired } : null;
-                },
-              }
-            : {}),
           prepareStep: async ({ stepNumber }) => {
             throwIfAborted(abortSignal);
             let messages = modelMessages;

@@ -258,6 +258,7 @@ export class McpService {
           ...(entries.some((entry) => entry.requiresConfirmation) ? [MCP_CONFIRMATION_GUIDANCE] : []),
         ].join("\n\n"),
         tools: entries.map((entry) => entry.tool.name),
+        external: true,
       };
     });
   }

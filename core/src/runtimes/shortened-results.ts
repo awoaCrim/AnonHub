@@ -1,5 +1,7 @@
 import type { ModelMessage } from "ai";
 
+import { isSkillInstructions } from "../skills/index.js";
+
 /**
  * How the main bot's requests shed older tool results: every one but the latest `session.magicContext.keptToolResults` that is larger than a
  * few KB becomes a one-line note. A long turn does it to its own results once its actual input reaches the running trigger
@@ -42,7 +44,7 @@ export function shortenToolResults(messages: readonly ModelMessage[], count: num
     const content = message.content.map((part) => {
       if (part.type !== "tool-result" || (options.include && !options.include(part)) || seen++ >= count) return part;
       const bytes = Buffer.byteLength(JSON.stringify(part.output) ?? "");
-      if (bytes <= SMALL_TOOL_RESULT_BYTES) return part;
+      if (bytes <= SMALL_TOOL_RESULT_BYTES || isSkillRead(part)) return part;
       partChanged = true;
       return { ...part, output: { type: "text" as const, value: shortenedNote(part, bytes) } };
     });
@@ -53,8 +55,14 @@ export function shortenToolResults(messages: readonly ModelMessage[], count: num
   return changed ? result : messages;
 }
 
+/** The instructions of a skill, which the work goes on following: its tools can only be called while they are there. */
+function isSkillRead(part: ToolResultPart): boolean {
+  return part.output.type === "json" && isSkillInstructions((part.output.value as { uri?: unknown } | null)?.uri);
+}
+
 /** Whether a result would become a note, or is one already. */
 export function isShortenable(part: ToolResultPart): boolean {
+  if (isSkillRead(part)) return false;
   return (
     Buffer.byteLength(JSON.stringify(part.output) ?? "") > SMALL_TOOL_RESULT_BYTES || (part.output.type === "text" && part.output.value.startsWith(NOTE_START))
   );

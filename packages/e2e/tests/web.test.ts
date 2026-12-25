@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { callThenReport, FakeModel, replyOnce, type ModelRequest } from "../src/fake-model.js";
+import { callThenReport, FakeModel, replyOnce } from "../src/fake-model.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 import { WebChatClient } from "../src/web-client.js";
 
@@ -52,30 +52,14 @@ describe("web chat in the console", () => {
     expect(prompt).toContain("网页里的第二句话");
   });
 
-  it("lists the instance-admin skill and offers its tools once the model has read it", async () => {
+  it("has the instance's tools from the first request, beside the skill that explains them", async () => {
     model.script = callThenReport("read", () => ({ uri: "skill://instance-admin/SKILL.md" }));
     await owner.send("看看实例的设置");
     await waitUntil(async () => (await owner.botMessages()).some((message) => message.text.includes("moderationGroups")), 20_000, debug);
     const turn = model.turnsFor("看看实例的设置");
-    const tools = (request: ModelRequest) => request.tools.map((tool) => tool.function.name);
     expect(turn[0]!.prompt).toContain("instance-admin：");
-    expect(tools(turn[0]!)).not.toContain("instance_config_write");
-    expect(tools(turn.at(-1)!)).toContain("instance_config_write");
-  });
-
-  it("reads the skill for the model when it calls a skill's tool first, then lets the call through", async () => {
-    const before = (await owner.botMessages()).length;
-    model.script = callThenReport("list_conversations", () => ({}));
-    await owner.send("列一下各个会话");
-    await waitUntil(async () => (await owner.botMessages()).length > before, 20_000, debug);
-    const turn = model.turnsFor("列一下各个会话");
-    const tools = (request: ModelRequest) => request.tools.map((tool) => tool.function.name);
-    const calls = turn.at(-1)!.messages.flatMap((message) => (message.tool_calls ?? []).map((call) => call.function.name));
-    // The first call became the read of the skill; the model called again once the tool was offered.
-    expect(tools(turn[0]!)).not.toContain("list_conversations");
-    expect(calls).toEqual(expect.arrayContaining(["read", "list_conversations"]));
-    expect(tools(turn.at(-1)!)).toContain("list_conversations");
-    expect((await owner.botMessages()).at(-1)!.text).toContain('"conversations"');
+    expect(turn[0]!.tools.map((tool) => tool.function.name)).toContain("instance_config_write");
+    expect(new Set(turn.map((request) => JSON.stringify(request.tools))).size).toBe(1);
   });
 
   it("says why the bot did not reply when the model service fails, until it replies again", async () => {

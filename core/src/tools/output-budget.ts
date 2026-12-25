@@ -6,6 +6,7 @@ import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
 import { errorFields, logger, newId, systemClock, writeFileAtomic, type Clock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
+import { isSkillInstructions } from "../skills/index.js";
 import { declareBuiltinTools } from "./capabilities.js";
 
 export const TOOL_OUTPUT_BYTES = 24 * 1024;
@@ -130,6 +131,7 @@ export function toolOutputBudget(directory: string, clock: Clock = systemClock()
           async toModelOutput(context) {
             // Project first: changing the raw result can break formatters and staged media.
             const projected = await project(context);
+            if (isSkillInstructions((context.output as { uri?: unknown } | null | undefined)?.uri)) return projected;
             if (projected.type === "content") {
               const texts = projected.value.filter((part) => part.type === "text");
               if (jsonBytes(texts.map((part) => ({ type: part.type, text: part.text }))) <= TOOL_OUTPUT_BYTES) return projected;

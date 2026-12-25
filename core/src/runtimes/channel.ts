@@ -45,7 +45,8 @@ import {
   type MessageRecord,
 } from "../messages/index.js";
 import { createSecretsPlugin } from "../secrets/index.js";
-import { createSkillsPlugin, readSkillInstead, SkillsRead, unreadSkillTools } from "../skills/index.js";
+import { DeferredSkillTools } from "../skills/deferred.js";
+import { createSkillsPlugin } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
 import { declareBuiltinTools } from "../tool-policy.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
@@ -83,7 +84,7 @@ export class ChannelRuntime {
   private readonly announcer: TurnAnnouncer;
   private readonly queueKey = newId();
   private readonly streams = new Set<Promise<void>>();
-  private readonly skillsRead: SkillsRead;
+  private readonly skillTools: DeferredSkillTools;
   private stopped = false;
   private stopTask: Promise<void> | undefined;
   private readonly replies: ReplyDelivery;
@@ -133,6 +134,7 @@ export class ChannelRuntime {
       onDelivered: (notice) => this.announceDelivered(notice),
       onFailed: (notice) => this.announceSendFailed(notice),
     });
+    this.skillTools = new DeferredSkillTools(options.skills ?? [], options.residentSkillTools === true);
     const tools: AgentToolSet = [
       ...this.replies.tools,
       createReadTool(
@@ -149,7 +151,7 @@ export class ChannelRuntime {
               projection: this.media.videos,
             }
           : undefined,
-        options.skills,
+        this.skillTools.skills,
       ),
       createFinishTool({ innerThought: options.config.customInnerThought === true }),
     ];
@@ -178,7 +180,6 @@ export class ChannelRuntime {
       reviewBeforeRegion: (input) => this.reviewBeforeRegion(input),
     });
     tools.push(...createContextWorkspaceTools(this.contextWorkspace));
-    this.skillsRead = new SkillsRead(() => options.channel.conversation.currentSessionId());
     const modelInput = createModelInputPlugin({
       ...(options.directImageInput ? { images: { resolveImage: (assetId, signal) => this.media.resolveInputImage(assetId, signal) } } : {}),
       quotedHistory: (message, context) => findQuotedHistory(message, context, (match) => this.contextWorkspace.store.locate(match)),
@@ -204,13 +205,12 @@ export class ChannelRuntime {
       requestProjection: projection,
       beforeModelRequest: async (context) => {
         const messages = await this.contextWorkspace.guard(context);
-        const unread = unreadSkillTools(options.skills ?? [], this.skillsRead.see(messages));
-        if (context.historyMode !== "event" && !unread.size) return messages;
-        const activeTools = Object.keys(context.tools).filter((name) => !unread.has(name) && (context.historyMode !== "event" || !name.startsWith("ctx_")));
+        this.skillTools.see(messages);
+        if (context.historyMode !== "event") return messages;
+        const activeTools = Object.keys(context.tools).filter((name) => !name.startsWith("ctx_"));
         this.contextWorkspace.sentTools(activeTools);
         return { messages, activeTools };
       },
-      repairUnavailableToolCall: (call) => readSkillInstead(options.skills ?? [], call.toolName),
       maxOutputTokens: (model) => this.contextWorkspace.outputLimit(model),
       onModelUsage: ({ turnId, stepNumber, inputTokens }) => {
         this.longTurn.observe(turnId, inputTokens);
@@ -278,7 +278,8 @@ export class ChannelRuntime {
         this.media.plugin(),
         this.ledger.silentTurnPlugin(),
         ...options.plugins,
-        createSkillsPlugin(options.skills ?? []),
+        createSkillsPlugin(this.skillTools.skills, this.skillTools.any),
+        ...this.skillTools.plugins(),
         ...(options.tasks
           ? [
               options.tasks.plugin({
@@ -437,9 +438,7 @@ export class ChannelRuntime {
 
   public async promptPreview(): Promise<PromptPreview> {
     const snapshot = await this.agent.promptSnapshot();
-    // A skill's tools reach the model only after it reads the skill.
-    const unread = unreadSkillTools(this.options.skills ?? [], new Set());
-    return this.assembler.preview({ plugins: snapshot.plugins, tools: snapshot.tools.filter((tool) => !unread.has(tool.name)) });
+    return this.assembler.preview({ plugins: snapshot.plugins, tools: snapshot.tools });
   }
 
   public stop(): Promise<void> {
