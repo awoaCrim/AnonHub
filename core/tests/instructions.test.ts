@@ -32,8 +32,20 @@ it("puts the main bot's AGENTS.md into its prompt, and gives a background task n
   expect(release).toHaveBeenCalledOnce();
   expect(use).toHaveBeenCalledTimes(2);
   const plugin = (await instructions.setup(scope, {}))!;
-  expect(await plugin.appendSystemPrompt!({} as never)).toBe("# 做事约定和经验（AGENTS.md）\n\n运维的事交给运维 Bot");
+  expect(await plugin.appendSystemPrompt!({} as never)).toBe("# 做事约定和经验（AGENTS.md）\n\n<agents_md>\n运维的事交给运维 Bot\n</agents_md>");
   expect(await instructions.setup(scope, {}, { profile: backgroundProfile("task", false) } as never)).toBeNull();
+});
+
+// Production, 2026-12-25: the main bot's schedules had every lesson twice, here and in the brief of each background run.
+it("gives the main bot's own schedule the conventions without the lessons its brief has, and no tool", async () => {
+  const { instructions } = await fixture();
+  const schedule = () => instructions.setup(scope, {}, { profile: backgroundProfile("schedule", false) } as never);
+  await instructions.write("先查再改\n\n## 经验\n\n面板在 8080。");
+  const plugin = (await schedule())!;
+  expect(await plugin.appendSystemPrompt!({} as never)).toBe("# 做事约定（AGENTS.md）\n\n<agents_md>\n先查再改\n</agents_md>");
+  expect(plugin.tools).toBeUndefined();
+  await instructions.write("## 经验\n\n面板在 8080。");
+  expect(await schedule()).toBeNull();
 });
 
 it("applies the bot's own rewrite when its turn ends, so the turn's replies still go out", async () => {
@@ -64,9 +76,9 @@ it("keeps one AGENTS.md per 普通 bot, and gives conversations the main one's w
   await instructions.writeLessons("面板在 8080。", "rin");
   expect(use).toHaveBeenCalledTimes(2);
   const prompt = async () => (await instructions.setup(scope, {}))!.appendSystemPrompt!({} as never);
-  expect(await prompt()).toBe("# 做事约定和经验（AGENTS.md）\n\n先查再改\n\n## 经验\n\n面板在 8080。");
+  expect(await prompt()).toBe("# 做事约定和经验（AGENTS.md）\n\n<agents_md>\n先查再改\n\n## 经验\n\n面板在 8080。\n</agents_md>");
   state.main = "aoi";
-  expect(await prompt()).toBe("# 做事约定和经验（AGENTS.md）\n\n话少");
+  expect(await prompt()).toBe("# 做事约定和经验（AGENTS.md）\n\n<agents_md>\n话少\n</agents_md>");
   expect(await instructions.read("rin")).toBe("先查再改\n\n## 经验\n\n面板在 8080。");
 });
 

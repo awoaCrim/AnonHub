@@ -88,8 +88,12 @@ export class Instructions implements ChannelPlugin {
     let rewritten = false;
     const path = this.files.path();
     const text = await this.read();
-    const prompt = text && `# 做事约定和经验（AGENTS.md）\n\n${text}`;
-    if (access === "read") return prompt ? { name: "AGENTS.md", appendSystemPrompt: () => prompt } : null;
+    if (access === "read") {
+      // Background work gets the lessons with its brief.
+      const { conventions } = splitInstructions(text);
+      return conventions ? { name: "AGENTS.md", appendSystemPrompt: () => instructionsPrompt("做事约定", conventions) } : null;
+    }
+    const prompt = text && instructionsPrompt("做事约定和经验", text);
     return {
       name: "AGENTS.md",
       ...(prompt ? { appendSystemPrompt: () => prompt } : {}),
@@ -100,7 +104,7 @@ export class Instructions implements ChannelPlugin {
           name: "update_instructions",
           executionKind: "communication",
           description:
-            "整份重写你的 AGENTS.md 里的做事约定（怎么分工、哪类事怎么做、哪些不做），所有会话共用，从下一条消息起生效。只写主人定下或改了的做法，带上原话的范围和例外，不把自己的推测或一次性的安排写成约定；主人没说要改的部分原样保留。「经验」一节由后台任务维护，原样保留，不用写进来。关于人和事的了解用 remember，人设用 update_role_card，不写在这里。",
+            "整份重写你的 AGENTS.md 里的做事约定（怎么分工、哪类事怎么做、哪些不做），所有会话共用，从下一条消息起生效。现有内容是系统提示里 <agents_md> 标记之间的部分，标记以外的说明不属于它，不要抄进来。只写主人定下或改了的做法，带上原话的范围和例外，不把自己的推测或一次性的安排写成约定；主人没说要改的部分原样保留。「经验」一节由后台任务维护，原样保留，不用写进来。关于人和事的了解用 remember，人设用 update_role_card，不写在这里。",
           inputSchema: z.strictObject({ text: z.string().describe("完整的新约定（Markdown），不含「经验」一节") }),
           execute: async ({ text }: { text: string }) => {
             await this.change(path, (current) => joinInstructions(text, splitInstructions(current).lessons));
@@ -173,4 +177,12 @@ export function mergeLessons(current: string, seen: string, text: string): strin
 
 export function joinInstructions(conventions: string, lessons: string): string {
   return [conventions.trim(), lessons.trim() && `${LESSONS_HEADING}\n\n${lessons.trim()}`].filter(Boolean).join("\n\n");
+}
+
+/**
+ * The file in a system prompt, between marks: its own headings look like those of the sections around it, and a bot
+ * rewriting it copied those sections into the file (production, 2026-12-25: found in two instances).
+ */
+function instructionsPrompt(title: string, text: string): string {
+  return `# ${title}（AGENTS.md）\n\n<agents_md>\n${text}\n</agents_md>`;
 }
