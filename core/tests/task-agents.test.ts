@@ -201,7 +201,7 @@ it("lets a bot search and read the earlier work of this conversation, and none o
     expect(requests[2]!.messages).toContain(`运维 succeeded：改 Komari 面板的到期时间 → 面板改好了，到期时间要用 RFC3339。（id ${first.id}）`);
     expect(requests[2]!.messages).toContain(`定时任务 failed：每日早报 → 模型服务额度不足。（id ${report.id}）`);
     // `limit` pages: the oldest is left for the next page.
-    expect(requests[2]!.messages).toContain('\\"total\\":3');
+    expect(requests[2]!.messages).toContain("共 3 件，最近的在前，这是第 1–2 件");
     expect(requests[2]!.messages).not.toContain("更早的事");
     expect(requests[3]!.messages).toContain("每日早报");
     // Another conversation does not see this one's work.

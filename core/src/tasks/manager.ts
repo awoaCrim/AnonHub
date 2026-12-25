@@ -88,6 +88,7 @@ import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
 import { outageFailure, rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
+import { pastWorkPage, previousRound } from "./history.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
 import { lookUp } from "./lookup.js";
 import { botModel, selectTaskModel } from "./models.js";
@@ -2263,7 +2264,7 @@ export class Tasks {
       };
       const history: AgentTool<{ id?: string; query?: string; offset?: number; limit?: number }> = {
         name: WORKER_HISTORY_TOOL,
-        description: `查之前在后台做过的工作：你的、别的 bot 的和定时任务的，每行标明谁做的。不带 id 时按 query 的关键词（空格分开，都要出现）找，最近的在前，一次 limit 个（默认 ${HISTORY_PAGE}），offset 往后翻；不填 query 就按时间列。带 id 读那个任务的完整说明、进度、结果和产出。只能查这个会话能看的。`,
+        description: `查之前在后台做过的工作：你的、别的 bot 的和定时任务的，每行标明谁做的。query 写要找的事，可以带上几种说法，最相关的在前；不填就按时间列。一个定时任务的各轮合成一行，给最相关的一轮。一次 limit 件（默认 ${HISTORY_PAGE}），offset 往后翻。带 id 读那一件的完整说明、进度、结果和产出，定时任务还给上一轮的 id。只能查这个会话能看的。`,
         inputSchema: jsonSchema({
           type: "object",
           properties: {
@@ -2279,6 +2280,7 @@ export class Tasks {
           if (input.id) {
             const row = visible.find((item) => item.id === input.id);
             if (!row) throw taskError(TASK_ERRORS.task_not_found);
+            const previous = previousRound(visible, row);
             return {
               id: row.id,
               status: row.status,
@@ -2287,15 +2289,10 @@ export class Tasks {
               ...shownUpdates(row),
               ...(row.result ? { result: row.result } : {}),
               ...(row.artifacts?.length ? { artifacts: row.artifacts } : {}),
+              ...(previous ? { previousRound: previous.id } : {}),
             };
           }
-          const terms = (input.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-          const found = visible.filter((row) => {
-            const text = [row.title, row.instruction, ...(row.updates ?? []), row.result].filter(Boolean).join("\n").toLowerCase();
-            return terms.every((term) => text.includes(term));
-          });
-          const offset = input.offset ?? 0;
-          return { total: found.length, tasks: found.slice(offset, offset + (input.limit ?? HISTORY_PAGE)).map(pastWorkLine) };
+          return pastWorkPage(visible, { query: input.query, offset: input.offset ?? 0, limit: input.limit ?? HISTORY_PAGE }, this.clock);
         },
       };
       let worked = false;
@@ -3061,12 +3058,6 @@ function toolFamilies(tools: readonly string[]): string[] {
     families.set(prefix, [...(families.get(prefix) ?? []), tool]);
   }
   return [...families].map(([prefix, names]) => (names.length > 1 ? `${prefix}*` : names[0]!));
-}
-
-function pastWorkLine(row: TaskRecord): string {
-  const what = clipText(row.title ?? row.instruction.split("\n", 1)[0]!.trim());
-  const who = row.agent ?? (row.kind === "schedule" ? "定时任务" : "主对话的后台任务");
-  return `- ${new Date(row.updatedAt).toISOString().slice(0, 10)} ${who} ${row.status}：${what}${row.result ? ` → ${clipText(row.result.replace(/\s+/g, " "))}` : ""}（id ${row.id}）`;
 }
 
 const pendingSchedule = (row: TaskRecord) => row.kind === "schedule" && row.status === "waiting" && row.handoff?.state === "pending";
