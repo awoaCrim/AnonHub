@@ -40,6 +40,8 @@ describe("the pin tool", () => {
     const store = new PinStore(clock);
     const tool = createPinTool(store, "a", clock, 2) as AgentTool<never>;
     store.keepUntold("a", "开票了", "经过");
+    const kept = store.list("a")[0]!.id;
+    await expect(call(tool, { id: kept, what: "14:30 开票了" })).rejects.toMatchObject({ code: "pin_untold", effect: "none" });
     await call(tool, { what: "一" });
     const { items } = (await call(tool, { what: "二" })) as { items: { id: string; what: string }[] };
     await expect(call(tool, { what: "三" })).rejects.toMatchObject({ code: "pin_full", effect: "none" });

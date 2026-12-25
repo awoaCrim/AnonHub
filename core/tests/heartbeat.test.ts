@@ -33,7 +33,8 @@ afterEach(async () => {
   await disposeScheduleModels();
 });
 
-const routine = (topic: string) => heartbeats.notices(channel).admit({ topic, urgent: false }, `${topic}的经过`);
+const matter = (topic: string, urgent = false) => ({ topic, text: `${topic}的经过`, urgent });
+const routine = (topic: string) => heartbeats.notices(channel).admit(matter(topic));
 const call = (tool: AgentTool<never>, input: object) => tool.execute(input as never, {} as never);
 
 describe("quiet hours", () => {
@@ -60,13 +61,13 @@ describe("quiet hours", () => {
 describe("what a heartbeat may tell", () => {
   it("waits out the cooldown, then the day; an urgent finding never waits", () => {
     expect(routine("一")).toBe(true);
-    heartbeats.settled(channel, "一", true);
+    heartbeats.settled(channel, [matter("一")], true);
     expect(heartbeats.gate(channel)).toEqual({ open: false, closed: expect.stringContaining("13:00") });
     expect(routine("二")).toBe(false);
-    expect(heartbeats.notices(channel).admit({ topic: "扣款失败", urgent: true }, "…")).toBe(true);
+    expect(heartbeats.notices(channel).admit(matter("扣款失败", true))).toBe(true);
     clock.advance(60 * MINUTE);
     expect(routine("二")).toBe(true);
-    heartbeats.settled(channel, "二", true);
+    heartbeats.settled(channel, [matter("二")], true);
     clock.advance(3 * 60 * MINUTE);
     expect(heartbeats.gate(channel)).toEqual({ open: false, closed: "今天的 2 次已经说完" });
     // The next day, once the quiet hours are over.
@@ -75,25 +76,38 @@ describe("what a heartbeat may tell", () => {
   });
 
   it("keeps a finding that has to wait on the pinned list until it is told or judged, and remembers what was told", () => {
-    heartbeats.settled(channel, "一", true);
+    heartbeats.settled(channel, [matter("一")], true);
     routine("开票了");
     routine("开票了");
     expect(heartbeats.watched(channel)).toEqual([expect.objectContaining({ what: "开票了", state: "开票了的经过", kind: "untold" })]);
     expect(heartbeats.summary(channel)).toContain("还没告诉对方的");
-    expect(heartbeats.notices(channel).toldAt("开票了")).toBeUndefined();
-    heartbeats.settled(channel, "开票了", true);
+    expect(heartbeats.notices(channel).last("开票了")).toBeUndefined();
+    heartbeats.settled(channel, [matter("开票了")], true);
     expect(heartbeats.watched(channel)).toEqual([]);
-    expect(heartbeats.notices(channel).toldAt("开票了")).toBe(NOON);
-    expect(heartbeats.summary(channel)).toContain("2026-12-22 周二 12:00（UTC+8） 开票了");
+    expect(heartbeats.notices(channel).last("开票了")).toEqual({ topic: "开票了", text: "开票了的经过", told: true, at: NOON });
+    expect(heartbeats.summary(channel)).toContain("2026-12-22 周二 12:00（UTC+8） 「开票了」已告诉对方：开票了的经过");
     clock.advance(60 * MINUTE);
     routine("没说成");
-    heartbeats.settled(channel, "没说成", false);
+    heartbeats.settled(channel, [matter("没说成")], false);
     expect(heartbeats.watched(channel)).toEqual([]);
-    expect(heartbeats.notices(channel).toldAt("没说成")).toBeUndefined();
+    // Judged not worth telling: remembered, so no later round raises it again, and it uses up none of the day's times.
+    expect(heartbeats.notices(channel).last("没说成")).toMatchObject({ told: false });
+    expect(heartbeats.summary(channel)).toContain("「没说成」主对话看过，决定不说：没说成的经过");
+    expect(heartbeats.gate(channel)).toEqual({ open: true });
+  });
+
+  it("counts what is told together as one time, and keeps what never reached the bot", () => {
+    heartbeats.settled(channel, [matter("一"), matter("二")], true);
+    clock.advance(60 * MINUTE);
+    expect(heartbeats.gate(channel)).toEqual({ open: true });
+    heartbeats.keep(channel, [matter("三")]);
+    expect(heartbeats.watched(channel)).toEqual([expect.objectContaining({ what: "三", kind: "untold" })]);
+    heartbeats.spoke(channel);
+    expect(heartbeats.gate(channel)).toEqual({ open: false, closed: "今天的 2 次已经说完" });
   });
 
   it("keeps every conversation to itself", () => {
-    heartbeats.settled(channel, "一", true);
+    heartbeats.settled(channel, [matter("一")], true);
     new PinStore(clock).add(channel, { kind: "todo", what: "续费", state: "" });
     expect(heartbeats.gate("other")).toEqual({ open: true });
     expect(heartbeats.watched("other")).toEqual([]);
@@ -106,7 +120,7 @@ describe("what a heartbeat reads first", () => {
     const pins = new PinStore(clock);
     pins.add(channel, { kind: "todo", what: "域名续费", state: "等账单" });
     pins.add(channel, { kind: "rule", what: "金额都写含税价", state: "" });
-    heartbeats.settled(channel, "一", true);
+    heartbeats.settled(channel, [matter("一")], true);
     routine("开票了");
     const all = heartbeats.summary(channel);
     for (const text of ["还没完的事：\n- [", "域名续费：等账单（", "要照办的口径：", "金额都写含税价", "还没告诉对方的", "开票了：开票了的经过"])

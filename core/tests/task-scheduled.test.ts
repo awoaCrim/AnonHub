@@ -321,33 +321,42 @@ it("hands a silent schedule's finding to the main conversation and settles once 
   }
 });
 
-it("passes a heartbeat's finding through the gate: told once by its topic, kept when it has to wait, urgent or not as reported", async () => {
+it("passes what a heartbeat names through the gate, never its whole report; a settled matter comes back once to compare", async () => {
   const reports: object[] = [];
   const model = new MockLanguageModelV3({
-    doStream: async () => toolStream("task_report", { status: "succeeded", result: "余额不足。", ...reports.shift() }, "r"),
+    doStream: async () => toolStream("task_report", { status: "succeeded", result: "查了五处，都照常。", ...reports.shift() }, "r"),
   });
   const admit = vi.fn<NoticeGate["admit"]>((notice) => notice.urgent);
   const notices = vi.fn<NonNullable<TaskHost["notices"]>>((record) =>
-    record.heartbeat ? { toldAt: (topic) => (topic === "说过的事" ? Date.UTC(2026, 11, 20, 1) : undefined), admit } : undefined,
+    record.heartbeat
+      ? { last: (topic) => (topic === "搜索额度" ? { topic, text: "额度用完了。", told: true, at: Date.UTC(2026, 11, 20, 1) } : undefined), admit }
+      : undefined,
   );
   const { manager, notify } = await fixture(model, { notices });
   const run = (key: string, heartbeat = true) => manager.runScheduled(due, { title: "心跳", instruction: "心跳检查「心跳」\n检查", key, heartbeat });
+  const tell = (topic: string, urgent = false) => ({ topic, text: `${topic}的结论。`, urgent });
   try {
-    // One without a topic, then one told before, come back to the worker before anything is told.
-    reports.push({ notify: true }, { notify: true, topic: "说过的事" }, { notify: true, topic: " 扣款 失败 ", urgent: true });
-    expect(await run("a")).toMatchObject({ task: { notification: "delivered", notice: { topic: "扣款 失败", urgent: true } } });
-    expect(JSON.stringify(model.doStreamCalls[2]!.prompt)).toContain("2026-12-20 周日 09:00（UTC+8） 已经告诉过对方");
+    // One that names nothing to tell or not, then one settled before, come back to the worker before anything is told.
+    reports.push({}, { tell: [tell("搜索额度")] }, { tell: [tell(" 扣款 失败 ", true), tell("开票了")] });
+    expect(await run("a")).toMatchObject({
+      task: { notification: "delivered", result: "查了五处，都照常。", notices: [{ topic: "扣款 失败", text: "扣款 失败 的结论。", urgent: true }] },
+    });
+    expect(JSON.stringify(model.doStreamCalls[2]!.prompt)).toContain("「搜索额度」2026-12-20 周日 09:00（UTC+8） 告诉过对方：额度用完了。");
     expect(notify).toHaveBeenCalledOnce();
-    reports.push({ notify: true, topic: "开票了" });
-    expect(await run("b")).toMatchObject({ task: { notification: "skipped" } });
-    expect(admit).toHaveBeenLastCalledWith({ topic: "开票了", urgent: false }, "余额不足。");
-    reports.push({ notify: false });
+    expect(admit.mock.calls.map(([notice]) => notice.topic)).toEqual(["扣款 失败", "开票了"]);
+    // Compared and still worth it: the same matter under its own name goes on to the gate.
+    reports.push({ tell: [tell("搜索额度", true)] }, { tell: [tell("搜索额度", true)] });
+    expect(await run("b")).toMatchObject({ task: { notification: "delivered", notices: [{ topic: "搜索额度" }] } });
+    reports.push({ tell: [tell("开票了")] });
     expect(await run("c")).toMatchObject({ task: { notification: "skipped" } });
-    expect(admit).toHaveBeenCalledTimes(2);
-    expect(notify).toHaveBeenCalledOnce();
-    // Another schedule passes no gate and reports no topic.
+    reports.push({ tell: [] });
+    const quiet = await run("d");
+    expect(quiet).toMatchObject({ task: { notification: "skipped" } });
+    expect(quiet).not.toHaveProperty("task.notices");
+    expect(notify).toHaveBeenCalledTimes(2);
+    // Another schedule passes no gate and chooses with `notify`.
     reports.push({ notify: true });
-    expect(await run("d", false)).toMatchObject({ task: { notification: "delivered" } });
+    expect(await run("e", false)).toMatchObject({ task: { notification: "delivered" } });
   } finally {
     await manager.stop();
   }

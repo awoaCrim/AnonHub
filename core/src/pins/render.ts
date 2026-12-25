@@ -6,7 +6,7 @@ import { SHORT_ID_LENGTH, type Pin, type PinKind } from "./store.js";
 const HEADINGS: Record<PinKind, string> = {
   todo: "还没完的事",
   rule: "要照办的口径",
-  untold: "有了结果、还没告诉对方的（可以说的时候再报，过时了就用 pin 划掉）",
+  untold: "有了结果、还没告诉对方的（现在可以说、也还值得说，就用原来的名称报；过时了就用 pin 划掉）",
 };
 
 /** The items of these kinds, a heading for each kind that has any; each line is led by the ID that changes it. */

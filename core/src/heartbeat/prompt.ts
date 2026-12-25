@@ -12,6 +12,10 @@ const INSTANCE =
 
 const UPDATE = "照看的事有增减或进展，就用 pin 更新，下次接着用。";
 
+/** The one measure of what a heartbeat finds: for the run that reports it, and for the bot that tells it. */
+export const WORTH_TELLING =
+  "对方知道了会去做点什么、会改变决定，或正等着的结果，才值得说。检查过什么、一切照常、没有变化、你能处理的或按约定不处理的，都不说。";
+
 export interface HeartbeatPlan {
   readonly title: string;
   readonly prompt: string;
@@ -33,7 +37,7 @@ export function backgroundHeartbeat(plan: HeartbeatPlan, summary: string): strin
 export function conversationHeartbeat(plan: HeartbeatPlan, summary: string): string {
   const scope = isOwnerChat(plan.platform, plan.type) ? `${INSTANCE}这些工具在 instance-admin 和 cross-chat 技能里。` : HERE;
   return [
-    `定时心跳「${plan.title}」，不是对方刚发来的消息。${CARE}\n${scope}\n有对方需要知道的才说，先说结论，细节等对方追问；没有就用 finish 静默结束。`,
+    `定时心跳「${plan.title}」，不是对方刚发来的消息。${CARE}\n${scope}\n${WORTH_TELLING}说就先说结论，只说那件事，细节等对方追问；没有就用 finish 静默结束。`,
     `本计划的内容：\n${plan.prompt}`,
     summary,
     UPDATE,

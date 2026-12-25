@@ -59,6 +59,8 @@ export class PinStore {
   /** `id`: a whole ID or the prefix the bot was shown. */
   public change(channel: string, id: string, patch: { kind?: PinKind; what?: string; state?: string }): void {
     const item = this.item(channel, id);
+    // Under another name it would count as news and be told again (production, 2026-12-25).
+    if (item.kind === "untold") throw new AppError(PIN_ERRORS.pin_untold, { effect: "none" });
     this.db()
       .prepare("UPDATE pins_items SET kind = ?, what = ?, state = ?, updated_at = ? WHERE id = ?")
       .run(patch.kind ?? item.kind, patch.what ?? item.what, patch.state ?? item.state, this.clock.now(), item.id);

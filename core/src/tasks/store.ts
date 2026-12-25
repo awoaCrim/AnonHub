@@ -44,7 +44,7 @@ export interface TaskRecord {
   /** A heartbeat's run: what it wants told passes the host's gate (`TaskHost.notices`). */
   heartbeat?: true;
   /** What a heartbeat's run has to tell, once the gate let it through. */
-  notice?: HeartbeatNotice;
+  notices?: HeartbeatNotice[];
   /** The first delegation, unchanged by what follows. */
   instruction: string;
   /** What it was told after the delegation, oldest first: supplements, later work. */

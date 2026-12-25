@@ -19,7 +19,8 @@ import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.j
 import type { ConversationReadOptions } from "./conversations/index.js";
 import { Devices, RuntimeIdentity, type OperationResult } from "./devices.js";
 import type { CoreEventBus } from "./events.js";
-import { Heartbeats } from "./heartbeat/index.js";
+import { Heartbeats, type HeartbeatNotice } from "./heartbeat/index.js";
+import { WORTH_TELLING } from "./heartbeat/prompt.js";
 import type { MemoryLibrary } from "./memory/library.js";
 import { MemoryService } from "./memory/service.js";
 import { MessageBatchRegistry } from "./message-batches/index.js";
@@ -616,7 +617,12 @@ export class YesImBotCore implements CoreService {
         const streak = await this.tasks.failureStreak(record);
         // A silent schedule's finding: the conversation's bot tells it in its own words, its process unseen.
         if (record.kind === "schedule") {
-          const notice = record.status === "failed" || record.status === "unknown" ? scheduledFailure(scope, record, streak) : scheduledNotice(scope, record);
+          const notice =
+            record.status === "failed" || record.status === "unknown"
+              ? scheduledFailure(scope, record, streak)
+              : record.notices
+                ? heartbeatNotice(scope, record, record.notices)
+                : scheduledNotice(scope, record);
           const posted = await this.messenger.postAndReport(notice, {
             trigger: true,
             ifBusy: "defer",
@@ -624,7 +630,12 @@ export class YesImBotCore implements CoreService {
             quiet: true,
           });
           const delivered = posted.kind === "run" && posted.outcome?.delivered === true;
-          if (record.notice) this.heartbeats.settled(record.channel, record.notice.topic, delivered);
+          if (record.notices) {
+            // A turn that ended without sending was the bot's choice; one that broke off heard nothing.
+            const outcome = posted.kind === "run" ? posted.outcome : undefined;
+            if (delivered || (outcome?.status === "done" && !outcome.sendAttempted)) this.heartbeats.settled(record.channel, record.notices, delivered);
+            else this.heartbeats.keep(record.channel, record.notices);
+          }
           return delivered ? "delivered" : "unknown";
         }
         // A coding session's report is read, not carried on: the session itself goes on only when it is sent a message.
@@ -788,6 +799,23 @@ function scheduledNotice(scope: ChannelContext, record: TaskRecord) {
       "接着当前对话自然地说：先说结论，一般一条短消息，细节等对方追问，不提后台和检查过程。分清已核实的和不确定的。" +
       `对话里已经说过的就用 finish 结束。${BLOCKED_WORK}${NEXT_RUN}`,
     historyNote: `${title}在后台执行后交给你转告的结果：${result}`,
+  };
+}
+
+/** What a heartbeat found, one matter each and nothing of its round: whether the person hears of it is the bot's to judge. */
+function heartbeatNotice(scope: ChannelContext, record: TaskRecord, notices: readonly HeartbeatNotice[]) {
+  const title = record.instruction.split("\n")[0]?.trim() || "心跳";
+  const matters = notices.map(({ topic, text }) => ({ topic, text }));
+  return {
+    ...taskEventBase(scope),
+    eventType: "task.result" as const,
+    task: { id: record.id, status: record.status },
+    text:
+      `${title}刚在后台做完，这些事可能要告诉对方（不是新的用户请求）：${JSON.stringify({ matters, artifacts: record.artifacts })}。` +
+      `说不说由你判断：${WORTH_TELLING}对话里已经说过的也不说。都不用说就直接用 finish 结束。` +
+      "要说就接着当前对话自然地说：先说结论，一般一条短消息，细节等对方追问，不提后台和检查过程。分清已核实的和不确定的。" +
+      `${BLOCKED_WORK}${NEXT_RUN}`,
+    historyNote: `${title}在后台执行后交给你判断要不要说的事：${matters.map(({ topic, text }) => `「${topic}」${text}`).join("；")}`,
   };
 }
 

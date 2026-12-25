@@ -216,7 +216,7 @@ export class ScheduleScheduler {
         : void (await messenger.post(event, options));
       status = outcomeOf(report, heartbeat);
       if (report?.outcome) notified = report.outcome.delivered;
-      if (heartbeat && notified) heartbeats.settled(conversation, undefined, true);
+      if (heartbeat && notified) heartbeats.spoke(conversation);
       if (status === "failed") {
         error = { name: "TurnFailed", message: "turn_failed" };
         reason = "turn_failed";
