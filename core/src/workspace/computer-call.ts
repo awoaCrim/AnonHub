@@ -40,6 +40,12 @@ export interface ScreenHooks {
   observe(input: Record<string, unknown>, size: ImageSize | undefined, text: unknown): string;
 }
 
+/** Where an action was carried out, in pixels of the picture that comes back with it. */
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
 /** The screenshot as an artifact (`artifact://computer_browser/…`); a failed save only leaves the receipt without one. */
 async function keepScreenshot(artifacts: ChannelResources["artifacts"], tool: string, bytes: Uint8Array, mediaType: string): Promise<string | undefined> {
   try {
@@ -71,8 +77,11 @@ export function directTool(
   screen: ScreenHooks | undefined,
   nativeImageInput: NativeImageInputPolicy,
   clock: Clock,
-  /** A screenshot asked for on purpose (not the picture after a click) is also kept as an artifact the bot can send. */
-  keep?: { artifacts: ChannelResources["artifacts"]; when: (input: Record<string, unknown>) => boolean },
+  /**
+   * Every picture is kept as an artifact, for the console's record of the work. One asked for on purpose (`offered`,
+   * not the picture after a click) is also given to the bot to send.
+   */
+  keep?: { artifacts: ChannelResources["artifacts"]; offered: (input: Record<string, unknown>) => boolean },
 ): AgentTool {
   const imageOwners = new WeakMap<object, object>();
   const pages = capability === "computer.browser" ? new BrowserPages() : undefined;
@@ -182,13 +191,15 @@ export function directTool(
         )
           return unavailableScreenshot(receipt, "image_projection_unavailable");
         const screenshot = screen?.observe(input, size, output.text);
-        const uri = keep?.when(input) ? await keepScreenshot(keep.artifacts, name, bytes, output.mediaType) : undefined;
+        const uri = keep && (await keepScreenshot(keep.artifacts, name, bytes, output.mediaType));
+        const points = pointsOf(input);
         const projected = {
           ...receipt,
           width: size?.width,
           height: size?.height,
           ...(screenshot ? { screenshot } : {}),
-          ...(uri ? { uri, sendMessageMarkup: `<img src="${uri}"/>` } : {}),
+          ...(uri && keep?.offered(input) ? { uri, sendMessageMarkup: `<img src="${uri}"/>` } : {}),
+          ...(uri ? { picture: { uri, ...(points.length ? { points } : {}) } } : {}),
           imageMode: "native",
         };
         imageOwners.set(projected, owner);
@@ -247,6 +258,18 @@ export function directTool(
         }
       : {}),
   };
+}
+
+/**
+ * The points a browser action names (a click, a wheel turn, both ends of a drag, a sequence's clicks), in the order it
+ * takes them. A desktop's are left out: they are its own units, not the picture's pixels.
+ */
+function pointsOf(input: Record<string, unknown>): Point[] {
+  if (Array.isArray(input.actions)) return input.actions.flatMap((step) => pointsOf(step as Record<string, unknown>));
+  return [
+    { x: input.x, y: input.y },
+    { x: input.toX, y: input.toY },
+  ].filter((point): point is Point => typeof point.x === "number" && typeof point.y === "number");
 }
 
 /** Which conversation, turn, call and agent an operation belongs to, so a chat can show it and find its full record. */

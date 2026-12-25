@@ -318,6 +318,6 @@ function browserTool(
     },
     nativeImageInput,
     clock,
-    artifacts && { artifacts, when: (input) => input.action === "screenshot" },
+    artifacts && { artifacts, offered: (input) => input.action === "screenshot" },
   );
 }

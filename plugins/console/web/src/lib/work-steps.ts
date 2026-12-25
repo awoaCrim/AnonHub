@@ -1,7 +1,7 @@
 import { Checklist, ClipboardCheck, DocumentText as FileText, Globe, Monitor, Search, TerminalSquare as SquareTerminal, Gear as Wrench } from "reicon-vue";
 import type { Component } from "vue";
 
-import type { WorkStep } from "../../../src/shared/work";
+import { TASK_PICTURE_PATH, type WorkStep } from "../../../src/shared/work";
 
 export const STEP_STATUS: Record<WorkStep["status"], string> = { running: "正在执行", ok: "完成", failed: "没成功", unknown: "结果未知" };
 const LABELS: Record<string, string> = {
@@ -10,6 +10,7 @@ const LABELS: Record<string, string> = {
   computer_browser: "浏览器",
   computer_ui: "桌面操作",
   computer_switch: "切换电脑",
+  remote_file: "远端文件",
   read: "查看",
   read_file: "读文件",
   write_file: "写文件",
@@ -21,10 +22,31 @@ const LABELS: Record<string, string> = {
   annotate_image: "标注图片",
   task_report: "提交结果",
   task_plan: "更新计划",
+  task_lessons: "整理经验",
+  task_history: "查以前的任务",
+  task_create: "交给后台",
+  task_status: "查看任务",
+  task_control: "管理任务",
+  task_agent: "管理 Bot",
+  task_session: "管理会话",
   subagent: "派子代理",
+  group_say: "在群里说",
+  group_history: "翻群聊记录",
+  send_message: "发消息",
+  finish: "结束",
+  reply_owner: "回复主人",
+  pin: "记清单",
+  recall: "查记忆",
+  remember: "记记忆",
+  update_instructions: "改 AGENTS.md",
+  update_role_card: "改人设",
+  heartbeat_preferences: "心跳偏好",
+  ctx_search: "搜索历史",
+  ctx_expand: "展开历史",
   git: "Git",
   bash: "终端",
   search_web: "网页搜索",
+  web_search: "网页搜索",
   search_images: "图片搜索",
   read_webpage: "读取网页",
   import_image_reference: "导入参考图",
@@ -37,6 +59,49 @@ const LABELS: Record<string, string> = {
   schedule_list: "查看定时任务",
   schedule_create: "新建定时任务",
   schedule_update: "修改定时任务",
+  gmail: "查看邮件",
+  gmail_draft: "写邮件草稿",
+  gmail_send: "发邮件",
+  gmail_modify: "整理邮件",
+  google_calendar: "查看日历",
+  google_calendar_write: "修改日历",
+  google_drive: "查看网盘",
+  google_drive_write: "修改网盘",
+  sticker_preview: "看表情包",
+  sticker_search: "找表情包",
+  sticker_send: "发表情包",
+  sticker_steal: "收藏表情包",
+  sticker_manage: "整理表情包",
+  notification_link: "通知链接",
+  web_create_reaction: "贴表情",
+  onebot_get_forward_message: "读合并转发",
+  onebot_ocr_image: "识别图片文字",
+  onebot_create_reaction: "贴表情",
+  onebot_set_essence: "设精华消息",
+  onebot_group_admin: "管理群",
+  onebot_set_qq_profile: "改 QQ 资料",
+  wechat_group_members: "查看群成员",
+  xiaoheihe: "查看小黑盒",
+  xiaoheihe_publish: "发布到小黑盒",
+  instance_memory_read: "查看记忆",
+  instance_memory_write: "修改记忆",
+  instance_config_read: "查看设置",
+  instance_config_write: "修改设置",
+  instance_extension_read: "查看扩展",
+  instance_extension_write: "安装或移除扩展",
+  instance_model_switch: "切换模型",
+  instance_connections: "查看连接",
+  instance_logs: "查看日志",
+  instance_shell: "实例命令行",
+  instance_groups: "查看 Bot 群",
+  instance_group_write: "修改 Bot 群",
+  instance_tasks: "查看任务",
+  instance_task_control: "管理任务",
+  instance_skills: "查看技能",
+  instance_skill_write: "写技能",
+  instance_skill_delete: "删除技能",
+  instance_mcp_script_export: "取出 MCP 脚本",
+  instance_mcp_script_install: "安装 MCP 脚本",
   coding_sessions: "查看编程会话",
   coding_session_read: "读取编程会话",
   coding_session_send: "给编程会话发消息",
@@ -46,17 +111,75 @@ const LABELS: Record<string, string> = {
 /** Input fields that say what a call was about, most telling first. */
 const SUBJECT_KEYS = ["query", "q", "url", "path", "command", "title", "name", "instruction", "prompt", "id", "jobId"];
 const JOB_ACTIONS: Record<string, string> = { read: "查看输出", stop: "停止", list: "列出后台命令" };
+/** What each `computer_ui` command does. */
+const DESKTOP_ACTIONS: Record<string, string> = {
+  describe: "查看用法",
+  sequence: "连续操作",
+  snapshot: "读取窗口元素",
+  find: "找元素",
+  get: "读取元素",
+  is: "检查元素",
+  screenshot: "截图",
+  click: "点击",
+  double_click: "双击",
+  triple_click: "三击",
+  right_click: "右键点击",
+  type: "输入",
+  set_value: "填写",
+  clear: "清空",
+  focus: "聚焦",
+  select: "选择",
+  toggle: "切换",
+  check: "勾选",
+  uncheck: "取消勾选",
+  expand: "展开",
+  collapse: "收起",
+  scroll: "滚动",
+  scroll_to: "滚动到",
+  press: "按键",
+  hover: "悬停",
+  drag: "拖动",
+  mouse_move: "移动鼠标",
+  mouse_click: "点击",
+  mouse_wheel: "滚动",
+  launch: "启动",
+  close_app: "关闭程序",
+  list_apps: "查看运行的程序",
+  list_windows: "查看窗口",
+  list_displays: "查看显示器",
+  focus_window: "切到窗口",
+  resize_window: "调整窗口大小",
+  move_window: "移动窗口",
+  minimize: "最小化窗口",
+  maximize: "最大化窗口",
+  restore: "还原窗口",
+  clipboard_get: "读取剪贴板",
+  clipboard_set: "设置剪贴板",
+  wait: "等待",
+};
+/** Tools whose icon already says what was used, so their step is named by what it did alone. */
+const TOLD_BY_ICON = new Set(["computer_exec", "bash", "computer_browser", "computer_ui"]);
 const PLAN_MARKS: Record<string, string> = { done: "✓", in_progress: "→", pending: "○" };
 /** Actions whose text is what was typed. */
-const TYPED = new Set(["fill", "type", "type_text", "setValue"]);
+const TYPED = new Set(["fill", "type", "set_value", "clipboard_set"]);
+/** Where a picture is kept with its conversation; the console reads no other address. */
+const STORED = /^(?:artifact|asset):\/\//;
 /** Characters one block shows; the server already keeps a long value's start and end. */
 const TEXT_LIMIT = 8000;
 /** Characters of a step's one-line summary. */
 const SUMMARY_LIMIT = 160;
 
+/** A picture a step took, made or looked at, with the points its action hit, in the picture's pixels. */
+export interface StepPicture {
+  uri: string;
+  width?: number;
+  height?: number;
+  points?: { x: number; y: number }[];
+}
+
 /**
  * How one step of the bot's work reads in the console: a command (or a one-line action), a few facts about how it
- * ended, and its output. Text typed into pages and controls is not
+ * ended, its pictures and its output. Text typed into pages and controls is not
  * shown: a password field cannot be told apart reliably.
  */
 export interface StepView {
@@ -69,14 +192,25 @@ export interface StepView {
   command?: string;
   /** One line for an action that is not a command, or the file it was about. */
   line?: string;
-  /** The rest of the input, as JSON, when there is nothing simpler to say. */
+  /** The rest of the input, field by field, when there is nothing simpler to say. */
   input?: string;
   meta: string[];
   outputs: { label: string; text: string; error?: boolean }[];
+  pictures?: StepPicture[];
 }
 
 export function stepLabel(tool: string): string {
   return LABELS[tool] ?? tool;
+}
+
+/** Whether a step's line has to name the tool, as its icon does not. */
+export function namesTool(tool: string): boolean {
+  return !TOLD_BY_ICON.has(tool);
+}
+
+/** Where the console shows a picture of the task's step. */
+export function pictureUrl(task: string, picture: StepPicture): string {
+  return `${TASK_PICTURE_PATH}?${new URLSearchParams({ id: task, uri: picture.uri })}`;
 }
 
 export function stepIcon(tool: string): Component {
@@ -93,6 +227,8 @@ export function stepIcon(tool: string): Component {
 export function describeStep(step: WorkStep): StepView {
   const input = record(step.input);
   const view: StepView = { label: stepLabel(step.tool), summary: "", meta: [], outputs: [] };
+  const pictures = picturesOf(step.output);
+  if (pictures.length) view.pictures = pictures;
   const { description, ...rest } = input;
   if (typeof description === "string" && description.trim()) view.intent = oneLine(description);
   if ((step.tool === "computer_exec" || step.tool === "bash") && typeof input.command === "string") {
@@ -106,7 +242,19 @@ export function describeStep(step: WorkStep): StepView {
     shellOutput(step.output, view);
   } else if (step.tool === "computer_browser") {
     view.line = browserLine(input);
+    if (input.action === "sequence" && Array.isArray(input.actions))
+      view.outputs.push({ label: "步骤", text: input.actions.map((item, index) => `${index + 1}. ${browserLine(record(item))}`).join("\n") });
     browserOutput(step.output, view);
+  } else if (step.tool === "computer_ui") {
+    view.line = desktopLine(input);
+    const args = record(input.args);
+    if (input.tool === "sequence" && Array.isArray(args.actions))
+      view.outputs.push({ label: "步骤", text: args.actions.map((item, index) => `${index + 1}. ${desktopLine(record(item))}`).join("\n") });
+    // The picture shows how a finished action went; anything else is said in words.
+    if (step.output !== undefined && (!pictures.length || step.status === "failed" || record(step.output).isError === true))
+      view.outputs.push({ label: "结果", text: plain(step.output), error: step.status === "failed" });
+  } else if (step.tool === "read" && typeof input.uri === "string") {
+    readOutput(input.uri, step.output, view);
   } else if (step.tool === "task_plan" && Array.isArray(input.items)) {
     const items = input.items.map(record);
     const done = items.filter((item) => item.status === "done").length;
@@ -120,10 +268,13 @@ export function describeStep(step: WorkStep): StepView {
     const { path, ...others } = rest;
     if (typeof path === "string") view.line = path;
     const shown = typeof path === "string" || view.intent ? others : step.input;
-    if (shown !== undefined && shown !== null && (typeof shown !== "object" || Object.keys(shown).length)) view.input = json(masked(shown));
-    if (step.output !== undefined) view.outputs.push({ label: "结果", text: plain(step.output), error: step.status === "failed" });
+    if (shown !== undefined && shown !== null && (typeof shown !== "object" || Object.keys(shown).length)) view.input = plain(shown);
+    if (step.output !== undefined && (!pictures.length || step.status === "failed"))
+      view.outputs.push({ label: "结果", text: plain(step.output), error: step.status === "failed" });
   }
   view.summary = view.intent ?? oneLine(view.command ?? view.line ?? subject(rest));
+  // One field that the heading already says is not said again.
+  if (Object.keys(input).length === 1 && Object.values(input)[0] === view.summary) delete view.input;
   return view;
 }
 
@@ -164,13 +315,19 @@ function browserLine(input: Record<string, unknown>): string {
     case "press":
       return `按键 ${String(input.key ?? "")}`;
     case "inspect":
-      return "读取页面";
+      return typeof input.find === "string" ? `在页面里找「${input.find}」` : "读取页面";
     case "screenshot":
-      return "截图";
+      return Array.isArray(input.region) ? "放大截图" : "截图";
     case "click_at":
       return `点击画面位置 (${String(input.x)}, ${String(input.y)})`;
+    case "open":
+      return `新开标签页 ${String(input.url ?? "")}`;
+    case "close":
+      return "关闭标签页";
+    case "wait":
+      return typeof input.text === "string" ? `等「${input.text}」出现，最多 ${seconds(Number(input.ms))}` : `等待 ${seconds(Number(input.ms))}`;
     case "sequence":
-      return `连续操作 ${Array.isArray(input.steps) ? input.steps.length : ""} 步`;
+      return `连续操作 ${Array.isArray(input.actions) ? input.actions.length : ""} 步`;
     case "tabs":
       return "查看标签页";
     case "type":
@@ -193,6 +350,43 @@ function browserLine(input: Record<string, unknown>): string {
   }
 }
 
+function desktopLine(input: Record<string, unknown>): string {
+  const args = record(input.args);
+  const action = DESKTOP_ACTIONS[String(input.tool)] ?? String(input.tool ?? "桌面操作");
+  if (input.tool === "sequence") return `${action} ${Array.isArray(args.actions) ? args.actions.length : ""} 步`;
+  if (input.tool === "wait" && typeof args.ms === "number") return `${action} ${seconds(args.ms)}`;
+  if (TYPED.has(String(input.tool))) return `${action}（${typedLength(args)}，不显示内容）`;
+  const at = typeof args.xy === "string" ? args.xy : typeof args.x === "number" ? `${args.x}, ${String(args.y)}` : "";
+  if (at) return `${action}画面位置 (${at})`;
+  const target = [args.combo, args.app, args.name, args.tool, args.ref_id, args.window_id].find((item) => typeof item === "string" && item);
+  return target ? `${action} ${String(target)}` : action;
+}
+
+/** What was looked at: a picture is shown itself, a text's words; a model that cannot see got a picture in words. */
+function readOutput(uri: string, output: unknown, view: StepView) {
+  const result = record(output);
+  const filename = typeof result.filename === "string" ? result.filename : "";
+  view.line = view.pictures ? (uri.startsWith("artifact://computer_") ? "截图" : filename || "图片") : uri;
+  if (typeof result.error === "string") view.outputs.push({ label: "说明", text: result.error, error: true });
+  if (typeof result.text === "string" && result.text && (!view.pictures || result.imageMode === "vision"))
+    view.outputs.push({ label: view.pictures ? "转述" : "内容", text: clip(result.text) });
+}
+
+/** The pictures a result carries: a computer's screen, a picture made or edited, one looked at. */
+function picturesOf(output: unknown): StepPicture[] {
+  const result = record(output);
+  const candidates = [
+    result.picture ? { ...record(result.picture), width: result.width, height: result.height } : result,
+    ...(Array.isArray(result.images) ? result.images.map(record) : []),
+  ];
+  return candidates.flatMap((item: Record<string, unknown>) => {
+    const shown = result.picture || item.sendMessageMarkup || String(item.mediaType).startsWith("image/");
+    if (!shown || typeof item.uri !== "string" || !STORED.test(item.uri)) return [];
+    const size = typeof item.width === "number" && typeof item.height === "number" ? { width: item.width, height: item.height } : {};
+    return { uri: item.uri, ...size, ...(Array.isArray(item.points) ? { points: item.points as StepPicture["points"] } : {}) };
+  });
+}
+
 /** The page it ended on, Core's or the device's explanation, and the page text. Element lists are left out. */
 function browserOutput(output: unknown, view: StepView) {
   if (output === undefined) return;
@@ -202,24 +396,36 @@ function browserOutput(output: unknown, view: StepView) {
   }
   const result = record(output);
   const inner = record(result.output);
-  const page = typeof inner.snapshot === "string" ? inner : record(inner.page ?? result.page);
+  // With a picture the page comes as the text beside it.
+  const page = typeof inner.snapshot === "string" ? inner : record(inner.page ?? result.page ?? parsed(result.text));
   const where = [page.title, page.url].filter((part): part is string => typeof part === "string" && !!part);
   if (where.length) view.meta.push(`页面：${where.join(" · ")}`);
   const note = [result.code, result.message, page.note].filter((part): part is string => typeof part === "string" && !!part).join("：");
   if (note) view.outputs.push({ label: "说明", text: note, error: result.status !== "succeeded" });
+  if (inner.found === false) view.meta.push("没有等到");
+  if (Array.isArray(inner.tabs) && inner.tabs.length)
+    view.outputs.push({
+      label: "标签页",
+      text: inner.tabs
+        .map(record)
+        .map((tab) => [tab.title, tab.url].filter(Boolean).join(" · "))
+        .join("\n"),
+    });
   if (typeof page.text === "string" && page.text.trim()) view.outputs.push({ label: "页面正文", text: clip(page.text) });
 }
 
-/** A copy without what was typed: the text of fill/type actions, also inside `sequence` steps and desktop actions. */
-function masked(value: unknown, depth = 0): unknown {
+/** A copy without what was typed: the text of fill/type actions, also inside `sequence` steps and a desktop action's `args`. */
+function masked(value: unknown, depth = 0, within = false): unknown {
   if (depth > 8 || value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((item) => masked(item, depth + 1));
   const entry = value as Record<string, unknown>;
-  const typed = TYPED.has(String(entry.action)) || entry.type === "type" || TYPED.has(String(entry.type));
+  const typed = within || TYPED.has(String(entry.action)) || TYPED.has(String(entry.tool));
   return Object.fromEntries(
     Object.entries(entry).map(([key, item]) => [
       key,
-      typed && (key === "text" || key === "value") && typeof item === "string" ? `（${item.length} 个字，不显示）` : masked(item, depth + 1),
+      typed && (key === "text" || key === "value") && typeof item === "string"
+        ? `（${item.length} 个字，不显示）`
+        : masked(item, depth + 1, typed && key === "args"),
     ]),
   );
 }
@@ -246,14 +452,32 @@ function typedLength(input: Record<string, unknown>): string {
 }
 
 function plain(value: unknown): string {
-  return typeof value === "string" ? clip(value) : json(masked(value));
+  return clip(typeof value === "string" ? value : readable(masked(value)));
 }
 
-function json(value: unknown): string {
+/** A value for reading: one field a line, nested ones and longer texts indented below their name; empty ones are left out. */
+function readable(value: unknown): string {
+  if (Array.isArray(value)) return value.map((item) => `- ${indented(readable(item)).trimStart()}`).join("\n");
+  if (value === null || typeof value !== "object") return String(value ?? "");
+  return Object.entries(value)
+    .filter(([, item]) => item !== null && item !== undefined && item !== "" && !(Array.isArray(item) && !item.length))
+    .map(([key, item]) => {
+      const text = readable(item);
+      return typeof item === "object" || text.includes("\n") ? `${key}:\n${indented(text)}` : `${key}: ${text}`;
+    })
+    .join("\n");
+}
+
+function indented(text: string): string {
+  return text.replace(/^/gm, "  ");
+}
+
+/** The object a JSON text holds; anything else holds none. */
+function parsed(text: unknown): unknown {
   try {
-    return clip(JSON.stringify(value, null, 2) ?? "");
+    return typeof text === "string" ? JSON.parse(text) : undefined;
   } catch {
-    return "";
+    return undefined;
   }
 }
 

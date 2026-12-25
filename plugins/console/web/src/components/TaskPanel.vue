@@ -104,7 +104,8 @@
           <header class="task-head">
             <DialogTitle class="task-title">{{ title(selected) }}</DialogTitle>
             <p class="task-meta">
-              <template v-if="selected.agent">{{ selected.agent }} · </template><template v-if="sessionOf(selected)">{{ sessionOf(selected) }} · </template
+              <template v-if="selected.agent">{{ selected.agent }} · </template
+              ><template v-if="sessionOf(selected) && sessionOf(selected) !== title(selected)">{{ sessionOf(selected) }} · </template
               >{{ statusLabel(selected) }} · {{ formatTime(selected.updatedAt) }}<template v-if="stepsTotal"> · 已执行 {{ stepsTotal }} 步</template>
             </p>
           </header>
@@ -121,7 +122,7 @@
               >
                 <span class="tab-icon" aria-hidden="true"><FileText class="size-4" /></span>
                 <span class="tab-text"
-                  ><strong>委派</strong><span class="tab-line">{{ selected.delegation.split("\n")[0] }}</span></span
+                  ><strong>委派</strong><span class="tab-line named">{{ selected.delegation.split("\n")[0] }}</span></span
                 >
               </button>
               <button
@@ -140,8 +141,8 @@
                   ><LoaderCircle v-if="item.step.status === 'running'" class="size-4 animate-spin" /><component :is="item.icon" v-else class="size-4"
                 /></span>
                 <span class="tab-text"
-                  ><strong>{{ item.view.label }}</strong
-                  ><span v-if="item.view.summary" class="tab-line" :class="{ mono: !!item.view.command && !item.view.intent }">{{
+                  ><strong v-if="item.named || !item.view.summary">{{ item.view.label }}</strong
+                  ><span v-if="item.view.summary" class="tab-line" :class="{ named: item.named, mono: !!item.view.command && !item.view.intent }">{{
                     item.view.summary
                   }}</span></span
                 >
@@ -162,7 +163,7 @@
               >
                 <span class="tab-icon" aria-hidden="true"><ClipboardCheck class="size-4" /></span>
                 <span class="tab-text"
-                  ><strong>结果</strong><span class="tab-line">{{ documentPreview(selected.result) }}</span></span
+                  ><strong>结果</strong><span class="tab-line named">{{ documentPreview(selected.result) }}</span></span
                 >
               </button>
             </div>
@@ -170,13 +171,21 @@
           <section id="task-pane" ref="pane" class="task-pane" role="tabpanel" aria-live="polite">
             <Button variant="ghost" size="sm" class="task-back" type="button" @click="tabOpen = false"><ArrowLeft class="size-4" />返回</Button>
             <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
-            <WorkStepView v-if="shownStep" :step="shownStep.step" :index="shownStep.index" />
+            <WorkStepView
+              v-if="shownStep"
+              :key="shownStep.step.id"
+              :task="selected.id"
+              :step="shownStep.step"
+              :index="shownStep.index"
+              @open="viewing = $event"
+            />
             <ChatMarkdown v-else-if="delegationShown" class="delegation" :text="selected.delegation" />
             <ChatMarkdown v-else-if="resultShown" class="delegation" :text="selected.result!" />
           </section>
         </div>
       </DialogContent>
     </Dialog>
+    <AttachmentViewer :attachment="viewing" @close="viewing = undefined" />
   </section>
 </template>
 <script setup lang="ts">
@@ -184,6 +193,7 @@ import { Archive, ArrowLeft, Check, ClipboardCheck, Clock as Clock3, DocumentTex
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 
 import type { BotView } from "../../../src/shared/agents";
+import type { ChatAttachment } from "../../../src/shared/chat";
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
 import { api } from "../lib/api";
 import type { conversationName } from "../lib/conversation-names";
@@ -193,8 +203,9 @@ import { formatTime } from "../lib/format";
 import { toast } from "../lib/toast";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
-import { describeStep, stepIcon } from "../lib/work-steps";
+import { describeStep, namesTool, stepIcon } from "../lib/work-steps";
 import ApprovalList from "./ApprovalList.vue";
+import AttachmentViewer from "./AttachmentViewer.vue";
 import ChatMarkdown from "./ChatMarkdown.vue";
 import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
@@ -270,6 +281,8 @@ const taskList = ref<HTMLElement>(),
   follow = ref(false),
   tabOpen = ref(false),
   listOpen = ref(""),
+  /** A step's picture opened large. */
+  viewing = ref<ChatAttachment>(),
   items = ref<Task[]>([]),
   // Session titles by ID.
   sessions = ref<Record<string, string>>({}),
@@ -319,7 +332,9 @@ function openTask(task: Task, event?: MouseEvent) {
 }
 
 // ---------- Tabs: each tool call in order ----------
-const tabs = computed(() => steps.value.map((step, index) => ({ step, index, view: describeStep(step), icon: stepIcon(step.tool) })));
+const tabs = computed(() =>
+  steps.value.map((step, index) => ({ step, index, view: describeStep(step), icon: stepIcon(step.tool), named: namesTool(step.tool) })),
+);
 const shownStep = computed(() => (tab.value ? tabs.value.find((item) => item.step.id === tab.value) : undefined));
 /** The first tab: what this run was asked to do. A task with no step yet opens on it. */
 const DELEGATION = "delegation";
@@ -601,7 +616,7 @@ onBeforeUnmount(() => {
 }
 .task-tab {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   min-width: 0;
   padding: 8px 12px;
@@ -638,25 +653,29 @@ onBeforeUnmount(() => {
 .task-tab.failed .tab-icon {
   @apply text-destructive;
 }
+/* One line a step, so that dozens of them can be looked over. */
 .tab-text {
-  display: grid;
+  display: flex;
+  gap: 8px;
   min-width: 0;
   font-size: 14px;
   line-height: 20px;
 }
 .tab-text strong {
-  font-weight: 500;
+  flex: none;
+  font-weight: inherit;
 }
-.task-tab[aria-selected="true"] .tab-text strong {
-  font-weight: 600;
+.task-tab[aria-selected="true"] .tab-text {
+  font-weight: 500;
 }
 .tab-line {
   overflow: hidden;
-  color: var(--text-3);
-  font-size: 14px;
-  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.tab-line.named {
+  color: var(--text-3);
+  font-weight: 400;
 }
 .tab-line.mono {
   font-family: var(--mono);

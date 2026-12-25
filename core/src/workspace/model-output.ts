@@ -1,8 +1,8 @@
 /** Keys that carry the device's own JSON as a string; they are parsed so the model reads one level of JSON, not one escaped inside another. */
 const JSON_TEXT_KEYS = new Set(["text"]);
 
-/** Bookkeeping the model never acts on: the protocol version of an envelope, the mechanism behind a step, how a screenshot reached the model. */
-const NOISE_KEYS = new Set(["mechanism", "imageMode", "durationMs"]);
+/** Bookkeeping the model never acts on: the protocol version of an envelope, the mechanism behind a step, how a screenshot reached the model, where the console finds it. */
+const NOISE_KEYS = new Set(["mechanism", "imageMode", "durationMs", "picture"]);
 
 /**
  * A computer_browser / computer_ui result as the model reads it: JSON strings nested inside the receipt (`text`)

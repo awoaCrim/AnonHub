@@ -1,13 +1,17 @@
-import { taskDelegation } from "koishi-plugin-yesimbot/kernel";
+import { taskDelegation, type ChannelContext } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { channelScope } from "../conversation-history.js";
 import type { Host } from "../host.js";
 import type { BotGroup } from "../shared/agents.js";
-import type { TaskStepsResponse } from "../shared/work.js";
+import { TASK_PICTURE_PATH, type TaskStepsResponse } from "../shared/work.js";
+import { IMAGE_MAX_BYTES, sendStoredFile } from "./chat-attachments.js";
 import { groupStorage } from "./group-chat.js";
 import { authorizeOwner } from "./plugins.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
+
+/** A resource kept with a conversation; anything else a step may name (a web address, a computer's file) is not read. */
+const STORED_RESOURCE = /^(?:artifact:\/\/[\w-]+\/[0-9a-f-]{36}|asset:\/\/[0-9a-f]{32})$/;
 
 /** The authenticated tenant relay selects the instance; no tenant argument is accepted. */
 export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, groups: () => Promise<readonly BotGroup[]>) {
@@ -90,6 +94,23 @@ export function installTasks(ctx: Host, auth: AdminAuth, topics: TopicRegistry, 
       http.status = missing ? 404 : 503;
       http.body = { message: missing ? "task_not_found" : "tasks_unavailable" };
     }
+  });
+  /** A picture a task's step took, made or looked at, from the conversation the task belongs to. */
+  ctx.server.get(TASK_PICTURE_PATH, async (http) => {
+    if (!authorizeOwner(http, auth)) return;
+    const { id, uri } = http.query;
+    const missing = () => {
+      http.status = 404;
+      http.body = { message: "picture_not_found" };
+    };
+    if (typeof id !== "string" || typeof uri !== "string" || !STORED_RESOURCE.test(uri)) return missing();
+    const task = await core?.tasks.store.get(id);
+    const scope = task && (await channelScope(ctx, task.channel));
+    if (!core || !scope) return missing();
+    const opened = await (await core.resource.get(scope as ChannelContext)).open(uri);
+    if (!opened || opened.bytes.byteLength > IMAGE_MAX_BYTES) return missing();
+    // Neither kind of resource ever changes under its address.
+    if (authorizeOwner(http, auth)) sendStoredFile(http, opened.bytes, opened.filename ?? "picture", http.query.download === "1", true);
   });
   /** `{ ids, archived }`: archives finished tasks, or brings them back (the toast's 撤销); answers the IDs it changed. */
   ctx.server.post("/yesimbot/api/v1/tasks/archive", async (http) => {

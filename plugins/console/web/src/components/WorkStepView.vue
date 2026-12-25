@@ -13,6 +13,27 @@
       <h3 class="step-summary" :class="{ mono: !!view.command && !view.intent }">{{ view.summary || view.label }}</h3>
       <p v-if="view.meta.length" class="step-facts">{{ view.meta.join(" · ") }}</p>
     </header>
+    <template v-for="(picture, at) in view.pictures" :key="picture.uri">
+      <p v-if="gone.has(picture.uri)" class="step-note">图片已经不在了</p>
+      <button v-else type="button" class="step-picture" :aria-label="`放大${view.summary || view.label}`" @click="open(picture, at)">
+        <img
+          :src="pictureUrl(task, picture)"
+          :alt="view.summary || view.label"
+          :width="picture.width"
+          :height="picture.height"
+          @error="gone.add(picture.uri)"
+        />
+        <template v-if="picture.width && picture.height">
+          <span
+            v-for="(point, index) in picture.points"
+            :key="index"
+            class="step-point"
+            :style="{ left: `${(point.x / picture.width) * 100}%`, top: `${(point.y / picture.height) * 100}%` }"
+            aria-hidden="true"
+          ></span>
+        </template>
+      </button>
+    </template>
     <section v-if="view.command && view.command.trim() !== view.summary" class="step-block">
       <h4>命令</h4>
       <pre class="step-code"><span class="select-none text-muted-foreground" aria-hidden="true">$ </span>{{ view.command }}</pre>
@@ -30,18 +51,26 @@
 </template>
 <script setup lang="ts">
 import { Loader as LoaderCircle } from "reicon-vue";
-import { computed } from "vue";
+import { computed, reactive } from "vue";
 
+import type { ChatAttachment } from "../../../src/shared/chat";
 import type { WorkStep } from "../../../src/shared/work";
 import { formatTime } from "../lib/format";
-import { describeStep, STEP_STATUS, stepIcon } from "../lib/work-steps";
+import { describeStep, pictureUrl, STEP_STATUS, stepIcon, type StepPicture } from "../lib/work-steps";
 
 /**
- * One tool call of the bot's work, opened from its tab: what the call did on top, then its full command or input and
- * its output.
+ * One tool call of the bot's work, opened from its tab: what the call did on top, then the picture it took, made or
+ * looked at (user, 2026-12-25), with a ring where an action hit, then its full command or input and its output.
  */
-const props = defineProps<{ step: WorkStep; index: number }>();
+const props = defineProps<{ task: string; step: WorkStep; index: number }>();
+const emit = defineEmits<{ open: [picture: ChatAttachment] }>();
 const view = computed(() => describeStep(props.step));
+/** Pictures that are no longer kept. */
+const gone = reactive(new Set<string>());
+function open(picture: StepPicture, at: number) {
+  const name = `第 ${props.index + 1} 步 ${view.value.summary || view.value.label}${at ? ` ${at + 1}` : ""}`;
+  emit("open", { kind: "image", name, url: pictureUrl(props.task, picture) });
+}
 </script>
 <style scoped>
 @reference "../styles/app.css";
@@ -103,6 +132,39 @@ const view = computed(() => describeStep(props.step));
   color: var(--text-2);
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+.step-picture {
+  position: relative;
+  justify-self: start;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+}
+.step-picture:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.step-picture img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 60dvh;
+}
+/* Readable on a light and on a dark page alike. */
+.step-point {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow:
+    0 0 0 2px rgb(0 0 0 / 75%),
+    inset 0 0 0 1px rgb(0 0 0 / 40%);
+  pointer-events: none;
 }
 .step-block {
   display: grid;

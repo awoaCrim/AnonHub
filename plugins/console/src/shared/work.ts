@@ -18,3 +18,6 @@ export interface TaskStepsResponse {
   steps: WorkStep[];
   total: number;
 }
+
+/** `?id&uri`: a picture of a task's step by its `artifact://` or `asset://` address; `&download=1` saves it. */
+export const TASK_PICTURE_PATH = "/yesimbot/api/v1/tasks/picture";

@@ -218,7 +218,7 @@ describe("browser screenshots", () => {
 
 // A bot that wanted to send what the page showed saved its own copy through the browser's debugging port (2026-12-11).
 describe("screenshots the bot can send", () => {
-  it("keeps a screenshot asked for as an artifact, never the picture after a click", async () => {
+  it("keeps every picture for the console's record, and offers the bot only the screenshot it asked for", async () => {
     const put = vi.fn(async (_bytes: Uint8Array, metadata: { mediaType?: string; filename?: string }) => `artifact://shot/${metadata.filename}`);
     const forTool = vi.fn(() => ({ put }));
     const { invoke, tool } = setup("openai:gpt-5.2", ["computer_browser", "computer_ui"], { forTool });
@@ -232,8 +232,12 @@ describe("screenshots the bot can send", () => {
     expect(await tool("computer_ui").execute({ tool: "screenshot" }, ctx())).toMatchObject({ uri: "artifact://shot/screenshot.png" });
     expect(forTool).toHaveBeenLastCalledWith("computer_ui");
     put.mockClear();
-    expect(await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 10, y: 10 }, ctx())).not.toHaveProperty("uri");
-    expect(put).not.toHaveBeenCalled();
+    const clicked = await tool("computer_browser").execute({ action: "click_at", targetId: "tab1", x: 10, y: 20 }, ctx());
+    expect(clicked).toMatchObject({ picture: { uri: "artifact://shot/screenshot.png", points: [{ x: 10, y: 20 }] } });
+    expect(clicked).not.toHaveProperty("uri");
+    expect(put).toHaveBeenCalledOnce();
+    const seen = await tool("computer_browser").toModelOutput!({ toolCallId: "call", input: {}, output: clicked });
+    expect(JSON.stringify(seen)).not.toContain("artifact://");
     // A failed save leaves the screenshot itself.
     put.mockRejectedValueOnce(new Error("disk full"));
     const unsaved = await tool("computer_browser").execute({ action: "screenshot", targetId: "tab1" }, ctx());

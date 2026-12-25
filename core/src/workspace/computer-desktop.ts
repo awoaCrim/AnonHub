@@ -71,7 +71,7 @@ export function createUiTool(
     },
     nativeImageInput,
     clock,
-    artifacts && { artifacts, when: (input) => input.tool === "screenshot" },
+    artifacts && { artifacts, offered: (input) => input.tool === "screenshot" },
   );
   return {
     ...tool,

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -32,12 +32,16 @@ async function fixture(status: TaskStatus = "unknown") {
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined, sameOrigin: true, schedules: [] as { id: string; purpose: string }[] };
   const sessionFromCookie = vi.fn(() => current.session);
+  const open = vi.fn(async (_uri: string): Promise<{ bytes: Uint8Array; filename?: string } | undefined> => undefined);
+  const core = { tasks, resource: { get: vi.fn(async () => ({ open })) } };
   const ctx = {
+    baseDir: directory,
+    loader: { config: {} },
     get: (_name: string): unknown => ({ list: async () => current.schedules }),
-    yesimbot: { tasks },
+    yesimbot: core,
     on: vi.fn(),
     // Core is handed over the way Koishi does once it is up.
-    inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) => callback({ yesimbot: { tasks }, on: vi.fn() })),
+    inject: vi.fn((_deps: unknown, callback: (scope: unknown) => void) => callback({ yesimbot: core, on: vi.fn() })),
     server: {
       get: (path: string, handler: (http: unknown) => unknown) => routes.set("GET " + path, handler),
       post: (path: string, handler: (http: unknown) => unknown) => routes.set("POST " + path, handler),
@@ -62,6 +66,11 @@ async function fixture(status: TaskStatus = "unknown") {
     await routes.get("GET /yesimbot/api/v1/tasks/steps")!(http);
     return http;
   }
+  async function picture(query: Record<string, unknown>) {
+    const http = { status: 200, body: undefined as unknown, set: vi.fn(), get: () => "", query };
+    await routes.get("GET /yesimbot/api/v1/tasks/picture")!(http);
+    return http;
+  }
   async function call(method: "GET" | "POST", path: string, body?: unknown) {
     const http = {
       status: 200,
@@ -73,7 +82,7 @@ async function fixture(status: TaskStatus = "unknown") {
     await routes.get(`${method} ${path}`)!(http);
     return http;
   }
-  return { tasks, original, current, sessionFromCookie, cancel, request, steps, call, prepare, notify, directory };
+  return { tasks, original, current, sessionFromCookie, cancel, request, steps, picture, call, prepare, notify, directory, core, open };
 }
 
 // An interrupted task has no reminder to close.
@@ -201,6 +210,33 @@ it("lists a task's steps from a given one on, for the owner only", async () => {
   expect((await h.steps({ id: "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
   h.current.session = { role: "member" };
   expect((await h.steps({ id: h.original.id })).body).not.toHaveProperty("steps");
+});
+
+it("serves a picture of a task's step from the task's own conversation, to the owner only", async () => {
+  const h = await fixture("succeeded");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const uri = "artifact://computer_browser/667f370a-806d-4092-84d6-29acdea8fd33";
+  const { record } = await h.tasks.store.create({ key: "shot", channel: "direct-web-owner-bot", session: "today", kind: "task", instruction: "截图" });
+  const channel = join(h.directory, "data/yesimbot/channels/direct-web-owner-bot");
+  await mkdir(channel, { recursive: true });
+  const manifest = { type: "direct", platform: "web", channelId: "webui", userId: "owner", selfId: "bot", createdAt: "2026-12-25T00:00:00.000Z" };
+  await writeFile(join(channel, "channel.json"), JSON.stringify(manifest));
+  h.open.mockResolvedValue({ bytes: png, filename: "screenshot.png" });
+  const shown = await h.picture({ id: record.id, uri });
+  expect(shown).toMatchObject({ status: 200, body: png });
+  expect(shown.set).toHaveBeenCalledWith("Content-Type", "image/png");
+  expect(h.core.resource.get).toHaveBeenCalledWith(expect.objectContaining({ platform: "web", channelId: "webui", userId: "owner", selfId: "bot" }));
+  expect(h.open).toHaveBeenCalledWith(uri);
+  h.open.mockClear();
+  // Only what is kept with a conversation, of a task that exists.
+  for (const bad of ["https://example.com/a.png", "workspace:///a.png", "artifact://x/../../secret", undefined])
+    expect((await h.picture({ id: record.id, uri: bad })).status).toBe(404);
+  expect((await h.picture({ id: "00000000-0000-4000-8000-000000000000", uri })).status).toBe(404);
+  expect(h.open).not.toHaveBeenCalled();
+  h.open.mockResolvedValue(undefined);
+  expect((await h.picture({ id: record.id, uri })).status).toBe(404);
+  h.current.session = { role: "member" };
+  expect((await h.picture({ id: record.id, uri })).status).toBe(403);
 });
 
 // User, 2026-12-02: a heartbeat is the bot's own routine and does not belong in 后台活动.
