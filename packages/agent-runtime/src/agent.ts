@@ -45,8 +45,15 @@ const DEFAULT_MAX_STEPS = 100;
 const MAX_MODEL_RETRIES = 5;
 const runtimeLog = logger("yesimbot.agent-runtime");
 
-const TERMINAL_TOOL_RECOVERY_PROMPT =
-  "The previous step used a non-terminal tool and stopped before completing the turn. Continue now by calling exactly one available terminal tool. Use finish when available. Do not call an intermediate tool and do not reply with assistant text; this is an internal repair step.";
+/** The request after a stop without a terminal call, for callers that give no `terminalReminder` of their own. */
+const TERMINAL_REMINDER =
+  "You stopped without calling a tool that ends the turn, and your text was not delivered. Go on with the work if any is left; otherwise call the tool that ends the turn. This is an internal reminder.";
+
+/** A turn fails only after stopping this many times in a row without calling any tool; one that works in between is reminded again. */
+const QUIET_STOPS = 3;
+
+/** The request after the step limit when no report tool is offered. */
+const STEP_LIMIT_PROMPT = "This turn has used all of its tool steps. Call exactly one available terminal tool now; this is an internal repair step.";
 
 /** Steps the repair request after the step limit may take: a report a pre-send review may hold back
  * once, its resubmission, the terminal call, and one spare. */
@@ -160,7 +167,7 @@ export interface AgentConfig {
   /**
    * Non-terminal tools (e.g. `send_message`) the repair request after the step limit may also use,
    * so the model can tell the user what was done and what is left before its terminal call. Only
-   * applies with `requireTerminalTool`; without it the repair offers terminal tools only.
+   * applies with `requireTerminalTool`; without report tools the repair offers terminal tools only.
    */
   stepLimitReportTools?: readonly string[];
   maxRetries?: number;
@@ -187,10 +194,12 @@ export interface AgentConfig {
   maxOutputTokens?: number | ((model: LanguageModel) => number);
   /**
    * Rejects a turn that never produced a terminal tool call instead of settling it as successful.
-   * If an intermediate tool already ran, the runtime allows one request-only terminal repair before
-   * failing. Defaults to `false` so existing callers keep their current turn semantics.
+   * A model that stops without one is first reminded, with every tool still at hand; the turn fails
+   * after three such stops in a row. Defaults to `false` so existing callers keep their current turn semantics.
    */
   requireTerminalTool?: boolean;
+  /** What that reminder says. It is part of one request and never stored. */
+  terminalReminder?: string;
   initialState?: AgentState;
   defaultState?: AgentState;
 }
@@ -743,33 +752,46 @@ export function createAgent(config: AgentConfig): Agent {
     let sawTerminalToolCall = false;
     let sawIntermediateToolCall = false;
     let sawNonEmptyText = false;
-    let runTerminalRecovery = false;
-    let terminalRecoveryAttempted = false;
-    /** The pending repair follows a step-limit cut-off, so it may also report progress. */
-    let stepLimitRecovery = false;
+    /** The next request follows a stop without a terminal call: a reminder, or the last word after the step limit. */
+    let followUp: "reminder" | "step-limit" | undefined;
+    let quietStops = 0;
+    /** Steps left for the turn's requests that bring no new input. */
+    let stepsLeft = maxSteps;
     let nextTurnStepNumber = 0;
 
     try {
       await ensureInit();
       isTerminalToolCall = createTerminalToolCallMatcher(frozenTools, acceptedTerminalCalls);
-      // A repair offers the tools that always end the turn; one that ends it by its input or result may start more work.
+      // After the step limit only the tools that always end the turn are offered; one that ends it by its input or result may start more work.
       const endingTools = frozenTools.filter((tool) => tool.terminal === true);
       const terminalToolNames = new Set((endingTools.length ? endingTools : frozenTools.filter((tool) => tool.terminal)).map((tool) => tool.name));
       const reportTools = (config.stepLimitReportTools ?? []).filter((name) => !terminalToolNames.has(name) && frozenTools.some((tool) => tool.name === name));
       await emitInternal({ type: "turn.start", turnId: request.turnId });
 
-      while (currentBatch.length > 0 || runTerminalRecovery) {
-        const isTerminalRecovery = runTerminalRecovery;
-        runTerminalRecovery = false;
+      while (currentBatch.length > 0 || followUp) {
+        const reminded = followUp === "reminder";
+        const isTerminalRecovery = followUp === "step-limit";
+        followUp = undefined;
+        if (!reminded && !isTerminalRecovery) {
+          stepsLeft = maxSteps;
+          quietStops = 0;
+        }
+        const stepLimit = stepsLeft;
         // After the step limit the model may first say where it got to, then end the turn.
-        const reportingRecovery = isTerminalRecovery && stepLimitRecovery && reportTools.length > 0;
-        stepLimitRecovery = false;
-        const recoveryPrompt = reportingRecovery ? stepLimitRecoveryPrompt(maxSteps, reportTools) : TERMINAL_TOOL_RECOVERY_PROMPT;
+        const reportingRecovery = isTerminalRecovery && reportTools.length > 0;
+        const note = reminded
+          ? (config.terminalReminder ?? TERMINAL_REMINDER)
+          : reportingRecovery
+            ? stepLimitRecoveryPrompt(maxSteps, reportTools)
+            : isTerminalRecovery
+              ? STEP_LIMIT_PROMPT
+              : undefined;
         const recoveryToolNames = reportingRecovery ? new Set([...terminalToolNames, ...reportTools]) : terminalToolNames;
         let requestSteps = 0;
+        let calledTool = false;
         let lastStepUnfinished = false;
 
-        const currentEntries = isTerminalRecovery ? [] : await admitBatch(currentBatch);
+        const currentEntries = note ? [] : await admitBatch(currentBatch);
         if (currentEntries.length) activeInputs = currentEntries.map((entry) => entry.data);
         rememberLiveEntries(currentEntries);
         allMessages.push(...currentEntries.map((entry) => entry.data));
@@ -782,12 +804,13 @@ export function createAgent(config: AgentConfig): Agent {
           abortSignal,
           request.historyMode,
         );
-        const recoveryMessage: ModelMessage | undefined = isTerminalRecovery ? { role: "user", content: recoveryPrompt } : undefined;
-        const prepareRequestMessages = (messages: readonly ModelMessage[]): ModelMessage[] => {
-          if (!recoveryMessage) return [...messages];
-          return [...messages.filter((message) => !(message.role === "user" && message.content === recoveryPrompt)), recoveryMessage];
+        const noteMessage: ModelMessage | undefined = note ? { role: "user", content: note } : undefined;
+        // A reminder is said once: after the model has acted on it, the following steps read as usual.
+        const prepareRequestMessages = (messages: readonly ModelMessage[], stepNumber: number): ModelMessage[] => {
+          if (!noteMessage || (reminded && stepNumber > 0)) return [...messages];
+          return [...messages.filter((message) => !(message.role === "user" && message.content === note)), noteMessage];
         };
-        const modelMessages = prepareRequestMessages(baseModelMessages);
+        const modelMessages = prepareRequestMessages(baseModelMessages, 0);
 
         let aborted = false;
         let persistedResponseMessageCount = 0;
@@ -846,7 +869,7 @@ export function createAgent(config: AgentConfig): Agent {
                   stepCountIs(maxSteps),
                   allToolCallsTerminal(frozenTools, acceptedTerminalCalls),
                 ]
-              : [isLoopFinished(), stepCountIs(maxSteps), allToolCallsTerminal(frozenTools, acceptedTerminalCalls)],
+              : [isLoopFinished(), stepCountIs(stepLimit), allToolCallsTerminal(frozenTools, acceptedTerminalCalls)],
           abortSignal,
           prepareStep: async ({ stepNumber }) => {
             throwIfAborted(abortSignal);
@@ -875,7 +898,7 @@ export function createAgent(config: AgentConfig): Agent {
               stepNumber,
               signal: abortSignal,
             };
-            const prepared = prepareRequestMessages(await pluginHost.helpers.prepareStep(messages, prepareContext));
+            const prepared = prepareRequestMessages(await pluginHost.helpers.prepareStep(messages, prepareContext), stepNumber);
             const filterContext = {
               ...runtimeContext,
               turnId: request.turnId,
@@ -946,8 +969,8 @@ export function createAgent(config: AgentConfig): Agent {
                   abortSignal,
                   request.historyMode,
                 );
-                const rebuiltPrepared = await pluginHost.helpers.prepareStep(prepareRequestMessages(rebuilt), prepareContext);
-                return prepareRequestMessages(rebuiltPrepared);
+                const rebuiltPrepared = await pluginHost.helpers.prepareStep(prepareRequestMessages(rebuilt, stepNumber), prepareContext);
+                return prepareRequestMessages(rebuiltPrepared, stepNumber);
               },
             });
             throwIfAborted(abortSignal);
@@ -959,7 +982,7 @@ export function createAgent(config: AgentConfig): Agent {
             const toolChoice = guardedObject?.toolChoice ?? requestToolChoice;
             return {
               model: stepModel,
-              messages: prepareRequestMessages(guardedMessages),
+              messages: prepareRequestMessages(guardedMessages, stepNumber),
               activeTools,
               ...(toolChoice ? { toolChoice } : {}),
               ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: outputCap() }),
@@ -995,6 +1018,7 @@ export function createAgent(config: AgentConfig): Agent {
               // A malformed call bought the turn nothing: it is neither a terminal action nor a
               // completed intermediate action.
               if (call.invalid) continue;
+              calledTool = true;
               sawIntermediateToolCall = true;
             }
             if (typeof step.text === "string" && step.text.trim().length > 0) {
@@ -1042,24 +1066,16 @@ export function createAgent(config: AgentConfig): Agent {
 
         currentBatch = await request.drainJoined({ final: true });
         // The request ran out of steps while it still had work going.
-        const hitStepLimit = !isTerminalRecovery && requestSteps >= maxSteps && lastStepUnfinished;
+        const hitStepLimit = !isTerminalRecovery && requestSteps >= stepLimit && lastStepUnfinished;
         if (hitStepLimit) config.onStepLimit?.({ turnId: request.turnId, steps: requestSteps });
-        // A provider may stop after executing an intermediate tool without starting another model
-        // step, or the step limit cut the work off. Give it one ephemeral terminal-only request,
-        // without persisting a synthetic user message; a second miss still reaches the protocol
-        // failure below. After the step limit, `stepLimitReportTools` may report progress first.
-        if (
-          !isTerminalRecovery &&
-          !terminalRecoveryAttempted &&
-          config.requireTerminalTool &&
-          !sawTerminalToolCall &&
-          sawIntermediateToolCall &&
-          currentBatch.length === 0 &&
-          terminalToolNames.size > 0
-        ) {
-          terminalRecoveryAttempted = true;
-          runTerminalRecovery = true;
-          stepLimitRecovery = hitStepLimit;
+        stepsLeft -= requestSteps;
+        // The model stopped without ending the turn: it wrote its answer as plain text, said nothing, or ran out of
+        // steps. Tell it so in the next request, without storing a synthetic user message.
+        if (config.requireTerminalTool && !sawTerminalToolCall && !isTerminalRecovery && currentBatch.length === 0 && terminalToolNames.size > 0) {
+          quietStops = calledTool ? 1 : quietStops + 1;
+          if (stepsLeft <= 0) followUp = "step-limit";
+          else if (quietStops < QUIET_STOPS) followUp = "reminder";
+          if (followUp) runtimeLog.info("agent.terminal_reminded", { turnId: request.turnId, followUp, quietStops });
         }
       }
 

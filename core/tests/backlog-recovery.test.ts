@@ -280,12 +280,10 @@ describe("frozen backlog summaries", () => {
       stream: new ReadableStream<LanguageModelV3StreamPart>({
         start(controller) {
           controller.enqueue({ type: "stream-start", warnings: [] });
-          controller.enqueue({ type: "text-start", id: "text" });
-          controller.enqueue({ type: "text-delta", id: "text", delta: "done" });
-          controller.enqueue({ type: "text-end", id: "text" });
+          controller.enqueue({ type: "tool-call", toolCallId: "finish", toolName: "finish", input: "{}" });
           controller.enqueue({
             type: "finish",
-            finishReason: { unified: "stop", raw: undefined },
+            finishReason: { unified: "tool-calls", raw: undefined },
             usage: { inputTokens: { total: 600_000, noCache: 600_000, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
           });
           controller.close();

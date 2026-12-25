@@ -123,7 +123,7 @@ describe("request-only projection", () => {
     }
     expect(JSON.stringify(await agent.storage.read())).not.toContain("sourceEntryIds");
   });
-  it("correlates synchronous main usage with turn-global request IDs across terminal recovery", async () => {
+  it("correlates synchronous main usage with turn-global request IDs across reminders", async () => {
     const { model, requests } = modelWithCalls(1);
     const boundaries: number[] = [];
     const usages: number[] = [];
@@ -145,8 +145,8 @@ describe("request-only projection", () => {
       },
     });
     await Array.fromAsync(agent.run(createUserMessage("current")));
-    expect(requests).toHaveLength(3);
-    expect(boundaries).toEqual([0, 1, 2]);
+    expect(requests).toHaveLength(4);
+    expect(boundaries).toEqual([0, 1, 2, 3]);
     expect(usages).toEqual(boundaries);
   });
   it("inherits provenance for custom one-to-many model projections but not unknown prepareStep clones", async () => {

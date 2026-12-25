@@ -121,7 +121,7 @@ describe("agent protocol invariant", () => {
     expect(compatible.observedToolChoices[0]).toEqual({ type: "auto" });
   });
 
-  it("fails a text-only turn when a terminal tool is required", async () => {
+  it("fails a turn that keeps answering in plain text after being reminded", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const model = createScriptedModel([{ kind: "text", text: "这段文本不是平台消息" }]);
     const { tools, execute } = createTerminalTools();
@@ -136,7 +136,7 @@ describe("agent protocol invariant", () => {
       expect(failure).toMatchObject({ name: "AgentProtocolError" });
       expect(failure?.message).toContain("text-only");
       expect(execute).not.toHaveBeenCalled();
-      expect(model.callCount).toBe(1);
+      expect(model.callCount).toBe(3);
       expect(onTurnFinish).toHaveBeenCalledWith(expect.objectContaining({ status: "failed" }), expect.any(Object));
 
       const entries = await agent.storage.read();
@@ -150,28 +150,41 @@ describe("agent protocol invariant", () => {
     }
   });
 
-  it("repairs an intermediate-only turn with one request-only terminal step", async () => {
-    const model = createScriptedModel([
-      { kind: "tool", toolName: "inspect", input: "{}" },
-      { kind: "empty" },
-      { kind: "tool", toolName: "finalize", input: "{}" },
-    ]);
+  it.each([
+    ["a plain-text answer", [{ kind: "text", text: "写好但没有发出的汇报" }]],
+    ["an empty stop after a tool", [{ kind: "tool", toolName: "inspect", input: "{}" }, { kind: "empty" }]],
+  ] satisfies [string, ScriptedStep[]][])("reminds the model after %s, with every tool still offered", async (_name, stopped) => {
+    const model = createScriptedModel([...stopped, { kind: "tool", toolName: "inspect", input: "{}" }, { kind: "tool", toolName: "finalize", input: "{}" }]);
     const { tools, execute } = createTerminalTools();
-    const agent = createAgent({ model, tools, requireTerminalTool: true });
+    const agent = createAgent({ model, tools, requireTerminalTool: true, terminalReminder: "REMINDER_NOTE" });
 
     const { events } = await runTurn(agent);
 
     expect(events).toContain("turn.done");
     expect(events).not.toContain("turn.failed");
     expect(execute).toHaveBeenCalledOnce();
-    expect(model.callCount).toBe(3);
-    expect(model.observedToolChoices.at(-1)).toEqual({ type: "required" });
-    expect(JSON.stringify(model.observedPrompts.at(-1))).toContain("internal repair step");
-    expect(JSON.stringify(await agent.storage.read())).not.toContain("internal repair step");
+    expect(model.callCount).toBe(stopped.length + 2);
+    // Said once, at the end of the next request; the tool list and tool choice stay as they were.
+    expect(model.observedPrompts.map((prompt) => JSON.stringify(prompt).includes("REMINDER_NOTE"))).toEqual([...stopped.map(() => false), true, false]);
+    expect(new Set(model.observedTools.map((names) => names.join()))).toEqual(new Set(["finalize,inspect"]));
+    expect(new Set(model.observedToolChoices.map((choice) => JSON.stringify(choice)))).toEqual(new Set(['{"type":"auto"}']));
+    expect(JSON.stringify(await agent.storage.read())).not.toContain("REMINDER_NOTE");
     expect((await agent.storage.read()).filter((entry) => entry.type === "message" && entry.data.role === "user")).toHaveLength(1);
   });
 
-  it("preserves the protocol failure when terminal recovery also stops without a terminal tool", async () => {
+  it("reminds again as long as the model works in between", async () => {
+    const inspect: ScriptedStep = { kind: "tool", toolName: "inspect", input: "{}" };
+    const text: ScriptedStep = { kind: "text", text: "进展" };
+    const model = createScriptedModel([text, text, inspect, text, text, inspect, text, { kind: "tool", toolName: "finalize", input: "{}" }]);
+    const { tools, execute } = createTerminalTools();
+    const { events } = await runTurn(createAgent({ model, tools, requireTerminalTool: true }));
+
+    expect(events.at(-1)).toBe("turn.done");
+    expect(execute).toHaveBeenCalledOnce();
+    expect(model.callCount).toBe(8);
+  });
+
+  it("keeps the protocol failure when the model stops three times in a row", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const model = createScriptedModel([{ kind: "tool", toolName: "inspect", input: "{}" }, { kind: "empty" }, { kind: "empty" }]);
     const agent = createAgent({ model, tools: createTerminalTools().tools, requireTerminalTool: true });
@@ -182,7 +195,7 @@ describe("agent protocol invariant", () => {
       expect(events).not.toContain("turn.done");
       expect(failure?.name).toBe("AgentProtocolError");
       expect(failure?.message).toContain("non-terminal-tool");
-      expect(model.callCount).toBe(3);
+      expect(model.callCount).toBe(4);
     } finally {
       errorSpy.mockRestore();
     }
@@ -492,10 +505,26 @@ describe("agent protocol invariant", () => {
       expect(onStepLimit).toHaveBeenCalledOnce();
       expect(finalize).toHaveBeenCalledOnce();
       expect(model.observedTools.at(-1)).toEqual(["finalize"]);
-      expect(JSON.stringify(model.observedPrompts.at(-1))).toContain("stopped before completing the turn");
+      expect(JSON.stringify(model.observedPrompts.at(-1))).toContain("used all of its tool steps");
     });
 
-    it("keeps the terminal-only repair when the provider stops early without reaching the limit", async () => {
+    it("counts reminded requests against the turn's steps", async () => {
+      const model = createScriptedModel([
+        { kind: "tool", toolName: "inspect", input: "{}" },
+        { kind: "text", text: "进展" },
+        { kind: "tool", toolName: "inspect", input: "{}" },
+        { kind: "tool", toolName: "finalize", input: "{}" },
+      ]);
+      const { tools } = createReportingTools();
+      const onStepLimit = vi.fn();
+      const { events } = await runTurn(createAgent({ model, tools, requireTerminalTool: true, maxSteps: 3, onStepLimit }));
+
+      expect(events).toContain("turn.done");
+      expect(onStepLimit).toHaveBeenCalledOnce();
+      expect(model.observedTools.at(-1)).toEqual(["finalize"]);
+    });
+
+    it("reminds with every tool when the provider stops early without reaching the limit", async () => {
       const model = createScriptedModel([
         { kind: "tool", toolName: "inspect", input: "{}" },
         { kind: "empty" },
@@ -510,8 +539,8 @@ describe("agent protocol invariant", () => {
       expect(events).toContain("turn.done");
       expect(onStepLimit).not.toHaveBeenCalled();
       expect(report).not.toHaveBeenCalled();
-      expect(model.observedTools.at(-1)).toEqual(["finalize"]);
-      expect(JSON.stringify(model.observedPrompts.at(-1))).toContain("stopped before completing the turn");
+      expect(model.observedTools.at(-1)).toEqual(["finalize", "inspect", "send_message"]);
+      expect(JSON.stringify(model.observedPrompts.at(-1))).toContain("your text was not delivered");
     });
 
     it("does not count a final terminal step as running out of steps", async () => {

@@ -23,6 +23,13 @@ export const DEFAULT_PERSONA = `# Athena
 # 成长
 新经历可以改变你的局部观点、兴趣、表达习惯和关系判断。不要为了维护静态人设而拒绝变化，也不要把一次情绪或一次对话宣布为永久改变。注意自己的重复模式、失败和新倾向。`;
 
+/**
+ * Said when the model stops without ending the turn (preview owner, 2026-12-25: five background results in one day were
+ * written as plain text, so nobody saw them).
+ */
+export const REPLY_MISSING =
+  "（执行提示，不是新的要求）你停下来了，但本轮还没有结束；刚才写的普通文本没有发出去，对方看不到。里面有要告诉对方、还没发过的内容，用 send_message 发出；事情没做完就接着做；不需要说话就调用 finish。";
+
 const CHAT_OUTPUT = `你输出的普通文本是内部工作区，对话里的人看不到。对外内容只能用本轮实际提供的发送工具发出：文字用 send_message，其他内容用插件提供的发送工具；没有提供的工具不要假装调用。不需要你参与时用 finish 结束本轮，不要用「保持沉默」「无需回复」等普通文本代替。
 调用工具不等于发言：查完资料、做完操作之后，你依然可以选择说或不说。怎么发送、何时结束，以各工具的说明为准。`;
 

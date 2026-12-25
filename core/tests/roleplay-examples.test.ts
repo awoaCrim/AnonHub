@@ -494,7 +494,7 @@ describe("illustrative Roleplay examples (actual Core and provider SDKs; stub HT
   );
 
   it.each(reminderMatrix)(
-    "retains examples and reminder during intermediate-tool terminal recovery ($provider, Magic=$magic, reminder=$reminder)",
+    "retains examples and reminder when the model is reminded that its text was not sent ($provider, Magic=$magic, reminder=$reminder)",
     async ({ provider, magic, reminder }) => {
       const f = await fixture(
         provider,
@@ -513,16 +513,16 @@ describe("illustrative Roleplay examples (actual Core and provider SDKs; stub HT
         expectReminder(request);
       }
       expect(JSON.stringify(await f.channel.conversation.storage.read())).not.toContain(reminderHeading);
-      expect(JSON.stringify(f.requests[2])).toContain("internal repair step");
-      expect(JSON.stringify(await f.channel.conversation.storage.read())).not.toMatch(/ROLE_HISTORY_SEED|ROLE_HISTORY_CHARACTER_ONLY|internal repair step/);
+      expect(JSON.stringify(f.requests[2])).toContain("普通文本没有发出去");
+      expect(JSON.stringify(await f.channel.conversation.storage.read())).not.toMatch(/ROLE_HISTORY_SEED|ROLE_HISTORY_CHARACTER_ONLY|普通文本没有发出去/);
     },
   );
 
   it.each(matrix)("still rejects plain text as a terminal reply ($provider, Magic=$magic)", async ({ provider, magic }) => {
-    const f = await fixture(provider, magic, [{ text: "UNSENT_INTERNAL_TEXT" }]);
+    const f = await fixture(provider, magic, [{ text: "UNSENT_INTERNAL_TEXT" }, { text: "UNSENT_INTERNAL_TEXT" }, { text: "UNSENT_INTERNAL_TEXT" }]);
     await f.handle(currentQuestion);
-    expect(f.fetch).toHaveBeenCalledOnce();
-    expectExamples(f.requests[0]!);
+    expect(f.fetch).toHaveBeenCalledTimes(3);
+    for (const request of f.requests) expectExamples(request);
     expect(f.bot.sendMessage).not.toHaveBeenCalled();
     expect(f.onTurnFinish).toHaveBeenCalledWith(
       expect.objectContaining({

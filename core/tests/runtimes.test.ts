@@ -298,6 +298,7 @@ describe("ChannelRuntime scheduling", () => {
       const agentConfig = vi.mocked(createAgent).mock.calls.at(-1)![0];
       expect(agentConfig.maxSteps).toBe(40);
       expect(agentConfig.stepLimitReportTools).toEqual(["send_message"]);
+      expect(agentConfig.terminalReminder).toContain("send_message");
       expect(agentConfig.tools?.map((tool) => tool.name)).toContain("send_message");
       const warn = vi.spyOn((value as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger, "warn");
       agentConfig.onStepLimit!({ turnId: "turn-1", steps: 40 });

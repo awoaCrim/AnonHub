@@ -60,7 +60,7 @@ import { conversationLogger } from "./log.js";
 import { createLongTurnPlugin, type LongTurnPlugin } from "./long-turn.js";
 import { MediaProjections } from "./media-projection.js";
 import { createModelInputPlugin, findQuotedHistory, mergeAdjacentUserMessages } from "./model-input.js";
-import { cardReminder, corePromptSections } from "./prompt.js";
+import { cardReminder, corePromptSections, REPLY_MISSING } from "./prompt.js";
 import { unfinishedInputs } from "./recovery.js";
 import { reviewBeforeRegion } from "./region-review.js";
 import { ReplyDelivery } from "./reply-delivery.js";
@@ -236,6 +236,7 @@ export class ChannelRuntime {
         : {}),
       // Every platform delivers only through send_message; web chat also shows the pre-tool sentence as transient activity.
       requireTerminalTool: true,
+      terminalReminder: REPLY_MISSING,
       // A turn that runs out of steps says where it got to before it ends, instead of going silent.
       ...(options.config.maxSteps === undefined ? {} : { maxSteps: options.config.maxSteps }),
       stepLimitReportTools: ["send_message"],

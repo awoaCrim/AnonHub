@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { callThenReport, FakeModel, replyOnce } from "../src/fake-model.js";
+import { callThenReport, FakeModel, replyOnce, sentThisTurn } from "../src/fake-model.js";
 import { startHost, waitUntil, type Host } from "../src/host.js";
 import { WebChatClient } from "../src/web-client.js";
 
@@ -50,6 +50,18 @@ describe("web chat in the console", () => {
     expect(prompt).toContain("网页里的第一句话");
     expect(prompt).toContain("网页这边收到了");
     expect(prompt).toContain("网页里的第二句话");
+  });
+
+  it("reminds a model that wrote its answer as plain text, and the answer still arrives", async () => {
+    const send = replyOnce("提醒之后才发出的汇报");
+    model.script = (request) => (request.prompt.includes("普通文本没有发出去") || sentThisTurn(request) ? send(request) : { text: "只写成了普通文字的汇报" });
+    await owner.send("做完了告诉我");
+    await waitUntil(async () => (await owner.botMessages()).some((message) => message.text === "提醒之后才发出的汇报"), 20_000, debug);
+    await waitUntil(() => owner.idle(), 20_000, debug);
+    expect((await owner.botMessages()).some((message) => message.text.includes("只写成了普通文字"))).toBe(false);
+    expect(await owner.failure()).toBeUndefined();
+    const [first, second] = model.turnsFor("做完了告诉我");
+    expect(second!.tools).toEqual(first!.tools);
   });
 
   it("has the instance's tools from the first request, beside the skill that explains them", async () => {
