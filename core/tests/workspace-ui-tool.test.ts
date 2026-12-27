@@ -55,6 +55,29 @@ it.each(["AMBIGUOUS_TARGET", "STALE_REF"])("observes a %s refusal without replay
   images.clearAll();
 });
 
+it.each([
+  ["screenshot", "AMBIGUOUS_TARGET", [{ id: "w-1" }, { id: "w-2" }], "window_id"],
+  ["snapshot", "AMBIGUOUS_TARGET", [{ id: "w-1" }, { id: "w-2" }], "window_id"],
+  ["screenshot", "STALE_REF", undefined, undefined],
+])("answers a %s refused with %s about its window without another picture", async (name, code, candidates, advice) => {
+  const failure = JSON.stringify({ ok: false, error: { code, ...(candidates ? { details: { candidates } } : {}) } });
+  const invoke = vi.fn().mockResolvedValue({ status: "succeeded", output: { text: failure, isError: true } });
+  const tool = createWorkspaceComputerTools(
+    { invoke, activity: new ComputerActivity() } as never,
+    { platform: "onebot", channelId: "private:test", type: "direct" } as never,
+    { deviceId: "test" },
+    new EphemeralImageProjectionStore(),
+    (name) => name === "computer_ui",
+    undefined,
+    { mode: "native" },
+  )[0]!;
+  const ctx = { runtime: { id: "runtime-1" }, toolCallId: "call-1", turnId: "turn-1", messages: [], abortSignal: new AbortController().signal } as never;
+  const result = (await tool.execute({ tool: name, args: { app: "Editor" } } as never, ctx)) as { recovery?: string };
+  expect(invoke).toHaveBeenCalledTimes(1);
+  if (advice) expect(result.recovery).toContain(advice);
+  else expect(result).not.toHaveProperty("recovery");
+});
+
 it("preserves a partial sequence failure when its recovery screenshot is unavailable", async () => {
   const output = {
     text: JSON.stringify({ completed: 1, failedAt: 1, results: [{ isError: true, text: JSON.stringify({ ok: false, error: { code: "AMBIGUOUS_TARGET" } }) }] }),

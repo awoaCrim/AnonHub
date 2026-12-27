@@ -46,6 +46,12 @@ interface Point {
   readonly y: number;
 }
 
+/** What to do after a desktop call named no single target; `look`: a whole-screen picture comes with it. */
+interface TargetRecovery {
+  readonly advice: string;
+  readonly look: boolean;
+}
+
 /** The screenshot as an artifact (`artifact://computer_browser/…`); a failed save only leaves the receipt without one. */
 async function keepScreenshot(artifacts: ChannelResources["artifacts"], tool: string, bytes: Uint8Array, mediaType: string): Promise<string | undefined> {
   try {
@@ -129,9 +135,11 @@ export function directTool(
         return { ...result, ...(message ? { message } : {}), ...(fresh ? { message: STALE_WITH_PAGE, page: fresh } : {}), ...coordinates };
       }
       let output = result.output as { data?: string; mediaType?: string; width?: number; height?: number; text?: string; isError?: boolean };
-      const recoveryText = name === "computer_ui" && output?.isError ? desktopTargetRecovery(output.text) : undefined;
-      const recovery = recoveryText ? { recovery: recoveryText } : {};
-      if (recoveryText && !output.data) {
+      const refused = name === "computer_ui" && output?.isError ? desktopTargetRecovery(output.text) : undefined;
+      // A screenshot names no element: only the choice between several windows needs a word beyond agent-desktop's own.
+      const target = input.tool === "screenshot" && refused?.look ? undefined : refused;
+      const recovery = target ? { recovery: target.advice } : {};
+      if (target?.look && !output.data) {
         // Observe a refused target without replaying it. Accessibility trees can contain duplicate
         // nodes even for a single visible button; another ref from that tree does not disambiguate it.
         try {
@@ -303,13 +311,23 @@ function unavailableScreenshot(receipt: Record<string, unknown>, error: "image_i
 }
 
 /** Only deterministic target refusals are observed here; uncertain delivery must never be replayed. */
-function desktopTargetRecovery(text: string | undefined): string | undefined {
+function desktopTargetRecovery(text: string | undefined): TargetRecovery | undefined {
   if (!text) return;
   try {
-    const envelope = JSON.parse(text.split("\n")[0]!) as { error?: { code?: string }; results?: Array<{ text?: string; isError?: boolean }> };
+    const envelope = JSON.parse(text.split("\n")[0]!) as {
+      error?: { code?: string; details?: { candidates?: Array<{ id?: unknown }> } };
+      results?: Array<{ text?: string; isError?: boolean }>;
+    };
+    if (envelope.error?.code === "AMBIGUOUS_TARGET" && envelope.error.details?.candidates?.some((item) => String(item.id).startsWith("w-")))
+      return { advice: "这个程序有多个窗口，没有执行。从 candidates 里按标题选要用的窗口，把它的 id 作为 window_id 再调用。", look: false };
     if (envelope.error?.code === "AMBIGUOUS_TARGET")
-      return "目标引用不唯一，可能是无障碍树重复项。动作未重试；不要猜选同名 ref 或重放失败的 sequence。按附图确认唯一可见目标后用 mouse_click，截图缺失先 screenshot；不要继续重复失败路径。";
-    if (envelope.error?.code === "STALE_REF") return "引用已过期，动作未重试。先 snapshot 获取新引用，按当前界面继续；不要重放失败的 sequence。";
+      return {
+        advice:
+          "目标引用不唯一，可能是无障碍树重复项。动作未重试；不要猜选同名 ref 或重放失败的 sequence。按附图确认唯一可见目标后用 mouse_click，截图缺失先 screenshot；不要继续重复失败路径。",
+        look: true,
+      };
+    if (envelope.error?.code === "STALE_REF")
+      return { advice: "引用已过期，动作未重试。先 snapshot 获取新引用，按当前界面继续；不要重放失败的 sequence。", look: true };
     const failed = envelope.results?.find((step) => step.isError);
     if (failed) return desktopTargetRecovery(failed.text);
   } catch {

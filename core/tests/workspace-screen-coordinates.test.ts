@@ -110,6 +110,31 @@ describe("agent-desktop coordinates", () => {
     expect(click).not.toHaveProperty("coordinates");
   });
 
+  it("only looks at one window's screenshot: points stay those of the whole screen", async () => {
+    const scaled = JSON.stringify({ ok: true, data: { scale_factor: 2.0 } });
+    for (const [model, xy, note] of [
+      ["openai:gpt-5.2", "1440,900", "点击坐标仍按整屏截图（2880×1800 像素）的像素"],
+      ["gemini-3.8-flash-high", "500,500", "点击坐标仍按整屏截图（2880×1800 像素）的 0–1000 比例"],
+    ] as const) {
+      const { invoke, tool, sent } = setup(model);
+      invoke.mockResolvedValueOnce(shot(600, 400, '{"scale_factor":1.0}'));
+      expect(await tool("computer_ui").execute({ tool: "screenshot", args: { app: "Calculator" } }, ctx())).toMatchObject({
+        screenshot: "窗口截图 600×400 像素，只用来看；要按坐标点击，先 screenshot {} 截整屏",
+      });
+      expect(sent()).toEqual({ tool: "screenshot", args: { app: "Calculator" } });
+      invoke.mockResolvedValueOnce(shot(2880, 1800, scaled));
+      await tool("computer_ui").execute({ tool: "screenshot" }, ctx());
+      for (const args of [{ window_id: "w-1" }, { screen: 1 }]) {
+        invoke.mockResolvedValueOnce(shot(600, 400, '{"scale_factor":1.0}'));
+        const looked = (await tool("computer_ui").execute({ tool: "screenshot", args }, ctx())) as { screenshot: string };
+        expect(looked.screenshot).toContain(note);
+      }
+      invoke.mockResolvedValueOnce({ status: "succeeded", output: { text: "{}" } });
+      await tool("computer_ui").execute({ tool: "mouse_click", args: { xy } }, ctx());
+      expect(sent()).toEqual({ tool: "mouse_click", args: { xy: "720,450" } });
+    }
+  });
+
   it("converts points inside a desktop sequence once, retaining one device operation", async () => {
     const { invoke, tool, sent } = setup("gemini-3.8-flash-high");
     invoke.mockResolvedValueOnce(shot(2880, 1800, '{"scale_factor":2}'));

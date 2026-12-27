@@ -9,7 +9,7 @@ import type { ChannelResources } from "../resources/index.js";
 import { connectedBrowser, fixedBrowserRefusal } from "./computer-browser.js";
 import { directTool } from "./computer-call.js";
 import { browserProgram } from "./computer-shell.js";
-import { observeUi, prepareUi, screenshotNote, type ScreenFrames } from "./coordinates.js";
+import { observeUi, prepareUi, type ScreenFrames } from "./coordinates.js";
 
 /** Compact argument forms of the common agent-desktop tools, so the model needs `describe` only for the rest. */
 const UI_DESCRIPTION = [
@@ -20,7 +20,8 @@ const UI_DESCRIPTION = [
   "click / double_click / right_click {ref_id}；type {ref_id, text}（不能含换行，回车用 press）；set_value {ref_id, value}；clear {ref_id}；",
   "select / toggle / check / uncheck / expand / collapse {ref_id}；scroll {ref_id, direction, amount?}；scroll_to {ref_id}；",
   'press {combo:"return"|"ctrl+a"…, app?}；launch {app}（启动桌面程序；电脑连接了浏览器时不能启动任何浏览器）；focus_window {window_id}；',
-  'screenshot {}：整屏截图（要发给别人，发它返回的 sendMessageMarkup）；没有元素的地方（画布、验证码）才用 mouse_click {xy:"x,y"}、mouse_move {xy}、mouse_wheel {x, y, dy}，坐标按截图；',
+  "screenshot {app} 或 {window_id}：只截这个窗口，看一个程序或截图给别人时用；screenshot {}：整屏截图。要发给别人，发它返回的 sendMessageMarkup；",
+  '没有元素的地方（画布、验证码）才用 mouse_click {xy:"x,y"}、mouse_move {xy}、mouse_wheel {x, y, dy}，坐标按整屏截图；',
   'snapshot 读不到的窗口（例如有的浏览器不提供元素）：按截图 mouse_click 点到输入处，再 clipboard_set {text} 后 press {combo:"ctrl+v"} 输入文字；',
   "clipboard_get {} / clipboard_set {text}；wait {ms}。其他用法先 describe({tool}) 查参数。",
   `sequence {actions:[{tool,args?},…]}：一次连续执行最多 ${MAX_DESKTOP_SEQUENCE_ACTIONS} 个已确定的小动作（如点击输入框、设置剪贴板、粘贴、回车），只在结束时附新截图；wait 每步最多 1000ms。失败立即停止，按 completed/failedAt 检查现场，不能重跑整组。`,
@@ -64,10 +65,7 @@ export function createUiTool(
     imageProjection,
     {
       prepare: (input) => prepareUi(input, frames, normalized()),
-      observe: (_input, size, text) => {
-        observeUi(size, text, frames);
-        return screenshotNote(size, normalized());
-      },
+      observe: (input, size, text) => observeUi(input, size, text, frames, normalized()),
     },
     nativeImageInput,
     clock,

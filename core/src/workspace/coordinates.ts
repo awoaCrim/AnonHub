@@ -39,7 +39,7 @@ export interface Prepared {
 
 /**
  * Screenshot sizes of one conversation's computer, by the frame their coordinates live in: the
- * whole desktop, one window, or a zoomed region of a window.
+ * whole desktop, or one browser tab.
  */
 export class ScreenFrames {
   private readonly sizes = new Map<string, ImageSize>();
@@ -115,12 +115,23 @@ export function prepareUi(input: Args, frames: ScreenFrames, normalized: boolean
   return { input: { ...input, args: next }, ...(note ? { note } : {}) };
 }
 
-/** Remembers the desktop screenshot's size and scale from a `computer_ui` result. */
-export function observeUi(size: ImageSize | undefined, text: unknown, frames: ScreenFrames): void {
-  if (!size) return;
-  frames.set("desktop", size);
-  const scale = typeof text === "string" ? Number(/"scale_factor"\s*:\s*([0-9.]+)/.exec(text)?.[1] ?? 1) : 1;
-  frames.set("scale", { width: scale > 0 ? scale : 1, height: scale > 0 ? scale : 1 });
+/** Remembers the desktop screenshot's size and scale from `computer_ui` results, and says what the picture's points mean. */
+export function observeUi(input: Args, size: ImageSize | undefined, text: unknown, frames: ScreenFrames, normalized: boolean): string {
+  const args = record(input.args);
+  // One window or another display does not start at the desktop's origin: it is only looked at, points stay those of the whole screen.
+  if (input.tool === "screenshot" && args && (args.app != null || args.window_id != null || (args.screen != null && args.screen !== 0))) {
+    const frame = frames.get("desktop");
+    const picture = `${args.app != null || args.window_id != null ? "窗口截图" : "另一块屏幕的截图"}${size ? ` ${size.width}×${size.height} 像素` : ""}，只用来看`;
+    return frame
+      ? `${picture}；点击坐标仍按整屏截图（${frame.width}×${frame.height} 像素）${normalized ? "的 0–1000 比例" : "的像素"}`
+      : `${picture}；要按坐标点击，先 screenshot {} 截整屏`;
+  }
+  if (size) {
+    frames.set("desktop", size);
+    const scale = typeof text === "string" ? Number(/"scale_factor"\s*:\s*([0-9.]+)/.exec(text)?.[1] ?? 1) : 1;
+    frames.set("scale", { width: scale > 0 ? scale : 1, height: scale > 0 ? scale : 1 });
+  }
+  return screenshotNote(size, normalized);
 }
 
 /**
