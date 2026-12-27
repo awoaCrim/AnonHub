@@ -61,7 +61,8 @@ async function startPluginAt(fixture: Fixture, instant: string): Promise<void> {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   vi.setSystemTime(new Date(Date.parse(instant)));
   await fixture.plugin.stop();
-  await fixture.plugin.start();
+  fixture.plugin.start();
+  await fixture.plugin.run();
 }
 
 /**
@@ -180,6 +181,19 @@ describe("Schedule proactive trigger integration", () => {
     expect(row.lastResult).toMatchObject({ status: "accepted" });
   });
 
+  it("lets nothing come due before what schedules need is there, and then makes up for it", async () => {
+    const dueIso = futureInstant();
+    await fixture.store.create(SCOPE, { title: "standup", prompt: "Ping.", kind: "once", at: dueIso });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(new Date(Date.parse(dueIso) + 1_000));
+    fixture.plugin.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fixture.trigger).not.toHaveBeenCalled();
+
+    await fixture.plugin.run();
+    await settleUntil("trigger called", () => fixture.trigger.mock.calls.length === 1);
+  });
+
   it("recovers a submitting occurrence as interrupted through plugin start", async () => {
     const dueIso = futureInstant();
     const created = await fixture.store.create(SCOPE, { title: "standup", prompt: "Prepare the daily standup.", kind: "once", at: dueIso });
@@ -190,7 +204,8 @@ describe("Schedule proactive trigger integration", () => {
     await fixture.plugin.stop();
 
     vi.setSystemTime(new Date(Date.parse(dueIso) + 1_000));
-    await fixture.plugin.start();
+    fixture.plugin.start();
+    await fixture.plugin.run();
     await settleUntil("recovery", async () => {
       const [row] = await fixture.store.list(SCOPE);
       return row?.lastResult?.status === "interrupted";

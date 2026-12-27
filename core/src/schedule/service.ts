@@ -63,8 +63,8 @@ export interface ScheduleServiceDeps {
 }
 
 /**
- * The Schedule capability. It recovers and arms the earliest-due timer on `start`, registers one
- * current-channel AgentPlugin factory and publishes the console's manager. `stop` closes scheduler admission and clears
+ * The Schedule capability. `start` registers one current-channel AgentPlugin factory and publishes the console's
+ * manager, `run` recovers and arms the earliest-due timer. `stop` closes scheduler admission and clears
  * the timer while leaving persisted rows intact.
  */
 export class ScheduleService implements ChannelPlugin {
@@ -75,7 +75,6 @@ export class ScheduleService implements ChannelPlugin {
   private scheduler?: ScheduleScheduler;
   private disposeAgentPlugin?: () => void;
   private started = false;
-  private generation = 0;
 
   public constructor(
     private readonly deps: ScheduleServiceDeps,
@@ -85,41 +84,35 @@ export class ScheduleService implements ChannelPlugin {
     this.store = new ScheduleStore(deps.table, deps.clock, limits);
   }
 
-  public async start(): Promise<void> {
+  /** Conversations get the tools and the console its manager; nothing comes due before `run`. */
+  public start(): void {
     if (this.started) return;
     this.started = true;
-    const generation = ++this.generation;
-    let scheduler: ScheduleScheduler | undefined;
-    try {
-      scheduler = new ScheduleScheduler(this.store, {
-        messenger: this.deps.host.messenger,
-        tasks: this.deps.host.tasks,
-        shell: this.deps.shell,
-        timer: this.deps.timer,
-        clock: this.deps.clock,
-        heartbeats: this.deps.heartbeats,
-        logger: this.log,
-      });
-      this.scheduler = scheduler;
-      await scheduler.start();
-      if (!this.started || generation !== this.generation) {
-        scheduler.stop();
-        return;
-      }
-      this.disposeAgentPlugin = this.deps.host.agent.use(this);
-      this.log.info("service.started");
-    } catch (cause) {
-      scheduler?.stop();
-      if (generation === this.generation) {
-        this.started = false;
-        this.scheduler = undefined;
-      }
-      throw cause;
-    }
+    this.disposeAgentPlugin = this.deps.host.agent.use(this);
+    this.log.info("service.started");
+  }
+
+  /**
+   * Schedules come due from now on, those missed while the process was down first. Called once the accounts, models and
+   * extensions they need are there (production, 2026-12-25: one due while the host was starting failed for want of its
+   * account).
+   */
+  public async run(): Promise<void> {
+    if (!this.started || this.scheduler) return;
+    this.scheduler = new ScheduleScheduler(this.store, {
+      messenger: this.deps.host.messenger,
+      tasks: this.deps.host.tasks,
+      shell: this.deps.shell,
+      timer: this.deps.timer,
+      clock: this.deps.clock,
+      heartbeats: this.deps.heartbeats,
+      logger: this.log,
+    });
+    await this.scheduler.start();
   }
 
   public async setup(scope: ChannelContext, bot: ChatAccount, runtime?: ChannelPluginSetupContext): Promise<SkillfulPlugin | null> {
-    if (!this.scheduler) return null;
+    if (!this.started) return null;
     const group = runtime?.group;
     const profile = runtime?.profile ?? CONVERSATION_PROFILE;
     const scheduleScope = { ...scope, selfId: bot.selfId, ...(group ? { groupId: group.id } : {}) } as ScheduleScope;
@@ -161,7 +154,6 @@ export class ScheduleService implements ChannelPlugin {
 
   public stop(): void {
     this.started = false;
-    this.generation++;
     this.disposeAgentPlugin?.();
     this.disposeAgentPlugin = undefined;
     this.scheduler?.stop();

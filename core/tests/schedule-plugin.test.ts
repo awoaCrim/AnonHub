@@ -91,7 +91,8 @@ function applySchedule(ctx: FakeContext): void {
   let disposed = false;
   let started = false;
   ctx.on("ready", async () => {
-    await service.start();
+    service.start();
+    await service.run();
     started = true;
     ctx.set("schedules", service.manager());
     if (disposed) service.stop();

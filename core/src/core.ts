@@ -283,7 +283,7 @@ export class YesImBotCore implements CoreService {
       dataRoot: this.dataRoot,
       keep: async (context, bytes) => (await this.channels.resolve(context)).resources.assets.put(bytes),
     });
-    await this.schedule.start();
+    this.schedule.start();
     this.memories.start();
     this.pins.start();
     await this.workspace.start();
@@ -312,15 +312,17 @@ export class YesImBotCore implements CoreService {
   }
 
   /**
-   * Every extension has started: the tasks a restart cut off carry on, each run set up with every module's tools and
+   * Every extension has started: schedules come due from now on and the tasks a restart cut off carry on, each run set up with every module's tools and
    * skills (production 2026-12-21: a task resumed before the MCP servers connected ran without their tools).
    */
   public extensionsStarted(): void {
     void (this.modelStart ?? Promise.resolve())
       .then(() => {
+        if (this.stopped) return;
         this.tasks.resumeInterrupted();
         this.resuming = true;
         for (const account of this.host.accounts()) this.accountOnline(account);
+        return this.schedule.run();
       })
       .catch((error: unknown) => log.warn("core.resume_failed", { ...errorFields(error) }));
   }
