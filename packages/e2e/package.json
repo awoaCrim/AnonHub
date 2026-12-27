@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "check-types": "tsc --noEmit",
+    "eval": "vitest run --config vitest.eval.config.ts",
     "test": "vitest run"
   },
   "devDependencies": {

@@ -6,17 +6,23 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { FakeModel } from "./fake-model.js";
-
 export const ADMIN = { username: "owner", password: "e2e-owner-password" } as const;
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const BOOT_TIMEOUT_MS = 90_000;
+
+/** The model service the bot uses: the fake one by its address, or a real one by its settings. */
+export interface ModelService {
+  /** OpenAI Chat Completions base URL of a fake model. */
+  readonly url: string;
+  /** A real service: one entry of the model provider's `connections`, with exactly one chat model, and its API key. */
+  readonly connection?: { readonly settings: Record<string, unknown> & { chatModels: ReadonlyArray<{ id: string }> }; readonly apiKey: string };
+}
 
 /**
  * What a scenario asks of the host, in host-neutral terms; the driver turns it into the host's `config/`.
  */
 export interface HostOptions {
-  readonly model: FakeModel;
+  readonly model: ModelService;
   /** Channels the bot may hear; anything else is denied. */
   readonly allowedChannels: ReadonlyArray<{ platform: string; channelId: string; isDirect?: boolean }>;
   /** QQ through NapCat (OneBot v11, NapCat dials in over WebSocket). */
@@ -31,6 +37,8 @@ export interface HostOptions {
   readonly secrets?: Readonly<Record<string, string>>;
   /** Debug logging, for investigating a failing scenario. */
   readonly debug?: boolean;
+  /** More of Core's own settings (`config/yesimbot.json`). */
+  readonly core?: Readonly<Record<string, unknown>>;
   /** Extensions to turn on, by module ID, with their settings (`config/<module>.json`). */
   readonly modules?: Readonly<Record<string, Record<string, unknown>>>;
   /** The main bot's role card, a directory under `data/yesimbot/characters` (put there with `files`). */
@@ -95,6 +103,8 @@ async function startServerHost(options: HostOptions): Promise<Host> {
     await mkdir(dirname(join(stateDir, path)), { recursive: true, mode: 0o700 });
     await writeFile(join(stateDir, path), typeof content === "string" ? content : JSON.stringify(content, null, 2), { mode: 0o600 });
   }
+  const { connection } = options.model;
+  const chatModel = `fake:${connection?.settings.chatModels[0]!.id ?? "main"}`;
   const config = join(stateDir, "config");
   await mkdir(join(config, "secrets"), { recursive: true, mode: 0o700 });
   const files: Record<string, unknown> = {
@@ -103,8 +113,9 @@ async function startServerHost(options: HostOptions): Promise<Host> {
       enabled: true,
       config: {
         allowedChannels: options.allowedChannels,
-        chatModel: "fake:main",
-        ...(options.vision ? { visionModel: "fake:main" } : {}),
+        ...options.core,
+        chatModel,
+        ...(options.vision ? { visionModel: chatModel } : {}),
         ...(options.contextTriggerTokens ? { session: { magicContext: { triggerTokens: options.contextTriggerTokens } } } : {}),
         ...(options.characterCard ? { characterCard: options.characterCard } : {}),
         ...(options.computer ? { workspace: { computer: { deviceId: options.computer } } } : {}),
@@ -130,18 +141,20 @@ async function startServerHost(options: HostOptions): Promise<Host> {
       config: {
         connections: [
           {
-            type: "openai",
+            ...(connection?.settings ?? {
+              type: "openai",
+              baseURL: options.model.url,
+              format: "chat",
+              chatModels: [{ id: "main", toolCall: true, reasoning: false }],
+            }),
             id: "fake",
             apiKey: { $secret: "/connections/0/apiKey" },
-            baseURL: options.model.url,
-            format: "chat",
-            chatModels: [{ id: "main", toolCall: true, reasoning: false }],
             embeddingModels: [],
           },
         ],
       },
     },
-    "secrets/yesimbot-model-provider.json": { "/connections/0/apiKey": "sk-e2e-not-a-real-key" },
+    "secrets/yesimbot-model-provider.json": { "/connections/0/apiKey": connection?.apiKey ?? "sk-e2e-not-a-real-key" },
     ...(options.qq
       ? {
           "adapter-onebot.json": { enabled: true, config: { selfId: options.qq.account, protocol: "ws-reverse", path: { $secret: "/path" } } },
