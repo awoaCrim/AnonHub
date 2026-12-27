@@ -174,7 +174,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       : [
           tool(
             "instance_logs",
-            "读取宿主程序的日志（只读，凭据已打码），查工具、MCP 服务器、模型、后台任务出错的原因。不带参数是最近一小时；since、until 写 ISO 时间（如 2026-12-21T08:00:00Z）；level 只看这一级及更严重的（warn 是警告和错误）；scope 按模块前缀筛（如 yesimbot.mcp-client）；text 按包含的文字筛（如服务器名、工具名、诊断编号）。",
+            "读取宿主程序的日志（只读，凭据已打码），查工具、MCP 服务器、模型、后台任务出错的原因。不带参数是最近一小时；since、until 写 ISO 时间（如 2026-12-21T08:00:00Z）；level 只看这一级及更严重的（warn 是警告和错误）；scope 按模块前缀筛（如 yesimbot.mcp-client）；text 按包含的文字筛（如服务器名、工具名、诊断编号）。查某次回复为什么慢，text 填 runtime.turn.timing：每轮一条，从收到消息算起，firstReplyMs 是到第一条回复的毫秒数，由 heldMs（等消息说完）、queuedMs（等上一轮结束）、contextMs（整理历史）、modelMs（模型）、toolsMs（工具，最久的在 slowestTool）、sendMs（发送）相加而成。",
             false,
             {
               since: z.string().optional(),

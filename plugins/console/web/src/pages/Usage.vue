@@ -40,6 +40,24 @@
         </div>
         <GroupRow title="当前速率（Token）" :value="`↑${compact(usage.data.rate.inputPerMinute)} ↓${compact(usage.data.rate.outputPerMinute)} / 分钟`" />
       </SettingsGroup>
+      <SettingsGroup v-if="replies" :title="`回复耗时 · 最近 ${replies.days} 天`">
+        <div class="kpis">
+          <div v-for="item in replyFigures" :key="item.label" class="kpi">
+            <span class="kpi-label">{{ item.label }}</span>
+            <strong class="kpi-value">{{ item.value }}</strong>
+          </div>
+        </div>
+        <GroupRow title="时间花在" :detail="replyShares(replies.parts).join(' · ')" />
+      </SettingsGroup>
+      <SettingsGroup v-if="replies" title="最慢的回复">
+        <GroupRow
+          v-for="reply in replies.slowest"
+          :key="reply.receivedAt"
+          :title="replyTime(reply.receivedAt)"
+          :detail="slowReplyDetail(reply, stepLabel)"
+          :value="formatDuration(reply.firstReplyMs)"
+        />
+      </SettingsGroup>
       <SettingsGroup :title="range === 'today' ? '今日每小时' : `最近 ${usage.data.recent.length} 天`" plain>
         <template #actions>
           <Segmented v-model="range" :options="ranges" label="时间范围" />
@@ -92,14 +110,16 @@ import { Button } from "../components/ui/button";
 import { Progress } from "../components/ui/progress";
 import { useSession } from "../context";
 import { api } from "../lib/api";
+import { formatDuration } from "../lib/duration";
 import { setFeatureEnabled } from "../lib/features";
 import { flattenPlugins, pluginError } from "../lib/plugin-config";
 import { useRouteState } from "../lib/route-state";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
+import { stepLabel } from "../lib/work-steps";
 import BarChart from "../shell/BarChart.vue";
 import TopicFeedback from "../shell/TopicFeedback.vue";
-import { cacheHitRate, compact, dailySeries, hourlySeries, modelRows } from "./usage-model";
+import { cacheHitRate, compact, dailySeries, hourlySeries, modelRows, replyShares, slowReplyDetail } from "./usage-model";
 
 const session = useSession();
 const isAdmin = computed(() => session.state.role === "owner" && session.state.features.accounts);
@@ -189,6 +209,20 @@ const today = computed(() => {
     { label: "缓存命中率", value: cacheHitRate(counts) },
   ];
 });
+/** From a message to its first reply. */
+const replies = computed(() => usage.data?.replies);
+const replyFigures = computed(() => {
+  if (!replies.value) return [];
+  const { medianMs, p90Ms, parts, count } = replies.value;
+  return [
+    { label: "中位数", value: formatDuration(medianMs) },
+    { label: "90% 不超过", value: formatDuration(p90Ms) },
+    { label: "平均等待开始", value: formatDuration((parts.heldMs + parts.queuedMs) / count) },
+    { label: "回复", value: `${count.toLocaleString()} 次` },
+  ];
+});
+const replyTime = (at: number) =>
+  new Date(at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 /** `provider:model` → the model, with its provider under it. */
 const modelName = (id: string) => {
   const at = id.indexOf(":");

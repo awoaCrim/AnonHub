@@ -28,7 +28,7 @@ describe("UsageStore", () => {
     const table = { rowsSince, add: vi.fn() };
     const series: UsageHistorySnapshot = { recent: [{ date: today, ...emptyTokenCounts(), calls: 3 }], byHour: [{ hour: 0, ...emptyTokenCounts(), calls: 3 }] };
     const history = { scan: vi.fn(async () => series) };
-    const store = new UsageStore(table, history);
+    const store = new UsageStore(table, history, { summary: () => null });
 
     const payload = await store.snapshot();
 

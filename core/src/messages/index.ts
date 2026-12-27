@@ -7,6 +7,7 @@ import type { UserContent, UserModelMessage } from "ai";
 import type { ChannelContext } from "../channels/context.js";
 import { DISPLAY_CLOCK } from "../display-clock.js";
 import { formatImageFailure, type ImageFailureCode } from "../resources/image-failure.js";
+import type { TurnTiming } from "../runtimes/turn-timing.js";
 import { parseMarkup, type MarkupElement } from "./markup.js";
 import { formatPart, formatPartWithImages, MARK } from "./parts.js";
 
@@ -132,6 +133,8 @@ export interface MessageEvents {
   "yesimbot/event"(input: Event): void;
   "yesimbot/message"(input: Message): void;
   "yesimbot/delivered"(payload: DeliveredPayload): void;
+  /** A turn that answered chat messages ended: how long its first reply took, and where the time went. */
+  "yesimbot/turn-timing"(timing: TurnTiming): void;
   "yesimbot/turn"(payload: { context: ChannelContext; turnId: string; active: boolean; activity?: string; failure?: string }): void;
 }
 

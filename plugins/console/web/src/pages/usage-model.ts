@@ -1,4 +1,15 @@
-import type { TokenCounts, UsagePayload } from "@yesimbot/contracts";
+import type { ReplyTime, ReplyTimeParts, TokenCounts, UsagePayload } from "@yesimbot/contracts";
+
+import { formatDuration } from "../lib/duration";
+
+const REPLY_PARTS: ReadonlyArray<[keyof ReplyTimeParts, string]> = [
+  ["heldMs", "等消息说完"],
+  ["queuedMs", "等上一轮"],
+  ["contextMs", "整理历史"],
+  ["modelMs", "模型"],
+  ["toolsMs", "工具"],
+  ["sendMs", "发送"],
+];
 
 export function compact(value: number): string {
   if (value >= 1e9) return `${(value / 1e9).toFixed(1)}B`;
@@ -31,6 +42,26 @@ export function hourlySeries(payload: UsagePayload) {
     input: payload.byHour.map((hour) => [hour.cacheReadTokens, hour.noCacheTokens]),
     output: payload.byHour.map((hour) => [hour.outputTokens]),
   };
+}
+
+/** Where the replies' time went, largest first; parts under one percent are left out. */
+export function replyShares(parts: ReplyTimeParts): string[] {
+  const total = REPLY_PARTS.reduce((sum, [part]) => sum + parts[part], 0);
+  return REPLY_PARTS.map(([part, label]) => ({ label, share: total ? Math.round((parts[part] / total) * 100) : 0 }))
+    .filter((item) => item.share > 0)
+    .sort((a, b) => b.share - a.share)
+    .map((item) => `${item.label} ${item.share}%`);
+}
+
+/** The parts of one slow reply that took a second or longer, longest first; the tool that took most of its time by name. */
+export function slowReplyDetail(reply: ReplyTime, toolName: (name: string) => string): string {
+  return REPLY_PARTS.filter(([part]) => reply[part] >= 1000)
+    .sort(([a], [b]) => reply[b] - reply[a])
+    .map(
+      ([part, label]) =>
+        `${part === "toolsMs" && reply.slowestTool ? `${label}（${toolName(reply.slowestTool.name)}）` : `${label} `}${formatDuration(reply[part])}`,
+    )
+    .join(" · ");
 }
 
 export function modelRows(payload: UsagePayload) {

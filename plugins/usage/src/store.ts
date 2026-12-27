@@ -1,6 +1,7 @@
 import { errorFields, logger, systemClock, type Clock } from "@yesimbot/foundation";
 
 import { addRow, emptyTokenCounts, getLocalDateNumber, RECENT_DAY_COUNT } from "./aggregate.js";
+import type { ReplyTimeLog } from "./reply-times.js";
 import type { NormalizedUsage, RateSnapshot, UsageByModel, UsageHistorySource, UsagePayload, UsageRecordInput, UsageRow } from "./types.js";
 
 const log = logger("yesimbot.usage");
@@ -69,6 +70,7 @@ export class UsageStore {
   public constructor(
     private readonly table: UsageTable,
     private readonly history: UsageHistorySource,
+    private readonly replies: Pick<ReplyTimeLog, "summary">,
     private readonly clock: Clock = systemClock(),
   ) {}
 
@@ -118,6 +120,7 @@ export class UsageStore {
         .sort((left, right) => left.counts.inputTokens + left.counts.outputTokens - (right.counts.inputTokens + right.counts.outputTokens))
         .reverse(),
       rate: this.rate.snapshot(),
+      replies: this.replies.summary(),
     };
   }
 

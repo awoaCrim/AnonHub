@@ -66,6 +66,7 @@ import { reviewBeforeRegion } from "./region-review.js";
 import { ReplyDelivery } from "./reply-delivery.js";
 import { TurnAnnouncer } from "./turn-announcer.js";
 import { TurnLedger, type TurnDeliveryTracker } from "./turn-ledger.js";
+import { LATE_START_MS, TurnStopwatch } from "./turn-timing.js";
 import type { ChannelRuntimeOptions, PostOptions, RuntimeResult, TurnOutcome } from "./types.js";
 
 export class ChannelRuntime {
@@ -84,6 +85,8 @@ export class ChannelRuntime {
   private readonly announcer: TurnAnnouncer;
   private readonly queueKey = newId();
   private readonly streams = new Set<Promise<void>>();
+  /** When each chat message reached this runtime. */
+  private readonly arrivals = new WeakMap<Message | Event, number>();
   private readonly skillTools: DeferredSkillTools;
   private stopped = false;
   private stopTask: Promise<void> | undefined;
@@ -203,7 +206,9 @@ export class ChannelRuntime {
       maxRetries: options.config.modelRetries,
       requestProjection: projection,
       beforeModelRequest: async (context) => {
+        const from = this.clock.now();
         const messages = await this.contextWorkspace.guard(context);
+        this.ledger.trackerOf(context.turnId)?.stopwatch?.prepared(from, this.clock.now());
         this.skillTools.see(messages);
         if (context.historyMode !== "event") return messages;
         const activeTools = Object.keys(context.tools).filter((name) => !name.startsWith("ctx_"));
@@ -301,6 +306,11 @@ export class ChannelRuntime {
     });
   }
 
+  private get modelName(): string {
+    const { model } = this.options;
+    return typeof model === "string" ? model : model.modelId;
+  }
+
   private get webOutput(): boolean {
     return isOwnerChat(this.context.platform, this.context.type);
   }
@@ -342,9 +352,11 @@ export class ChannelRuntime {
   }
 
   public handle(record: MessageRecord | EventRecord): Promise<RuntimeResult> {
+    const receivedAt = this.clock.now();
     return this.schedule(async () => {
       this.assertOpen();
       const input = await this.commit(record);
+      if (isMessage(input)) this.arrivals.set(input, receivedAt);
       await this.journal({ type: "input.received", inputId: input.id });
       return this.admit(input);
     });
@@ -509,6 +521,7 @@ export class ChannelRuntime {
 
   private announceDelivered(notice: DeliveredNotice): void {
     if (notice.channelId !== this.context.channelId || !notice.messageId) return;
+    this.ledger.trackerOf(notice.turnId)?.stopwatch?.replied(this.clock.now());
     this.ledger.recordDelivered(notice.turnId, notice.messageId);
     this.events.emit("yesimbot/delivered", {
       platform: this.context.platform,
@@ -598,7 +611,9 @@ export class ChannelRuntime {
       for (const message of [input, ...contextMessages]) this.agent.observe(message);
       throw cause;
     }
+    const arrivals = [input, ...contextMessages].flatMap((message) => this.arrivals.get(message) ?? []);
     const tracker: TurnDeliveryTracker = {
+      ...(arrivals.length && !silent ? { stopwatch: new TurnStopwatch(Math.min(...arrivals), this.clock.now()) } : {}),
       acceptsUserInput: hasUserInput && !silent && turnHistoryMode === "conversation",
       delivered: false,
       awaiting: new Set(),
@@ -641,6 +656,7 @@ export class ChannelRuntime {
           this.ledger.bind(tracker, event.turnId);
           turnId = tracker.turnId ?? turnId;
         }
+        tracker.stopwatch?.see(event);
         if (event.type === "turn.queued") continue;
         if (event.type === "turn.start") {
           if (onTurnStart && !started.has(event.turnId)) {
@@ -657,6 +673,8 @@ export class ChannelRuntime {
           if (quiet) this.announcer.markQuiet(event.turnId);
           this.announcer.announce(event.turnId, true);
           if (silent) this.ledger.markSilent(event.turnId);
+          const waitedMs = tracker.stopwatch?.waitedMs ?? 0;
+          if (waitedMs > LATE_START_MS) this.logger.warn("runtime.turn.late_start", { turnId: event.turnId, waitedMs });
           this.logger.debug("runtime.turn.start", { turnId: event.turnId, silent });
           continue;
         }
@@ -743,6 +761,11 @@ export class ChannelRuntime {
         });
       }
       this.ledger.release(tracker);
+      const timing = this.stopped ? undefined : tracker.stopwatch?.finish(turnId, this.clock.now());
+      if (timing) {
+        this.logger.info("runtime.turn.timing", { ...timing, model: this.modelName, status: consumeFailed ? "failed" : terminal });
+        this.events.emit("yesimbot/turn-timing", timing);
+      }
       // A turn the process stop cut off stays unsettled: the next runtime of this conversation takes its inputs up again.
       if (turnId && !this.stopped) await this.journal({ type: "turn.settled", turnId });
       this.scheduleArchiveCheck();

@@ -4,9 +4,12 @@ import { AppError, errorFields, retry, type Logger } from "@yesimbot/foundation"
 import type { WillEngine, WillReservationOutcome } from "../agents/will.js";
 import type { MessageBatchInput } from "../message-batches/index.js";
 import { RUNTIME_ERRORS } from "./errors.js";
+import type { TurnStopwatch } from "./turn-timing.js";
 import type { RuntimeResult } from "./types.js";
 
 export interface TurnDeliveryTracker {
+  /** Runs for a turn that answers chat messages. */
+  readonly stopwatch?: TurnStopwatch;
   readonly reservationId?: string;
   /** User input may only join a visible conversation containing user messages. */
   readonly acceptsUserInput: boolean;
