@@ -14,6 +14,7 @@ interface Bindings {
   form: {
     title: string;
     prompt: string;
+    watch: string;
     agent: string;
     groupId: string;
     delivery: "channel" | "silent";
@@ -75,6 +76,7 @@ function harness(overrides: Record<string, unknown> = {}) {
         "../lib/use-topic": { useTopic: () => ({ data: { items: [{ name: "凛", main: true }, { name: "运维" }], tools: [], groups } }) },
         "../lib/dialog": { confirmDiscard },
         "../lib/schedule-runs": scheduleRuns,
+        "./HelpTip.vue": { default: {} },
         "./PickerMenu.vue": { default: {} },
       })[name] ?? ui(name),
   });
@@ -171,6 +173,26 @@ it("offers the heartbeat purpose for a web direct schedule but not for a web gro
   const h = harness({ platform: "web", type: "direct", kind: "once", at: "2030-01-01T01:00:00Z", cron: null });
   h.state.form.purpose = "heartbeat";
   return vue.nextTick().then(() => expect(h.state.patch()).toEqual({ purpose: "heartbeat", kind: "cron", cron: "*/30 * * * *" }));
+});
+
+it("changes and clears the command a repeating task checks first, and sends none for a one-time task", async () => {
+  const h = harness({ watch: { command: "price" } });
+  try {
+    expect(h.state.patch()).toEqual({});
+    h.state.form.watch = " price --eur ";
+    expect(h.state.patch()).toEqual({ watch: "price --eur" });
+    h.state.form.watch = "";
+    expect(h.state.patch()).toEqual({ watch: "" });
+  } finally {
+    h.dispose();
+  }
+  const once = harness({ kind: "once", at: "2030-01-01T01:00:00Z", cron: null, watch: null });
+  try {
+    once.state.form.watch = "price";
+    expect(once.state.patch()).toEqual({});
+  } finally {
+    once.dispose();
+  }
 });
 
 function deferred() {

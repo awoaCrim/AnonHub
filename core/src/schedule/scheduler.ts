@@ -8,7 +8,8 @@ import { CHANNEL_TYPE, type EventRecord } from "../messages/index.js";
 import type { ScheduledRun, ScheduledRunResult } from "../tasks/manager.js";
 import type { ScheduleRunReason } from "./run-history.js";
 import { directUserId, ScheduleStore } from "./store.js";
-import type { Schedule, ScheduleLastResult } from "./types.js";
+import type { Schedule, ScheduleLastResult, ScheduleWatch } from "./types.js";
+import { watchChange, watched, watchReading, type WatchShellResult } from "./watch.js";
 
 /** Upper bound on concurrent Core trigger calls the scheduler admits. */
 export const MAX_CONCURRENT_TRIGGERS = 5;
@@ -32,11 +33,18 @@ type DueOptions = {
   onTurnStart?: (turn: { turnId: string; startedAt: string }) => Promise<void>;
 };
 
+/** Runs a watch's command where the task's own commands run: on the computer of the bot that does it, or in the sandbox. */
+export type WatchShell = (
+  schedule: Pick<Schedule, "platform" | "type" | "channelId" | "selfId" | "userId" | "agent">,
+  command: string,
+) => Promise<WatchShellResult>;
+
 /** What the scheduler needs from its host besides the Store. */
 export interface ScheduleSchedulerDeps {
   readonly messenger: DuePoster;
   /** Core's background tasks: a silent schedule runs there, on the task model. */
   readonly tasks: BackgroundRunner;
+  readonly shell: WatchShell;
   readonly timer: ScheduleTimer;
   readonly clock: Clock;
   /** When heartbeats run and speak. */
@@ -71,6 +79,8 @@ interface LiveTrigger {
  */
 export class ScheduleScheduler {
   private readonly live = new Map<string, LiveTrigger>();
+  /** The watches whose command is running: a check that takes longer than its interval is not started twice. */
+  private readonly checking = new Set<string>();
   private readonly logger: Logger;
   private cancelTimer: (() => void) | null = null;
   private running = false;
@@ -144,6 +154,16 @@ export class ScheduleScheduler {
         await this.store.postpone(row.id, occurrenceAt, quiet);
         continue;
       }
+      if (row.watch) {
+        const due = await this.store.takeCheck(row.id, occurrenceAt);
+        if (due?.watch && !this.checking.has(due.id)) {
+          this.checking.add(due.id);
+          void this.check(due, due.watch, occurrenceAt)
+            .catch((cause) => this.logger.warn("schedule.check_failed", { id: due.id, occurrenceAt, ...errorFields(cause) }))
+            .finally(() => this.checking.delete(due.id));
+        }
+        continue;
+      }
       const key = triggerKey(row.id, occurrenceAt);
       if (this.live.has(key)) continue;
       const owner: LiveTrigger = { admitted: false };
@@ -160,7 +180,7 @@ export class ScheduleScheduler {
           await this.store.finish(claimed.id, occurrenceAt, "interrupted", undefined, undefined, "runtime_closed");
           continue;
         }
-        if ([...this.live.values()].filter((trigger) => trigger.admitted).length >= MAX_CONCURRENT_TRIGGERS) {
+        if (this.full()) {
           await this.store.finish(claimed.id, occurrenceAt, "missed", undefined, undefined, "concurrency_limit");
           this.logger.warn("schedule.missed", { id: claimed.id, title: claimed.title, occurrenceAt, reason: "too_many_running" });
           continue;
@@ -177,7 +197,34 @@ export class ScheduleScheduler {
     await this.arm();
   }
 
-  private async runTrigger(row: Schedule, occurrenceAt: string): Promise<void> {
+  private full(): boolean {
+    return [...this.live.values()].filter((trigger) => trigger.admitted).length >= MAX_CONCURRENT_TRIGGERS;
+  }
+
+  /**
+   * One check of a watch. Nothing new starts no model and leaves no run. A finding is kept as seen only once its task
+   * has dealt with it, so one that got no turn (a restart, a failed model) is found again by the next check.
+   */
+  private async check(row: Schedule, watch: ScheduleWatch, occurrenceAt: string): Promise<void> {
+    const reading = watchReading(await this.deps.shell(row, watch.command));
+    if (!this.running) return;
+    const checkedAt = new Date(this.deps.clock.now()).toISOString();
+    const change = watchChange(watch, reading);
+    if (change === undefined) return this.store.keepWatch(row.id, watched(watch, reading, checkedAt));
+    if (this.full()) return;
+    const key = triggerKey(row.id, occurrenceAt);
+    const owner: LiveTrigger = { admitted: true };
+    this.live.set(key, owner);
+    try {
+      const started = await this.store.startWatched(row.id, occurrenceAt, watch.command);
+      if (started && (await this.runTrigger(started, occurrenceAt, change))) await this.store.keepWatch(row.id, watched(watch, reading, checkedAt));
+    } finally {
+      if (this.live.get(key) === owner) this.live.delete(key);
+    }
+  }
+
+  /** Runs one occurrence to its end; true when somebody dealt with it, false when it never got that far. */
+  private async runTrigger(row: Schedule, occurrenceAt: string, change?: string): Promise<boolean> {
     const heartbeat = row.purpose === "heartbeat";
     const conversation = heartbeat ? conversationOf(row) : "";
     const { heartbeats } = this.deps;
@@ -185,13 +232,14 @@ export class ScheduleScheduler {
     const background = row.delivery === "silent" || (heartbeat && !heartbeats.gate(conversation).open);
     const detail = { id: row.id, title: row.title, occurrenceAt };
     this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}) });
+    const prompt = change === undefined ? row.prompt : `${row.prompt}\n\n${change}`;
     const text = heartbeat
       ? background
         ? backgroundHeartbeat(row, heartbeats.summary(conversation))
         : conversationHeartbeat(row, heartbeats.summary(conversation, true))
       : background
-        ? `定时任务「${row.title}」\n${row.prompt}`
-        : `计划「${row.title}」到期了。\n${row.prompt}`;
+        ? `定时任务「${row.title}」\n${prompt}`
+        : `计划「${row.title}」${change === undefined ? "到期了" : "查到了变化"}。\n${prompt}`;
     const event = buildDueEvent(row, occurrenceAt, this.deps.clock.now(), text);
     if (background) return this.runInBackground(row, occurrenceAt, event, detail);
     const options: DueOptions = {
@@ -227,13 +275,14 @@ export class ScheduleScheduler {
       error = cause instanceof Error ? { name: cause.name, message: cause.message } : { name: "Error", message: String(cause) };
     }
     await this.finish(row, occurrenceAt, detail, status, error, notified, reason);
+    return status === "completed" || status === "accepted" || reason === "turn_aborted";
   }
 
   /**
    * A silent schedule: a background task on the task model instead of a turn of its conversation, whose bot hears of
    * it only when the run finds something worth telling. Each run carries on from the previous run's report.
    */
-  private async runInBackground(row: Schedule, occurrenceAt: string, event: EventRecord, detail: Record<string, string>): Promise<void> {
+  private async runInBackground(row: Schedule, occurrenceAt: string, event: EventRecord, detail: Record<string, string>): Promise<boolean> {
     let status: Outcome;
     let notified: boolean | undefined;
     let error: { name: string; message: string } | undefined;
@@ -271,6 +320,8 @@ export class ScheduleScheduler {
       error = cause instanceof Error ? { name: cause.name, message: cause.message } : { name: "Error", message: String(cause) };
     }
     await this.finish(row, occurrenceAt, detail, status, error, notified, reason, why);
+    // A task that ran and failed is handed to the conversation's bot, which takes it from there.
+    return reason !== "submission_failed" && reason !== "runtime_closed";
   }
 
   private async finish(

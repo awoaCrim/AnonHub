@@ -32,6 +32,16 @@ export const SCHEDULE_ERRORS = defineErrors({
     status: 400,
   },
   heartbeat_requires_recurring: { model: "心跳必须使用周期规则 cron，不能使用一次性规则 at。", user: "心跳必须是周期任务。", status: 400 },
+  schedule_watch_invalid: {
+    model: "watch 只能配合 cron 的普通任务（不能用于心跳和一次性任务），命令最长 4000 字；没有保存。",
+    user: "检查命令只能用在重复执行的普通任务上，最长 4000 字。",
+    status: 400,
+  },
+  schedule_watch_failed: {
+    model: "watch 的命令试运行没有成功，没有保存。先用命令工具把它调通，让它正常退出并只输出要关心的内容，再保存。",
+    user: "检查命令试运行没有成功，没有保存。",
+    status: 400,
+  },
   schedule_limit_reached: { model: "当前会话启用的定时任务已达上限，请先取消或暂停一些再创建。", user: "当前会话的定时任务已达上限。", status: 409 },
   schedule_not_found: { model: "没有这个定时任务，用 schedule_list（all=true）查 id。", user: "找不到这个定时任务。", status: 404 },
   invalid_schedule_state: { model: "定时任务当前的状态不允许这个操作。", user: "定时任务当前的状态不允许这个操作。", status: 409 },
@@ -46,6 +56,8 @@ const REJECTIONS: ReadonlySet<string> = new Set<ScheduleRejectionCode>([
   "invalid_purpose",
   "heartbeat_unsupported",
   "heartbeat_requires_recurring",
+  "schedule_watch_invalid",
+  "schedule_watch_failed",
   "schedule_limit_reached",
   "schedule_not_found",
   "invalid_schedule_state",
@@ -57,6 +69,8 @@ export type ScheduleRejectionCode = Exclude<keyof typeof SCHEDULE_ERRORS, "sched
 export type ScheduleToolRejection = ToolFailure & {
   executionStatus: "not_started";
   changed: false;
+  /** What a watch's trial run ended with. */
+  watch?: string;
 };
 
 /** A refusal by a schedule guard before any database write; `detail` goes to the logs only. */
@@ -70,5 +84,6 @@ export function isRejection(cause: unknown): cause is AppError {
 }
 
 export function rejectionResult(cause: AppError): ScheduleToolRejection {
-  return { ...toToolResult(cause), executionStatus: "not_started", changed: false };
+  const watch = cause.code === "schedule_watch_failed" ? cause.detail : undefined;
+  return { ...toToolResult(cause), executionStatus: "not_started", changed: false, ...(watch ? { watch } : {}) };
 }

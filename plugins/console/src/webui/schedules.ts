@@ -28,6 +28,8 @@ const PATCH = z
     at: text(40),
     cron: text(200),
     timeZone: text(64),
+    // Empty: done every time again.
+    watch: z.string().trim().max(4_000),
     // Pausing and resuming; cancelling is 删除.
     state: z.enum(["enabled", "paused"]),
   })
@@ -127,8 +129,10 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
         if (!manager) throw new AppError(SCHEDULE_ERRORS.schedules_unavailable, { effect: "none" });
         if (input.patch) {
           await checkScheduleGroup(manager, groups, input.id, input.patch);
-          // PATCH holds the rule's fields together: `kind` with exactly its own.
-          await manager.update(input.id, input.revision, input.patch as Parameters<ScheduleManager["update"]>[2]);
+          const { watch, ...fields } = input.patch;
+          // PATCH holds the rule's fields together: `kind` with exactly its own. A new command's first check only records.
+          const patch = { ...fields, ...(watch === undefined ? {} : { watch: watch ? { command: watch } : null }) };
+          await manager.update(input.id, input.revision, patch as Parameters<ScheduleManager["update"]>[2]);
         } else await manager.delete(input.id, input.revision);
         if (operation === "delete") {
           if (authorized()) http.body = { ok: true, id: input.id };
@@ -216,6 +220,7 @@ export function projectTask(row: Awaited<ReturnType<ScheduleManager["list"]>>[nu
     selfId: row.selfId,
     channelId: row.channelId,
     type: row.type,
+    watch: row.watch ? { command: row.watch.command, checkedAt: row.watch.checkedAt, problem: row.watch.problem } : null,
     kind: row.kind,
     at: row.at ?? null,
     cron: row.cron ?? null,

@@ -31,12 +31,13 @@ const DDL = [
     last_result TEXT,
     runs TEXT,
     requesters TEXT,
+    watch TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
 ] as const;
 
-/** Row field to column; `lastResult`, `runs` and `requesters` hold JSON text. */
+/** Row field to column; `lastResult`, `runs`, `requesters` and `watch` hold JSON text. */
 const COLUMNS = {
   id: "id",
   type: "type",
@@ -59,6 +60,7 @@ const COLUMNS = {
   lastResult: "last_result",
   runs: "runs",
   requesters: "requesters",
+  watch: "watch",
   createdAt: "created_at",
   updatedAt: "updated_at",
 } as const satisfies Record<Field, string>;
@@ -96,6 +98,13 @@ const JSON_COLUMNS = {
     }),
   ),
   requesters: z.array(text),
+  watch: z.object({
+    command: text,
+    output: text.optional(),
+    failing: z.literal(true).optional(),
+    checkedAt: text.optional(),
+    problem: text.optional(),
+  }),
 } satisfies Partial<Record<Field, z.ZodType>>;
 const DEFAULTS: Partial<Record<Field, string>> = { purpose: "task", delivery: "channel" };
 const SELECT = FIELDS.map((field) => (COLUMNS[field] === field ? field : `${COLUMNS[field]} AS ${field}`)).join(", ");
@@ -162,5 +171,5 @@ function toStored(row: Partial<ScheduleRow>, defaults = false): Stored {
 function fromStored(stored: Stored): ScheduleRow {
   const json = <K extends keyof typeof JSON_COLUMNS>(field: K) =>
     stored[field] === null ? null : (JSON_COLUMNS[field].parse(JSON.parse(stored[field]!)) as z.output<(typeof JSON_COLUMNS)[K]>);
-  return { ...(stored as unknown as ScheduleRow), lastResult: json("lastResult"), runs: json("runs"), requesters: json("requesters") };
+  return { ...(stored as unknown as ScheduleRow), lastResult: json("lastResult"), runs: json("runs"), requesters: json("requesters"), watch: json("watch") };
 }

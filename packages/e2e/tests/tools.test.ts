@@ -40,4 +40,17 @@ describe("an ordinary tool in a conversation", () => {
     expect(prompt).toContain("echo $((4321 * 8765))");
     expect(prompt).toContain("37873565");
   });
+
+  it("tries a schedule's check command on the same computer before saving it", async () => {
+    model.script = callThenReport("schedule_create", () => ({
+      title: "盯价格",
+      prompt: "价格变了告诉我",
+      delivery: "silent",
+      cron: "*/5 * * * *",
+      watch: "echo price-$((40 + 2))",
+    }));
+    await owner.send("帮我盯着价格");
+    await waitUntil(async () => (await owner.botMessages()).length === 3, 20_000, debug);
+    expect((await owner.botMessages())[2]!.text).toContain("price-42");
+  });
 });

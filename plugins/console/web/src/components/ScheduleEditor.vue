@@ -28,6 +28,13 @@
       <label v-else class="field">Cron 表达式<Input v-model="form.cron" required maxlength="200" :disabled="busy || terminal" placeholder="0 9 * * *" /></label>
       <label class="field">时区<PickerMenu v-model="form.timeZone" field :options="ZONE_OPTIONS" :disabled="busy || terminal" /></label>
     </div>
+    <div v-if="form.purpose === 'task' && form.mode !== 'once'" class="field">
+      <span class="flex items-center gap-1"
+        ><label for="schedule-watch">检查命令</label
+        ><HelpTip label="检查命令" text="到时间先运行这条命令，输出和上次一样就不执行任务，也不用模型；输出变了或命令出错才执行。留空则每次都执行。"
+      /></span>
+      <Textarea id="schedule-watch" v-model="form.watch" class="font-mono" maxlength="4000" rows="2" :disabled="busy"></Textarea>
+    </div>
     <label class="field">任务内容<Textarea v-model="form.prompt" required maxlength="16000" rows="8" :disabled="busy"></Textarea></label>
     <label v-if="agentOptions.length > 1" class="field">负责的 Bot<PickerMenu v-model="form.agent" field :options="agentOptions" :disabled="busy" /></label>
     <label v-if="groupOptions.length > 1" class="field">所属会话<PickerMenu v-model="form.groupId" field :options="groupOptions" :disabled="busy" /></label>
@@ -54,6 +61,7 @@ import type { PickerOption } from "../lib/picker";
 import { wallInstant, wallTime } from "../lib/schedule-runs";
 import { toastErrors } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
+import HelpTip from "./HelpTip.vue";
 import PickerMenu from "./PickerMenu.vue";
 import { Button } from "./ui/button";
 import { DialogFooter } from "./ui/dialog";
@@ -99,6 +107,7 @@ const form = reactive({
   purpose: props.task.purpose ?? "task",
   title: props.task.title,
   prompt: props.task.prompt,
+  watch: props.task.watch?.command ?? "",
   agent: groupOfMain() ? "" : (props.task.agent ?? ""),
   groupId: props.task.groupId ?? "",
   delivery: props.task.delivery,
@@ -185,6 +194,9 @@ function patch(): Record<string, unknown> {
   if (form.groupId !== (props.task.groupId ?? "")) changes.groupId = form.groupId;
   if (!agent && form.delivery !== props.task.delivery) changes.delivery = form.delivery;
   if (form.purpose !== (props.task.purpose ?? "task")) changes.purpose = form.purpose;
+  // A heartbeat and a one-time task have none.
+  const watch = form.purpose === "task" && form.mode !== "once" ? form.watch.trim() : "";
+  if (watch !== (props.task.watch?.command ?? "")) changes.watch = watch;
   if (!terminal && JSON.stringify([form.mode, form.time, form.at, form.cron, form.timeZone]) !== originalRule) {
     if (form.timeZone !== props.task.timeZone) changes.timeZone = form.timeZone;
     if (form.mode === "once") {

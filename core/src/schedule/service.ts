@@ -10,9 +10,10 @@ import type { ChannelContext } from "../channels/index.js";
 import type { Heartbeats } from "../heartbeat/index.js";
 import { createPreferenceTool } from "../heartbeat/tools.js";
 import type { SkillfulPlugin } from "../skills/index.js";
-import { protectPluginTools } from "../tool-policy.js";
+import { toolSelected } from "../tasks/agents.js";
+import { protectPluginTools, toolAllowed } from "../tool-policy.js";
 import { reject } from "./errors.js";
-import { conversationOf, ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer } from "./scheduler.js";
+import { conversationOf, ScheduleScheduler, type BackgroundRunner, type DuePoster, type ScheduleTimer, type WatchShell } from "./scheduler.js";
 import { ScheduleStore, type ScheduleScope, type ScheduleTable } from "./store.js";
 import type { ScheduleLimits } from "./time.js";
 import { createScheduleTools } from "./tools.js";
@@ -26,6 +27,7 @@ const SCHEDULE_EDIT_SKILL = {
 
 - 先用 schedule_list 找到计划的 id（别的会话的用 all=true），再用 schedule_update 改。
 - 标题和提示词是用户定的，用户要求时才改。
+- watch 换成新命令会先试运行一次，以那次的输出为起点；空字符串去掉它，以后每次到期都执行。
 - 暂停用 state=paused，恢复用 state=enabled；cancelled 不可恢复，确定不要了才用。`,
   tools: ["schedule_update"],
 };
@@ -52,6 +54,7 @@ export interface ScheduleHostApi {
 export interface ScheduleServiceDeps {
   readonly table: ScheduleTable;
   readonly host: ScheduleHostApi;
+  readonly shell: WatchShell;
   readonly timer: ScheduleTimer;
   readonly clock: Clock;
   /** When heartbeats run and speak, and what they look after. */
@@ -91,6 +94,7 @@ export class ScheduleService implements ChannelPlugin {
       scheduler = new ScheduleScheduler(this.store, {
         messenger: this.deps.host.messenger,
         tasks: this.deps.host.tasks,
+        shell: this.deps.shell,
         timer: this.deps.timer,
         clock: this.deps.clock,
         heartbeats: this.deps.heartbeats,
@@ -123,22 +127,26 @@ export class ScheduleService implements ChannelPlugin {
     const channel = !group && supportsHeartbeat(scope.platform, scope.type) ? channelStorageDirectory({ ...scope, selfId: bot.selfId }) : undefined;
     const heartbeatTools: AgentTool[] =
       channel === undefined || profile.preferences !== "write" ? [] : [createPreferenceTool(this.deps.heartbeats, channel, () => this.heartbeatsChanged())];
+    const conversation = await this.deps.host.identity.conversation(scheduleScope);
+    // A watch is a command: only whoever may run commands here sets one.
+    const watches =
+      toolAllowed(conversation, { name: "computer_exec", pluginId: this.id, contexts: ["direct", "group"] }) &&
+      toolSelected(runtime?.agent?.tools ?? [], "computer_exec");
     return protectPluginTools(
       {
         name: "schedule",
         tools: () => [
-          ...createScheduleTools(
-            scheduleScope,
-            this.store,
-            () => this.scheduler?.rearm() ?? Promise.resolve(),
-            async (name) => this.deps.host.tasks.bot?.(name),
-            group?.agent,
-          ),
+          ...createScheduleTools(scheduleScope, this.store, {
+            rearm: () => this.scheduler?.rearm() ?? Promise.resolve(),
+            agents: async (name) => this.deps.host.tasks.bot?.(name),
+            member: group?.agent,
+            ...(watches ? { shell: this.deps.shell } : {}),
+          }),
           ...heartbeatTools,
         ],
         skills: [SCHEDULE_EDIT_SKILL],
       } satisfies SkillfulPlugin,
-      await this.deps.host.identity.conversation(scheduleScope),
+      conversation,
       this.id,
       undefined,
       profile.role,

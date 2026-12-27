@@ -108,8 +108,12 @@
                 <dt>负责</dt>
                 <dd>{{ selected.agent }}</dd>
               </div>
+              <div v-if="selected.watch?.checkedAt">
+                <dt>最近检查</dt>
+                <dd>{{ time(selected.watch.checkedAt, selected.timeZone) }}{{ selected.watch.problem ? ` · ${selected.watch.problem}` : "" }}</dd>
+              </div>
               <div v-if="selected.lastResult">
-                <dt>最近触发</dt>
+                <dt>{{ selected.watch ? "最近执行" : "最近触发" }}</dt>
                 <dd>{{ time(selected.lastResult.occurrenceAt, selected.timeZone) }} · {{ outcome(selected) }}</dd>
               </div>
               <div>
@@ -132,6 +136,10 @@
             <section class="space-y-2">
               <h4 class="text-sm font-medium">任务内容</h4>
               <p class="task-prompt">{{ selected.prompt }}</p>
+            </section>
+            <section v-if="selected.watch" class="space-y-2">
+              <h4 class="text-sm font-medium">检查命令</h4>
+              <p class="task-prompt font-mono">{{ selected.watch.command }}</p>
             </section>
             <section v-if="selected.watching?.length" class="space-y-2">
               <h4 class="text-sm font-medium">在照看的事</h4>
@@ -287,7 +295,7 @@ function rule(task: ScheduledTask): string {
   if (task.kind === "once") return `仅一次 · ${task.at ? time(task.at, task.timeZone) : "—"}`;
   const interval = /^\*\/(\d+) \* \* \* \*$/.exec(task.cron ?? "");
   const minutes = Number(interval?.[1]);
-  if (minutes > 0 && minutes < 60 && 60 % minutes === 0) return `每 ${minutes} 分钟`;
+  if (minutes > 0 && minutes < 60 && 60 % minutes === 0) return `每 ${minutes} 分钟${task.watch ? "检查" : ""}`;
   const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(task.cron ?? "");
   return daily ? `每天 ${daily[2].padStart(2, "0")}:${daily[1].padStart(2, "0")}` : `重复 · ${task.cron ?? "—"}`;
 }

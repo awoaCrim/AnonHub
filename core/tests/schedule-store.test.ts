@@ -71,7 +71,7 @@ describe("ScheduleStore", () => {
     const set = vi.spyOn(model, "set");
     const remove = vi.spyOn(model, "remove");
     const rearm = vi.fn();
-    const [tool] = createScheduleTools(scope, store, rearm);
+    const [tool] = createScheduleTools(scope, store, { rearm });
     const input = { title: "半小时心跳", prompt: "检查相关新进展", purpose: "heartbeat", cron: "*/30 * * * *" };
     const call: ToolJournalCall = { turnId: "web-heartbeat", toolCallId: "create", toolName: tool.name, input };
     // A call generated from an older/frozen schema must still receive an accurate domain result.
@@ -118,7 +118,7 @@ describe("ScheduleStore", () => {
     const scope = { ...directScope, platform };
     const root = await journalDirectory();
     const rearm = vi.fn();
-    const [tool] = createScheduleTools(scope, store, rearm);
+    const [tool] = createScheduleTools(scope, store, { rearm });
     const input = { title: "测试", prompt: "测试", ...rule };
     const call = { turnId: "valid", toolCallId: "create", toolName: tool.name, input };
     const execute = vi.fn(async () => tool.execute(input, {} as never));
@@ -137,7 +137,7 @@ describe("ScheduleStore", () => {
     const before = await store.list(scope);
     const set = vi.spyOn(model, "set");
     const rearm = vi.fn();
-    const [, , tool] = createScheduleTools(scope, store, rearm);
+    const [, , tool] = createScheduleTools(scope, store, { rearm });
     const root = await journalDirectory();
     const input = { id: created.id, title: "不应保存", purpose: "heartbeat" };
     const result = await createFileToolJournal(root).execute({ turnId: "update", toolCallId: "update", toolName: tool.name, input }, async () =>
@@ -231,7 +231,7 @@ describe("ScheduleStore", () => {
       // Even this type must not be converted after a successful store mutation.
       throw reject("invalid_schedule", "post-write scheduling failure");
     });
-    const [tool] = createScheduleTools(sharedScope, store, rearm);
+    const [tool] = createScheduleTools(sharedScope, store, { rearm });
     const input = { title: "只写一次", prompt: "测试", cron: "*/30 * * * *" };
     const call = { turnId: "post-write", toolCallId: "create", toolName: tool.name, input };
     const execute = vi.fn(async () => tool.execute(input, {} as never));

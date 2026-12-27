@@ -44,6 +44,7 @@ function row(id: string, overrides: Partial<ScheduleRow> = {}): ScheduleRow {
       },
     ],
     requesters: ["admin-1"],
+    watch: { command: "price", output: "100", checkedAt: "2029-12-31T23:30:00.000Z" },
     createdAt: "2029-01-01T00:00:00.000Z",
     updatedAt: "2029-01-02T00:00:00.000Z",
     ...overrides,
@@ -75,6 +76,7 @@ describe("sqliteScheduleTable", () => {
       lastResult: null,
       runs: null,
       requesters: null,
+      watch: null,
     });
     await table.create(bare);
     expect(await table.get({ id: "a" })).toEqual([row("a")]);

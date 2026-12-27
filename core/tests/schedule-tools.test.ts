@@ -68,7 +68,7 @@ describe("schedule agent tools", () => {
     store.create.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent" }));
     store.update.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent" }));
     const agents = vi.fn(async (name: string) => (name === "运维" ? {} : undefined));
-    const [create, , update] = createScheduleTools(scope, store as unknown as ScheduleStore, undefined, agents);
+    const [create, , update] = createScheduleTools(scope, store as unknown as ScheduleStore, { agents });
     const input = { title: "巡检", prompt: "看节点", cron: "0 9 * * *" };
     expect(await execute(create!, { ...input, agent: "没有的" })).toMatchObject({ ok: false, error: { code: "schedule_agent_invalid" }, changed: false });
     expect(await execute(update!, { id: "s-1", agent: "没有的" })).toMatchObject({ ok: false, error: { code: "schedule_agent_invalid" } });
@@ -85,7 +85,7 @@ describe("schedule agent tools", () => {
     const store = createStoreDouble();
     store.create.mockResolvedValue(makeSchedule({ agent: "运维", delivery: "silent", groupId: "g1" }));
     const inside = { ...scope, groupId: "g1" };
-    const [create, , update] = createScheduleTools(inside, store as unknown as ScheduleStore, undefined, async () => ({}), "运维");
+    const [create, , update] = createScheduleTools(inside, store as unknown as ScheduleStore, { agents: async () => ({}), member: "运维" });
     const input = { title: "巡检", prompt: "看节点", cron: "0 9 * * *" };
     expect(validator(create!)(input)).toBe(true);
     for (const own of [{ agent: "巡检" }, { delivery: "channel" }, { purpose: "heartbeat" }]) {

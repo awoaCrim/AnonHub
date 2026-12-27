@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
-import { builtinToolDeclarations, channelStorageDirectory } from "@yesimbot/contracts";
+import { builtinToolDeclarations, channelStorageDirectory, SANDBOX_DEVICE_ID } from "@yesimbot/contracts";
 import { isOwnerChat, isRetiredPlatform } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, setTimeZone, systemClock } from "@yesimbot/foundation";
@@ -36,9 +36,11 @@ import { Roleplay } from "./roleplay/roleplay-service.js";
 import type { PromptPreview } from "./runtimes/context-assembler.js";
 import { resolveReadImagePolicy, Runtimes } from "./runtimes/index.js";
 import { createModelInputPlugin } from "./runtimes/model-input.js";
+import type { WatchShell } from "./schedule/scheduler.js";
 import { ScheduleService, type ScheduleManager } from "./schedule/service.js";
 import { sqliteScheduleTable } from "./schedule/table.js";
-import { createSecretsPlugin } from "./secrets/index.js";
+import { WATCH_TIMEOUT_MS } from "./schedule/watch.js";
+import { conceal, createSecretsPlugin, reveal } from "./secrets/index.js";
 import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
@@ -234,6 +236,7 @@ export class YesImBotCore implements CoreService {
       {
         table: sqliteScheduleTable(),
         host: this,
+        shell: (schedule, command) => this.watchShell(schedule, command),
         timer: (callback, milliseconds) => {
           const timer = setTimeout(callback, milliseconds);
           return () => clearTimeout(timer);
@@ -436,6 +439,33 @@ export class YesImBotCore implements CoreService {
   public async taskOrigin(scope: ChannelContext): Promise<TaskOrigin> {
     const channel = await this.channels.resolve(scope);
     return { scope, channel: channelStorageDirectory(scope), session: `${channel.conversation.currentSessionId()}.jsonl` };
+  }
+
+  /** Runs a schedule's watch where the bot doing the schedule would run it; secrets are filled in only for the command. */
+  private async watchShell(...[schedule, command]: Parameters<WatchShell>): ReturnType<WatchShell> {
+    const { platform, type, channelId, selfId, userId, agent: name } = schedule;
+    const scope = { platform, type, channelId, selfId, ...(userId ? { userId } : {}) } as ChannelContext;
+    const agent = name ? await this.tasks.bot(name) : undefined;
+    // A 子 bot has the computer it was given or none; a 普通 bot and the main bot use the one they work on now.
+    if (agent && !agent.character && !agent.computer) return { unavailable: "这个 bot 没有电脑" };
+    const device =
+      agent && !agent.character ? agent.computer! : (this.devices.workspaceDevice(scope, agent?.character ? name : undefined) ?? SANDBOX_DEVICE_ID);
+    const { secrets } = this.config;
+    try {
+      const result = await this.devices.invoke(device, {
+        scope,
+        operationId: randomUUID(),
+        capability: "computer.shell",
+        method: "exec",
+        input: { command: reveal(command, secrets), timeoutMs: WATCH_TIMEOUT_MS },
+        expiresAt: SYSTEM_CLOCK.now() + WATCH_TIMEOUT_MS + 15_000,
+      });
+      if (result.status !== "succeeded") return { unavailable: `电脑没有执行（${result.code}）` };
+      return { output: conceal(result.output as Record<string, unknown>, secrets) };
+    } catch (error) {
+      log.warn("schedule.watch_unavailable", { ...errorFields(error) });
+      return { unavailable: "电脑没有连上" };
+    }
   }
 
   private taskHost(): ConstructorParameters<typeof Tasks>[1] {

@@ -14,6 +14,8 @@ export interface ScheduledTask {
   selfId: string;
   channelId: string;
   type: "channel" | "guild" | "direct" | "shared";
+  /** The command checked first each time it comes due, the task being done only when its output changed; null: done every time. */
+  watch: { command: string; checkedAt?: string; problem?: string } | null;
   kind: "once" | "cron";
   at: string | null;
   cron: string | null;

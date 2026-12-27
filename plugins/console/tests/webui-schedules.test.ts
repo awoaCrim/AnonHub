@@ -136,6 +136,15 @@ it("puts a schedule only in a group its bot is a member of", async () => {
   expect(h.model.update).toHaveBeenCalledTimes(2);
 });
 
+it("sends a changed check command as a fresh watch, and an empty one as none", async () => {
+  const h = setup();
+  h.origin.value = true;
+  const change = (watch: string) => h.write("update", { id: "task", revision: "a".repeat(64), patch: { watch } });
+  expect((await change("price")).status).toBe(200);
+  expect((await change("")).status).toBe(200);
+  expect(h.model.update.mock.calls.map((call) => (call as unknown[])[2])).toEqual([{ watch: { command: "price" } }, { watch: null }]);
+});
+
 it("distinguishes unavailable service, empty tasks and failed reads", async () => {
   const h = setup();
   h.model.available = false;

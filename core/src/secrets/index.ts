@@ -3,6 +3,9 @@ import type { AgentPlugin, AgentTool } from "@yesimbot/agent-runtime";
 /** What a name may be: what the model writes inside `{{secret:…}}`. */
 export const SECRET_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
+/** Tools that keep what they are given for a later run: they store the references, which that run's own calls turn into values. */
+const KEEPS_REFERENCES = new Set(["schedule_create", "schedule_update"]);
+
 const REFERENCE = /\{\{secret:([^{}\s]*)\}\}/g;
 
 /** A credential the owner keeps for the bot: the model only ever sees `{{secret:<name>}}`. */
@@ -16,7 +19,7 @@ export interface VaultSecret {
  * The owner's credentials in every tool call and none in the model's context. A tool's arguments may name a secret as
  * `{{secret:<name>}}`, which becomes its value only for the tool itself, inside every hook and journal; whatever the
  * tool returns has each value turned back into its reference. A tool that speaks in the conversation (`send_message`)
- * is given references as they are, so no value is ever said there.
+ * is given references as they are, so no value is ever said there; one that stores its arguments (a schedule) too.
  */
 export function createSecretsPlugin(secrets: readonly VaultSecret[]): AgentPlugin {
   return {
@@ -32,7 +35,8 @@ export function createSecretsPlugin(secrets: readonly VaultSecret[]): AgentPlugi
             ].join("\n"),
         }
       : {}),
-    extendTools: (tools) => tools.map((tool) => (tool.capability?.executionKind === "communication" ? tool : withSecrets(tool, secrets))),
+    extendTools: (tools) =>
+      tools.map((tool) => (tool.capability?.executionKind === "communication" || KEEPS_REFERENCES.has(tool.name) ? tool : withSecrets(tool, secrets))),
   };
 }
 
@@ -44,19 +48,22 @@ export function conceal<T>(value: T, secrets: readonly VaultSecret[]): T {
   return mapStrings(value, (text) => ordered.reduce((current, secret) => current.split(secret.value).join(`{{secret:${secret.name}}}`), text));
 }
 
+/** `text` with every reference to a secret there is turned into its value. */
+export function reveal(text: string, secrets: readonly VaultSecret[], unknown?: Set<string>): string {
+  return text.replace(REFERENCE, (reference, name: string) => {
+    const secret = secrets.find((item) => item.name === name);
+    if (!secret) unknown?.add(name);
+    return secret?.value ?? reference;
+  });
+}
+
 function withSecrets(tool: AgentTool, secrets: readonly VaultSecret[]): AgentTool {
   const execute = tool.execute;
   return {
     ...tool,
     execute: async (input, context) => {
       const unknown = new Set<string>();
-      const expanded = mapStrings(input, (text) =>
-        text.replace(REFERENCE, (reference, name: string) => {
-          const secret = secrets.find((item) => item.name === name);
-          if (!secret) unknown.add(name);
-          return secret?.value ?? reference;
-        }),
-      );
+      const expanded = mapStrings(input, (text) => reveal(text, secrets, unknown));
       if (unknown.size)
         return {
           error: "secret_unknown",

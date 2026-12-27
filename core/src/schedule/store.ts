@@ -24,9 +24,12 @@ import type {
   ScheduleRow,
   ScheduleRunsSnapshot,
   ScheduleState,
+  ScheduleWatch,
   ManagedScheduleUpdate,
   ScheduleUpdateInput,
 } from "./types.js";
+import { MAX_WATCH_LENGTH } from "./watch.js";
+
 /** A conversation, or with `groupId` one group of the console there: each has schedules of its own. */
 export type ScheduleScope = ChannelContext & { readonly selfId: string; readonly channelId: string; readonly groupId?: string };
 
@@ -72,8 +75,10 @@ export class ScheduleStore {
     return this.mutate(async () => {
       const now = this.now();
       const timeZone = input.timeZone ?? this.clock.timeZone;
-      const rule = validateCreate(input, now, this.limits.minCronIntervalMinutes, timeZone);
+      const watch = input.watch ?? null;
+      const rule = validateCreate(input, now, this.minInterval(watch), timeZone);
       validatePurpose(input.purpose, scope.platform, scope.type, input.kind);
+      validateWatch(watch, input.purpose, input.kind);
       validateGroup(scope.groupId, agentOf(input.agent, null), input.purpose);
       await this.assertEnabledCapacity(scope);
       const row: ScheduleRow = {
@@ -98,6 +103,7 @@ export class ScheduleStore {
         lastResult: null,
         runs: [],
         requesters: requesters.length ? [...requesters] : null,
+        watch,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       };
@@ -205,20 +211,24 @@ export class ScheduleStore {
     if (prompt.length > MAX_PROMPT_LENGTH) {
       throw reject("invalid_schedule", `prompt must not exceed ${MAX_PROMPT_LENGTH} characters`);
     }
+    // Another bot may work on another computer: what the command printed there says nothing here.
+    const current = row.watch && agent !== (row.agent ?? null) ? { command: row.watch.command } : (row.watch ?? null);
+    const watch = input.watch === undefined ? current : input.watch;
     const now = this.now();
     let kind: "once" | "cron" = row.kind;
     let at: string | null = row.at;
     let cron: string | null = row.cron;
     let next: string | null = row.nextRunAt;
     const timeZone = input.timeZone ?? row.timeZone;
-    if (ruleChanged) {
+    // Without its watch a plan runs its model each time, so its interval counts again.
+    if (ruleChanged || (row.watch && !watch && row.kind === "cron")) {
       const shape: ScheduleRuleShape =
         input.at !== undefined
           ? { kind: input.kind ?? row.kind, at: input.at }
           : input.cron !== undefined
             ? { kind: input.kind ?? row.kind, cron: input.cron }
             : { kind: input.kind ?? row.kind, at: row.at ?? undefined, cron: row.cron ?? undefined };
-      const rule = validateRule(shape, now, this.limits.minCronIntervalMinutes, timeZone);
+      const rule = validateRule(shape, now, this.minInterval(watch), timeZone);
       kind = rule.kind;
       at = rule.kind === "once" ? rule.at : null;
       cron = rule.kind === "cron" ? rule.cron : null;
@@ -226,9 +236,10 @@ export class ScheduleStore {
     }
     validatePurpose(purpose, row.platform, row.type, kind);
     validateGroup(groupId, agent, purpose);
-    const updatedAt = this.now().toISOString();
-    await this.table.set({ id: row.id }, { purpose, title, prompt, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
-    return toSchedule({ ...row, purpose, title, prompt, agent, groupId, delivery, kind, at, cron, timeZone, nextRunAt: next, updatedAt });
+    validateWatch(watch, purpose, kind);
+    const patch = { purpose, title, prompt, agent, groupId, delivery, kind, at, cron, timeZone, watch, nextRunAt: next, updatedAt: this.now().toISOString() };
+    await this.table.set({ id: row.id }, patch);
+    return toSchedule({ ...row, ...patch });
   }
 
   public pause(scope: ScheduleScope, id: string): Promise<Schedule> {
@@ -320,6 +331,38 @@ export class ScheduleStore {
       const runs = retainRuns([...(row.runs ?? []), newRun(row, occurrenceAt, updatedAt)]);
       await this.table.set({ id }, { state, nextRunAt: next, lastResult, runs, updatedAt });
       return toSchedule({ ...row, state, nextRunAt: next, lastResult, updatedAt });
+    });
+  }
+
+  /** Takes a watch's due check: moves it to its next time and leaves no run. Null while its task is still going. */
+  public takeCheck(id: string, occurrenceAt: string): Promise<Schedule | null> {
+    return this.mutate(async () => {
+      const row = (await this.table.get({ id }))[0];
+      if (!row?.watch || row.state !== "enabled" || row.nextRunAt !== occurrenceAt) return null;
+      const next = nextRunAt(ruleOfRow(row), this.now());
+      await this.table.set({ id }, { nextRunAt: next });
+      return row.lastResult?.status === "submitting" ? null : toSchedule({ ...row, nextRunAt: next });
+    });
+  }
+
+  /** A check found something new: its task starts, recorded as the run of that occurrence. Null when the plan changed meanwhile. */
+  public startWatched(id: string, occurrenceAt: string, command: string): Promise<Schedule | null> {
+    return this.mutate(async () => {
+      const row = (await this.table.get({ id }))[0];
+      if (row?.watch?.command !== command || row.state !== "enabled" || row.lastResult?.status === "submitting") return null;
+      const updatedAt = this.now().toISOString();
+      const lastResult: ScheduleLastResult = { occurrenceAt, status: "submitting" };
+      const runs = retainRuns([...(row.runs ?? []), newRun(row, occurrenceAt, updatedAt)]);
+      await this.table.set({ id }, { lastResult, runs, updatedAt });
+      return toSchedule({ ...row, lastResult, updatedAt });
+    });
+  }
+
+  /** Where a watch stands after a check, unless its command was changed meanwhile. */
+  public keepWatch(id: string, watch: ScheduleWatch): Promise<void> {
+    return this.mutate(async () => {
+      const row = (await this.table.get({ id }))[0];
+      if (row?.watch?.command === watch.command) await this.table.set({ id }, { watch });
     });
   }
 
@@ -506,6 +549,11 @@ export class ScheduleStore {
     return next;
   }
 
+  /** Checking costs no model, so a watch comes due as often as a cron can say. */
+  private minInterval(watch: ScheduleWatch | null): number {
+    return watch ? 1 : this.limits.minCronIntervalMinutes;
+  }
+
   private now(): Date {
     return new Date(this.clock.now());
   }
@@ -590,6 +638,7 @@ function toSchedule(row: ScheduleRow): Schedule {
     lastResult: row.lastResult ?? undefined,
     ...(failuresInARow(row.runs ?? []) > 1 ? { failuresInARow: failuresInARow(row.runs ?? []) } : {}),
     ...(row.requesters?.length ? { requesters: row.requesters } : {}),
+    ...(row.watch ? { watch: row.watch } : {}),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -603,8 +652,16 @@ function compareByNextRun(a: Schedule, b: Schedule): number {
   return a.nextRunAt.localeCompare(b.nextRunAt) || a.id.localeCompare(b.id);
 }
 
+/** A watch's checks change nothing its owner set, so they never make an open edit stale. */
 function scheduleRevision(task: Schedule): string {
-  return contentHash(JSON.stringify(task));
+  return contentHash(JSON.stringify(task.watch ? { ...task, nextRunAt: null, watch: task.watch.command } : task));
+}
+
+/** Only a recurring task watches: a heartbeat looks for itself, and a one-time task has nothing to compare with. */
+function validateWatch(watch: ScheduleWatch | null, purpose: unknown, kind: string): void {
+  if (!watch) return;
+  if (!watch.command.trim() || watch.command.length > MAX_WATCH_LENGTH) throw reject("schedule_watch_invalid", "empty or overlong command");
+  if (purpose === "heartbeat" || kind !== "cron") throw reject("schedule_watch_invalid", "a watch needs a recurring task");
 }
 
 /** A group's schedule is one of its bots' work: it names the bot, and the group has no heartbeat. */

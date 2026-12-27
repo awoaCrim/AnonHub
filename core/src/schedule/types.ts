@@ -52,6 +52,21 @@ export type ScheduleLastResult = {
   error?: { name: string; message: string };
 };
 
+/**
+ * A command the program runs each time the schedule comes due: the task is only carried out when what it prints is not
+ * what it printed before, so an unchanged check starts no model.
+ */
+export type ScheduleWatch = {
+  command: string;
+  /** What it printed when it was last dealt with; absent until the first check. */
+  output?: string;
+  /** It has been failing since the bot was told. */
+  failing?: true;
+  checkedAt?: string;
+  /** Why the latest check read nothing. */
+  problem?: string;
+};
+
 export type Schedule = {
   id: string;
   type: "channel" | "guild" | "direct" | "shared";
@@ -74,6 +89,7 @@ export type Schedule = {
   /** Null while the schedule is paused, cancelled, or completed. */
   nextRunAt: string | null;
   lastResult?: ScheduleLastResult;
+  watch?: ScheduleWatch;
   /** How many of its latest runs failed one after another, when more than one did. */
   failuresInARow?: number;
   /** Who set it up: the senders of that turn. Its background runs act for them, so they may do what those people may. */
@@ -87,16 +103,19 @@ export type ScheduleCreateInput = {
   title: string;
   prompt: string;
   agent?: string;
+  /** A recurring task's watch, with the output its first run gave. */
+  watch?: ScheduleWatch;
   delivery?: ScheduleDelivery;
   purpose?: "task" | "heartbeat";
   timeZone?: string;
 } & ({ kind: "once"; at: string; cron?: never } | { kind: "cron"; cron: string; at?: never });
 
-/** `agent: ""` gives it back to the conversation's bot. */
+/** `agent: ""` gives it back to the conversation's bot; `watch: null` carries the task out every time again. */
 export type ScheduleUpdateInput = {
   title?: string;
   prompt?: string;
   agent?: string;
+  watch?: ScheduleWatch | null;
   delivery?: ScheduleDelivery;
   purpose?: "task" | "heartbeat";
   timeZone?: string;
@@ -124,6 +143,7 @@ export type ScheduleProjection = {
   lastResult?: ScheduleLastResult;
   failuresInARow?: number;
   agent?: string;
+  watch?: Omit<ScheduleWatch, "output">;
 };
 
 /**
@@ -153,6 +173,7 @@ export type ScheduleRow = {
   nextRunAt: string | null;
   lastResult: ScheduleLastResult | null;
   runs?: ScheduleRunRecord[] | null;
+  watch: ScheduleWatch | null;
   /** Null when no sender set it up (an event turn) or on rows written before it was stored. */
   requesters: string[] | null;
   createdAt: string;
