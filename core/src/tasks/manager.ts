@@ -96,7 +96,7 @@ import { planSummary, planText, taskPlanSchema, type TaskPlan } from "./plan.js"
 import { duration, recentSteps, shortWords, workSteps, type TaskProgress, type TaskProgressDetail } from "./progress.js";
 import { captureTaskSource, taskSourceCarriers, taskSourceMatchesScope, type TaskSource } from "./source.js";
 import { mergeSteps, StepLog, TranscriptSteps, type WorkStep } from "./steps.js";
-import { TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord } from "./store.js";
+import { TaskStore, terminalTask, withinBudget, type TaskKind, type TaskRecord, type TaskStatus } from "./store.js";
 import { runSubagent, SUBAGENT_TOOL, SubagentSlots, WORKER_SUBAGENT_BRIEF } from "./subagent.js";
 import { THREAD_TITLE_MAX, ThreadStore, type TaskThread } from "./threads.js";
 import { executionBoundary } from "./tool-execution.js";
@@ -1139,6 +1139,24 @@ export class Tasks {
         .map((row) => clipText((row.modelFailure ? modelFailureMessage(row.modelFailure) : (row.result ?? "").split("\n")[0]!).trim() || "没有报告")),
     };
   }
+  /**
+   * What a task's report has to be read against (user, 2026-12-28: a report from before the user sent what it lacked was
+   * passed on as if they had not): when its latest run began, and the work of the same conversation still under way.
+   */
+  async surroundings(record: TaskRecord): Promise<{ since: number; ongoing: { id: string; agent?: string; title: string; status: TaskStatus }[] }> {
+    const rows = (await this.store.list(record.channel)).filter(
+      (row) => row.id !== record.id && row.kind !== "schedule" && !row.group && !terminalTask(row.status),
+    );
+    return {
+      since: record.startedAt ?? record.createdAt,
+      ongoing: rows.map((row) => ({
+        id: row.id,
+        ...(row.agent ? { agent: row.agent } : {}),
+        title: clipText(row.title ?? row.instruction.split("\n", 1)[0]!.trim()),
+        status: row.status,
+      })),
+    };
+  }
   /** A 子 bot's tool choices that name no tool there is now; none while what there is cannot be told. */
   unknownTools(agent: TaskAgent): string[] {
     const catalog = this.host.toolCatalog?.();
@@ -1668,7 +1686,8 @@ export class Tasks {
           "操作本会话已有的后台任务：" +
           "cancel 取消，已发生的外部操作不会撤销（编程会话的任务：停下发出去的那一轮，会话本身保留）；" +
           "extend 超时提醒后它还在有效推进时再给 minutes 分钟；" +
-          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的在它的会话里接着做一轮，同一件事的后续和失败后的重试都用它，不另建任务。",
+          "update 交给它补充、纠正或后续要求，运行中的下一步就看到，已结束的在它的会话里接着做一轮，同一件事的后续和失败后的重试都用它，不另建任务。" +
+          "对方后来说的话、给的资料，只要正在做的任务用得上，就马上 update 给它，为此另派了任务也一样。",
         inputSchema: z.strictObject({
           id: idSchema,
           action: z.enum(["cancel", "extend", "update"]),

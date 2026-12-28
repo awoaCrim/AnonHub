@@ -183,6 +183,22 @@ it("tells the main conversation to check an unknown result itself rather than as
     expect(text).toContain("服务中断，需要核实已执行操作。");
     expect(text).toContain("由你自己核实，不要让用户去核实");
     expect(text).not.toContain("不要重做，并告诉用户");
+    // What came after the run began is to be read against its report, for a schedule's as well.
+    expect(text).toContain("开始做，之后对话里说过的、别的任务做到的，报告可能没算上");
+    expect(text).not.toContain("还没做完的任务");
+    const { record: other } = await service.tasks.store.create({
+      key: "other",
+      channel: "channel",
+      session: "session.jsonl",
+      kind: "task",
+      instruction: "加上订阅",
+    });
+    await host.notify({ ...record, status: "failed" });
+    expect(postAndReport.mock.calls.at(-1)?.[0].text).toContain(`这个对话还没做完的任务：${other.id}（queued）加上订阅。`);
+    await host.notify({ ...record, kind: "schedule", status: "failed" });
+    expect(postAndReport.mock.calls.at(-1)?.[0].text).toContain("加上订阅");
+    postAndReport.mockClear();
+    await host.notify(record);
     // A result carries no senders: nothing is checked against them.
     const source = { platform: "test", selfId: "bot", channelId: "channel", kind: "direct" as const, actorIds: ["user"], messageIds: ["m"] };
     expect(await host.notify({ ...record, source })).toBe("delivered");

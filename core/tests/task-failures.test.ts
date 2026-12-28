@@ -63,6 +63,30 @@ it("counts how many times in a row the same work failed, with the reasons of the
   });
 });
 
+it("tells when a report's run began and what else of its conversation is under way", async () => {
+  const tasks = await manager();
+  const add = async (key: string, fields: Partial<TaskRecord>) => {
+    const { record } = await tasks.store.create({ key, channel: "channel", session: "s.jsonl", kind: "task", instruction: "加上订阅\n细节" });
+    return tasks.store.update(record.id, (row) => void Object.assign(row, fields));
+  };
+  const reported = await add("a", { status: "failed", startedAt: 5000 });
+  const running = await add("b", { status: "running", agent: "ops" });
+  const queued = await add("c", { status: "queued", title: "补签" });
+  await add("d", { status: "succeeded" });
+  await add("e", { status: "running", kind: "schedule" });
+  await add("f", { status: "running", group: "g" });
+  await add("g", { status: "running", channel: "elsewhere" });
+  const { since, ongoing } = await tasks.surroundings(reported);
+  expect(since).toBe(5000);
+  expect(ongoing).toHaveLength(2);
+  expect(ongoing).toEqual(
+    expect.arrayContaining([
+      { id: running.id, agent: "ops", title: "加上订阅", status: "running" },
+      { id: queued.id, title: "补签", status: "queued" },
+    ]),
+  );
+});
+
 // User, 2026-12-20: the main bot could not tell a stuck run from a slow one.
 it("shows when a running task's model last answered and the step it is on", async () => {
   let release!: () => void;
