@@ -11,7 +11,7 @@ it("routes every platform to the one selected computer, never falls back on fail
   const config = { deviceId: "default" };
   const granted = (name: string) => name === "computer_exec";
   const images = new EphemeralImageProjectionStore();
-  for (const platform of ["onebot", "wechat-bridge", "other"]) {
+  for (const platform of ["onebot", "telegram", "other"]) {
     const tools = createWorkspaceComputerTools(
       { invoke, activity: new ComputerActivity() } as never,
       { platform, channelId: "same", type: "direct" } as never,

@@ -75,7 +75,7 @@ function invocation(overrides: Partial<DeviceInvocation> = {}): DeviceInvocation
     capability: "computer.shell",
     method: "exec",
     expiresAt: Date.now() + 30_000,
-    conversation: { tenantId: tenant, botId: "anon", platform: "wechat", kind: "direct", conversationId: "crimson" },
+    conversation: { tenantId: tenant, botId: "anon", platform: "onebot", kind: "direct", conversationId: "crimson" },
     input: { command: "example" },
     ...overrides,
   };

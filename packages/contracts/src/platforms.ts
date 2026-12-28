@@ -144,8 +144,8 @@ export interface PlatformDefinition {
   readonly label: string;
   /** Plugin (base name) that connects the platform's accounts. */
   readonly adapter: string;
-  /** How an account comes online: QR login through NapCat, QR login through the agent-wechat daemon, or the adapter plugin's own settings. */
-  readonly login: "napcat" | "wechat" | "plugin";
+  /** How an account comes online: QR login through NapCat, or the adapter plugin's own settings. */
+  readonly login: "napcat" | "plugin";
   /** Plugins that only make sense on this platform (their tools are hidden elsewhere). */
   readonly plugins: readonly string[];
   /** Words for the IDs people type: a group's ID and a person's ID. */
@@ -176,14 +176,6 @@ export const PLATFORMS: readonly PlatformDefinition[] = Object.freeze([
     heartbeat: true,
   },
   {
-    id: "wechat-bridge",
-    label: "微信",
-    adapter: "adapter-wechat-bridge",
-    login: "wechat",
-    plugins: [],
-    ids: { group: "群 ID", direct: "微信号" },
-  },
-  {
     id: "web",
     label: "网页",
     adapter: "yesimbot-console",
@@ -199,10 +191,11 @@ export function platformDefinition(id: string): PlatformDefinition | undefined {
 }
 
 /**
- * Platform IDs that no longer exist as platforms. Xiaoheihe became an extension (user, 2026-11-18), but the
- * conversation records it wrote stay on disk and stay readable; nothing may run on, reply to or list them as chats.
+ * Platform IDs that no longer exist as platforms. Xiaoheihe became an extension (user, 2026-11-18) and the WeChat
+ * client was removed (user, 2026-12-28: WeChat restricts accounts that use it), but the conversation records they wrote
+ * stay on disk and stay readable; nothing may run on, reply to or list them as chats.
  */
-const RETIRED_PLATFORMS: Readonly<Record<string, string>> = Object.freeze({ xiaoheihe: "小黑盒（旧记录）" });
+const RETIRED_PLATFORMS: Readonly<Record<string, string>> = Object.freeze({ xiaoheihe: "小黑盒（旧记录）", "wechat-bridge": "微信（旧记录）" });
 
 export function isRetiredPlatform(id: string): boolean {
   return Object.hasOwn(RETIRED_PLATFORMS, id);

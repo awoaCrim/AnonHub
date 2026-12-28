@@ -11,7 +11,6 @@
   "devDependencies": {
     "@types/ws": "^8.18.1",
     "@yesimbot/server": "workspace:^",
-    "koishi-plugin-adapter-wechat-bridge": "workspace:^",
     "koishi-plugin-yesimbot": "workspace:^",
     "koishi-plugin-yesimbot-console": "workspace:^",
     "koishi-plugin-yesimbot-model-provider": "workspace:^",

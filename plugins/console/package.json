@@ -39,7 +39,6 @@
     "@yesimbot/contracts": "workspace:^",
     "@yesimbot/foundation": "workspace:^",
     "@yesimbot/onebot": "workspace:^",
-    "@yesimbot/wechat-transport": "workspace:^",
     "zod": "^3.25.76"
   },
   "devDependencies": {

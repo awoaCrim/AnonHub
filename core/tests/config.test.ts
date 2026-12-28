@@ -44,6 +44,15 @@ describe("Core config", () => {
     expect(video.imageInput).toBe(false);
   });
 
+  it("takes any platform's name, so settings that name one no longer supported still load", () => {
+    const old = {
+      allowedChannels: [{ platform: "gone", channelId: "1" }],
+      admins: [{ platform: "gone", userId: "1" }],
+      replyTriggers: { platforms: ["onebot", "gone"] },
+    };
+    expect(parse(old).replyTriggers.platforms).toEqual(["onebot", "gone"]);
+  });
+
   it("keeps session management fields under the 会话管理 field", () => {
     expect(field("session")?.title).toBe("会话管理");
     expect(Object.keys(field("session")?.properties ?? {})).toEqual(["archive", "magicContext", "backgroundCompaction"]);

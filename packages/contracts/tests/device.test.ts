@@ -125,7 +125,7 @@ it("recognises the owner's browser takeover input only in the reserved control s
   expect(parseDeviceFeatures("browser-view,browser-control")).toEqual(["browser-view", "browser-control"]);
 });
 
-it("refuses wechat capabilities and event frames, which devices no longer carry", () => {
+it("refuses unknown capabilities and event frames", () => {
   const record = {
     deviceId: "33333333-3333-4333-8333-333333333333",
     tenantId: "11111111-1111-4111-8111-111111111111",
@@ -134,9 +134,9 @@ it("refuses wechat capabilities and event frames, which devices no longer carry"
     createdAt: 1,
   };
   expect(deviceRecordSchema.parse({ ...record, capabilities: ["computer.shell"] }).capabilities).toEqual(["computer.shell"]);
-  expect(deviceRecordSchema.safeParse({ ...record, capabilities: ["computer.shell", "wechat.receive"] }).success).toBe(false);
-  expect(deviceHealthSchema.safeParse({ "computer.shell": true, "wechat.send": true }).success).toBe(false);
-  const hello = { type: "hello", version: 1, deviceId: record.deviceId, capabilities: ["wechat.send"] };
+  expect(deviceRecordSchema.safeParse({ ...record, capabilities: ["computer.shell", "unknown.receive"] }).success).toBe(false);
+  expect(deviceHealthSchema.safeParse({ "computer.shell": true, "unknown.send": true }).success).toBe(false);
+  const hello = { type: "hello", version: 1, deviceId: record.deviceId, capabilities: ["unknown.send"] };
   expect(clientFrameSchema.safeParse(hello).success).toBe(false);
   expect(clientFrameSchema.safeParse({ type: "event", connectionId: record.deviceId, eventId: record.deviceId }).success).toBe(false);
 });

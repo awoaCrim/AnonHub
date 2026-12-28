@@ -114,8 +114,8 @@ describe("conversation list previews", () => {
         sessions: [[said(1, "20001", "阿杰", "早上好"), sent(2, { parts: [{ kind: "text", text: '早！<img src="workspace:///a.png"/>' }] }), will(3)]],
       },
       direct: {
-        manifest: { type: "direct", platform: "wechat-bridge", channelId: "wxid_a", userId: "wxid_a", selfId: "wxid_self" },
-        sessions: [[said(1, "wxid_a", "王老师", "下周的课改到周三")], []],
+        manifest: { type: "direct", platform: "telegram", channelId: "tg_a", userId: "tg_a", selfId: "tg_self" },
+        sessions: [[said(1, "tg_a", "王老师", "下周的课改到周三")], []],
       },
       web: {
         manifest: { type: "direct", platform: "web", channelId: "owner", userId: "owner", selfId: "owner" },

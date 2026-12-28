@@ -28,6 +28,6 @@ export function conversationName(
       .map((contact) => contact.name.trim())
       .filter(Boolean),
   );
-  // Without a contact list (WeChat, an offline QQ), a direct chat is named as the other side names themselves.
+  // Without a contact list (an offline QQ), a direct chat is named as the other side names themselves.
   return names.size === 1 ? [...names][0]! : (channel.type === "direct" && channel.peerName) || fallback;
 }

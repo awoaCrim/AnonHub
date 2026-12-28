@@ -51,7 +51,7 @@ export function createSession(fetcher: Fetcher = (...args) => fetch(...args), no
     username: "",
     role: "owner",
     expiresAt: 0,
-    features: { napcat: false, wechat: false, accounts: false, tenant: false, usage: false, local: false },
+    features: { napcat: false, accounts: false, tenant: false, usage: false, local: false },
     memberRuntime: "",
   });
   watch(
@@ -148,7 +148,7 @@ export function createSession(fetcher: Fetcher = (...args) => fetch(...args), no
     state.username = "";
     state.expiresAt = 0;
     state.role = "owner";
-    state.features = { napcat: false, wechat: false, accounts: false, tenant: false, usage: false, local: false };
+    state.features = { napcat: false, accounts: false, tenant: false, usage: false, local: false };
     state.memberRuntime = "";
   }
 

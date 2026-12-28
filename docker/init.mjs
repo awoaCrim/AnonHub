@@ -102,15 +102,6 @@ function initialize() {
   };
   fs.mkdirSync(state, { recursive: true, mode: 0o700 });
   fs.mkdirSync(napcat, { recursive: true, mode: 0o700 });
-  // agent-wechat refuses a data directory or token file others can read, and an explicit token file that is missing.
-  const wechatData = path.join(state, "data/agent-wechat");
-  fs.mkdirSync(wechatData, { recursive: true, mode: 0o700 });
-  fs.chmodSync(wechatData, 0o700);
-  try {
-    fs.writeFileSync(path.join(wechatData, "api-token"), randomBytes(32).toString("hex") + "\n", { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-  }
   const credentials = path.join(state, "data/console-admin/credential.json");
   if (!fs.existsSync(credentials)) {
     const password = fs.readFileSync(secretFile, "utf8").replace(/\r?\n$/, "");
@@ -150,7 +141,7 @@ function initialize() {
     const files = {
       "app.json": { server: { host: "0.0.0.0", port: 5140 } },
       "yesimbot.json": { enabled: true, config: { allowedChannels: [] } },
-      "yesimbot-console.json": { enabled: true, config: { webui: { enabled: true }, admin: consoleAdmin, napcat: consoleNapcat, wechat: { enabled: true } } },
+      "yesimbot-console.json": { enabled: true, config: { webui: { enabled: true }, admin: consoleAdmin, napcat: consoleNapcat } },
       // An empty collection creates no model clients or outbound requests until a connection is added.
       "yesimbot-model-provider.json": { enabled: true, config: { connections: [] } },
       // Without a bound QQ the connector takes the one NapCat signs in to.
@@ -234,25 +225,20 @@ function initialize() {
   if (/^[1-9][0-9]{4,14}$/.test(account)) writeNew(path.join(napcat, `onebot11_${account}.json`), onebot);
 }
 
-/**
- * The platforms whose connector takes an external backend (平台 → 接入方式 外部), printed for entrypoint.sh, which
- * leaves their built-in NapCat or agent-wechat stopped. The console stops and starts them at the switch itself.
- */
-function externalPlatforms() {
+/** Whether QQ is switched to an external backend (平台 → 接入方式 外部). The console stops and starts NapCat at the switch itself. */
+function qqExternal() {
   const configDir = path.join(process.env.KOISHI_STATE_DIR || "/var/lib/yesimbot", "config");
-  const external = (id) => {
-    let text;
-    try {
-      text = fs.readFileSync(path.join(configDir, `${id}.json`), "utf8");
-    } catch (error) {
-      // A module that was never configured is not external.
-      if (error.code === "ENOENT") return false;
-      throw error;
-    }
-    return JSON.parse(text).config?.mode === "external";
-  };
-  return [...(external("adapter-onebot") ? ["qq"] : []), ...(external("adapter-wechat-bridge") ? ["wechat"] : [])];
+  let text;
+  try {
+    text = fs.readFileSync(path.join(configDir, "adapter-onebot.json"), "utf8");
+  } catch (error) {
+    // A connector that was never configured is not external.
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  return JSON.parse(text).config?.mode === "external";
 }
 
 initialize();
-process.stdout.write(externalPlatforms().join(" "));
+// For entrypoint.sh, which leaves the built-in NapCat stopped then.
+if (qqExternal()) process.stdout.write("qq-external");

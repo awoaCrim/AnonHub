@@ -13,7 +13,7 @@ beforeEach(() => program.mockReset().mockResolvedValue(undefined));
 const record = Symbol.for("koishi.loader.record");
 type Route = (http: Record<string, unknown>) => Promise<void> | void;
 
-// User, 2026-12-01: QQ and WeChat each take a built-in or an external backend.
+// User, 2026-12-01: QQ takes a built-in or an external backend.
 function fixture(externalOnly = false) {
   const config = { plugins: { "adapter-onebot": { selfId: "10001", protocol: "ws-reverse", path: "/onebot/secret-path" } as Record<string, unknown> } };
   const routes = new Map<string, Route>();

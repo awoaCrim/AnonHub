@@ -485,7 +485,7 @@ describe("ScheduleScheduler", () => {
       expect((await store.list(qq))[0].id).toBe(task.id);
       scheduler.stop();
     });
-    it.each(["onebot", "web", "wechat-bridge", "xiaoheihe"])("keeps an ordinary %s task named heartbeat free of QQ heartbeat rules", async (platform) => {
+    it.each(["onebot", "web", "telegram", "xiaoheihe"])("keeps an ordinary %s task named heartbeat free of QQ heartbeat rules", async (platform) => {
       report.mockResolvedValue({ kind: "run", outcome: { status: "done", delivered: false } });
       await store.create({ ...qq, platform }, { title: "心跳计划", prompt: "检查", kind: "cron", cron: "*/30 * * * *" });
       await scheduler.start();

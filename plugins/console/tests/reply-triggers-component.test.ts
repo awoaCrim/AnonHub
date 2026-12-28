@@ -115,7 +115,7 @@ async function harness(options: { writable?: boolean; locked?: boolean } = {}) {
 it("changes a rule or a platform in place, saves at once and offers 撤销", async () => {
   const h = await harness();
   const view = await h.render();
-  for (const label of [...Object.values(REPLY_TRIGGER_LABELS), "QQ", "微信", "群聊合并等待"]) expect(view.list).toContain(label);
+  for (const label of [...Object.values(REPLY_TRIGGER_LABELS), "QQ", "群聊合并等待"]) expect(view.list).toContain(label);
   expect(view.list).not.toMatch(/<(dialog|small|footer)[\s>]/);
   const key = Object.keys(REPLY_TRIGGER_DEFAULTS)[0] as ReplyTriggerKey;
   h.state.rule(key, true);
@@ -135,9 +135,9 @@ it("changes a rule or a platform in place, saves at once and offers 撤销", asy
   await vi.waitFor(() => expect(h.writes()).toHaveLength(2));
   await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
   expect(h.writes()[1][1].config.replyTriggers).toEqual(h.config.replyTriggers);
-  h.state.select({ id: "wechat-bridge", label: "微信" });
+  h.state.select({ id: "telegram", label: "Telegram" });
   await vi.waitFor(() => expect(h.writes()).toHaveLength(3));
-  expect(h.writes()[2][1].config.replyTriggers).toMatchObject({ platforms: ["onebot", "wechat-bridge"] });
+  expect(h.writes()[2][1].config.replyTriggers).toMatchObject({ platforms: ["onebot", "telegram"] });
 });
 
 it("turns the group wait on or off and saves its seconds in place", async () => {
@@ -158,7 +158,7 @@ it("turns the group wait on or off and saves its seconds in place", async () => 
 
 it.each([{ writable: false }, { locked: true }])("does not mutate or save read-only trigger rules: %j", async (options) => {
   const h = await harness(options);
-  h.state.select({ id: "wechat-bridge", label: "微信" });
+  h.state.select({ id: "telegram", label: "Telegram" });
   h.state.rule(Object.keys(REPLY_TRIGGER_DEFAULTS)[0] as ReplyTriggerKey, true);
   await vue.nextTick();
   expect(h.state.editor.dirty.value).toBe(false);
@@ -172,7 +172,7 @@ it("uses the renamed core path after an external enable or disable without rerea
   await vue.nextTick();
   expect(h.request).not.toHaveBeenCalled();
   expect(h.state.editor.state.path).toBe("~yesimbot:core");
-  h.state.select({ id: "wechat-bridge", label: "微信" });
+  h.state.select({ id: "telegram", label: "Telegram" });
   await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
   expect(h.writes()[0][1]).toMatchObject({ path: "~yesimbot:core" });
 });

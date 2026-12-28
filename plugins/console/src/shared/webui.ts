@@ -1,13 +1,11 @@
 /** WebUI bootstrap DTOs shared by the server and the browser app. */
 export interface WebUIFeatures {
   napcat: boolean;
-  /** WeChat QR login through the agent-wechat daemon in this runtime container. */
-  wechat: boolean;
   accounts: boolean;
   tenant: boolean;
   usage: boolean;
   /**
-   * The desktop app's own console, not connected to a website (user, 2026-12-08): QQ and WeChat are only external, and
+   * The desktop app's own console, not connected to a website (user, 2026-12-08): QQ is only external, and
    * what belongs to a website (the phone app, other computers, outside notifications, usage, the server) is left out.
    */
   local: boolean;

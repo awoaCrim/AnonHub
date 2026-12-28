@@ -1,7 +1,7 @@
 {
   "name": "@root/yesimbot",
   "private": true,
-  "description": "让大语言模型以角色身份加入 QQ、微信和网页里的群聊与私聊",
+  "description": "让大语言模型以角色身份加入 QQ 和网页里的群聊与私聊",
   "homepage": "https://github.com/awoaCrim/AnonHub#readme",
   "license": "MIT",
   "contributors": [

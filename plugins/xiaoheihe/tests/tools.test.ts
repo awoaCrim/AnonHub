@@ -43,8 +43,6 @@ describe("xiaoheihe extension tools", () => {
   it.each([
     ["onebot", "group"],
     ["onebot", "direct"],
-    ["wechat-bridge", "group"],
-    ["wechat-bridge", "direct"],
     ["web", "direct"],
   ] as const)("offers the read tools on %s %s", (platform, kind) => {
     expect(names(setup(platform, kind).tools)).toEqual(expect.arrayContaining([...READ_TOOLS].sort()));
@@ -52,17 +50,13 @@ describe("xiaoheihe extension tools", () => {
 
   it.each([
     ["onebot", "direct"],
-    ["wechat-bridge", "direct"],
     ["web", "direct"],
   ] as const)("offers publishing in the private chat %s %s", (platform, kind) => {
     expect(names(setup(platform, kind).tools)).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
   });
 
-  it.each([
-    ["onebot", "group"],
-    ["wechat-bridge", "group"],
-  ] as const)("offers publishing in a group chat too (%s); the call is admin-gated by Core, not by this plugin", (platform, kind) => {
-    expect(names(setup(platform, kind).tools)).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
+  it("offers publishing in a group chat too; the call is admin-gated by Core, not by this plugin", () => {
+    expect(names(setup("onebot", "group").tools)).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
   });
 
   it("reads in a QQ group and returns the actual results, not only unseen posts", async () => {

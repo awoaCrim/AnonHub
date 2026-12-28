@@ -14,7 +14,7 @@
 
 </div>
 
-AnonHub 是一个开源、可自行部署的个人 AI 助手。它有设定好的角色和长期记忆，也有一台属于自己的电脑。你在网页或手机上和它聊天，它可以替你查资料、处理文件、整理邮件和日程，或按计划执行任务；无论做什么，它说话都保持你为它设定的角色。它也可以加入 QQ 和微信，在私聊和群聊中与朋友们交流。
+AnonHub 是一个开源、可自行部署的个人 AI 助手。它有设定好的角色和长期记忆，也有一台属于自己的电脑。你在网页或手机上和它聊天，它可以替你查资料、处理文件、整理邮件和日程，或按计划执行任务；无论做什么，它说话都保持你为它设定的角色。它也可以加入 QQ，在私聊和群聊中与朋友们交流。
 
 ## 主要功能
 
@@ -23,7 +23,7 @@ AnonHub 是一个开源、可自行部署的个人 AI 助手。它有设定好�
 - **自己的电脑**：拥有独立的工作区，可以读写文件、执行命令、运行脚本和使用技能。连接你的电脑后，还能在你授权的范围内操作桌面和浏览器。
 - **替你办事**：支持联网搜索与网页阅读、Google 邮件 / 日历 / 云端硬盘、图片生成与编辑，以及后台任务和定时任务；任务完成后会主动告诉你结果。
 - **连接与扩展**：支持接入 MCP 服务，也可以从 npm 安装扩展；在主人的私聊中，它可以自行安装扩展。
-- **多端可用**：网页聊天（可同时开多个对话，各自选择角色和模型）、Windows / macOS / Linux 桌面客户端、Android 客户端，以及 QQ 和微信的私聊与群聊。网页聊天里，它知道你这条消息是从桌面客户端、Android 客户端还是浏览器发的。
+- **多端可用**：网页聊天（可同时开多个对话，各自选择角色和模型）、Windows / macOS / Linux 桌面客户端、Android 客户端，以及 QQ 的私聊与群聊。网页聊天里，它知道你这条消息是从桌面客户端、Android 客户端还是浏览器发的。
 
 ## 融入群聊
 
@@ -52,14 +52,14 @@ bash scripts/install-linux.sh
 ssh -L 5140:127.0.0.1:5140 <服务器>
 ```
 
-打开 <http://127.0.0.1:5140>，使用 `admin` 账号登录，接入模型并选择角色卡后即可开始聊天。需要接入 QQ 或微信时，在控制台的「平台」页面扫码登录。
+打开 <http://127.0.0.1:5140>，使用 `admin` 账号登录，接入模型并选择角色卡后即可开始聊天。需要接入 QQ 时，在控制台的「平台」页面扫码登录。
 
 - `--bind`、`--port`、`--data-dir` 和 `--public-origin` 分别用于设置监听地址、端口、数据目录和公开访问地址；运行 `bash scripts/install-linux.sh --help` 可查看全部参数。
 - 重复运行安装程序会保留已有的配置和登录数据。
 
 ### 桌面客户端
 
-在 [Releases](https://github.com/awoaCrim/AnonHub/releases) 下载对应系统的安装包（Windows 安装程序、macOS dmg、Linux AppImage 或 deb）。安装后 bot 和控制台在本机运行，这台电脑就是它的电脑；QQ 和微信在控制台里接入。也可以在托盘菜单「连接网页…」登录自己部署的网站，这台电脑会成为该账号的一台设备，窗口改用网站的数据。
+在 [Releases](https://github.com/awoaCrim/AnonHub/releases) 下载对应系统的安装包（Windows 安装程序、macOS dmg、Linux AppImage 或 deb）。安装后 bot 和控制台在本机运行，这台电脑就是它的电脑；QQ 在控制台里接入。也可以在托盘菜单「连接网页…」登录自己部署的网站，这台电脑会成为该账号的一台设备，窗口改用网站的数据。
 
 ### 配置
 
@@ -77,7 +77,6 @@ ssh -L 5140:127.0.0.1:5140 <服务器>
 | 桌面     | `apps/desktop`，本机运行 bot 和控制台，或连接网站成为该账号的一台电脑               |
 | Android  | `apps/android`，在应用内打开同一站点的网页聊天和控制台                              |
 | QQ       | 通过 [NapCat](https://github.com/NapNeko/NapCatQQ) 接入（OneBot 11 反向 WebSocket） |
-| 微信     | 每个实例内置 [agent-wechat](https://github.com/thisnick/agent-wechat) 守护进程      |
 
 ## 支持的模型
 
@@ -116,7 +115,7 @@ python3 -m unittest discover -s scripts/tests -v
 | `packages/contracts`       | 共享的协议与类型定义                                                 |
 | `packages/foundation`      | 错误、配置、文件、网络、日志等基础设施                               |
 | `platforms/onebot`         | QQ 连接器                                                            |
-| `plugins/*`                | 控制台、工作区、记忆、搜索、MCP、定时任务、角色扮演、微信等可选模块  |
+| `plugins/*`                | 控制台、工作区、记忆、搜索、MCP、定时任务、角色扮演等可选模块        |
 | `providers/model-provider` | 模型接入                                                             |
 | `docker`、`scripts`        | 镜像构建、安装和运行时管理脚本                                       |
 
@@ -128,7 +127,7 @@ python3 -m unittest discover -s scripts/tests -v
 
 - [YesImBot](https://github.com/YesWeAreBot/YesImBot) 及其贡献者：本项目由它发展而来；
 - [LINUX DO](https://linux.do) 社区；
-- [NapCat](https://github.com/NapNeko/NapCatQQ)、[agent-wechat](https://github.com/thisnick/agent-wechat)、[Vercel AI SDK](https://github.com/vercel/ai)。
+- [NapCat](https://github.com/NapNeko/NapCatQQ)、[Vercel AI SDK](https://github.com/vercel/ai)。
 
 ## Star History
 

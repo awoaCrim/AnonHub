@@ -28,7 +28,7 @@ export const DEFAULT_MEDIA_LIMITS: MediaLimits = { images: 20, totalBytes: 50 * 
 
 export const DEFAULT_RESOURCE_READ_TIMEOUT_MS = 30_000;
 
-/** As large as WeChat lets a picture be. */
+/** Larger than any picture a chat app sends. */
 const MAX_BYTES_PER_IMAGE = 25 * 1024 * 1024;
 const MAX_FILES = 10;
 /** Native videos per persistence call; their budget is separate from the image/text pool. */

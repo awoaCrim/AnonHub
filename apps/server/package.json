@@ -25,7 +25,6 @@
     "@yesimbot/onebot": "workspace:^",
     "koa": "^2.16.4",
     "koa-body": "^6.0.1",
-    "koishi-plugin-adapter-wechat-bridge": "workspace:^",
     "koishi-plugin-yesimbot": "workspace:^",
     "koishi-plugin-yesimbot-console": "workspace:^",
     "koishi-plugin-yesimbot-device-connection": "workspace:^",

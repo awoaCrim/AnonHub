@@ -69,7 +69,7 @@ async function mount(config: Record<string, unknown>) {
   view.devices.value = [
     { deviceId: "pc", name: "家里的电脑", online: false, capabilities: ["computer.shell"] },
     { deviceId: "pc2", name: "工作电脑", online: true, capabilities: ["computer.shell"] },
-    { deviceId: "bridge", name: "微信桥", online: true, capabilities: ["wechat.receive"] },
+    { deviceId: "bridge", name: "其他设备", online: true, capabilities: ["other.receive"] },
   ];
   await vi.waitFor(() => expect(view.defaults.state.loading).toBe(false));
   return {

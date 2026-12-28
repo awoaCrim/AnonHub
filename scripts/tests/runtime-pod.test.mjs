@@ -14,7 +14,7 @@ const IMAGES = {
   "yesimbot-app:1": "sha256:" + "1".repeat(64),
   "yesimbot-app:2": "sha256:" + "2".repeat(64),
   napcat: "sha256:" + "3".repeat(64),
-  "yesimbot-wechat:1": "sha256:" + "4".repeat(64),
+  "yesimbot-net:1": "sha256:" + "4".repeat(64),
   single: "sha256:" + "5".repeat(64),
 };
 const names = podNames(A);
@@ -132,7 +132,7 @@ function fixture(t, { pod = true } = {}) {
     tokenFile: root + "/token",
     image: "single",
     publicOrigin: "https://bot.example",
-    ...(pod ? { pod: { app: "yesimbot-app:1", napcat: "napcat", wechat: "yesimbot-wechat:1" } } : {}),
+    ...(pod ? { pod: { app: "yesimbot-app:1", napcat: "napcat", net: "yesimbot-net:1" } } : {}),
   };
   const manager = new RuntimeManager(config, { run: mock.run, readinessAttempts: 1, retryDelay: 0 });
   const ready = [];
@@ -149,7 +149,7 @@ function fixture(t, { pod = true } = {}) {
 
 const index = (calls, ...command) => calls.findIndex((call) => command.every((part, i) => call[i + 1] === part));
 
-test("a new account runs as four containers on the namespace of the one that publishes", async (t) => {
+test("a new account runs as three containers on the namespace of the one that publishes", async (t) => {
   const { manager, mock, directory, ready } = fixture(t);
   manager.register(A, { qqAccount: "234567890" });
   manager.start(A, {});
@@ -157,8 +157,8 @@ test("a new account runs as four containers on the namespace of the one that pub
   const r = manager.records.get(A);
   assert.equal(r.state, "running");
   assert.equal(r.layout, "pod");
-  const [net, app, napcat, wechat] = ["net", "app", "napcat", "wechat"].map((part) => mock.containers.get(names[part]));
-  for (const c of [net, app, napcat, wechat]) {
+  const [net, app, napcat] = ["net", "app", "napcat"].map((part) => mock.containers.get(names[part]));
+  for (const c of [net, app, napcat]) {
     assert.equal(c.State.Running, true);
     assert.equal(c.Config.Labels["io.yesimbot.runtime"], A);
     assert.deepEqual(c.HostConfig.SecurityOpt, ["no-new-privileges:true"]);
@@ -168,7 +168,7 @@ test("a new account runs as four containers on the namespace of the one that pub
   assert.equal(net.HostConfig.NetworkMode, "yesimbot-member-" + A);
   assert.equal(r.port, Number(net.NetworkSettings.Ports["5140/tcp"][0].HostPort));
   assert.deepEqual(net.HostConfig.CapAdd, []);
-  for (const c of [app, napcat, wechat]) {
+  for (const c of [app, napcat]) {
     assert.equal(c.HostConfig.NetworkMode, "container:" + net.Id);
     assert.deepEqual(c.HostConfig.PortBindings, {});
   }
@@ -176,7 +176,7 @@ test("a new account runs as four containers on the namespace of the one that pub
   // output (login QR codes, tokens) reaches no container log.
   assert.equal(napcat.Image, IMAGES.napcat);
   assert.equal(napcat.HostConfig.LogConfig.Type, "none");
-  for (const c of [net, app, wechat]) assert.deepEqual(c.HostConfig.LogConfig, { Type: "json-file", Config: { "max-size": "10m", "max-file": "2" } });
+  for (const c of [net, app]) assert.deepEqual(c.HostConfig.LogConfig, { Type: "json-file", Config: { "max-size": "10m", "max-file": "2" } });
   assert.deepEqual(napcat.Config.Cmd, [NAPCAT_WRAPPER_TARGET]);
   assert.ok(napcat.Config.Env.includes("ACCOUNT=234567890"));
   assert.deepEqual(
@@ -188,24 +188,18 @@ test("a new account runs as four containers on the namespace of the one that pub
       [NAPCAT_WRAPPER_TARGET, false],
     ],
   );
-  // The app holds no QQ data; agent-wechat sees only its own directory.
+  // The app holds no QQ data.
   assert.deepEqual(
     app.Mounts.map((m) => m.Source),
     [directory + "/koishi", directory + "/napcat-config", directory + "/backend-password", directory + "/policy"],
   );
   assert.ok(app.Config.Env.includes("QQ_ACCOUNT=234567890"));
-  assert.deepEqual(
-    wechat.Mounts.map((m) => [m.Source, m.Destination]),
-    [[directory + "/koishi/data/agent-wechat", "/var/lib/yesimbot/data/agent-wechat"]],
-  );
-  assert.equal(wechat.Image, IMAGES["yesimbot-wechat:1"]);
-  assert.equal(net.Image, IMAGES["yesimbot-wechat:1"]);
-  // The firewall is in place before anything starts; NapCat and agent-wechat start once the app answers.
+  assert.equal(net.Image, IMAGES["yesimbot-net:1"]);
+  // The firewall is in place before anything starts; NapCat starts once the app answers.
   const firstStart = index(mock.calls, "start");
   assert.ok(mock.calls.findIndex((call) => call[0] === "iptables" && call.includes("-I")) < firstStart);
   assert.ok(index(mock.calls, "start", names.app) < ready[0]);
   assert.ok(ready[0] <= index(mock.calls, "start", names.napcat));
-  assert.ok(ready[0] <= index(mock.calls, "start", names.wechat));
 });
 
 test("without a QQ account there is no NapCat container", async (t) => {
@@ -223,20 +217,20 @@ test("a QQ crash restarts NapCat alone, and a new namespace restarts every part 
   manager.register(A, { qqAccount: "234567890" });
   manager.start(A, {});
   await manager.drain();
-  const before = Object.fromEntries(["net", "app", "wechat"].map((part) => [part, mock.containers.get(names[part]).State.StartedAt]));
+  const before = Object.fromEntries(["net", "app"].map((part) => [part, mock.containers.get(names[part]).State.StartedAt]));
   mock.containers.get(names.napcat).State = { Running: false, Status: "exited" };
   mock.calls.length = 0;
   await manager.monitor();
   await manager.drain();
   assert.equal(mock.containers.get(names.napcat).State.Running, true);
-  for (const part of ["net", "app", "wechat"]) assert.equal(mock.containers.get(names[part]).State.StartedAt, before[part]);
+  for (const part of ["net", "app"]) assert.equal(mock.containers.get(names[part]).State.StartedAt, before[part]);
   assert.ok(!mock.calls.some((call) => ["stop", "rm", "restart", "create"].includes(call[1])));
 
   mock.containers.get(names.net).State = { Running: false, Status: "exited" };
   await manager.monitor();
   await manager.drain();
   const net = mock.containers.get(names.net);
-  for (const part of ["app", "napcat", "wechat"]) {
+  for (const part of ["app", "napcat"]) {
     const c = mock.containers.get(names[part]);
     assert.equal(c.State.Running, true);
     assert.ok(Date.parse(c.State.StartedAt) > Date.parse(net.State.StartedAt), part);
@@ -244,7 +238,7 @@ test("a QQ crash restarts NapCat alone, and a new namespace restarts every part 
   assert.equal(manager.records.get(A).state, "running");
 });
 
-test("a new app image replaces only a stopped app; QQ and WeChat keep the images they run", async (t) => {
+test("a new app image replaces only a stopped app; QQ keeps the image it runs", async (t) => {
   const { manager, mock, config } = fixture(t);
   manager.register(A, { qqAccount: "234567890" });
   manager.start(A, {});
@@ -252,7 +246,7 @@ test("a new app image replaces only a stopped app; QQ and WeChat keep the images
   const napcat = mock.containers.get(names.napcat).Id;
   manager.stop(A);
   await manager.drain();
-  assert.ok(["net", "app", "napcat", "wechat"].every((part) => !mock.containers.get(names[part]).State.Running));
+  assert.ok(["net", "app", "napcat"].every((part) => !mock.containers.get(names[part]).State.Running));
   manager.config.pod = { ...config.pod, app: "yesimbot-app:2" };
   manager.start(A, {});
   await manager.drain();
@@ -266,7 +260,7 @@ test("an app patched in place by a deploy survives the manager's restart on the 
   manager.register(A, { qqAccount: "234567890" });
   manager.start(A, {});
   await manager.drain();
-  const ids = Object.fromEntries(["net", "app", "napcat", "wechat"].map((part) => [part, mock.containers.get(names[part]).Id]));
+  const ids = Object.fromEntries(["net", "app", "napcat"].map((part) => [part, mock.containers.get(names[part]).Id]));
   // What deploy_preview_remote.py leaves: the pin moved on, the record names the image the app container came from.
   manager.config.pod = { ...config.pod, app: "yesimbot-app:2" };
   manager.records.get(A).patchedFrom = IMAGES["yesimbot-app:1"];
@@ -315,7 +309,7 @@ test("an account moves to the pod layout and back without touching its data", as
   await moved.drain();
   assert.equal(moved.records.get(A).layout, undefined);
   assert.equal(mock.containers.get(names.app).Image, IMAGES.single);
-  for (const part of ["net", "napcat", "wechat"]) assert.equal(mock.containers.has(names[part]), false);
+  for (const part of ["net", "napcat"]) assert.equal(mock.containers.has(names[part]), false);
   assert.equal(fs.readFileSync(directory + "/qq/login.db", "utf8"), "kept");
   assert.equal(JSON.parse(fs.readFileSync(root + "/members/runtimes.json", "utf8")).runtimes[0].layout, undefined);
   await single.close?.();
@@ -329,7 +323,7 @@ test("ops show NapCat's own container and restart it alone", async (t) => {
   const instance = await manager.opsMember(manager.records.get(A));
   assert.equal(instance.programs.koishi.state, "RUNNING");
   assert.equal(instance.programs.napcat.state, "RUNNING");
-  assert.equal(instance.memory.usedBytes, 3 * 100 * 1024 * 1024);
+  assert.equal(instance.memory.usedBytes, 2 * 100 * 1024 * 1024);
   const app = mock.containers.get(names.app).State.StartedAt;
   mock.calls.length = 0;
   const responses = [];
@@ -349,7 +343,7 @@ test("deleting an account removes every part", async (t) => {
   await manager.drain();
   manager.remove(A);
   await manager.drain();
-  for (const part of ["net", "app", "napcat", "wechat"]) assert.equal(mock.containers.has(names[part]), false);
+  for (const part of ["net", "app", "napcat"]) assert.equal(mock.containers.has(names[part]), false);
   assert.equal(manager.records.has(A), false);
   assert.ok(
     mock.calls.findIndex((call) => call[1] === "rm" && call.at(-1) === names.net) >
@@ -360,8 +354,8 @@ test("deleting an account removes every part", async (t) => {
 test("the pod images are all three or none", (t) => {
   const { config } = fixture(t);
   assert.throws(() => validateConfig({ ...config, pod: { app: "a", napcat: "b" } }));
-  assert.throws(() => validateConfig({ ...config, pod: { app: "a", napcat: "b", wechat: "--privileged" } }));
-  assert.throws(() => validateConfig({ ...config, pod: { app: "a", napcat: "b", wechat: "c", extra: "d" } }));
+  assert.throws(() => validateConfig({ ...config, pod: { app: "a", napcat: "b", net: "--privileged" } }));
+  assert.throws(() => validateConfig({ ...config, pod: { app: "a", napcat: "b", net: "c", extra: "d" } }));
   assert.deepEqual(validateConfig(config).pod, config.pod);
 });
 

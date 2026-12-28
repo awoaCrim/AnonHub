@@ -44,7 +44,7 @@ function component(file: string) {
   const props = vue.reactive({
     account: { id: "friend", username: "friend", plugins: [] },
     view: accountView,
-    platform: { id: "wechat-bridge", label: "微信", login: "device" },
+    platform: { id: "telegram", label: "Telegram", login: "device" },
     entries: [{ path: "adapter", enabled: true }],
     adapters: [],
     writable: true,

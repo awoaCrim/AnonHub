@@ -117,7 +117,7 @@ it("runs file-only capabilities, preserves exactly-once operations through pause
     capability: "workspace.files",
     method: "write",
     expiresAt: Date.now() + 30_000,
-    conversation: { tenantId: tenant, botId: "anon", platform: "wechat-bridge", kind: "direct", conversationId: "crimson" },
+    conversation: { tenantId: tenant, botId: "anon", platform: "telegram", kind: "direct", conversationId: "crimson" },
     input: { path: "proof.txt", data: Buffer.from("first write").toString("base64") },
   };
   expect(await gateway.invoke(tenant, credential.deviceId, request)).toMatchObject({ status: "succeeded" });

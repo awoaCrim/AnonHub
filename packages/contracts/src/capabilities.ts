@@ -134,8 +134,6 @@ register("yesimbot-onebot-utils", ["onebot_create_reaction"], "communication", [
 register("yesimbot-onebot-utils", ["onebot_set_essence"], "service", ["onebot"], ["group"]);
 register("yesimbot-onebot-utils", ["onebot_group_admin"], "service", ["onebot"], ["group"]);
 register("yesimbot-onebot-utils", ["onebot_set_qq_profile"], "service", ["onebot"]);
-// WeChat group rosters, WeChat only.
-register("adapter-wechat-bridge", ["wechat_group_members"], "read", ["wechat-bridge"], ["group"]);
 register("yesimbot-xiaoheihe", ["xiaoheihe"], "read");
 register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service");
 
@@ -152,7 +150,6 @@ onlyFor("yesimbot-sticker-manager", ["sticker_preview", "sticker_search", "stick
 onlyFor("core", ["recall"], ["schedule"]);
 onlyFor("core", ["remember", "heartbeat_preferences"], []);
 onlyFor("core", ["pin"], ["schedule"]);
-onlyFor("adapter-wechat-bridge", ["wechat_group_members"], []);
 
 /** Every built-in tool declaration (fresh copies): the one table of which tool runs where. */
 export function builtinToolDeclarations(currentPlatform?: string): { pluginId: string; name: string; capability: ToolCapability }[] {

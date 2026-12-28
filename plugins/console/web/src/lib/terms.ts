@@ -2,7 +2,7 @@ import { platformLabel } from "@yesimbot/contracts/platforms";
 import { reactive } from "vue";
 
 /**
- * Words for the bot's own chat: on a website it is the 网页对话 beside QQ and WeChat; in the desktop app's own console
+ * Words for the bot's own chat: on a website it is the 网页对话 beside QQ; in the desktop app's own console
  * it is just 对话 (user, 2026-12-08). Set from the session's features.
  */
 export const terms = reactive({ chat: "网页对话", sessions: "网页会话", group: "网页" });

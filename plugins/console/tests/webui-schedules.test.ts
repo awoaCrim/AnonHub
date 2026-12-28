@@ -78,7 +78,7 @@ it("lists all states and conversations, orders upcoming tasks and projects only 
       ...base,
       id: "first",
       channelId: "wx-room",
-      platform: "wechat-bridge",
+      platform: "telegram",
       state: "enabled",
       nextRunAt: "2026-11-05T01:00:00Z",
       privateField: "hidden",
@@ -90,7 +90,7 @@ it("lists all states and conversations, orders upcoming tasks and projects only 
   expect(h.get).toHaveBeenCalledExactlyOnceWith();
   expect((response.body as SchedulesSnapshot).tasks.map((task) => task.id)).toEqual(["first", "later", "cancelled", "done", "paused"]);
   expect((response.body as SchedulesSnapshot).tasks[0]).toMatchObject({
-    platform: "wechat-bridge",
+    platform: "telegram",
     delivery: "channel",
     watching: [{ what: "续费", state: "等账单" }],
     lastResult: { status: "failed" },

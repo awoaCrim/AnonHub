@@ -113,8 +113,6 @@ it("serves precompressed hashed assets with immutable caching, ETags and SPA fal
     "/yesimbot/api/v1/events",
     "/yesimbot/admin/session",
     "/yesimbot/napcat/status",
-    "/yesimbot/wechat/status",
-    "/yesimbot/wechat/qrcode?generation=1",
     "/koishi/index.js",
     "/koishi",
     "/onebot/abc",
@@ -133,8 +131,8 @@ it("negotiates encodings and backend prefixes exactly", () => {
   expect(isBackendPath("/yesimbot/api")).toBe(true);
   expect(isBackendPath("/yesimbot/apiary")).toBe(false);
   expect(isBackendPath("/yesimbot/channels")).toBe(false);
-  expect(isBackendPath("/yesimbot/wechat/login/cancel")).toBe(true);
-  expect(isBackendPath("/yesimbot/wechatter")).toBe(false);
+  expect(isBackendPath("/yesimbot/napcat/login/cancel")).toBe(true);
+  expect(isBackendPath("/yesimbot/napcatter")).toBe(false);
 });
 
 async function eventsFixture(options: { heartbeatMs?: number } = {}) {

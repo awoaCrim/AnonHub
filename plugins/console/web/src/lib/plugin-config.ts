@@ -9,7 +9,6 @@ const BUILT_IN_NAMES: Record<string, string> = {
   "yesimbot-model-provider": "模型接入",
   "yesimbot-device-connection": "电脑连接",
   "adapter-onebot": "QQ 接入",
-  "adapter-wechat-bridge": "微信接入",
   "yesimbot-xiaoheihe": "小黑盒",
   server: "网页服务",
   http: "网络请求",

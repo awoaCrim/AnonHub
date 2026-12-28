@@ -33,14 +33,14 @@ describe("listContacts", () => {
   });
 
   it("uses each platform's direct channel ID", async () => {
-    const wechat = bot({
-      platform: "wechat-bridge",
-      getGuildList: vi.fn(async () => ({ data: [{ id: "1@chatroom" }] })),
-      getFriendList: vi.fn(async () => ({ data: [{ user: { id: "wxid_a" } }] })),
+    const telegram = bot({
+      platform: "telegram",
+      getGuildList: vi.fn(async () => ({ data: [{ id: "1" }] })),
+      getFriendList: vi.fn(async () => ({ data: [{ user: { id: "tg_a" } }] })),
     });
-    expect((await listContacts(wechat as never, systemClock())).contacts).toEqual([
-      { channelId: "1@chatroom", name: "1@chatroom", direct: false },
-      { channelId: "wxid_a", name: "wxid_a", direct: true },
+    expect((await listContacts(telegram as never, systemClock())).contacts).toEqual([
+      { channelId: "1", name: "1", direct: false },
+      { channelId: "tg_a", name: "tg_a", direct: true },
     ]);
   });
 
@@ -90,10 +90,10 @@ describe("contacts route", () => {
       bot({ status: 0, selfId: "off" }),
       bot({ platform: "discord", selfId: "d" }),
       bot({ platform: "xiaoheihe", selfId: "x" }),
-      bot({ platform: "wechat-bridge", selfId: "wxid_self" }),
+      bot({ selfId: "10002" }),
     ]);
     const first = await get();
-    expect((first.body as { bots: { selfId: string }[] }).bots.map((entry) => entry.selfId)).toEqual(["10001", "wxid_self"]);
+    expect((first.body as { bots: { selfId: string }[] }).bots.map((entry) => entry.selfId)).toEqual(["10001", "10002"]);
     await get();
     expect(online.getGuildList).toHaveBeenCalledTimes(1);
     await get({ refresh: "1" });

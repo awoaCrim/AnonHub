@@ -34,13 +34,6 @@ export const moduleConfig = defineModuleConfig(
       })
       .prefault({})
       .meta({ title: "QQ 接入" }),
-    wechat: z
-      .looseObject({
-        // The daemon and its account are the WeChat connector's settings (`adapter-wechat-bridge`), built in or external.
-        enabled: z.boolean().default(false).meta({ title: "在后台管理微信登录" }),
-      })
-      .prefault({})
-      .meta({ title: "微信接入" }),
     speech: z
       .looseObject({
         endpoint: z
@@ -69,7 +62,7 @@ export const moduleConfig = defineModuleConfig(
         enabled: z.boolean().default(false).meta({ title: "启用独立 WebUI（接管根路径 /），需要单管理员登录" }),
         koishiPath: z.string().default("/koishi").meta({ title: "Koishi 原生控制台的 uiPath，WebUI 不接管该路径", hidden: true }),
         contactEmail: z.string().trim().max(254).default("").meta({ title: "公开页面的联系邮箱" }),
-        /** The desktop app's own console, not connected to a website: QQ and WeChat only external, no website pieces. */
+        /** The desktop app's own console, not connected to a website: QQ only external, no website pieces. */
         local: z.boolean().default(false).meta({ hidden: true }),
       })
       .prefault({})

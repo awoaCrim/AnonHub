@@ -385,7 +385,7 @@ class RuntimeManager {
   /** The joined parts first, the namespace's owner last. */
   async stopPod(r) {
     const names = podNames(r.id);
-    for (const part of ["wechat", "napcat", "app", "net"]) {
+    for (const part of ["napcat", "app", "net"]) {
       const info = await this.inspect("container", names[part]);
       this.assertOwned(info, r.id);
       if (info?.State?.Running) await this.docker(["stop", "--time", part === "app" ? "50" : part === "net" ? "10" : "30", names[part]]);
@@ -643,17 +643,15 @@ class RuntimeManager {
     ];
   }
   /**
-   * An account as separate containers (runtime-pod.mjs): `net` first, then the app until it answers, then NapCat and
-   * agent-wechat, whose settings and token the app's init writes. Each part restarts alone; a part that joined an
-   * earlier start of `net` restarts so it is on the current namespace.
+   * An account as separate containers (runtime-pod.mjs): `net` first, then the app until it answers, then NapCat,
+   * whose settings the app's init writes. Each part restarts alone; a part that joined an earlier start of `net`
+   * restarts so it is on the current namespace.
    */
   async provisionPod(r) {
     const pod = this.config.pod;
     if (!pod) throw fail("invalid-config");
-    const pins = { app: await this.imageId(pod.app), napcat: await this.imageId(pod.napcat), wechat: await this.imageId(pod.wechat) };
-    pins.net = pins.wechat;
+    const pins = { app: await this.imageId(pod.app), napcat: await this.imageId(pod.napcat), net: await this.imageId(pod.net) };
     const { directory, network, bridge, hostGateway, localGateway, gateway } = await this.prepareRuntime(r);
-    secureDir(directory + "/koishi/data/agent-wechat");
     const env = { app: this.appEnv(r, gateway, localGateway), napcat: ["ACCOUNT=" + (r.qqAccount ?? ""), "NAPCAT_CONFIG_DIR=/app/napcat/config"] };
     const context = { r, config: this.config, directory, network, wrapper: napcatWrapper(), env };
     const names = podNames(r.id);
@@ -689,7 +687,7 @@ class RuntimeManager {
       await this.stopContainer(r);
       throw fail("runtime-not-ready", 502);
     }
-    for (const part of podParts(r).filter((name) => name === "napcat" || name === "wechat")) await this.runPart(r, joined(part), pins[part], net);
+    if (r.qqAccount) await this.runPart(r, joined("napcat"), pins.napcat, net);
     r.appliedQQ = r.qqAccount ?? "";
     this.update(r, "running");
   }
@@ -796,7 +794,7 @@ class RuntimeManager {
   async destroy(r) {
     const { container, computer, network, bridge, volume } = this.names(r.id);
     const pod = podNames(r.id);
-    for (const name of [computer, pod.wechat, pod.napcat, container, pod.net]) {
+    for (const name of [computer, pod.napcat, container, pod.net]) {
       const info = await this.inspect("container", name);
       this.assertOwned(info, r.id);
       if (info?.State?.Running) await this.docker(["stop", "--time", "10", name]);
@@ -1010,18 +1008,14 @@ class RuntimeManager {
     this.assertOwned(info, r.id);
     const instance = await this.opsInstance(r.id, container, info);
     if (r.layout !== "pod") return instance;
-    // NapCat is its own container: its state is that container's, and the account's use adds every part's.
-    const names = podNames(r.id);
-    const parts = {};
-    for (const part of ["napcat", "wechat"]) {
-      parts[part] = await this.inspect("container", names[part]);
-      this.assertOwned(parts[part], r.id);
-    }
+    // NapCat is its own container: its state is that container's, and the account's use adds its own.
+    const name = podNames(r.id).napcat;
+    const napcat = await this.inspect("container", name);
+    this.assertOwned(napcat, r.id);
     delete instance.programs.napcat;
-    if (r.qqAccount) instance.programs.napcat = containerProgram(parts.napcat);
-    for (const part of ["napcat", "wechat"]) {
-      if (!parts[part]?.State?.Running) continue;
-      const stats = await this.docker(["stats", "--no-stream", "--format", "{{json .}}", names[part]]).then(parseStats);
+    if (r.qqAccount) instance.programs.napcat = containerProgram(napcat);
+    if (napcat?.State?.Running) {
+      const stats = await this.docker(["stats", "--no-stream", "--format", "{{json .}}", name]).then(parseStats);
       if (stats?.memory && instance.memory)
         instance.memory = { usedBytes: instance.memory.usedBytes + stats.memory.usedBytes, limitBytes: instance.memory.limitBytes + stats.memory.limitBytes };
       if (stats?.cpuPercent !== undefined && instance.cpuPercent !== undefined) instance.cpuPercent += stats.cpuPercent;
@@ -1386,7 +1380,7 @@ function validPodImages(value) {
     !!value &&
     typeof value === "object" &&
     !Array.isArray(value) &&
-    Object.entries(value).every(([part, id]) => ["net", "napcat", "wechat"].includes(part) && typeof id === "string" && IMAGE_ID.test(id))
+    Object.entries(value).every(([part, id]) => ["net", "napcat"].includes(part) && typeof id === "string" && IMAGE_ID.test(id))
   );
 }
 
@@ -1562,7 +1556,7 @@ function validateConfig(c) {
   )
     throw fail("invalid-config");
   // The images an account runs as separate containers (leave-koishi 6.7): `docker build --target app` and
-  // `--target wechat`, and the unmodified NapCat image.
+  // `--target net`, and the unmodified NapCat image.
   let pod;
   if (c.pod !== undefined) {
     if (
@@ -1570,10 +1564,10 @@ function validateConfig(c) {
       typeof c.pod !== "object" ||
       Array.isArray(c.pod) ||
       Object.keys(c.pod).length !== 3 ||
-      ["app", "napcat", "wechat"].some((key) => typeof c.pod[key] !== "string" || !IMAGE_REFERENCE.test(c.pod[key]))
+      ["app", "napcat", "net"].some((key) => typeof c.pod[key] !== "string" || !IMAGE_REFERENCE.test(c.pod[key]))
     )
       throw fail("invalid-config");
-    pod = { app: c.pod.app, napcat: c.pod.napcat, wechat: c.pod.wechat };
+    pod = { app: c.pod.app, napcat: c.pod.napcat, net: c.pod.net };
   }
   // The owner's own container, operated through the same ops API. Never one the manager creates.
   let owner;

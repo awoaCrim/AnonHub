@@ -312,7 +312,7 @@ it("gives a member the console's own pages and scripts and relays only data, whi
   for (const path of ["/", "/chat", "/planted.html", "/assets/planted-00000000.js", "/sw.js", "/downloads/client.json", GOOGLE_CALLBACK_PATH])
     expect(await (await fetch(`${f.parentUrl}${path}?code=c`, { headers: { Cookie: f.cookie } })).text()).toBe(`owner:${path}`);
   expect(f.requests).toHaveLength(0);
-  for (const path of ["/yesimbot/api/v1/chat", "/YESIMBOT/API/V1/chat", "/yesimbot/model-settings", "/yesimbot/napcat/status", "/yesimbot/wechat/status"]) {
+  for (const path of ["/yesimbot/api/v1/chat", "/YESIMBOT/API/V1/chat", "/yesimbot/model-settings", "/yesimbot/napcat/status"]) {
     const response = await fetch(f.parentUrl + path, { headers: { Cookie: f.cookie } });
     expect(response.headers.get("content-security-policy")).toBe("sandbox; default-src 'none'");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");

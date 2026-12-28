@@ -244,7 +244,7 @@ describe("mcp-client tool registry", () => {
 
     const direct = await plugins[0]!.setup(privateScope, {} as never);
     expect(await resolveToolNames(direct!)).toEqual(["docs-search"]);
-    expect((await resolveTools(direct!))[0]!.capability).toEqual({ platforms: ["onebot", "wechat-bridge", "web"], executionKind: "service" });
+    expect((await resolveTools(direct!))[0]!.capability).toEqual({ platforms: ["onebot", "web"], executionKind: "service" });
 
     const group = await plugins[0]!.setup({ type: "guild", platform: "onebot", channelId: "room", guildId: "room" } as never, {} as never);
     expect(await resolveToolNames(group!)).toEqual(["docs-search"]);

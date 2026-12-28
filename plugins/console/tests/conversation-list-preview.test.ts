@@ -30,9 +30,9 @@ it("names people without their number, and a direct chat by the other side when 
   expect(senderName("老周 (20003)")).toBe("老周");
   expect(senderName("Lin")).toBe("Lin");
   expect(senderName(undefined)).toBe("对方");
-  const wechat = channel({ type: "direct", platform: "wechat-bridge", channelId: "wxid_a", userId: "wxid_a", peerName: "王老师" });
-  expect(conversationName(wechat)).toBe("王老师");
-  expect(conversationName({ ...wechat, peerName: undefined })).toBe("wxid_a");
+  const telegram = channel({ type: "direct", platform: "telegram", channelId: "tg_a", userId: "tg_a", peerName: "王老师" });
+  expect(conversationName(telegram)).toBe("王老师");
+  expect(conversationName({ ...telegram, peerName: undefined })).toBe("tg_a");
   // A group is never named after whoever spoke last.
   expect(conversationName(channel({ guildId: "100200300", peerName: "阿杰" }))).toBe("100200300");
 });

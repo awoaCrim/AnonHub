@@ -3608,7 +3608,6 @@ __metadata:
     "@yesimbot/agent-runtime": "workspace:^"
     "@yesimbot/server": "workspace:^"
     ai: "npm:6.0.259"
-    koishi-plugin-adapter-wechat-bridge: "workspace:^"
     koishi-plugin-yesimbot: "workspace:^"
     koishi-plugin-yesimbot-console: "workspace:^"
     koishi-plugin-yesimbot-device-connection: "workspace:^"
@@ -3632,7 +3631,6 @@ __metadata:
   dependencies:
     "@types/ws": "npm:^8.18.1"
     "@yesimbot/server": "workspace:^"
-    koishi-plugin-adapter-wechat-bridge: "workspace:^"
     koishi-plugin-yesimbot: "workspace:^"
     koishi-plugin-yesimbot-console: "workspace:^"
     koishi-plugin-yesimbot-model-provider: "workspace:^"
@@ -3681,7 +3679,6 @@ __metadata:
     "@yesimbot/onebot": "workspace:^"
     koa: "npm:^2.16.4"
     koa-body: "npm:^6.0.1"
-    koishi-plugin-adapter-wechat-bridge: "workspace:^"
     koishi-plugin-yesimbot: "workspace:^"
     koishi-plugin-yesimbot-console: "workspace:^"
     koishi-plugin-yesimbot-device-connection: "workspace:^"
@@ -3700,15 +3697,6 @@ __metadata:
     zod: "npm:^3.25.76"
   bin:
     yesimbot-server: ./dist/main.js
-  languageName: unknown
-  linkType: soft
-
-"@yesimbot/wechat-transport@workspace:^, @yesimbot/wechat-transport@workspace:packages/wechat-transport":
-  version: 0.0.0-use.local
-  resolution: "@yesimbot/wechat-transport@workspace:packages/wechat-transport"
-  dependencies:
-    "@yesimbot/foundation": "workspace:^"
-    vitest: "npm:^4.0.18"
   languageName: unknown
   linkType: soft
 
@@ -7115,22 +7103,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"koishi-plugin-adapter-wechat-bridge@workspace:^, koishi-plugin-adapter-wechat-bridge@workspace:plugins/wechat-bridge":
-  version: 0.0.0-use.local
-  resolution: "koishi-plugin-adapter-wechat-bridge@workspace:plugins/wechat-bridge"
-  dependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    "@yesimbot/foundation": "workspace:^"
-    "@yesimbot/wechat-transport": "workspace:^"
-    koishi-plugin-yesimbot: "workspace:^"
-    vitest: "npm:^4.0.18"
-    zod: "npm:^3.25.76"
-  peerDependencies:
-    "@yesimbot/agent-runtime": "workspace:^"
-    koishi-plugin-yesimbot: "workspace:^"
-  languageName: unknown
-  linkType: soft
-
 "koishi-plugin-yesimbot-console@workspace:^, koishi-plugin-yesimbot-console@workspace:plugins/console":
   version: 0.0.0-use.local
   resolution: "koishi-plugin-yesimbot-console@workspace:plugins/console"
@@ -7149,7 +7121,6 @@ __metadata:
     "@yesimbot/contracts": "workspace:^"
     "@yesimbot/foundation": "workspace:^"
     "@yesimbot/onebot": "workspace:^"
-    "@yesimbot/wechat-transport": "workspace:^"
     class-variance-authority: "npm:^0.7.1"
     clsx: "npm:^2.1.1"
     highlight.js: "npm:^11.11.1"

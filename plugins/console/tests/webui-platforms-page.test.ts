@@ -33,7 +33,6 @@ describe("自定义平台标签", () => {
     expect(model.isCustomAdapter("adapter-onebot")).toBe(false);
     expect(model.isCustomAdapter("yesimbot-onebot-utils")).toBe(false);
     expect(model.adapterLabel("adapter-telegram")).toBe("Telegram");
-    expect(model.adapterLabel("adapter-wechat-bridge")).toBe("微信");
     expect(model.customTabId("~adapter-telegram:abc")).toBe(model.customTabId("adapter-telegram:abc"));
     const adapters = [{ key: "adapter-telegram:b", platform: "telegram", state: "online" }] as PanelAdapter[];
     const tabs = model.customPlatformTabs(
@@ -150,20 +149,20 @@ describe("平台页", () => {
   it("能接入但还没接入的平台也有标签，在标签里直接开始接入；修订冲突给出可重试的提示", async () => {
     const h = page({
       tree: [],
-      available: ["adapter-wechat-bridge", "adapter-telegram"],
-      add: async () => ({ revision: "rev-2", path: "~adapter-wechat-bridge:x" }),
+      available: ["adapter-onebot", "adapter-telegram"],
+      add: async () => ({ revision: "rev-2", path: "~adapter-onebot:x" }),
     });
     // Registry platforms the account may set up are listed before they exist; other adapters are not offered.
-    expect(h.view.tabs.value.map((tab) => tab.label)).toEqual(["QQ", "微信"]);
-    expect(h.view.installable.value.map((item) => item.name)).toEqual(["adapter-wechat-bridge", "adapter-telegram"]);
-    await h.view.connect("adapter-wechat-bridge");
-    expect(h.addPluginInstance).toHaveBeenCalledWith("rev-1", "adapter-wechat-bridge");
-    expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("已开始接入微信"));
+    expect(h.view.tabs.value.map((tab) => tab.label)).toEqual(["QQ"]);
+    expect(h.view.installable.value.map((item) => item.name)).toEqual(["adapter-onebot", "adapter-telegram"]);
+    await h.view.connect("adapter-onebot");
+    expect(h.addPluginInstance).toHaveBeenCalledWith("rev-1", "adapter-onebot");
+    expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("已开始接入QQ"));
     h.addPluginInstance.mockRejectedValueOnce(new ApiError(409, "config_changed"));
-    await h.view.connect("adapter-wechat-bridge");
+    await h.view.connect("adapter-onebot");
     expect(h.toast).toHaveBeenLastCalledWith("设置刚刚有变化，请稍后再试一次。", "danger");
     h.addPluginInstance.mockRejectedValueOnce(new ApiError(403, "not_permitted"));
-    await h.view.connect("adapter-wechat-bridge");
+    await h.view.connect("adapter-onebot");
     expect(h.toast).toHaveBeenLastCalledWith("当前账号没有这项功能的管理权限。", "danger");
     h.dispose();
   });

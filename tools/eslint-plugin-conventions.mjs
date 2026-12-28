@@ -7,7 +7,7 @@
  */
 
 /** The chat platform IDs `PLATFORMS` registers, and the retired one records still carry. */
-const PLATFORM_IDS = new Set(["onebot", "wechat-bridge", "web", "xiaoheihe"]);
+const PLATFORM_IDS = new Set(["onebot", "web", "xiaoheihe"]);
 
 const noPlatformLiteral = {
   meta: {

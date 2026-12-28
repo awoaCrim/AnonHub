@@ -358,14 +358,14 @@ it.each(["web-first", "chat-first"])("isolates web guidance across real platform
     () => true,
   );
   f.accounts.push(webBot);
-  for (const platform of ["onebot", "wechat-bridge", "xiaoheihe"]) f.accounts.push(textAccount(platform, "bot"));
+  for (const platform of ["onebot", "telegram", "xiaoheihe"]) f.accounts.push(textAccount(platform, "bot"));
 
   const direct = { type: "direct" as const, channelId: "owner", userId: "owner", selfId: "bot" };
   const contexts: ChannelContext[] = [
     { ...direct, platform: "web" },
     { ...direct, platform: "onebot" },
     { type: "guild", platform: "onebot", channelId: "owner", guildId: "owner", selfId: "bot" },
-    { ...direct, platform: "wechat-bridge" },
+    { ...direct, platform: "telegram" },
     { ...direct, platform: "xiaoheihe" },
   ];
   const ordered = order === "web-first" ? contexts : [...contexts].reverse();

@@ -47,7 +47,7 @@ export function installTenantRuntimeProxy(ctx: Host, auth: AdminAuth, manager: T
   const relayed = (path: string, member: boolean) =>
     !googleCallback.test(path) &&
     (member
-      ? /^\/yesimbot\/(?:api\/v1|model-settings|napcat|wechat)(?:\/|$)/i.test(path)
+      ? /^\/yesimbot\/(?:api\/v1|model-settings|napcat)(?:\/|$)/i.test(path)
       : (path.startsWith("/yesimbot/api/v1/") && path !== "/yesimbot/api/v1/features") || path.startsWith("/yesimbot/model-settings"));
   const middleware = async (http: HttpContext, next: () => Promise<unknown>) => {
     if (ownerRuntimeId && /^\/yesimbot\/hooks\/[0-9a-f-]{36}\/[a-f0-9]{64}$/.test(http.path)) {

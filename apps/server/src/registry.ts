@@ -1,5 +1,4 @@
 import { connector as onebot } from "@yesimbot/onebot";
-import { connector as wechat } from "koishi-plugin-adapter-wechat-bridge/connector";
 import { extension as deviceConnection } from "koishi-plugin-yesimbot-device-connection/extension";
 import { extension as google } from "koishi-plugin-yesimbot-google/extension";
 import { extension as imageTools } from "koishi-plugin-yesimbot-image-tools/extension";
@@ -32,5 +31,4 @@ export const EXTENSIONS: readonly Module[] = [
   messageDebounce,
   usage,
   onebot,
-  wechat,
 ];

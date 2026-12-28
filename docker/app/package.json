@@ -6,7 +6,6 @@
     "@yesimbot/agent-runtime": "workspace:^",
     "@yesimbot/server": "workspace:^",
     "ai": "6.0.259",
-    "koishi-plugin-adapter-wechat-bridge": "workspace:^",
     "koishi-plugin-yesimbot": "workspace:^",
     "koishi-plugin-yesimbot-console": "workspace:^",
     "koishi-plugin-yesimbot-device-connection": "workspace:^",

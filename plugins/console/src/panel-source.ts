@@ -139,7 +139,7 @@ function buildOnboarding(ctx: Host, coreConfig: ReturnType<typeof readCoreConfig
   const adapterDescription = adapterDone
     ? "聊天账号已在线。"
     : !adapters.length
-      ? "可以接入 QQ 或微信。"
+      ? "可以接入 QQ。"
       : !adapters.some((adapter) => adapter.enabled)
         ? "启用需要的聊天接入插件。"
         : "完成所选聊天账号的登录，等待账号在线。";
@@ -190,13 +190,11 @@ function collectAdapters(ctx: Host, presence?: QQPresence): PanelAdapter[] {
         // Registered platforms name their adapter plugin; other adapters follow `adapter-<platform>`.
         const platform = platformOfAdapter(base)?.id ?? base.slice("adapter-".length);
         const selfId = typeof config.selfId === "string" ? config.selfId : "";
-        // WeChat names no account in its settings: its bot speaks for a daemon account and learns the wxid at login.
-        const bot = selfId
-          ? bots.find((candidate) => candidate.platform === platform && candidate.selfId === selfId)
-          : bots.find((candidate) => candidate.platform === platform && daemonAccount(candidate.config) === daemonAccount(config));
+        // Settings that name no account take the one the platform signed in to.
+        const bot = bots.find((candidate) => candidate.platform === platform && (!selfId || candidate.selfId === selfId));
         let state: PanelAdapter["state"] = "disabled";
         if (enabled) {
-          state = platformOfAdapter(base)?.login === "wechat" || hasAdapterConnection(config) ? "configured" : "unconfigured";
+          state = hasAdapterConnection(config) ? "configured" : "unconfigured";
           if (bot?.error) state = "error";
           else if (bot?.status === BOT_ONLINE) state = platformDefinition(platform)?.login === "napcat" && presence?.isOffline(selfId) ? "offline" : "online";
         }
@@ -224,13 +222,6 @@ function collectAdapters(ctx: Host, presence?: QQPresence): PanelAdapter[] {
 function platformOrder(platform: string): number {
   const index = PLATFORMS.findIndex((item) => item.id === platform);
   return index < 0 ? PLATFORMS.length : index;
-}
-
-/** The agent-wechat account a WeChat adapter speaks for (`bot` unless set). */
-function daemonAccount(config: unknown): string | undefined {
-  if (!config || typeof config !== "object") return undefined;
-  const account = (config as { account?: unknown }).account;
-  return typeof account === "string" && account ? account : "bot";
 }
 
 function hasAdapterConnection(config: Record<string, unknown>): boolean {

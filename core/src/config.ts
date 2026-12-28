@@ -1,5 +1,5 @@
 /** Core's settings: the zod definition of `koishi.yml`'s `yesimbot` entry and the plain shapes the kernel reads. */
-import { REPLY_TRIGGER_DEFAULTS, REPLY_TRIGGER_PLATFORMS } from "@yesimbot/contracts/reply-triggers";
+import { REPLY_TRIGGER_DEFAULTS } from "@yesimbot/contracts/reply-triggers";
 import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
 import { defineModuleConfig, isTimeZone } from "@yesimbot/foundation";
 import { z } from "zod/v4";
@@ -57,7 +57,7 @@ const moduleConfig = defineModuleConfig(
       .meta({ title: "允许接收消息的频道；默认拒绝全部频道", widget: "table", group: "基础配置" }),
     replyTriggers: z
       .looseObject({
-        platforms: z.array(z.enum(REPLY_TRIGGER_PLATFORMS.map((platform) => platform.id) as [string, ...string[]])).default([]),
+        platforms: z.array(z.string()).default([]),
         rules: z.looseObject(Object.fromEntries(Object.entries(REPLY_TRIGGER_DEFAULTS).map(([key, value]) => [key, z.boolean().default(value)]))).prefault({}),
       })
       .prefault({})

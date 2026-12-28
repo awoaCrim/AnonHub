@@ -14,7 +14,7 @@ A personal AI assistant with a personality
 
 </div>
 
-AnonHub is an open-source, self-hosted personal AI assistant. It has a character you define, a long-term memory, and a computer of its own. Chat with it on the web or on your phone, and it can look things up, work with files, sort out your email and calendar, or carry out tasks on a schedule, all while staying in the character you gave it. It can also join QQ and WeChat, talking with your friends in private and group chats.
+AnonHub is an open-source, self-hosted personal AI assistant. It has a character you define, a long-term memory, and a computer of its own. Chat with it on the web or on your phone, and it can look things up, work with files, sort out your email and calendar, or carry out tasks on a schedule, all while staying in the character you gave it. It can also join QQ, talking with your friends in private and group chats.
 
 ## Features
 
@@ -23,7 +23,7 @@ AnonHub is an open-source, self-hosted personal AI assistant. It has a character
 - **A computer of its own**: a dedicated workspace where it can read and write files, run commands and scripts, and use skills. Connect your own computer, and it can operate the desktop and browser within the permissions you grant.
 - **Gets things done**: web search and page reading, Google Mail / Calendar / Drive, image generation and editing, plus background and scheduled tasks; it reports back when a task is done.
 - **Connections and extensions**: connects to MCP servers and installs extensions from npm; in its owner's private chat, it can install extensions by itself.
-- **Available everywhere**: web chat (several conversations at once, each with its own character and model), an Android app, and private and group chats on QQ and WeChat.
+- **Available everywhere**: web chat (several conversations at once, each with its own character and model), an Android app, and private and group chats on QQ.
 
 ## At home in group chats
 
@@ -52,7 +52,7 @@ The installer asks you to set an initial administrator password (at least 12 cha
 ssh -L 5140:127.0.0.1:5140 <server>
 ```
 
-Open <http://127.0.0.1:5140>, sign in as `admin`, connect a model and choose a role card, and you can start chatting. To connect QQ or WeChat, scan the QR code on the console's 平台 (Platforms) page.
+Open <http://127.0.0.1:5140>, sign in as `admin`, connect a model and choose a role card, and you can start chatting. To connect QQ, scan the QR code on the console's 平台 (Platforms) page.
 
 - `--bind`, `--port`, `--data-dir` and `--public-origin` set the listen address, port, data directory and public URL; run `bash scripts/install-linux.sh --help` for every option.
 - Running the installer again keeps the existing configuration and sign-in data.
@@ -67,12 +67,11 @@ All settings live under `config/` in the state directory and are read and writte
 
 ## Platforms
 
-| Platform | How it connects                                                                      |
-| -------- | ------------------------------------------------------------------------------------ |
-| Web chat | Built into the console                                                               |
-| Android  | `apps/android`, which opens the same site's web chat and console in the app          |
-| QQ       | Through [NapCat](https://github.com/NapNeko/NapCatQQ) (OneBot 11 reverse WebSocket)  |
-| WeChat   | The [agent-wechat](https://github.com/thisnick/agent-wechat) daemon in each instance |
+| Platform | How it connects                                                                     |
+| -------- | ----------------------------------------------------------------------------------- |
+| Web chat | Built into the console                                                              |
+| Android  | `apps/android`, which opens the same site's web chat and console in the app         |
+| QQ       | Through [NapCat](https://github.com/NapNeko/NapCatQQ) (OneBot 11 reverse WebSocket) |
 
 ## Models
 
@@ -101,18 +100,18 @@ python3 -m unittest discover -s scripts/tests -v
 
 After building, start the host with `yarn server --state <state directory>`. For how a state directory is initialized, see `docker/init.mjs` (containers) and `scripts/init-local-runtime.mjs` (the Windows local runtime).
 
-| Directory                  | Contents                                                                                        |
-| -------------------------- | ----------------------------------------------------------------------------------------------- |
-| `apps/server`              | The host: reads `config/` and runs Core, extensions, connectors, the console and web chat       |
-| `apps/android`             | The Android app (Gradle + Kotlin)                                                               |
-| `core`                     | The kernel: message admission, per-conversation runtimes, prompts, reply tools, model registry  |
-| `packages/agent-runtime`   | A host-independent agent loop: storage, turn queue, model calls, tool execution, plugin hooks   |
-| `packages/contracts`       | Shared protocols and types                                                                      |
-| `packages/foundation`      | Errors, configuration, files, networking, logging and other foundations                         |
-| `platforms/onebot`         | The QQ connector                                                                                |
-| `plugins/*`                | Optional modules: console, workspace, memory, search, MCP, schedules, roleplay, WeChat and more |
-| `providers/model-provider` | Model access                                                                                    |
-| `docker`, `scripts`        | Image builds, installation and runtime management scripts                                       |
+| Directory                  | Contents                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `apps/server`              | The host: reads `config/` and runs Core, extensions, connectors, the console and web chat      |
+| `apps/android`             | The Android app (Gradle + Kotlin)                                                              |
+| `core`                     | The kernel: message admission, per-conversation runtimes, prompts, reply tools, model registry |
+| `packages/agent-runtime`   | A host-independent agent loop: storage, turn queue, model calls, tool execution, plugin hooks  |
+| `packages/contracts`       | Shared protocols and types                                                                     |
+| `packages/foundation`      | Errors, configuration, files, networking, logging and other foundations                        |
+| `platforms/onebot`         | The QQ connector                                                                               |
+| `plugins/*`                | Optional modules: console, workspace, memory, search, MCP, schedules, roleplay and more        |
+| `providers/model-provider` | Model access                                                                                   |
+| `docker`, `scripts`        | Image builds, installation and runtime management scripts                                      |
 
 ## Contributing
 
@@ -122,7 +121,7 @@ Issues and pull requests are welcome; please read [CONTRIBUTING.md](CONTRIBUTING
 
 - [YesImBot](https://github.com/YesWeAreBot/YesImBot) and its contributors: this project grew out of it;
 - The [LINUX DO](https://linux.do) community;
-- [NapCat](https://github.com/NapNeko/NapCatQQ), [agent-wechat](https://github.com/thisnick/agent-wechat) and the [Vercel AI SDK](https://github.com/vercel/ai).
+- [NapCat](https://github.com/NapNeko/NapCatQQ) and the [Vercel AI SDK](https://github.com/vercel/ai).
 
 ## Star History
 

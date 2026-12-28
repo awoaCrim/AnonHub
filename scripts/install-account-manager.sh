@@ -7,7 +7,7 @@ usage() {
 Usage: sudo bash scripts/install-account-manager.sh --config ROOT_JSON --owner-state ABSOLUTE_DIR [--activate-owner-config JSON_FILE]
 Requires Linux amd64, systemd, Docker Engine with iptables DOCKER-USER, and a locally built trusted combined image.
 ROOT_JSON selects rootDir, tokenFile, bindHost, port, image, publicOrigin, additionalOrigins, reservedOwnerQQ and caps.
-With pod {app, napcat, wechat}, new accounts run as separate containers from those images (all must exist locally).
+With pod {app, napcat, net}, new accounts run as separate containers from those images (all must exist locally).
 Managed cloud computer provisioning is retired; use an existing paired device.
 Node >=22 is used if present, otherwise /usr/local/bin/node is extracted from that fixed image without starting it.
 Copies the manager capability to OWNER_STATE/data/console-admin/runtime-manager.key (0600).
@@ -43,7 +43,7 @@ if s.st_uid!=0 or stat.S_IMODE(s.st_mode)&0o077: raise SystemExit('Config must b
 c=json.loads(Path(sys.argv[1]).read_text())
 if not isinstance(c,dict) or 'computer' in c: raise SystemExit('Managed cloud computer provisioning is retired.')
 pod=c.get('pod') or {}
-images=[c.get('image','')]+[pod.get(k,'') for k in ('app','napcat','wechat') if 'pod' in c]
+images=[c.get('image','')]+[pod.get(k,'') for k in ('app','napcat','net') if 'pod' in c]
 if not all(isinstance(i,str) and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,255}',i) for i in images): raise SystemExit('Invalid image.')
 print('\n'.join(images))
 PY

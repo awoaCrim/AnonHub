@@ -16,8 +16,8 @@ the manager accepts alongside the pin. Then the manager starts and every member 
 the same NapCat pid and registry port.
 An account on separate containers (leave-koishi 6.7, `layout: "pod"`) is patched the same way in its app container, which
 runs the `koishi` program too; its NapCat pid is that of its `-napcat` container and its port is published by `-net`.
-With pod images in the manager config, `pod.app` is rebuilt and repinned beside `image`. NapCat and agent-wechat keep
-their own images.
+With pod images in the manager config, `pod.app` is rebuilt and repinned beside `image`. NapCat and the
+network container keep their own images.
 Before the owner's host stops, the deploy waits until the owner runs no background task (plan `taskWait` seconds, 0 to
 skip): a restart cuts a running task off. If tasks still run when the wait ends, it gives up before anything changed.
 Any failure rolls back automatically: per container restore the backup, delete added files, restart the host; manager

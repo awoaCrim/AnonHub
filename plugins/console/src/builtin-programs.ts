@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 
-/** The combined image's supervisor (`docker/supervisord.conf`): NapCat and agent-wechat run beside the host under it. */
+/** The combined image's supervisor (`docker/supervisord.conf`): NapCat runs beside the host under it. */
 export const SUPERVISOR_CONFIG = "/opt/yesimbot/docker/supervisord.conf";
 
 /** A chat backend built into this container. */
-export type BuiltinProgram = "napcat" | "agent-wechat";
+export type BuiltinProgram = "napcat";
 
 /**
  * Starts or stops a chat backend built into this container, for a platform switched between its built-in backend and

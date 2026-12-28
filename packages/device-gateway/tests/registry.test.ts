@@ -68,10 +68,10 @@ describe("device enrollment", () => {
     await expect(DeviceRegistry.open(join(directory, "linked"))).rejects.toThrow("unsafe_state_directory");
   });
 
-  it("refuses to enroll a device with a WeChat capability", async () => {
+  it("refuses to enroll a device with an unknown capability", async () => {
     const { registry } = await open();
     await expect(
-      registry.enroll({ code: registry.createPairing(tenant).code, name: "New", platform: "win32", capabilities: ["wechat.send" as never] }),
+      registry.enroll({ code: registry.createPairing(tenant).code, name: "New", platform: "win32", capabilities: ["unknown.send" as never] }),
     ).rejects.toThrow();
   });
 });

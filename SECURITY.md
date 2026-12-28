@@ -16,7 +16,7 @@
 
 ## 容器权限
 
-默认镜像把宿主、NapCat（QQ）和 agent-wechat 放在同一个容器里，三者都以 root 运行：NapCat 的上游镜像以 root 运行 QQ，同一容器里的宿主和 agent-wechat 沿用了这一点。隔离靠的是容器本身，而不是容器里的用户，所以不要用 `--privileged` 运行它，也不要把 Docker 套接字挂进去。多账号运行时管理器启动的账号容器会去掉全部 Linux capabilities，只加回运行所需的几项，并禁止提权（`no-new-privileges`）。渲染网页的 html-renderer 和执行电脑任务的 computer 两个镜像以普通用户运行。
+默认镜像把宿主和 NapCat（QQ）放在同一个容器里，两者都以 root 运行：NapCat 的上游镜像以 root 运行 QQ，同一容器里的宿主沿用了这一点。隔离靠的是容器本身，而不是容器里的用户，所以不要用 `--privileged` 运行它，也不要把 Docker 套接字挂进去。多账号运行时管理器启动的账号容器会去掉全部 Linux capabilities，只加回运行所需的几项，并禁止提权（`no-new-privileges`）。渲染网页的 html-renderer 和执行电脑任务的 computer 两个镜像以普通用户运行。
 
 ## 报告时请注意
 

@@ -941,7 +941,7 @@ describe("QQ output: what NapCat is sent for Core's parts (adapter-onebot 6.9.4)
   it("markup the model may write: faces, line breaks, links, OneBot segments; what QQ has no segment for keeps its text only", async () => {
     const sent = await sendOut("300", [
       { type: "platform", tag: "face", attrs: { id: "14", name: "微笑", platform: "onebot" }, parts: [{ type: "image", src: "https://x/s14.gif" }] },
-      { type: "platform", tag: "face", attrs: { id: "1", platform: "wechat-bridge" }, parts: [{ type: "text", text: "[微笑]" }] },
+      { type: "platform", tag: "face", attrs: { id: "1", platform: "telegram" }, parts: [{ type: "text", text: "[微笑]" }] },
       { type: "text", text: "一行" },
       { type: "platform", tag: "br", attrs: {}, parts: [] },
       { type: "platform", tag: "p", attrs: {}, parts: [{ type: "text", text: "段落" }] },

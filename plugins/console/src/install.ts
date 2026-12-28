@@ -23,8 +23,6 @@ import { installWebUI } from "./webui/index.js";
 import { installInstanceOps } from "./webui/instance-ops.js";
 import { installSpeech } from "./webui/speech.js";
 import { readSummary } from "./webui/summary.js";
-import { installWechatConnection } from "./wechat-connection.js";
-import { installWechatLogin } from "./wechat-login.js";
 
 export const CONSOLE_ERRORS = defineErrors({
   console_host_unsupported: { model: "这个宿主还不能运行这种实例的控制台。", user: "这个宿主还不能运行这种实例的控制台。", status: 500 },
@@ -46,16 +44,15 @@ export interface ConsoleHooks {
 
 /** The console's settings that need the admin login; thrown when the module loads. */
 export function checkConsoleConfig(config: Config): void {
-  const { admin, napcat, wechat } = config;
+  const { admin, napcat } = config;
   if (napcat.enabled && !admin.enabled) throw new Error("NapCat 管理需要先启用单管理员登录。");
-  if (wechat.enabled && !admin.enabled) throw new Error("微信登录管理需要先启用单管理员登录。");
   if (config.webui.enabled && !admin.enabled) throw new Error("独立 WebUI 需要先启用单管理员登录。");
   if (config.accounts?.enabled && !admin.enabled) throw new Error("Accounts require administrator authentication.");
 }
 
 /** The console on a host: admin login, account management, the WebUI and its routes. */
 export function installConsole(host: Host, config: Config, clock: Clock, hooks: ConsoleHooks = {}): void {
-  const { admin, napcat, wechat } = config;
+  const { admin, napcat } = config;
   // Member runtimes only: the host manager sets this ID and mounts the plugin grant read-only. A host that cannot enforce
   // the grant, the member context or the published policy does not run the console at all.
   const need = (hook: (() => void) | undefined, what: string) => {
@@ -102,7 +99,6 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
       notifications: config.notifications,
       features: {
         napcat: napcat.enabled,
-        wechat: wechat.enabled,
         accounts: !!config.accounts?.enabled,
         tenant: memberId.test(process.env.YESIMBOT_TENANT_ID ?? ""),
         local: !!config.webui.local,
@@ -118,9 +114,6 @@ export function installConsole(host: Host, config: Config, clock: Clock, hooks: 
   // switch on the same terms: \`napcat && !tenant\`).
   const local = !!config.webui?.local;
   if ((napcat.enabled || local) && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installQQConnection(host, auth, qqPresence, local);
-  installWechatLogin(host, wechat, auth);
-  // Like QQ, a member's WeChat stays built in: its runtime should not reach out to an address its owner gave.
-  if (wechat.enabled && !memberId.test(process.env.YESIMBOT_TENANT_ID ?? "")) installWechatConnection(host, auth, local);
   installModelSettings(host, auth);
   host.inject(["yesimbot"], (scope) => {
     if (process.env.YESIMBOT_LOCAL_INSTANCE_ID)

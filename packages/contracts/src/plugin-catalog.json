@@ -60,11 +60,6 @@
       "name": "yesimbot-xiaoheihe",
       "label": "小黑盒",
       "description": "让它查看小黑盒的帖子，也能按要求发帖和评论"
-    },
-    {
-      "name": "adapter-wechat-bridge",
-      "label": "微信接入",
-      "description": "扫码登录微信，消息由容器内的 agent-wechat 收发"
     }
   ]
 }

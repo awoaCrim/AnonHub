@@ -41,7 +41,6 @@ body:
       multiple: true
       options:
         - QQ
-        - 微信
         - 网页聊天
         - 控制台
   - type: input

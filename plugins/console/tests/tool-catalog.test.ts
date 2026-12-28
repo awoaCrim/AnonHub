@@ -8,7 +8,7 @@ it("shows in one table which built-in tool each platform's private and group cha
   const catalog = toolCatalog();
   const column = (label: string) => catalog.columns.findIndex((item) => item.label === label);
   const tool = (name: string) => catalog.groups.flatMap((group) => group.tools).find((item) => item.name === name)!;
-  expect(catalog.columns.map((item) => item.label)).toEqual(expect.arrayContaining(["网页", "QQ私聊", "QQ群聊", "微信私聊", "微信群聊"]));
+  expect(catalog.columns.map((item) => item.label)).toEqual(expect.arrayContaining(["网页", "QQ私聊", "QQ群聊"]));
   expect(catalog.columns.filter((item) => item.platform === "web")).toHaveLength(1);
   // Every conversation has every tool its platform supports; a group without 允许写工具 gets only the read ones at run time.
   expect(tool("computer_browser").allowed[column("QQ私聊")]).toBe(true);
@@ -16,7 +16,6 @@ it("shows in one table which built-in tool each platform's private and group cha
   // Group moderation: QQ groups only (each group still has to be enabled).
   expect(tool("onebot_group_admin").allowed[column("QQ群聊")]).toBe(true);
   expect(tool("onebot_group_admin").allowed[column("QQ私聊")]).toBe(false);
-  expect(tool("onebot_group_admin").allowed[column("微信群聊")]).toBe(false);
   // Core reply tools everywhere; a name both Core and a plugin declare appears once.
   expect(tool("send_message").allowed.every(Boolean)).toBe(true);
   expect(catalog.groups.flatMap((group) => group.tools).filter((item) => item.name === "list_conversations")).toHaveLength(1);

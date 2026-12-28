@@ -38,13 +38,13 @@ it("does not inspect quoted content for mentions, and poke only targets this bot
   expect(await engine.decide(poke("other"), state)).toBe("wait");
 });
 it("applies fixed rules only after the adapter admits a message", async () => {
-  const agents = new Agents({ replyTriggers: { platforms: ["wechat-bridge"], rules: { direct: true } } });
+  const agents = new Agents({ replyTriggers: { platforms: ["telegram"], rules: { direct: true } } });
   const gate = vi.fn(() => "wait" as "wait" | "trigger");
   agents.will({ priority: -1000, match: () => true, setup: () => ({ decide: gate }) });
-  const engine = await agents.setupWill({ platform: "wechat-bridge" } as never);
-  expect(await engine.decide(message([], "wechat-bridge", true), state)).toBe("wait");
+  const engine = await agents.setupWill({ platform: "telegram" } as never);
+  expect(await engine.decide(message([], "telegram", true), state)).toBe("wait");
   gate.mockReturnValue("trigger");
-  expect(await engine.decide(message([], "wechat-bridge", true), state)).toBe("trigger");
+  expect(await engine.decide(message([], "telegram", true), state)).toBe("trigger");
 });
 it("recognizes all/online mentions without treating them as direct mentions", async () => {
   const engine = fixedReplyEngine({ platforms: ["onebot"], rules: { mention: false, all: true, online: true } });

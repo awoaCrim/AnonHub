@@ -5,7 +5,7 @@ import { conversationKey, workspaceOwnerKey, type ConversationIdentity } from ".
 const conversation: ConversationIdentity = {
   tenantId: "11111111-1111-4111-8111-111111111111",
   botId: "bot-a",
-  platform: "wechat",
+  platform: "onebot",
   kind: "direct",
   conversationId: "user-a",
 };
@@ -25,7 +25,7 @@ describe("canonical identity", () => {
     );
   });
   it("does not collapse personal, conversation and explicit shared spaces", () => {
-    expect(workspaceOwnerKey({ kind: "personal", tenantId: conversation.tenantId, platform: "wechat", userId: "user-a" })).not.toBe(
+    expect(workspaceOwnerKey({ kind: "personal", tenantId: conversation.tenantId, platform: "onebot", userId: "user-a" })).not.toBe(
       workspaceOwnerKey({ kind: "conversation", conversation }),
     );
     expect(() => workspaceOwnerKey({ kind: "shared", tenantId: conversation.tenantId, spaceId: "../private" })).toThrow();

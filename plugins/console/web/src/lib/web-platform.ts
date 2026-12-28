@@ -9,7 +9,7 @@ export const WEB_PLATFORM: string = WEB_CHAT.platform;
 
 export const isWebPlatform = (id: string) => id === WEB_PLATFORM;
 
-/** Platforms people connect an account to (QQ, 微信 …). */
+/** Platforms people connect an account to (QQ …). */
 export function connectablePlatforms(): PlatformDefinition[] {
   return PLATFORMS.filter((platform) => !isWebPlatform(platform.id));
 }

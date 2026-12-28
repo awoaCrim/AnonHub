@@ -45,14 +45,6 @@ export interface HostOptions {
   readonly characterCard?: string;
   /** The computer the workspace works on (Core's `workspace.computer.deviceId`); absent: the sandbox. */
   readonly computer?: string;
-  /** WeChat through the agent-wechat daemon. */
-  readonly wechat?: {
-    readonly endpoint: string;
-    readonly token: string;
-    readonly account: string;
-    readonly rooms?: readonly string[];
-    readonly peers?: readonly string[];
-  };
 }
 
 export interface Host {
@@ -95,10 +87,6 @@ async function startServerHost(options: HostOptions): Promise<Host> {
   await writeCredential(join(stateDir, "data/console-admin/credential.json"));
   // No default heartbeat: one due while a test runs would call the fake model.
   await writeFile(join(stateDir, "data/console-admin/default-heartbeat.json"), "{}");
-  if (options.wechat) {
-    await mkdir(join(stateDir, "data/agent-wechat"), { recursive: true, mode: 0o700 });
-    await writeFile(join(stateDir, "data/agent-wechat/api-token"), options.wechat.token + "\n", { mode: 0o600 });
-  }
   for (const [path, content] of Object.entries(options.files ?? {})) {
     await mkdir(dirname(join(stateDir, path)), { recursive: true, mode: 0o700 });
     await writeFile(join(stateDir, path), typeof content === "string" ? content : JSON.stringify(content, null, 2), { mode: 0o600 });
@@ -133,7 +121,6 @@ async function startServerHost(options: HostOptions): Promise<Host> {
         webui: { enabled: true },
         admin: { enabled: true, credentialFile: "data/console-admin/credential.json", sessionHours: 1 },
         napcat: { enabled: false },
-        wechat: { enabled: !!options.wechat },
       },
     },
     "yesimbot-model-provider.json": {
@@ -159,20 +146,6 @@ async function startServerHost(options: HostOptions): Promise<Host> {
       ? {
           "adapter-onebot.json": { enabled: true, config: { selfId: options.qq.account, protocol: "ws-reverse", path: { $secret: "/path" } } },
           "secrets/adapter-onebot.json": { "/path": onebotPath },
-        }
-      : {}),
-    ...(options.wechat
-      ? {
-          "adapter-wechat-bridge.json": {
-            enabled: true,
-            config: {
-              endpoint: options.wechat.endpoint,
-              tokenFile: "data/agent-wechat/api-token",
-              account: options.wechat.account,
-              allowedRooms: [...(options.wechat.rooms ?? [])],
-              allowedPeers: [...(options.wechat.peers ?? [])],
-            },
-          },
         }
       : {}),
     ...Object.fromEntries(Object.entries(options.modules ?? {}).map(([id, config]) => [`${id}.json`, { enabled: true, config }])),

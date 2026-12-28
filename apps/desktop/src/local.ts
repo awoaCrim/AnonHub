@@ -151,16 +151,14 @@ async function create(paths: LocalPaths, tools: LocalTools): Promise<LocalInstan
       enabled: true,
       config: {
         admin: { enabled: true, publicOrigin: "" },
-        // The app's own console: QQ and WeChat only external, nothing of a website (user, 2026-12-08).
+        // The app's own console: QQ only external, nothing of a website (user, 2026-12-08).
         webui: { enabled: true, local: true },
         accounts: { enabled: false },
         napcat: { enabled: false },
-        wechat: { enabled: true },
       },
     },
-    // No NapCat or agent-wechat of its own: an external QQ client dials in with this token, WeChat is an external daemon.
+    // No NapCat of its own: an external QQ client dials in with this token.
     "adapter-onebot": { enabled: true, config: { mode: "external", path: "/onebot", token: newSecret(32, { encoding: "hex" }) } },
-    "adapter-wechat-bridge": { enabled: false, config: { mode: "external" } },
     "yesimbot-model-provider": { enabled: true, config: { connections: [] } },
     "yesimbot-device-connection": { enabled: true, config: { localConfigFile: "local-device.json" } },
   };

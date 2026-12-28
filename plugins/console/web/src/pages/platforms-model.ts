@@ -41,7 +41,7 @@ export function platformTone(state: PanelAdapter["state"] | undefined): Tone {
 export function presentPlatforms(
   panel: PanelPayload | undefined,
   instances: readonly { name: string }[],
-  features: Pick<WebUIFeatures, "napcat"> & Partial<Pick<WebUIFeatures, "wechat">>,
+  features: Pick<WebUIFeatures, "napcat">,
   installable: readonly { name: string }[] = [],
 ): PlatformState[] {
   const adapters = panel?.adapters ?? [];
@@ -52,7 +52,6 @@ export function presentPlatforms(
         adapters.some((adapter) => adapter.platform === platform.id) ||
         instances.some((item) => item.name === platform.adapter) ||
         (platform.login === "napcat" && features.napcat) ||
-        (platform.login === "wechat" && features.wechat === true) ||
         installable.some((item) => item.name === platform.adapter),
     )
     .map((platform) => ({ ...platform, state: platformState(adapters, platform.id) }));
@@ -63,7 +62,7 @@ export function platformOff(platform: Pick<PlatformState, "state" | "login">): b
   return platform.state === "disabled";
 }
 
-/** Short status for the sidebar and the overview: "QQ 在线 · 微信已关闭". Platforms switched off are named but never count as a problem. */
+/** Short status for the sidebar and the overview: "QQ 在线 · Telegram 已关闭". Platforms switched off are named but never count as a problem. */
 export function platformSummary(platforms: readonly PlatformState[]): { tone: Tone; label: string } | undefined {
   const known = platforms.filter((platform) => platform.state);
   const chats = known.filter((platform) => !platformOff(platform));

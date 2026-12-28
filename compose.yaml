@@ -1,8 +1,8 @@
 name: yesimbot-single
-# One account as four containers on one network (leave-koishi 6.7): `net` only holds the network and the published
-# port; the app, NapCat (the unmodified upstream image) and agent-wechat join it and reach each other on 127.0.0.1.
-# Rebuilding the app recreates only the app: `net` and `wechat` run the wechat image, which changes with the daemon.
-# QQ and WeChat are signed in from the console afterwards; NapCat starts waiting for that.
+# One account as three containers on one network (leave-koishi 6.7): `net` only holds the network and the published
+# port; the app and NapCat (the unmodified upstream image) join it and reach each other on 127.0.0.1.
+# Rebuilding the app recreates only the app: `net` has an image of its own.
+# QQ is signed in from the console afterwards; NapCat starts waiting for that.
 x-logging: &logging
   driver: json-file
   options:
@@ -10,13 +10,13 @@ x-logging: &logging
     max-file: "3"
 services:
   net:
-    image: yesimbot-wechat:local
+    image: yesimbot-net:local
     platform: linux/amd64
     build:
       context: .
       dockerfile: docker/Dockerfile
-      target: wechat
-    entrypoint: ["/usr/bin/tini", "--", "sleep", "infinity"]
+      target: net
+    init: true
     restart: unless-stopped
     ports:
       - "${YESIMBOT_BIND:-127.0.0.1}:${YESIMBOT_PORT:-5140}:5140"
@@ -42,7 +42,7 @@ services:
     secrets:
       - admin-password
     logging: *logging
-  # The app's init writes NapCat's settings and agent-wechat's token before either starts.
+  # The app's init writes NapCat's settings before it starts.
   napcat:
     image: mlikiowa/napcat-docker@sha256:d00a30e32f76d59a6c7de6b62985defb36b8889a7deaf1fb024170b8955298b6
     platform: linux/amd64
@@ -65,18 +65,6 @@ services:
     # Upstream NapCat prints login QR codes and tokens; QQ login happens in the console.
     logging:
       driver: none
-  wechat:
-    image: yesimbot-wechat:local
-    platform: linux/amd64
-    network_mode: service:net
-    depends_on:
-      app:
-        condition: service_healthy
-    restart: unless-stopped
-    stop_grace_period: 30s
-    volumes:
-      - ${YESIMBOT_DATA_DIR:-./.yesimbot-data}/koishi/data/agent-wechat:/var/lib/yesimbot/data/agent-wechat
-    logging: *logging
 secrets:
   admin-password:
     file: ${YESIMBOT_DATA_DIR:-./.yesimbot-data}/admin-password

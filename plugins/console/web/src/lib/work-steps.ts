@@ -80,7 +80,6 @@ const LABELS: Record<string, string> = {
   onebot_set_essence: "设精华消息",
   onebot_group_admin: "管理群",
   onebot_set_qq_profile: "改 QQ 资料",
-  wechat_group_members: "查看群成员",
   xiaoheihe: "查看小黑盒",
   xiaoheihe_publish: "发布到小黑盒",
   instance_memory_read: "查看记忆",

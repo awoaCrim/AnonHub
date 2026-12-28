@@ -43,8 +43,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 # The host ships with every deploy, with what it needs: no production workspace depends on it.
 HOST_WORKSPACES = ("apps/server",)
-# The image's start scripts; images from before leave-koishi 6.7 start the host through docker/start-koishi.cjs.
-DOCKER_FILES = ("docker/entrypoint.sh", "docker/healthcheck.mjs", "docker/init.mjs", "docker/start-host.sh", "docker/start-koishi.cjs")
+# The image's start scripts and the supervisor's programs, which read what entrypoint.sh exports; images from before leave-koishi 6.7 start the host through docker/start-koishi.cjs.
+DOCKER_FILES = ("docker/entrypoint.sh", "docker/healthcheck.mjs", "docker/init.mjs", "docker/start-host.sh", "docker/start-koishi.cjs", "docker/supervisord.conf")
 REMOTE = REPO / "scripts/ops/deploy_preview_remote.py"
 DEPLOYS = "/opt/yesimbot-preview/deploys"
 YARN = ["node", str(REPO / ".yarn/releases/yarn-4.12.0.cjs")]

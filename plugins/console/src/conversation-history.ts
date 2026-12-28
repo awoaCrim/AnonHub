@@ -65,7 +65,7 @@ export interface ConversationChannelSummary {
   readonly lastActivityAt: number | null;
   /** The latest message someone could see, for the conversation list. */
   readonly preview?: ConversationPreview;
-  /** A direct chat's other side as their messages name them, for when no contact list knows them (WeChat). */
+  /** A direct chat's other side as their messages name them, for when no contact list knows them. */
   readonly peerName?: string;
 }
 

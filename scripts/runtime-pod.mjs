@@ -1,14 +1,14 @@
-// One account as four containers on one network namespace (leave-koishi 6.7, owner decision 2026-11-25). `net` alone
-// is on the member's bridge and publishes the backend port; the app, NapCat (the unmodified upstream image) and
-// agent-wechat join its namespace and reach each other on 127.0.0.1, as they did inside one container. So the
-// firewall, NapCat's loopback-only WebUI and the loopback-only OneBot ingress stay as they were, and each part
-// restarts alone: a new app never restarts QQ or WeChat, and a QQ crash never restarts the app.
+// One account as three containers on one network namespace (leave-koishi 6.7, owner decision 2026-11-25). `net` alone
+// is on the member's bridge and publishes the backend port; the app and NapCat (the unmodified upstream image) join its
+// namespace and reach each other on 127.0.0.1, as they did inside one container. So the firewall, NapCat's
+// loopback-only WebUI and the loopback-only OneBot ingress stay as they were, and each part restarts alone: a new app
+// never restarts QQ, and a QQ crash never restarts the app.
 //
 // Docker arguments come only from root configuration, the UUID and the record, as in runtime-manager.mjs.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const POD_PARTS = Object.freeze(["net", "app", "napcat", "wechat"]);
+export const POD_PARTS = Object.freeze(["net", "app", "napcat"]);
 /** The label naming a container's part, next to the runtime label. */
 export const PART_LABEL = "io.yesimbot.part";
 /** Where the NapCat container finds the wrapper that keeps an explicit QQ logout across restarts. */
@@ -21,7 +21,6 @@ const NET_LIMITS = Object.freeze({ cpus: 0.25, memoryMB: 32, pids: 16, shmMB: 16
 /** Upstream NapCat prints login QR codes and tokens: its output never reaches a container log, as in the single container. */
 const NO_LOG = Object.freeze({ Type: "none", Config: {} });
 const JSON_LOG = Object.freeze({ Type: "json-file", Config: { "max-size": "10m", "max-file": "2" } });
-const WECHAT_LIMITS = Object.freeze({ cpus: 1, memoryMB: 512, pids: 256, shmMB: 64 });
 
 /** The installed wrapper next to the manager, else the checkout's. */
 export function napcatWrapper() {
@@ -31,7 +30,7 @@ export function napcatWrapper() {
 
 export function podNames(id) {
   const base = "yesimbot-member-" + id;
-  return { net: base + "-net", app: base, napcat: base + "-napcat", wechat: base + "-wechat" };
+  return { net: base + "-net", app: base, napcat: base + "-napcat" };
 }
 
 /** The parts an account runs: NapCat only with a QQ account. */
@@ -55,7 +54,6 @@ export function podMounts(directory, wrapper) {
       [directory + "/napcat-plugins", "/app/napcat/plugins", false],
       [wrapper, NAPCAT_WRAPPER_TARGET, true],
     ],
-    wechat: [[directory + "/koishi/data/agent-wechat", "/var/lib/yesimbot/data/agent-wechat", false]],
   };
 }
 
@@ -64,8 +62,8 @@ export function podMounts(directory, wrapper) {
  * `images` are the image IDs a part may run: the pin, and for a running part the one it was created from.
  */
 export function podSpec(part, { r, config, directory, network, netId, wrapper, env }) {
-  const caps = { net: [], app: APP_CAPS, napcat: QQ_CAPS, wechat: [] }[part];
-  const limits = { net: NET_LIMITS, app: config.caps, napcat: config.caps, wechat: WECHAT_LIMITS }[part];
+  const caps = { net: [], app: APP_CAPS, napcat: QQ_CAPS }[part];
+  const limits = { net: NET_LIMITS, app: config.caps, napcat: config.caps }[part];
   return {
     part,
     name: podNames(r.id)[part],
@@ -113,11 +111,10 @@ export function podCreateArgs(spec, { id, image }) {
     spec.networkMode,
   ];
   // Only the namespace's owner publishes or tunes the network; Docker refuses both on the others.
-  if (spec.part === "net") args.push("--publish", "127.0.0.1::5140", "--sysctl", "net.ipv6.conf.all.disable_ipv6=1");
+  if (spec.part === "net") args.push("--init", "--publish", "127.0.0.1::5140", "--sysctl", "net.ipv6.conf.all.disable_ipv6=1");
   for (const value of spec.env) args.push("--env", value);
   for (const [source, target, readonly] of spec.mounts) args.push("--mount", "type=bind,src=" + source + ",dst=" + target + (readonly ? ",readonly" : ""));
-  if (spec.part === "net") args.push("--entrypoint", "/usr/bin/tini", image, "--", "sleep", "infinity");
-  else if (spec.part === "napcat") args.push("--workdir", "/app", "--entrypoint", "/bin/bash", image, NAPCAT_WRAPPER_TARGET);
+  if (spec.part === "napcat") args.push("--workdir", "/app", "--entrypoint", "/bin/bash", image, NAPCAT_WRAPPER_TARGET);
   else args.push(image);
   return args;
 }

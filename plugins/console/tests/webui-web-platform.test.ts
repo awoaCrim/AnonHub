@@ -10,8 +10,8 @@ import { platformSummary, presentPlatforms } from "../web/src/pages/platforms-mo
 import type { ConversationChannelSummary } from "../web/src/state/history-types";
 
 it("keeps the built-in web chat out of connectable platforms, reply rules and platform packages", () => {
-  expect(connectablePlatforms().map((platform) => platform.id)).toEqual(["onebot", "wechat-bridge"]);
-  expect(replyPlatforms().map((platform) => platform.id)).toEqual(["onebot", "wechat-bridge"]);
+  expect(connectablePlatforms().map((platform) => platform.id)).toEqual(["onebot"]);
+  expect(replyPlatforms().map((platform) => platform.id)).toEqual(["onebot"]);
   // The console provides the web chat; it is not a platform package and not a capability.
   expect(platformOfPackage("yesimbot-console")).toBeUndefined();
   expect(isPlatformPackage("yesimbot-console")).toBe(false);

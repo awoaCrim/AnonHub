@@ -6,7 +6,7 @@ import { platformSummary } from "../web/src/pages/platforms-model";
 import type { ConversationChannelSummary } from "../web/src/state/history-types";
 
 it("counts chat platforms and excludes dedicated pages from capabilities", () => {
-  expect(platformSummary([{ id: "wechat-bridge", label: "微信", state: "online" }] as never)).toEqual({ tone: "ok", label: "微信 在线" });
+  expect(platformSummary([{ id: "telegram", label: "Telegram", state: "online" }] as never)).toEqual({ tone: "ok", label: "Telegram 在线" });
   expect(isCapability("yesimbot-memorizer")).toBe(true);
   // Xiaoheihe is an ordinary extension now, listed with the other capabilities.
   expect(isCapability("yesimbot-xiaoheihe")).toBe(true);

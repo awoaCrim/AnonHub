@@ -23,12 +23,12 @@ it("requires complete tool declarations and exact adapted platforms", () => {
     expect(authorizeToolCapability(scope(), capability as ToolCapability)).toEqual({ allowed: false, reason: "undeclared-tool" });
   }
   expect(authorizeToolCapability(scope(), declaration)).toEqual({ allowed: true });
-  expect(authorizeToolCapability(scope("wechat-bridge"), declaration)).toEqual({ allowed: false, reason: "unsupported-platform" });
+  expect(authorizeToolCapability(scope("telegram"), declaration)).toEqual({ allowed: false, reason: "unsupported-platform" });
   expect(authorizeToolCapability({ conversation: { platform: "onebot", kind: "invalid" as "direct" } }, declaration).allowed).toBe(false);
 });
 
 it("offers every supported tool in every conversation, whoever speaks", () => {
-  for (const platform of ["onebot", "wechat-bridge", "web"]) {
+  for (const platform of ["onebot", "web"]) {
     for (const kind of ["direct", "group"] as const) {
       for (const [plugin, name] of [
         ["core", "computer_exec"],
@@ -91,15 +91,6 @@ it("retains platform-only contexts and independent copies of built-in declaratio
   expect(builtinToolCapability("yesimbot-onebot-utils", "onebot_set_essence")!.platforms).toEqual(["onebot"]);
 });
 
-it("offers the WeChat group roster in WeChat groups to the main conversation only", () => {
-  const roster = builtinToolCapability("adapter-wechat-bridge", "wechat_group_members")!;
-  expect(roster).toMatchObject({ executionKind: "read", workers: [] });
-  expect(authorizeToolCapability(scope("wechat-bridge", "group"), roster).allowed).toBe(true);
-  expect(authorizeToolCapability(scope("wechat-bridge", "direct"), roster).allowed).toBe(false);
-  expect(authorizeToolCapability(scope("onebot", "group"), roster).allowed).toBe(false);
-  expect(builtinToolCapability("third-party", "wechat_group_members")).toBeUndefined();
-});
-
 it("keeps owner library management on the web direct surface with service-only writes", () => {
   for (const name of ["instance_memory_read", "instance_memory_write"]) {
     const capability = builtinToolCapability("yesimbot-instance-management", name)!;
@@ -121,8 +112,6 @@ it("declares device operations for the current platform only", () => {
     expect(authorizeToolCapability(scope("onebot", "group"), device).allowed).toBe(true);
     expect(authorizeToolCapability(scope("web"), device).allowed).toBe(false);
   }
-  // WeChat is no longer a device capability: the agent-wechat daemon is a chat platform, not a device transport.
-  expect(deviceToolCapability("wechat.send", "send", "wechat-bridge")).toBeUndefined();
   expect(deviceToolCapability("unknown", "execute", "web")).toBeUndefined();
 });
 

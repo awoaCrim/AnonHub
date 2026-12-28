@@ -45,35 +45,17 @@ class DistributionTests(unittest.TestCase):
     def write_module(self, name, value):
         (self.directory / 'koishi/config' / f'{name}.json').write_text(json.dumps(value))
 
-    def test_initialization_prepares_private_wechat_daemon_state(self):
-        result = self.initialize(QQ_ACCOUNT='')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        data = self.directory / 'koishi/data/agent-wechat'
-        token = data / 'api-token'
-        # agent-wechat refuses a readable data directory or token file, and a token shorter than 32 characters.
-        self.assertEqual(stat.S_IMODE(data.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE(token.stat().st_mode), 0o600)
-        secret = token.read_text().strip()
-        self.assertRegex(secret, r'^[0-9a-f]{64}$')
-        self.assertEqual(self.module('yesimbot-console')['config']['wechat'], {'enabled': True})
-        # A restart keeps the token the daemon already trusts.
-        self.assertEqual(self.initialize(QQ_ACCOUNT='').returncode, 0)
-        self.assertEqual(token.read_text().strip(), secret)
-
-    def test_initialization_names_platforms_switched_to_an_external_backend(self):
-        # entrypoint.sh leaves their built-in NapCat or agent-wechat stopped.
+    def test_initialization_reports_qq_switched_to_an_external_backend(self):
+        # entrypoint.sh leaves the built-in NapCat stopped then.
         result = self.initialize()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, '')
         onebot = self.module('adapter-onebot')
         onebot['config']['mode'] = 'external'
         self.write_module('adapter-onebot', onebot)
-        self.assertEqual(self.initialize().stdout, 'qq')
-        self.write_module('adapter-wechat-bridge', {'enabled': True, 'config': {'mode': 'external'}})
-        self.assertEqual(self.initialize().stdout, 'qq wechat')
+        self.assertEqual(self.initialize().stdout, 'qq-external')
         entrypoint = (ROOT / 'docker/entrypoint.sh').read_text()
-        self.assertIn('case "$external" in *" qq "*) export NAPCAT_AUTOSTART=false ;; esac', entrypoint)
-        self.assertIn('case "$external" in *" wechat "*) export WECHAT_AUTOSTART=false ;; esac', entrypoint)
+        self.assertIn('if [ "$external" = qq-external ]; then export NAPCAT_AUTOSTART=false; fi', entrypoint)
 
     def test_initialization_and_password_hash(self):
         result = self.initialize()
@@ -442,7 +424,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual((data / 'admin-password').read_text(), '')
         self.assertEqual(log.read_text().count('up -d --build --wait'), 2)
         self.assertIn('ADMIN_PUBLIC_ORIGIN=https://bot.example.com', (checkout / '.env.single').read_text())
-        # QQ and WeChat are signed in from the console afterwards; installing asks for neither.
+        # QQ is signed in from the console afterwards; installing does not ask for it.
         self.assertNotIn('QQ', (checkout / '.env.single').read_text())
         self.assertNotEqual(subprocess.run(command + ['--qq-account', '123456789'], env=env, capture_output=True, text=True).returncode, 0)
         invalid = subprocess.run(command + ['--public-origin', 'https://user:secret@bot.example.com/path'], env=env, capture_output=True, text=True)
@@ -461,7 +443,7 @@ class DistributionTests(unittest.TestCase):
         config['supervisorctl']['serverurl'] = 'unix://' + str(socket)
         child = self.directory / 'child.py'
         child.write_text('import os, signal, sys, time\nfrom pathlib import Path\nname=sys.argv[1]\npid=os.fork()\nrole="child" if pid==0 else "parent"\ndef stop(*args):\n Path(name+"-"+role+"-stopped").touch()\n sys.exit(0)\nsignal.signal(signal.SIGTERM,stop)\nPath(name+"-"+role+"-ready").touch()\nwhile True: time.sleep(0.1)\n')
-        for name in ['napcat', 'agent-wechat', 'koishi']:
+        for name in ['napcat', 'koishi']:
             service = config[f'program:{name}']
             service['command'] = f'{sys.executable} {child} {self.directory / name}'
             service['directory'] = str(self.directory)
@@ -478,12 +460,12 @@ class DistributionTests(unittest.TestCase):
         with file.open('w') as stream:
             config.write(stream)
         process = subprocess.Popen([sys.executable, '-m', 'supervisor.supervisord', '-c', str(file)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   env=dict(os.environ, NAPCAT_AUTOSTART='true', WECHAT_AUTOSTART='true', KOISHI_STATE_DIR=str(self.directory)))
+                                   env=dict(os.environ, NAPCAT_AUTOSTART='true', KOISHI_STATE_DIR=str(self.directory)))
         try:
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 attempts = self.directory / 'attempts'
-                ready = all((self.directory / f'{name}-{role}-ready').exists() for name in ['napcat', 'agent-wechat', 'koishi'] for role in ['parent', 'child'])
+                ready = all((self.directory / f'{name}-{role}-ready').exists() for name in ['napcat', 'koishi'] for role in ['parent', 'child'])
                 if ready and attempts.exists() and len(attempts.read_text()) == 4:
                     break
                 time.sleep(0.1)
@@ -494,7 +476,7 @@ class DistributionTests(unittest.TestCase):
         finally:
             process.terminate()
             process.wait(timeout=10)
-        for name in ['napcat', 'agent-wechat', 'koishi']:
+        for name in ['napcat', 'koishi']:
             for role in ['parent', 'child']:
                 self.assertTrue((self.directory / f'{name}-{role}-stopped').exists(), (name, role))
 
@@ -570,43 +552,41 @@ esac
                 services[current] = ''
             elif current and line.startswith('    '):
                 services[current] += line.strip() + '\n'
-        self.assertEqual(sorted(services), ['app', 'napcat', 'net', 'wechat'])
+        self.assertEqual(sorted(services), ['app', 'napcat', 'net'])
         self.assertEqual(compose.count('ports:'), 1)
         self.assertIn('ports:', services['net'])
-        for name in ['app', 'napcat', 'wechat']:
+        for name in ['app', 'napcat']:
             self.assertIn('network_mode: service:net', services[name])
         self.assertIn('target: app', services['app'])
-        self.assertIn('target: wechat', services['net'])
+        self.assertIn('target: net', services['net'])
         # NapCat is the same pinned upstream image the combined image starts from, unmodified.
         pin = dockerfile_arg('NAPCAT_IMAGE')
         self.assertIn('image: ' + pin, services['napcat'])
         self.assertNotIn('build:', services['napcat'])
         self.assertIn('./docker/start-napcat.sh:/opt/yesimbot/start-napcat.sh:ro', services['napcat'])
-        # NapCat's output carries login QR codes and tokens; agent-wechat's stdout carries chat contents.
+        # NapCat's output carries login QR codes and tokens.
         self.assertIn('driver: none', services['napcat'])
-        self.assertIn('>/dev/null', (ROOT / 'docker/start-wechat.sh').read_text().splitlines()[-1])
-        # The app holds no QQ data; agent-wechat only its own directory.
+        # The app holds no QQ data.
         self.assertNotIn('/app/.config/QQ', services['app'])
-        self.assertIn('/koishi/data/agent-wechat:/var/lib/yesimbot/data/agent-wechat', services['wechat'])
         dockerfile = (ROOT / 'docker/Dockerfile').read_text()
         stages = {line.split(' AS ')[1].strip(): line for line in dockerfile.splitlines() if line.startswith('FROM ') and ' AS ' in line}
         self.assertEqual(stages['app-base'], 'FROM node-runtime AS app-base')
-        self.assertEqual(stages['wechat'], 'FROM node-runtime AS wechat')
-        # The combined image (host, NapCat and agent-wechat) is what production runs: the default target.
+        self.assertEqual(stages['net'], 'FROM node-runtime AS net')
+        # The combined image (host and NapCat) is what production runs: the default target.
         self.assertEqual([line for line in dockerfile.splitlines() if line.startswith('FROM ')][-1], 'FROM runtime-base')
 
-    def test_app_image_leaves_qq_and_wechat_to_their_own_containers(self):
+    def test_app_image_leaves_qq_to_its_own_container(self):
         entrypoint = (ROOT / 'docker/entrypoint.sh').read_text()
-        self.assertIn('if [ "${YESIMBOT_IMAGE:-}" = app ]; then\n  export NAPCAT_AUTOSTART=false WECHAT_AUTOSTART=false', entrypoint)
+        self.assertIn('if [ "${YESIMBOT_IMAGE:-}" != app ] && [ -n "${QQ_ACCOUNT:-}" ]; then\n  export NAPCAT_AUTOSTART=true', entrypoint)
         healthcheck = (ROOT / 'docker/healthcheck.mjs').read_text()
         self.assertIn('process.env.YESIMBOT_IMAGE !== "app"', healthcheck)
         import configparser
         config = configparser.ConfigParser(interpolation=None)
         config.read(ROOT / 'docker/supervisord.conf')
-        self.assertEqual(config['program:agent-wechat']['autostart'], '%(ENV_WECHAT_AUTOSTART)s')
+        self.assertEqual(config['program:napcat']['autostart'], '%(ENV_NAPCAT_AUTOSTART)s')
         self.assertEqual(config['program:koishi']['command'], '/bin/sh /opt/yesimbot/docker/start-host.sh')
         subprocess.run(['sh', '-n', str(ROOT / 'docker/start-host.sh')], check=True)
-        subprocess.run(['sh', '-n', str(ROOT / 'docker/start-wechat.sh')], check=True)
+        subprocess.run(['sh', '-n', str(ROOT / 'docker/entrypoint.sh')], check=True)
         self.assertIn('exec /usr/local/bin/node /opt/yesimbot/apps/server/dist/main.js --state "${KOISHI_STATE_DIR:-/var/lib/yesimbot}"',
                       (ROOT / 'docker/start-host.sh').read_text())
 
@@ -632,7 +612,6 @@ esac
         self.assertEqual(console['napcat'], {'enabled': True, 'endpoint': 'http://127.0.0.1:6099', 'webuiConfigFile': '/app/napcat/config/webui.json'})
         self.assertEqual(console['admin']['credentialFile'], 'data/console-admin/credential.json')
         self.assertTrue((state / 'data/console-admin/credential.json').exists())
-        self.assertTrue((state / 'data/agent-wechat/api-token').exists())
         # A second start keeps every file as it is.
         before = {p: p.read_bytes() for p in config.rglob('*.json')}
         self.assertEqual(self.initialize().returncode, 0)

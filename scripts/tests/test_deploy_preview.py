@@ -247,12 +247,12 @@ class RemoteTest(unittest.TestCase):
             remote.repin(b'{"other": "' + self.old.encode() + b'"}', self.old, self.new)
 
     def test_only_new_trouble_fails_health(self):
-        before = {"online": True, "adapterErrors": ["wechat-bridge:main"], "attention": ["google"]}
+        before = {"online": True, "adapterErrors": ["telegram:main"], "attention": ["google"]}
         self.assertEqual(remote.problems(before, before), [])
         self.assertEqual(remote.problems({**before, "attention": ["google", "memorizer"]}, before), ["attention: memorizer"])
         self.assertEqual(remote.problems({**before, "online": False}, before), ["not online"])
         self.assertEqual(remote.problems({**before, "adapterOffline": ["xiaoheihe:a"]}, before), ["adapterOffline: xiaoheihe:a"])
-        self.assertEqual(remote.problems(before, None), ["adapterErrors: wechat-bridge:main", "attention: google"])
+        self.assertEqual(remote.problems(before, None), ["adapterErrors: telegram:main", "attention: google"])
 
 
 
@@ -505,7 +505,7 @@ class InPlaceDeployTest(unittest.TestCase):
         next(row for row in rows["runtimes"] if row["id"] == member[16:])["layout"] = "pod"
         self.runtimes_bytes = (json.dumps(rows, separators=(",", ":")) + "\n").encode()
         self.runtimes.write_bytes(self.runtimes_bytes)
-        self.config_bytes = b'{\n  "image": "' + OLD.encode() + b'",\n  "pod": {\n    "app": "' + POD_APP.encode() + b'",\n    "napcat": "napcat:1",\n    "wechat": "wechat:1"\n  }\n}\n'
+        self.config_bytes = b'{\n  "image": "' + OLD.encode() + b'",\n  "pod": {\n    "app": "' + POD_APP.encode() + b'",\n    "napcat": "napcat:1",\n    "net": "net:1"\n  }\n}\n'
         self.config.write_bytes(self.config_bytes)
         builds = []
         patcher = mock.patch.object(remote, "build_image", lambda base, overlay, work, tag: builds.append((base, tag)) or (NEW_POD_APP if base == POD_APP else NEW))

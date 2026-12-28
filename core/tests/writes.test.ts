@@ -8,7 +8,7 @@ it("offers write tools in the web chat, every direct chat and a group whose rule
   const allowed = [{ platform: "onebot", channelId: "room", skipSensitiveCheck: true }];
   expect(writeToolsOffered({ platform: "web", type: "direct", channelId: "owner" }, [])).toBe(true);
   expect(writeToolsOffered({ platform: "onebot", type: "direct", channelId: "private:anyone" }, [])).toBe(true);
-  expect(writeToolsOffered({ platform: "wechat-bridge", type: "direct", channelId: "wxid" }, undefined)).toBe(true);
+  expect(writeToolsOffered({ platform: "telegram", type: "direct", channelId: "u1" }, undefined)).toBe(true);
   expect(writeToolsOffered(group, allowed)).toBe(true);
   expect(writeToolsOffered(group, [{ platform: "onebot", channelId: "room" }])).toBe(false);
   expect(writeToolsOffered({ ...group, channelId: "other" }, allowed)).toBe(false);

@@ -224,7 +224,7 @@ const marks = computed<Record<string, { tone: string; label: string } | undefine
   settings: platforms.value && platforms.value.tone !== "ok" ? platforms.value : undefined,
   system: attention.value ? { tone: "warn", label: `${attention.value} 项功能需要处理` } : undefined,
 }));
-/** Every chat platform's connection, e.g. "QQ 在线 · 微信未连接". */
+/** Every chat platform's connection, e.g. "QQ 在线". */
 const platforms = computed(() => {
   const summary = platformSummary(presentPlatforms(panel.data ?? undefined, [], session.state.features));
   if (!summary) return undefined;

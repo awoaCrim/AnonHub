@@ -107,7 +107,7 @@ export interface EventMap {
   };
   /** A turn of this conversation whose model request failed: the next turn hears why, with what the service said. */
   "turn.failed": { turn: { id: string } };
-  /** Someone nudged someone (QQ 「戳一戳」, WeChat 「拍一拍」); a nudge at the bot addresses it. */
+  /** Someone nudged someone (QQ 「戳一戳」); a nudge at the bot addresses it. */
   "notice.poke": { actorId?: string; targetId: string; action: string };
 }
 

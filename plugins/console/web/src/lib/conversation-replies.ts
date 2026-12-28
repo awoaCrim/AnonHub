@@ -17,7 +17,7 @@ export function readableReplies(entries: ConversationEntryView[]): ReadableReply
   });
   const sends = entries.flatMap((entry, index) => {
     if (entry.kind !== "tool-call" || entry.toolName !== "send_message") return [];
-    // The web chat sends `messages`, one Markdown bubble each; QQ and WeChat send `parts`.
+    // The web chat sends `messages`, one Markdown bubble each; QQ sends `parts`.
     if (object(entry.args) && Array.isArray(entry.args.messages)) {
       const messages = entry.args.messages;
       const text = messages.filter((message): message is string => typeof message === "string").join("\n\n");

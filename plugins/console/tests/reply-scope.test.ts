@@ -104,7 +104,7 @@ function page(initial: Rule[]) {
 const group = (channelId: string): Rule => ({ platform: "onebot", channelId, isDirect: false });
 
 it("lists this platform's rules and those for every platform, never another platform's", async () => {
-  const h = page([group("1"), { platform: "wechat-bridge", channelId: "w@chatroom" }, { platform: "*", channelId: "*" }]);
+  const h = page([group("1"), { platform: "telegram", channelId: "w" }, { platform: "*", channelId: "*" }]);
   try {
     await h.ready();
     expect(h.view.rules.value.map((rule) => rule.channelId)).toEqual(["1", "*"]);
@@ -114,7 +114,7 @@ it("lists this platform's rules and those for every platform, never another plat
 });
 
 it("adds a rule to the latest saved list at once, keeping other settings, and offers 撤销", async () => {
-  const h = page([group("1"), { platform: "wechat-bridge", channelId: "w@chatroom" }]);
+  const h = page([group("1"), { platform: "telegram", channelId: "w" }]);
   try {
     await h.ready();
     // Another page adds a rule after this one was read: it stays.
@@ -125,12 +125,7 @@ it("adds a rule to the latest saved list at once, keeping other settings, and of
     await h.view.add();
     expect(h.view.adding.value).toBe(false);
     expect(h.remote.latest.config).toEqual({
-      allowedChannels: [
-        group("1"),
-        { platform: "wechat-bridge", channelId: "w@chatroom" },
-        group("other"),
-        { platform: "onebot", channelId: "2", isDirect: true },
-      ],
+      allowedChannels: [group("1"), { platform: "telegram", channelId: "w" }, group("other"), { platform: "onebot", channelId: "2", isDirect: true }],
       other: "kept",
       secret: { $secret: true },
     });
@@ -138,7 +133,7 @@ it("adds a rule to the latest saved list at once, keeping other settings, and of
     expect([text, action.label]).toEqual(["已保存：添加 私聊 2", "撤销"]);
     action.run();
     await vi.waitFor(() => expect(h.toast.mock.calls.at(-1)![0]).toBe("已撤销：添加 私聊 2"));
-    expect(h.remote.latest.config.allowedChannels).toEqual([group("1"), { platform: "wechat-bridge", channelId: "w@chatroom" }, group("other")]);
+    expect(h.remote.latest.config.allowedChannels).toEqual([group("1"), { platform: "telegram", channelId: "w" }, group("other")]);
   } finally {
     h.dispose();
   }

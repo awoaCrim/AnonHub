@@ -63,7 +63,7 @@ async function fixture(computer: WorkspacePluginConfig["computer"] = { deviceId:
           device(vm, "VM", true),
           device(laptop, "Laptop", true),
           device(away, "Away", false),
-          device(bridge, "WeChat", true, ["wechat.receive"]),
+          device(bridge, "Bridge", true, ["other.receive"]),
         ]),
       },
       agent: { use: vi.fn(() => vi.fn()) },

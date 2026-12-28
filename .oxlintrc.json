@@ -189,7 +189,7 @@
       }
     },
     {
-      "files": ["platforms/*/src/**", "plugins/wechat-bridge/src/**", "packages/contracts/src/**"],
+      "files": ["platforms/*/src/**", "packages/contracts/src/**"],
       "rules": {
         "conventions/no-platform-literal": "off"
       }
