@@ -432,3 +432,139 @@ it("never holds a written reply for a batch still held back, and answers that ba
   ]);
   expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("BATCH_REPLY_0")], [textPart("BATCH_REPLY_1")]]);
 });
+
+it("lets a turn that goes on after its reply take the batch still held back, so everything that arrived gets one answer", async () => {
+  const entered = gate();
+  const release = gate();
+  const pending: MessageBatchInput[] = [];
+  let flush!: (inputs: readonly MessageBatchInput[]) => Promise<void>;
+  const f = await fixture({
+    stream: async (_request, index) => {
+      if (index === 0) {
+        entered.resolve();
+        await release.promise;
+      }
+      return say(`HELD_REPLY_${index}`);
+    },
+    batch: {
+      priority: 0,
+      match: () => true,
+      setup(_context, _callback, extension) {
+        flush = extension!.flushInputs;
+        return { enqueue: (input) => pending.push(input) > 0, release: () => flush(pending.splice(0)) };
+      },
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  await f.runtime.handle(f.input("HELD_A"));
+  await flush(pending.splice(0));
+  await entered.promise;
+  // Joins while the reply is being written, so the turn goes on after it.
+  await f.runtime.handle(f.input("HELD_B"));
+  await flush(pending.splice(0));
+  // Still held when the reply goes out.
+  await f.runtime.handle(f.input("HELD_C"));
+  await f.runtime.handle(f.input("HELD_D"));
+  release.resolve();
+  await f.runtime.wait();
+  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
+  expect(f.requests).toHaveLength(2);
+  const prompt = JSON.stringify(f.requests[1]!.options.prompt);
+  for (const text of ["HELD_REPLY_0", "HELD_B", "HELD_C", "HELD_D"]) expect(prompt).toContain(text);
+  expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("HELD_REPLY_0")], [textPart("HELD_REPLY_1")]]);
+});
+
+/** A batch plugin that lets nothing through by itself, as debounce while messages keep coming. */
+function heldBatch() {
+  const pending: MessageBatchInput[] = [];
+  let flush!: (inputs: readonly MessageBatchInput[]) => Promise<void>;
+  const release = () => flush(pending.splice(0));
+  const plugin: MessageBatchPlugin = {
+    priority: 0,
+    match: () => true,
+    setup(_context, _callback, extension) {
+      flush = extension!.flushInputs;
+      return { enqueue: (input) => pending.push(input) > 0, release };
+    },
+  };
+  return { plugin, release, pending };
+}
+
+it("shows the request after a tool what arrived while the tool ran, still held back or not", async () => {
+  const entered = gate();
+  const release = gate();
+  const batch = heldBatch();
+  const f = await fixture({
+    stream: (_request, index) => (index === 0 ? step(undefined, [{ name: "lookup" }]) : say("AFTER_TOOL")),
+    batch: batch.plugin,
+    plugin: {
+      name: "slow-tool",
+      tools: [
+        {
+          name: "lookup",
+          capability: { platforms: ["web"], executionKind: "read" },
+          inputSchema: jsonSchema({ type: "object" }),
+          execute: async () => {
+            entered.resolve();
+            await release.promise;
+            return { found: true };
+          },
+        },
+      ],
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  await f.runtime.handle(f.input("TOOL_HELD_A"));
+  await batch.release();
+  await entered.promise;
+  await f.runtime.handle(f.input("TOOL_HELD_B"));
+  release.resolve();
+  await f.runtime.wait();
+  expect(f.requests).toHaveLength(2);
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["TOOL_HELD_B"]);
+  expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("AFTER_TOOL")]]);
+});
+
+it("starts a queued turn with what arrived after it was queued, and leaves an idle chat's batch alone", async () => {
+  const sending = gate();
+  const release = gate();
+  const batch = heldBatch();
+  const f = await fixture({
+    platform: "test",
+    group: true,
+    stream: (_request, index) => sayParts(`QUEUED_REPLY_${index}`),
+    batch: batch.plugin,
+    send: async () => {
+      if (f.sendMessage.mock.calls.length === 1) {
+        sending.resolve();
+        await release.promise;
+      }
+      return [`sent-${f.sendMessage.mock.calls.length}`];
+    },
+  });
+  cleanup.unshift(async () => {
+    release.resolve();
+  });
+  await f.runtime.handle(f.input("QUEUED_A"));
+  await batch.release();
+  await sending.promise;
+  // The reply is on its way: this one waits for the next turn, and one more is still held when that turn starts.
+  await f.runtime.handle(f.input("QUEUED_B"));
+  await batch.release();
+  await f.runtime.handle(f.input("QUEUED_C"));
+  release.resolve();
+  await f.runtime.wait();
+  expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(2);
+  expect(f.requests).toHaveLength(2);
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["QUEUED_C"]);
+  expect(JSON.stringify(f.requests[1]!.options.prompt)).toContain("QUEUED_B");
+  expect(f.sendMessage).toHaveBeenCalledTimes(2);
+  // Nothing waits behind this turn: a new batch stays held until its plugin lets it through.
+  await f.runtime.handle(f.input("QUEUED_D"));
+  await f.runtime.wait();
+  expect(batch.pending).toHaveLength(1);
+});

@@ -98,6 +98,23 @@ describe("message debounce extension", () => {
     plugin.stop();
   });
 
+  it("lets its batch through at once when asked to, and holds the next one as usual", async () => {
+    const { controller, flush, plugin } = await setupController(groupContext, { quietSeconds: 5 });
+    controller.enqueue(message("one", "user"));
+    controller.enqueue(message("two", "user"));
+    await controller.release!();
+    expect(flush.mock.calls.map(([batch]) => batch.map((input) => input.data.messageId))).toEqual([["one", "two"]]);
+    await controller.release!();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(flush).toHaveBeenCalledOnce();
+    controller.enqueue(message("three", "user"));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(flush).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(flush).toHaveBeenCalledTimes(2);
+    plugin.stop();
+  });
+
   it("hands a batch over once its first message has waited the longest allowed, and starts the next one anew", async () => {
     const { controller, flush, plugin } = await setupController();
     for (let index = 0; index < 4; index += 1) {

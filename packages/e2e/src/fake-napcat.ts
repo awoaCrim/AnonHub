@@ -73,13 +73,14 @@ export class FakeNapcat {
     return id;
   }
 
-  /** A group message; `atSelf` puts an @ of the bot in front. Returns its message ID. */
-  groupMessage(groupId: string, userId: string, text: string, options: { atSelf?: boolean; nickname?: string } = {}): number {
+  /** A group message; `atSelf` puts an @ of the bot in front, `at` one of somebody else. Returns its message ID. */
+  groupMessage(groupId: string, userId: string, text: string, options: { atSelf?: boolean; at?: string; nickname?: string } = {}): number {
     const id = this.nextMessageId++;
+    const at = options.atSelf ? this.selfId : options.at;
     const message = [
-      ...(options.atSelf
+      ...(at
         ? [
-            { type: "at", data: { qq: this.selfId } },
+            { type: "at", data: { qq: at } },
             { type: "text", data: { text: " " } },
           ]
         : []),
@@ -93,7 +94,7 @@ export class FakeNapcat {
       group_id: Number(groupId),
       user_id: Number(userId),
       message,
-      raw_message: (options.atSelf ? `[CQ:at,qq=${this.selfId}] ` : "") + text,
+      raw_message: (at ? `[CQ:at,qq=${at}] ` : "") + text,
       message_format: "array",
       font: 0,
       sender: { user_id: Number(userId), nickname: options.nickname ?? `用户${userId}`, card: "", role: "member" },

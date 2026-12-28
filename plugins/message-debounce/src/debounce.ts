@@ -52,23 +52,27 @@ export class MessageDebounceController implements MessageBatchController {
     return true;
   }
 
+  public release(): Promise<void> {
+    return this.stopped ? Promise.resolve() : this.expire(this.generation);
+  }
+
   /** Hands back what it holds: a runtime outlives the plugin until its turn ends, and a stopped runtime ignores them. */
   public stop(): void {
     if (this.stopped) return;
-    this.expire(this.generation);
+    void this.expire(this.generation);
     this.stopped = true;
     this.onStop();
   }
 
   private hold(input: MessageBatchInput): void {
     this.inputs.push(input);
-    if (this.inputs.length === 1) this.deadlineDisposer = this.schedule(() => this.expire(this.generation), this.maxWaitMs);
+    if (this.inputs.length === 1) this.deadlineDisposer = this.schedule(() => void this.expire(this.generation), this.maxWaitMs);
     this.timerDisposer?.();
     const generation = ++this.generation;
-    this.timerDisposer = this.schedule(() => this.expire(generation), this.quietMilliseconds);
+    this.timerDisposer = this.schedule(() => void this.expire(generation), this.quietMilliseconds);
   }
 
-  private expire(generation: number): void {
+  private async expire(generation: number): Promise<void> {
     if (this.stopped || generation !== this.generation) return;
     this.timerDisposer?.();
     this.deadlineDisposer?.();
@@ -77,7 +81,7 @@ export class MessageDebounceController implements MessageBatchController {
     const snapshot = this.inputs.splice(0);
     if (snapshot.length === 0) return;
     const task = this.flushInputs ? this.flushInputs(snapshot) : this.flushMessages(snapshot as readonly Message[]);
-    void task.catch((cause: unknown) => {
+    await task.catch((cause: unknown) => {
       this.logger.warn("message_debounce.flush_failed", { ...errorFields(cause) });
     });
   }

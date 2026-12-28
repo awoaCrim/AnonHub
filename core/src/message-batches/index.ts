@@ -20,6 +20,8 @@ export interface MessageBatchController {
   /** False: it takes no more inputs, so this one goes on at once. */
   enqueue(input: Message): boolean;
   enqueueEvent?(input: Event): boolean;
+  /** Lets through at once what it holds back; resolves when that has been admitted. */
+  release?(): Promise<void>;
   stop?(): Awaitable<void>;
 }
 

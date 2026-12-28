@@ -69,6 +69,12 @@ export class TurnLedger {
     this.pending = { turnId, tracker };
   }
 
+  /** Whether an ordinary chat turn waits behind the running one, still open to newer input. */
+  public get queued(): boolean {
+    const { pending } = this;
+    return !!pending && this.trackers.get(pending.turnId) === pending.tracker && this.deps.agent().getActiveTurnId() !== pending.turnId;
+  }
+
   public clearPending(): void {
     this.pending = undefined;
   }
@@ -98,9 +104,12 @@ export class TurnLedger {
     if (this.trackers.get(tracker.turnId) === tracker) this.trackers.delete(tracker.turnId);
   }
 
-  /** Whether newer input still belongs to the turn: once its reply is on its way, what comes next is another turn's. */
+  /**
+   * Whether newer input still belongs to the turn: once its reply is on its way, what comes next is another turn's,
+   * unless input that joined it still waits for one.
+   */
   public open(tracker: TurnDeliveryTracker): boolean {
-    return tracker.active && !tracker.sending && !tracker.delivered;
+    return tracker.active && !tracker.sending && this.unanswered(tracker);
   }
 
   /** Whether the turn owes a reply: it delivered nothing, or input that joined it has not been answered. */

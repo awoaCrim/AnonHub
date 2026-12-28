@@ -3,11 +3,25 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { FakeNapcat, type OnebotSend } from "../src/fake-napcat.js";
 import { startHost, waitUntil, type Host, type ModelService } from "../src/host.js";
 import { WebChatClient } from "../src/web-client.js";
 
+const QQ = { account: "10001", group: "30003" };
+/** How long the group's messages wait for the next one. */
+const QUIET_SECONDS = 2;
+
 /** A real model thinks, and its service queues. */
 const TURN_TIMEOUT_MS = 300_000;
+
+/** One message in the group; `after` is the pause before it, in seconds. */
+export interface GroupLine {
+  readonly from: { readonly id: string; readonly name: string };
+  readonly text: string;
+  /** Whom it mentions: the bot, or somebody by ID. */
+  readonly at?: "bot" | string;
+  readonly after?: number;
+}
 
 /** One tool the model called, with what it asked for. */
 export interface Call {
@@ -27,7 +41,14 @@ export interface Turn {
 
 interface Entry {
   readonly type: string;
-  readonly data: { readonly type?: string; readonly role?: string; readonly content?: unknown };
+  readonly data: {
+    readonly type?: string;
+    readonly role?: string;
+    readonly content?: unknown;
+    readonly inputId?: string;
+    readonly inputIds?: readonly string[];
+    readonly turnId?: string;
+  };
 }
 
 const SPEAKING = new Set(["send_message", "finish"]);
@@ -37,16 +58,56 @@ export class Bot {
   private constructor(
     private readonly host: Host,
     private readonly owner: WebChatClient,
+    private readonly napcat: FakeNapcat,
   ) {}
 
-  static async start(model: ModelService): Promise<Bot> {
+  /** `card`: the role it plays, a preset of `packages/character-cards`. */
+  static async start(model: ModelService, card?: string): Promise<Bot> {
+    const role = card && (JSON.parse(await readFile(join(import.meta.dirname, "../../character-cards/src/presets", card, "card.json"), "utf8")) as object);
     // The clock of the machine never keeps a heartbeat from running.
-    const host = await startHost({ model, allowedChannels: [], core: { heartbeat: { quietStart: "00:00", quietEnd: "00:00" } } });
-    return new Bot(host, await WebChatClient.login(host.url, host.admin.username, host.admin.password));
+    const host = await startHost({
+      model,
+      qq: { account: QQ.account },
+      allowedChannels: [{ platform: "onebot", channelId: QQ.group }],
+      ...(role ? { characterCard: card, files: { [`data/yesimbot/characters/${card}/card.json`]: { ...role, pictures: {} } } } : {}),
+      modules: { "yesimbot-message-debounce": { quietSeconds: QUIET_SECONDS } },
+      // Every group message reaches the bot, which decides whether to speak.
+      core: { heartbeat: { quietStart: "00:00", quietEnd: "00:00" }, replyTriggers: { platforms: ["onebot"], rules: { group: true } } },
+    });
+    const napcat = await FakeNapcat.connect(host.onebotUrl!, QQ.account);
+    await waitUntil(
+      () => napcat.calls.some((call) => call.action === "get_login_info"),
+      10_000,
+      () => host.output(),
+    );
+    return new Bot(host, await WebChatClient.login(host.url, host.admin.username, host.admin.password), napcat);
   }
 
   stop(): Promise<void> {
+    this.napcat.close();
     return this.host.stop();
+  }
+
+  /** These messages come in the group; what the bot sent there until it was done with all of them. */
+  async group(lines: readonly GroupLine[]): Promise<readonly OnebotSend[]> {
+    const before = this.napcat.sends.length;
+    const received = (await this.journal("input.received")).length;
+    for (const { from, text, at, after = 0 } of lines) {
+      await new Promise((resolve) => setTimeout(resolve, after * 1000));
+      this.napcat.groupMessage(QQ.group, from.id, text, { nickname: from.name, ...(at === "bot" ? { atSelf: true } : at ? { at } : {}) });
+    }
+    const over = async () => {
+      const inputs = await this.journal("input.received");
+      const taken = new Set((await this.journal("turn.admitted")).flatMap((event) => event.inputIds ?? []));
+      const settled = new Set((await this.journal("turn.settled")).map((event) => event.turnId));
+      return (
+        inputs.length === received + lines.length &&
+        inputs.every((event) => taken.has(event.inputId!)) &&
+        (await this.journal("turn.admitted")).every((event) => settled.has(event.turnId))
+      );
+    };
+    await waitUntil(over, TURN_TIMEOUT_MS, () => this.host.output());
+    return this.napcat.sends.slice(before);
   }
 
   /** The owner says `text` and waits until the bot is done with it. */
@@ -120,10 +181,14 @@ export class Bot {
   }
 
   private async settled(): Promise<number> {
-    return (await this.entries()).filter((entry) => entry.type === "event" && entry.data.type === "turn.settled").length;
+    return (await this.journal("turn.settled")).length;
   }
 
-  /** The conversation's journal. */
+  private async journal(type: string): Promise<Entry["data"][]> {
+    return (await this.entries()).flatMap((entry) => (entry.type === "event" && entry.data.type === type ? [entry.data] : []));
+  }
+
+  /** The journal of every conversation. */
   private async entries(): Promise<Entry[]> {
     const channels = join(this.host.stateDir, "data/yesimbot/channels");
     const files = (await readdir(channels, { recursive: true }).catch(() => [] as string[])).filter((path) => /sessions\/[^/]+\.jsonl$/.test(path)).sort();

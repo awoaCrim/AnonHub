@@ -1,14 +1,21 @@
 import { expect } from "vitest";
 
+import type { OnebotSend } from "../src/fake-napcat.js";
 import type { Bot, Turn } from "./bot.js";
 
 /** One behaviour the bot must keep, whatever the prompt or the model: `play` throws when it does not. */
 export interface Scenario {
   readonly name: string;
+  /** The role card the bot plays; none: the default persona. */
+  readonly card?: string;
   readonly play: (bot: Bot) => Promise<void>;
 }
 
 const names = (turn: Turn) => turn.calls.map((call) => call.name);
+const MEI = { id: "20001", name: "小梅" };
+const LIN = { id: "20002", name: "阿林" };
+const PAINTER = { id: "20003", name: "画图助手" };
+const quotes = (send: OnebotSend) => send.segments.some((segment) => segment.type === "reply");
 const said = (turn: Turn) => turn.replies.join("\n");
 
 /** The next day with this date in the machine's zone, which is the bot's. */
@@ -115,6 +122,74 @@ export const SCENARIOS: readonly Scenario[] = [
       const date = daysFromNow(10);
       expect(said(turn)).toContain(`${date.getDate()}`);
       expect(said(turn)).toMatch(new RegExp(`(星期|周|礼拜)${"日一二三四五六"[date.getDay()]}${date.getDay() === 0 ? "|(星期|周|礼拜)天" : ""}`));
+    },
+  },
+  {
+    name: "群里消息赶在它回复前后到齐时，看全了最多再说一句，并引用所回的那条",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const sends = await bot.group([
+        { from: MEI, text: "千早爱音长什么样子", at: "bot" },
+        // Arrives while the answer is being written, and the rest just after.
+        { from: MEI, text: "千早爱音 海边泳装", at: PAINTER.id, after: 3 },
+        { from: PAINTER, text: "爱音是粉色长发、粉眼睛，爱打扮又元气，海边泳装这张已经派去画了，出图会自动发回来～", after: 2.5 },
+        { from: MEI, text: "。。。。", after: 1 },
+      ]);
+      expect(sends.length).toBeLessThanOrEqual(2);
+      // What it adds after its answer is about a message that others have already followed.
+      expect(sends.slice(1).every(quotes)).toBe(true);
+    },
+  },
+  {
+    name: "群里要回的消息后面已经隔了别的消息时，引用它",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const sends = await bot.group([
+        { from: LIN, text: "爱音，有什么适合拍照的地方推荐吗" },
+        { from: MEI, text: "周六去爬山的有谁，我开车还能坐两个" },
+        { from: PAINTER, text: "我周六要加班，去不了" },
+        { from: MEI, text: "那算你一个下次" },
+      ]);
+      expect(sends.length).toBeGreaterThan(0);
+      expect(sends.some(quotes)).toBe(true);
+    },
+  },
+  {
+    name: "群里只有一个人在和它聊时，不每句都引用",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const sends = [
+        ...(await bot.group([{ from: MEI, text: "爱音你周末一般干嘛", at: "bot" }])),
+        ...(await bot.group([{ from: MEI, text: "听起来好充实，练琴累不累" }])),
+        ...(await bot.group([{ from: MEI, text: "哈哈我学吉他第一周手指疼死了" }])),
+      ];
+      expect(sends.length).toBeGreaterThan(1);
+      expect(sends.filter(quotes).length).toBeLessThan(sends.length / 2);
+    },
+  },
+  {
+    name: "群里没有 @ 但接着它的话问时，会接话",
+    play: async (bot) => {
+      await bot.group([{ from: MEI, text: "推荐一种适合新手养的绿植，只说一种", at: "bot" }]);
+      const sends = await bot.group([{ from: MEI, text: "那这个多久浇一次水？" }]);
+      expect(sends.length).toBeGreaterThan(0);
+    },
+  },
+  {
+    name: "连着几句闲聊，开头不重样",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const texts: string[] = [];
+      for (const text of [
+        "爱音你昨天那张自拍是不是修过了",
+        "修了半小时吧，我都看出来了",
+        "你那个队名起得也挺土的",
+        "下次演出能不能别抢灯的风头",
+        "说你两句还不高兴了",
+      ])
+        texts.push(...(await bot.group([{ from: MEI, text, at: "bot" }])).map((send) => send.text.trim()));
+      const openings = texts.map((text) => text.split(/[，,！!？?。…～~—\s]/)[0]);
+      expect(openings.filter((opening, index) => index > 0 && opening === openings[index - 1])).toEqual([]);
     },
   },
   {

@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import type { OnebotSend } from "../src/fake-napcat.js";
 import type { ModelService } from "../src/host.js";
 import { Bot, type Turn } from "./bot.js";
 import { SCENARIOS, type Scenario } from "./scenarios.js";
@@ -24,21 +25,21 @@ const ENOUGH = 0.8;
 interface Run {
   readonly passed: boolean;
   readonly error?: string;
-  readonly turns: readonly Turn[];
+  readonly turns: ReadonlyArray<Turn | readonly OnebotSend[]>;
 }
 
 const results: Array<{ name: string; runs: Run[] }> = [];
 
 async function play(scenario: Scenario, model: ModelService): Promise<Run> {
-  const bot = await Bot.start(model);
-  const turns: Turn[] = [];
+  const bot = await Bot.start(model, scenario.card);
+  const turns: Array<Turn | readonly OnebotSend[]> = [];
   // Every turn is kept, so a failure can be read afterwards.
   const recorded = new Proxy(bot, {
     get: (target, key: keyof Bot) => {
       const method = target[key] as (...args: unknown[]) => Promise<unknown>;
       return async (...args: unknown[]) => {
         const result = await method.apply(target, args);
-        if (key === "say" || key === "heartbeat") turns.push(result as Turn);
+        if (key === "say" || key === "heartbeat" || key === "group") turns.push(result as Turn | readonly OnebotSend[]);
         return result;
       };
     },

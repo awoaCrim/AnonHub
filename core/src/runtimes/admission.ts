@@ -17,7 +17,9 @@ import type { ChannelRuntimeOptions, RuntimeResult } from "./types.js";
  * batch answers, and says which turn takes it (`route`). Starting the turn itself stays with the runtime (`startAdmitted`).
  *
  * Until a turn's reply is on its way, newer input belongs to that turn's next request; from then on it waits for the next
- * turn. A written reply always goes out: newer input never holds it back.
+ * turn. A written reply always goes out: newer input never holds it back. The batch plugin only decides when a turn starts:
+ * the next request of a running turn, and a queued turn about to start, also take what the plugin still holds, so the
+ * model always answers with everything that arrived in view.
  */
 export class AdmissionGate {
   private controller: MessageBatchController | undefined;
@@ -108,6 +110,17 @@ export class AdmissionGate {
       beforeToolCall: (call, { turnId }) => {
         const tracker = this.deps.ledger.trackerOf(turnId);
         if (call.toolName === "send_message" && tracker?.acceptsUserInput && this.repliesHere(call.args)) tracker.sending = true;
+      },
+      afterToolCall: async (call, { turnId }) => {
+        const tracker = this.deps.ledger.trackerOf(turnId);
+        // `finish` ends the turn: what is held starts the next one in its own time.
+        if (!tracker?.acceptsUserInput || call.toolName === "finish") return;
+        // The reply is out, but input that joined after it was written keeps the turn going.
+        if (tracker.delivered && tracker.awaiting.size) tracker.sending = false;
+        if (this.deps.ledger.open(tracker)) await this.controller?.release?.();
+      },
+      onTurnFinish: async () => {
+        if (this.deps.ledger.queued) await this.controller?.release?.();
       },
     };
   }
