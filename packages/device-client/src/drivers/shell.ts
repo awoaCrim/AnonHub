@@ -137,7 +137,7 @@ export class LocalShellDriver implements DeviceDriver {
     const session = input.session && process.platform !== "win32" ? await this.session(invocation) : undefined;
     const cwd = input.cwd ?? (session && (await savedDirectory(session.cwd))) ?? home;
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
-    const running = this.spawn(session ? sessionCommand(input.command, session, true) : input.command, cwd, home);
+    const running = this.spawn(session ? sessionCommand(input.command, session, home, true) : input.command, cwd, home);
     const outcome = await settle(running, Math.min(input.timeoutMs ?? 60_000, Math.max(1, invocation.expiresAt - this.clock.now())), signal);
     const background = outcome === "timeout" && input.continueAfterTimeout === true && !this.stopped;
     if (background && this.runningJobs() < this.limits.running) {
@@ -177,7 +177,7 @@ export class LocalShellDriver implements DeviceDriver {
     if (this.stopped || signal.aborted) return { status: "rejected", code: "shell_unavailable" };
     if (this.runningJobs() >= this.limits.running) return { status: "rejected", code: "shell_jobs_busy" };
     // A background command starts from the session, but what it changes does not carry over.
-    const running = this.spawn(session ? sessionCommand(parsed.data.command, session, false) : parsed.data.command, cwd, home);
+    const running = this.spawn(session ? sessionCommand(parsed.data.command, session, home, false) : parsed.data.command, cwd, home);
     const job = this.adopt(running, invocation, parsed.data.command, cwd, 0);
     await Promise.race([running.exit, delay(JOB_START_WAIT_MS), aborted(signal)]);
     if (running.result?.failedToStart) {
@@ -436,13 +436,17 @@ export function plainClixml(text: string): string {
  * The command inside the conversation's session: the variables it exported before are back, and (`keep`) on exit,
  * however it exits, its exported variables and its directory are saved for the next command. The same `sh` writes and
  * reads the variables, so `export -p` reads back as it was written.
+ *
+ * What this client tells every command (the workspace, its own Node) is as of now, never as saved: a session outlives a
+ * changed workspace and an updated client, and `$WORKSPACE` must stay the directory the file tools write to.
  */
-function sessionCommand(command: string, session: ShellSession, keep: boolean): string {
+function sessionCommand(command: string, session: ShellSession, workspace: string, keep: boolean): string {
   const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   return [
     `__yesimbot_env=${quoted(session.env)}; __yesimbot_cwd=${quoted(session.cwd)}`,
     // The saved variables include the last PWD; the shell's own directory is the one it started in.
     `[ -f "$__yesimbot_env" ] && . "$__yesimbot_env" 2>/dev/null; cd -P . 2>/dev/null`,
+    `export WORKSPACE=${quoted(workspace)} YESIMBOT_NODE=${quoted(process.execPath)}`,
     // Saved whole or not at all: a command of the same conversation starting meanwhile reads the last complete state.
     ...(keep
       ? [

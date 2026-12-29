@@ -56,6 +56,9 @@ describe.skipIf(process.platform === "win32")("shell session", () => {
     expect(await exec({ command: 'echo "$PWD"', cwd: join(root, "proj"), session: true })).toMatchObject({ stdout: `${join(root, "proj")}\n` });
     // Another conversation has a session of its own.
     expect(await exec({ command: 'pwd; echo "[$TOKEN_HINT]"', session: true }, "b")).toMatchObject({ stdout: `${root}\n[]\n` });
+    // The workspace and the client's Node are never taken from what an earlier command, or an earlier client, left.
+    await exec({ command: "export WORKSPACE=/old/workspace YESIMBOT_NODE=/old/node", session: true });
+    expect(await exec({ command: 'echo "$WORKSPACE $YESIMBOT_NODE"', session: true })).toMatchObject({ stdout: `${root} ${process.execPath}\n` });
     // Without `session` (an older server) nothing carries over.
     expect(await exec({ command: 'echo "[$TOKEN_HINT]"' })).toMatchObject({ stdout: "[]\n", cwd: root });
   });
