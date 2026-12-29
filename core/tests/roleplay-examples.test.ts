@@ -513,7 +513,7 @@ describe("illustrative Roleplay examples (actual Core and provider SDKs; stub HT
         expectReminder(request);
       }
       expect(JSON.stringify(await f.channel.conversation.storage.read())).not.toContain(reminderHeading);
-      expect(JSON.stringify(f.requests[2])).toContain("普通文本没有发出去");
+      expect(occurrences(JSON.stringify(f.requests[2]), "普通文本没有发出去")).toBe(1);
       expect(JSON.stringify(await f.channel.conversation.storage.read())).not.toMatch(/ROLE_HISTORY_SEED|ROLE_HISTORY_CHARACTER_ONLY|普通文本没有发出去/);
     },
   );

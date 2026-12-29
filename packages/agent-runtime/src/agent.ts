@@ -804,13 +804,11 @@ export function createAgent(config: AgentConfig): Agent {
           abortSignal,
           request.historyMode,
         );
-        const noteMessage: ModelMessage | undefined = note ? { role: "user", content: note } : undefined;
+        // The note goes last, after what plugins add and before the request guard, whose result is sent as it is: the guard
+        // may merge messages, so a note added again behind it would be said twice.
         // A reminder is said once: after the model has acted on it, the following steps read as usual.
-        const prepareRequestMessages = (messages: readonly ModelMessage[], stepNumber: number): ModelMessage[] => {
-          if (!noteMessage || (reminded && stepNumber > 0)) return [...messages];
-          return [...messages.filter((message) => !(message.role === "user" && message.content === note)), noteMessage];
-        };
-        const modelMessages = prepareRequestMessages(baseModelMessages, 0);
+        const withNote = (messages: readonly ModelMessage[], stepNumber: number): ModelMessage[] =>
+          !note || (reminded && stepNumber > 0) ? [...messages] : [...messages, { role: "user", content: note }];
 
         let aborted = false;
         let persistedResponseMessageCount = 0;
@@ -845,7 +843,7 @@ export function createAgent(config: AgentConfig): Agent {
         const response = streamText({
           model: contextualModel(),
           system: frozenSystemPrompt,
-          messages: modelMessages,
+          messages: baseModelMessages,
           tools: effectiveTools,
           ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: outputCap() }),
           ...(requestToolChoice ? { toolChoice: requestToolChoice } : {}),
@@ -873,7 +871,7 @@ export function createAgent(config: AgentConfig): Agent {
           abortSignal,
           prepareStep: async ({ stepNumber }) => {
             throwIfAborted(abortSignal);
-            let messages = modelMessages;
+            let messages = baseModelMessages;
             if (stepNumber > 0) {
               const joined = await request.drainJoined();
               if (joined.length === 0) {
@@ -898,7 +896,7 @@ export function createAgent(config: AgentConfig): Agent {
               stepNumber,
               signal: abortSignal,
             };
-            const prepared = prepareRequestMessages(await pluginHost.helpers.prepareStep(messages, prepareContext), stepNumber);
+            const prepared = withNote(await pluginHost.helpers.prepareStep(messages, prepareContext), stepNumber);
             const filterContext = {
               ...runtimeContext,
               turnId: request.turnId,
@@ -969,8 +967,7 @@ export function createAgent(config: AgentConfig): Agent {
                   abortSignal,
                   request.historyMode,
                 );
-                const rebuiltPrepared = await pluginHost.helpers.prepareStep(prepareRequestMessages(rebuilt, stepNumber), prepareContext);
-                return prepareRequestMessages(rebuiltPrepared, stepNumber);
+                return withNote(await pluginHost.helpers.prepareStep(rebuilt, prepareContext), stepNumber);
               },
             });
             throwIfAborted(abortSignal);
@@ -982,7 +979,7 @@ export function createAgent(config: AgentConfig): Agent {
             const toolChoice = guardedObject?.toolChoice ?? requestToolChoice;
             return {
               model: stepModel,
-              messages: prepareRequestMessages(guardedMessages, stepNumber),
+              messages: [...guardedMessages],
               activeTools,
               ...(toolChoice ? { toolChoice } : {}),
               ...(config.maxOutputTokens === undefined ? {} : { maxOutputTokens: outputCap() }),

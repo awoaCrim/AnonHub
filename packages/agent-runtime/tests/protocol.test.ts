@@ -172,6 +172,30 @@ describe("agent protocol invariant", () => {
     expect((await agent.storage.read()).filter((entry) => entry.type === "message" && entry.data.role === "user")).toHaveLength(1);
   });
 
+  it("says the reminder once when the request guard merges it into the message before", async () => {
+    const model = createScriptedModel([
+      { kind: "text", text: "写好但没有发出的汇报" },
+      { kind: "tool", toolName: "finalize", input: "{}" },
+    ]);
+    const agent = createAgent({
+      model,
+      tools: createTerminalTools().tools,
+      requireTerminalTool: true,
+      terminalReminder: "REMINDER_NOTE",
+      beforeModelRequest: async ({ messages }) => {
+        const last = messages.at(-1)!;
+        return last.role === "user"
+          ? [...messages.slice(0, -1), { role: "user", content: [{ type: "text", text: `CLOSING\n${String(last.content)}` }] }]
+          : messages;
+      },
+    });
+
+    const { events } = await runTurn(agent);
+
+    expect(events).toContain("turn.done");
+    expect(model.observedPrompts.map((prompt) => JSON.stringify(prompt).split("REMINDER_NOTE").length - 1)).toEqual([0, 1]);
+  });
+
   it("reminds again as long as the model works in between", async () => {
     const inspect: ScriptedStep = { kind: "tool", toolName: "inspect", input: "{}" };
     const text: ScriptedStep = { kind: "text", text: "进展" };
