@@ -6,7 +6,7 @@
       <RouterLink v-for="bot in cards" :key="bot.name" :to="{ name: 'bot', params: { name: bot.name } }" class="bot-card">
         <span class="flex min-w-0 items-center gap-3">
           <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 44px" />
-          <SubBotAvatar v-else :name="bot.name" :title="bot.title" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 44px" />
+          <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 44px" />
           <span class="grid min-w-0 flex-1 gap-1">
             <span class="flex min-w-0 items-center gap-2"
               ><strong class="truncate text-base font-semibold leading-tight">{{ bot.title || bot.name }}</strong
@@ -66,7 +66,7 @@ import { Badge } from "./ui/badge";
  * Every bot of the instance as a member of a team (user, 2026-12-29): who it is, what it is at. One list, not
  * sorted into groups, the main bot first. A card opens the bot's own page; what it is made of is set there.
  */
-type Card = Pick<BotView, "name" | "title" | "main" | "duty" | "avatar" | "engine" | "shared" | "home" | "work">;
+type Card = Pick<BotView, "name" | "title" | "main" | "duty" | "look" | "avatar" | "engine" | "shared" | "home" | "work">;
 defineProps<{ computers: DeviceView[] }>();
 const topic = useTopic<BotsSnapshot>("agents");
 const conversationOf = useConversationNames();

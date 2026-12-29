@@ -13,13 +13,9 @@
     @reset="reset"
     @avatar="setAvatar"
   >
-    <template v-if="bot" #avatar
-      ><SubBotAvatar :name="draft.name" :title="bot.title" :avatar="avatar" :engine="draft.engine" style="--avatar-size: 28px"
-    /></template>
+    <template v-if="bot" #avatar><SubBotAvatar :name="draft.name" :look="look" :avatar="avatar" :engine="draft.engine" style="--avatar-size: 28px" /></template>
+    <template v-if="bot" #looks="{ upload }"><BotLookPicker :look="look" :avatar="avatar" :engine="draft.engine" @pick="setLook" @upload="upload" /></template>
     <template v-if="bot" #actions>
-      <Button v-if="avatar" variant="ghost" size="icon-sm" class="rounded-full" aria-label="移除头像" title="移除头像" :disabled="busy" @click="setAvatar(null)"
-        ><GalleryRemove
-      /></Button>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -86,8 +82,9 @@
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
+import type { BotLook } from "@yesimbot/contracts/bot-looks";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
-import { Trash2, GalleryRemove } from "reicon-vue";
+import { Trash2 } from "reicon-vue";
 import { computed, ref, watch } from "vue";
 
 import type { BotView, SubBotRequest } from "../../../src/shared/agents";
@@ -97,6 +94,7 @@ import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { toast, toastErrors } from "../lib/toast";
 import BotEditorWindow from "./BotEditorWindow.vue";
+import BotLookPicker from "./BotLookPicker.vue";
 import HelpTip from "./HelpTip.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
@@ -147,6 +145,7 @@ const workspace = computed({
 const tab = ref<Tab>("duty");
 const draft = ref<BotView>();
 const avatar = ref<string>();
+const look = ref<BotView["look"]>();
 const busy = ref(false),
   error = ref("");
 toastErrors(error, () => (error.value = ""), busy);
@@ -170,6 +169,7 @@ watch(
     if (!open) return;
     reset();
     avatar.value = props.bot?.avatar;
+    look.value = props.bot?.look;
     tab.value = props.bot ? "duty" : "config";
   },
   { immediate: true },
@@ -284,23 +284,28 @@ async function remove() {
   emit("removed");
 }
 
-/** The picture is its own file: set or removed at once, apart from 保存. */
-async function setAvatar(picture: File | null) {
+/** What it looks like is set at once, apart from 保存; a character takes the picture's place. */
+async function setLook(next: BotLook | null) {
+  if (!props.bot || !(await send({ name: props.bot.name, look: next }))) return;
+  look.value = next ?? undefined;
+  avatar.value = undefined;
+}
+async function setAvatar(picture: File) {
   const bot = props.bot;
   if (!bot) return;
   const refused = "图片须为 PNG、JPEG 或 WebP，且不超过 20 MB。";
-  if (picture && picture.size > ROLE_CARD_PICTURE_MAX_BYTES) {
+  if (picture.size > ROLE_CARD_PICTURE_MAX_BYTES) {
     error.value = refused;
     return;
   }
   busy.value = true;
   try {
-    const result = await api<BotView>(`/yesimbot/api/v1/agents/avatar?name=${encodeURIComponent(bot.name)}${picture ? "" : "&remove=1"}`, undefined, {
-      rawBody: picture ?? new Blob([]),
+    const result = await api<BotView>(`/yesimbot/api/v1/agents/avatar?name=${encodeURIComponent(bot.name)}`, undefined, {
+      rawBody: picture,
     });
     avatar.value = result.avatar;
     error.value = "";
-    toast(picture ? "已保存" : "已移除");
+    toast("已保存");
   } catch {
     error.value = refused;
   } finally {

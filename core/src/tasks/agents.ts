@@ -2,6 +2,7 @@ import { appendFile, mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { CodingCli } from "@yesimbot/coding-cli";
+import { nextBotLook, type BotLook } from "@yesimbot/contracts/bot-looks";
 import type { RoleCardPictureType } from "@yesimbot/contracts/role-cards";
 import { AppError, newId, readJson, systemClock, withPathLock, writeFileAtomic, writeJsonAtomic, type Clock } from "@yesimbot/foundation";
 
@@ -29,6 +30,8 @@ export interface TaskAgent {
   readonly name: string;
   /** Its post in a few words (服务器运维), as the console shows it beside a name that is a code; absent: the name says it. */
   readonly title?: string;
+  /** The character it is drawn as, given when it is made; absent: a Claude Code / Codex bot, which wears that CLI's mark. */
+  readonly look?: BotLook;
   readonly duty: string;
   /** Its persona and tone (its SOUL.md); may be empty. */
   readonly persona: string;
@@ -104,9 +107,10 @@ export interface CharacterBots {
   folder(id: string): string;
 }
 
-/** What a save changes; `null` takes a computer or workspace away, an empty `title` the post. `engine` only takes on a new bot. */
+/** What a save changes; `null` takes a computer or workspace away, an empty `title` the post; a `null` `look` is given anew. `engine` only takes on a new bot. */
 export interface TaskAgentChange {
   title?: string;
+  look?: BotLook | null;
   duty?: string;
   persona?: string;
   tools?: readonly string[];
@@ -160,7 +164,7 @@ export class AgentRegistry {
   }
   /** Sets up a 子 bot or changes it; returns it as stored. */
   save(name: string, change: TaskAgentChange): Promise<TaskAgent> {
-    return this.change(name, (current) => {
+    return this.change(name, (current, others) => {
       const computer = change.computer === undefined ? current?.computer : (change.computer ?? undefined);
       const workspace = change.workspace === undefined ? current?.workspace : (change.workspace ?? undefined);
       const engine = current ? current.engine : change.engine === "pi" ? undefined : change.engine;
@@ -168,9 +172,13 @@ export class AgentRegistry {
       const conversation = current ? current.conversation : change.conversation;
       const shared = change.shared ?? current?.shared;
       const title = change.title ?? current?.title;
+      const look =
+        (change.look === undefined ? current?.look : change.look) ??
+        (engine === "claude" || engine === "codex" ? undefined : nextBotLook(others.flatMap((row) => row.look ?? [])));
       return {
         name,
         ...(title ? { title } : {}),
+        ...(look ? { look } : {}),
         duty: change.duty ?? current?.duty ?? "",
         persona: change.persona ?? current?.persona ?? "",
         tools: [...new Set(change.tools ?? current?.tools ?? [])],
@@ -191,11 +199,17 @@ export class AgentRegistry {
       return true;
     });
   }
-  private change(name: string, next: (current?: TaskAgent) => Omit<TaskAgent, "createdAt" | "updatedAt"> | undefined): Promise<TaskAgent | undefined> {
+  private change(
+    name: string,
+    next: (current: TaskAgent | undefined, others: TaskAgent[]) => Omit<TaskAgent, "createdAt" | "updatedAt"> | undefined,
+  ): Promise<TaskAgent | undefined> {
     return withPathLock(`${this.path}#agents`, async () => {
       const rows = await this.load();
       const current = rows.find((row) => row.name === name);
-      const changed = next(current);
+      const changed = next(
+        current,
+        rows.filter((row) => row !== current),
+      );
       if (!changed) return undefined;
       const now = this.clock.now();
       const row: TaskAgent = { ...changed, createdAt: current?.createdAt ?? now, updatedAt: now };

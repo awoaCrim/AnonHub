@@ -283,6 +283,11 @@ it("keeps a picture for a 子 bot, and drops it with the bot", async () => {
   const read = await h.get(AVATAR, { name: "运维" });
   expect(read).toMatchObject({ status: 200, type: "image/png" });
   expect(Buffer.compare(read.body as Buffer, png)).toBe(0);
+  // A character takes the picture's place.
+  expect((await h.post({ name: "运维", look: "cat-green" })).body).toMatchObject({ look: "cat-green" });
+  expect(await h.get(AVATAR, { name: "运维" })).toMatchObject({ status: 404 });
+  expect(await h.post({ name: "运维", look: "cat-red" })).toMatchObject({ status: 400 });
+  await h.post(new Uint8Array(png), AVATAR, { name: "运维" });
   await h.post({ name: "运维", remove: true });
   expect(await h.get(AVATAR, { name: "运维" })).toMatchObject({ status: 404 });
   // The main bot gives one a picture of the conversation as it makes it.

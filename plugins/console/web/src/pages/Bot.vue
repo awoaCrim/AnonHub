@@ -10,7 +10,7 @@
       <template v-else>
         <header class="flex flex-wrap items-center gap-x-4 gap-y-5">
           <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 64px" />
-          <SubBotAvatar v-else :name="bot.name" :title="bot.title" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 64px" />
+          <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 64px" />
           <div class="grid min-w-0 flex-1 gap-1 max-sm:basis-2/3">
             <h1 class="truncate text-xl font-semibold tracking-tight">{{ bot.title || bot.name }}</h1>
             <p v-if="about" class="truncate text-sm text-muted-foreground">

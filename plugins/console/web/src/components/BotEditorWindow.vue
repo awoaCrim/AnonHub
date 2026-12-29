@@ -3,8 +3,18 @@
     <DialogContent class="flex h-[min(720px,88dvh)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[960px]" :aria-describedby="undefined">
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
       <DialogHeader class="editor-bar flex-row items-center gap-3 text-left" :class="$slots.actions ? 'pr-44' : 'pr-14'">
+        <Popover v-if="$slots.looks">
+          <PopoverTrigger as-child>
+            <button type="button" class="avatar-pick relative flex shrink-0 rounded-full" aria-label="更换头像" title="更换头像" :disabled="busy">
+              <slot name="avatar" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" :side-offset="8" :collision-padding="16" class="w-auto rounded-2xl p-4"
+            ><slot name="looks" :upload="() => pictureInput?.click()"
+          /></PopoverContent>
+        </Popover>
         <button
-          v-if="$slots.avatar"
+          v-else-if="$slots.avatar"
           type="button"
           class="avatar-pick relative flex shrink-0 rounded-full"
           aria-label="更换头像"
@@ -53,10 +63,11 @@ import { computed, ref } from "vue";
 
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /**
  * What a bot is made of, open for editing: a bar, its parts as tabs, the open one, 保存. The main bot and the others are
- * edited in the same window. The parts go by what they are, not by their files' names (user, 2026-12-29).
+ * edited in the same window; with `looks` its avatar opens those to choose from, else it takes a picture. The parts go by what they are, not by their files' names (user, 2026-12-29).
  */
 const props = defineProps<{
   open: boolean;

@@ -81,7 +81,7 @@ const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "man
 const schedulesShown = computed(() => props.panel === (props.group ? "tasks" : "schedules"));
 const titles = computed(() => Object.fromEntries(props.groups.map((group) => [group.id, group.title])));
 const avatars = computed(() =>
-  Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot && { avatar: bot.avatar, engine: bot.engine, title: bot.title }])),
+  Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot && { avatar: bot.avatar, engine: bot.engine, look: bot.look }])),
 );
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
 const conversationId = computed(() => props.conversation?.id ?? "");

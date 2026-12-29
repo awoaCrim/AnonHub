@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { readRoleCard, readRoleCardPicture, roleCardPictureType } from "@yesimbot/character-cards";
 import { builtinToolDeclarations } from "@yesimbot/contracts";
+import { isBotLook, type BotLook } from "@yesimbot/contracts/bot-looks";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
@@ -79,10 +80,11 @@ function chatMessage(message: GroupMessage): ChatMessage {
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
-  const { name, title, duty, persona, tools, computer, workspace, engine, model, shared, lessons, remove, ...rest } = body;
+  const { name, title, look, duty, persona, tools, computer, workspace, engine, model, shared, lessons, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
   if (title !== undefined && !text(title, LIMITS.title)) return undefined;
+  if (look !== undefined && look !== null && !isBotLook(look)) return undefined;
   if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
   if (persona !== undefined && !text(persona, LIMITS.persona)) return undefined;
   if (lessons !== undefined && typeof lessons !== "string") return undefined;
@@ -99,6 +101,7 @@ function parse(body: Record<string, unknown>) {
     lessons: lessons as string | undefined,
     change: {
       ...(title === undefined ? {} : { title: (title as string).trim() }),
+      ...(look === undefined ? {} : { look: look as BotLook | null }),
       ...(duty === undefined ? {} : { duty: duty as string }),
       ...(persona === undefined ? {} : { persona: persona as string }),
       ...(tools === undefined ? {} : { tools: tools as string[] }),
@@ -292,6 +295,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         return;
       }
       if (Object.keys(input.change).length || !(await tasks().agents.get(input.name))) await tasks().saveAgent(input.name, input.change);
+      if (input.change.look !== undefined) await rm(avatarPath(input.name), { force: true });
       if (input.lessons !== undefined) await tasks().memory.write(input.name, input.lessons);
       signal.emit();
       http.body = await view(input.name);
@@ -507,10 +511,10 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     http.type = mediaType;
     http.body = Buffer.from(bytes);
   });
-  // The raw image is the body; `remove=1` with an empty body removes the picture.
+  // The raw image is the body. Choosing a character (`look`) takes the picture away again.
   ctx.server.post("/yesimbot/api/v1/agents/avatar", async (http) => {
     if (!authorizeOwner(http, auth, true)) return;
-    const { name, remove } = http.query;
+    const { name } = http.query;
     let bytes: Buffer | undefined;
     try {
       bytes = await readRaw(http, ROLE_CARD_PICTURE_MAX_BYTES);
@@ -520,17 +524,14 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     if (!authorizeOwner(http, auth, true)) return;
     try {
       const known = typeof name === "string" && !!(await tasks().agents.get(name));
-      if (!known || !bytes || (remove === "1" ? bytes.length > 0 : !roleCardPictureType(bytes))) {
+      if (!known || !bytes || !roleCardPictureType(bytes)) {
         http.status = 400;
         http.body = { message: "invalid_avatar" };
         return;
       }
       const path = avatarPath(name as string);
-      if (remove === "1") await rm(path, { force: true });
-      else {
-        await mkdir(dirname(path), { recursive: true });
-        await writeFileAtomic(path, bytes);
-      }
+      await mkdir(dirname(path), { recursive: true });
+      await writeFileAtomic(path, bytes);
       signal.emit();
       http.body = await view(name as string);
     } catch {

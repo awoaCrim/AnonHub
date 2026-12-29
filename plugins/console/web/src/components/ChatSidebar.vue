@@ -38,8 +38,8 @@
               :name="member.name"
               :avatar="member.avatar"
               :engine="member.engine"
-              :title="member.title"
-              style="--avatar-size: 44px"
+              :look="member.look"
+              style="--avatar-size: 36px"
             />
           </div>
           <DialogTitle class="identity-name">{{ group.title }}</DialogTitle>
@@ -124,7 +124,7 @@ const props = defineProps<{
   startingSession: boolean;
   botName: string;
   status?: string;
-  group?: { title: string; members: Pick<BotView, "name" | "avatar" | "engine" | "title">[] };
+  group?: { title: string; members: Pick<BotView, "name" | "avatar" | "engine" | "look">[] };
 }>();
 const inline = computed(() => props.desktop && props.panel !== "computer");
 const layers = provideDialogLayers();
@@ -303,16 +303,11 @@ const panels = computed(() =>
   border: 1px solid var(--line-strong);
   border-radius: 999px;
 }
-/* A group's members overlap in a row; the page colour rings each so they read apart. */
 .identity-members {
   display: flex;
+  justify-content: center;
+  gap: 4px;
   margin-bottom: 8px;
-}
-.identity-members > * {
-  box-shadow: 0 0 0 2px var(--panel);
-}
-.identity-members > * + * {
-  margin-left: -12px;
 }
 .identity-name {
   @apply font-semibold text-foreground;

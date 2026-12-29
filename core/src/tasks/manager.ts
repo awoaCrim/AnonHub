@@ -1553,7 +1553,7 @@ export class Tasks {
           }
           try {
             // A 子 bot made outside the account holder's own chat belongs to the conversation that made it.
-            const saved = await this.saveAgent(name.trim(), known || holder ? change : { ...change, conversation: origin.channel });
+            const { look: _look, ...saved } = await this.saveAgent(name.trim(), known || holder ? change : { ...change, conversation: origin.channel });
             if (picture) {
               await this.avatars!.write(saved.name, picture);
               this.changed();

@@ -263,7 +263,7 @@ const props = defineProps<{
   group?: string;
   agent?: string;
   groupTitles?: Record<string, string>;
-  avatars?: Record<string, Pick<BotView, "avatar" | "engine" | "title"> | undefined>;
+  avatars?: Record<string, Pick<BotView, "avatar" | "engine" | "look"> | undefined>;
 }>();
 const active = (task: Task) => taskLive(task.status);
 /** How many approvals and always-allowed tools the panel lists above the tasks. */

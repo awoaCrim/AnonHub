@@ -130,7 +130,7 @@ const sidebarGroup = computed(
         name,
         avatar: bots.value[name]?.avatar,
         engine: bots.value[name]?.engine,
-        title: bots.value[name]?.title,
+        look: bots.value[name]?.look,
       })),
     },
 );

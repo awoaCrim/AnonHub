@@ -21,6 +21,9 @@
       ],
       "role-cards": [
         "dist/role-cards.d.ts"
+      ],
+      "bot-looks": [
+        "dist/bot-looks.d.ts"
       ]
     }
   },
@@ -52,6 +55,10 @@
     "./role-cards": {
       "types": "./dist/role-cards.d.ts",
       "default": "./dist/role-cards.js"
+    },
+    "./bot-looks": {
+      "types": "./dist/bot-looks.d.ts",
+      "default": "./dist/bot-looks.js"
     }
   },
   "scripts": {

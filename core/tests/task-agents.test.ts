@@ -1144,6 +1144,13 @@ it("sets a bot's avatar from a picture of the conversation, and saves nothing wh
     expect(await manager.agents.get("运维")).toBeUndefined();
     expect(await configure.execute(sub("asset://png"), execution("d"))).toMatchObject({ name: "运维", avatar: true });
     expect(written).toEqual([["运维", "image/png"]]);
+    // Each new 子 bot gets a character of its own, which its result does not carry; one that runs a CLI wears its mark.
+    expect((await manager.agents.get("运维"))?.look).toBe("ghost-blue");
+    expect(await configure.execute({ name: "巡检", duty: "巡检", tools: ["bash"] }, execution("g"))).not.toHaveProperty("look");
+    expect((await manager.agents.get("巡检"))?.look).toBe("cat-orange");
+    expect(await manager.agents.save("代码", { duty: "代码", engine: "claude" })).not.toHaveProperty("look");
+    expect(await manager.agents.save("代码", { look: "drop-pink" })).toMatchObject({ look: "drop-pink" });
+    expect(await manager.agents.save("代码", { look: null })).not.toHaveProperty("look");
 
     // A 普通 bot's avatar is its reference picture; the main bot's is not set here.
     const pictures: string[][] = [];

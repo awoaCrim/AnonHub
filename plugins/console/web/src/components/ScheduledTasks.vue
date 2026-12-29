@@ -189,7 +189,7 @@ const props = withDefaults(
     scope: { platform: string; selfId?: string; channelId: string; type: string };
     group?: string;
     /** 子 bot pictures by name, for the rows. */
-    avatars?: Record<string, Pick<BotView, "avatar" | "engine" | "title"> | undefined>;
+    avatars?: Record<string, Pick<BotView, "avatar" | "engine" | "look"> | undefined>;
     /** One bot's schedules, of every conversation; empty: those the main bot does itself. */
     agent?: string;
     /** `list` is the page's own layout: rows parted by hairlines, the state at the right. */

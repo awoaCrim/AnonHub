@@ -1,3 +1,5 @@
+import type { BotLook } from "@yesimbot/contracts/bot-looks";
+
 /**
  * A bot as the console shows it: what the main bot or the account holder configured, and what it learned. With
  * `character` it is a 普通 bot, edited through the role card routes; without, a 子 bot.
@@ -6,6 +8,8 @@ export interface BotView {
   name: string;
   /** A 子 bot's post in a few words, shown before its name. */
   title?: string;
+  /** The character a 子 bot is drawn as; absent: it wears its CLI's mark. A picture (`avatar`) goes before both. */
+  look?: BotLook;
   /** A 普通 bot's character ID. */
   character?: string;
   /** The 普通 bot the conversations speak as. */
@@ -110,6 +114,8 @@ export type SubBotRequest =
       name: string;
       /** Empty takes it away. */
       title?: string;
+      /** Takes the place of its picture; `null`: a Claude Code / Codex bot wears its CLI's mark again. */
+      look?: BotLook | null;
       duty?: string;
       persona?: string;
       tools?: string[];
@@ -132,7 +138,7 @@ export interface BotFilesRequest {
   model?: string;
 }
 
-/** Where a bot's picture is read (same-origin, owner only); `POST` there with the raw image sets a 子 bot's, `remove=1` removes it. */
+/** Where a bot's picture is read (same-origin, owner only); `POST` there with the raw image sets a 子 bot's. */
 export function subBotAvatarUrl(bot: Pick<BotView, "name" | "avatar">): string | undefined {
   return bot.avatar ? `/yesimbot/api/v1/agents/avatar?name=${encodeURIComponent(bot.name)}&v=${bot.avatar}` : undefined;
 }

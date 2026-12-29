@@ -32,7 +32,7 @@
                 :name="row.message.sender"
                 :avatar="bots?.[row.message.sender]?.avatar"
                 :engine="bots?.[row.message.sender]?.engine"
-                :title="bots?.[row.message.sender]?.title"
+                :look="bots?.[row.message.sender]?.look"
                 style="--avatar-size: 32px"
               />
             </button>
@@ -96,7 +96,7 @@
             :name="name"
             :avatar="bots?.[name]?.avatar"
             :engine="bots?.[name]?.engine"
-            :title="bots?.[name]?.title"
+            :look="bots?.[name]?.look"
             style="--avatar-size: 32px"
         /></span>
         <div class="bubble">
@@ -489,9 +489,7 @@ defineExpose({ scrollToEnd });
 }
 .faces {
   display: flex;
-}
-.faces > * + * {
-  margin-left: -8px;
+  gap: 4px;
 }
 /* A phone: the bot's words may take the whole column (they are most of what is read), the user's stay to the right;
    bubbles a little tighter so a line holds more. */
