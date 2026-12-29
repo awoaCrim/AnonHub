@@ -120,6 +120,7 @@ export class LocalFilesDriver implements DeviceDriver {
       await mkdir(target, { mode: 0o700 });
       return { status: "succeeded", output: {} };
     }
+    if (!input.append) await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     return withPath(await writeTarget(target, input, 0o600, signal), target);
   }
 

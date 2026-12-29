@@ -60,6 +60,20 @@ describe.skipIf(process.platform === "win32")("project directories on the device
     expect((await stat(join(project, "a", "b"))).isDirectory()).toBe(true);
   });
 
+  it("creates the missing parents of a new file in the workspace, but never through a link", async () => {
+    const { base, outside, run } = await setup();
+    const workspace = join(base, "workspaces");
+    await expect(run("write", { path: "staging/hook/notify.sh", data: data("echo hi\n"), expectedSha256: null })).resolves.toMatchObject({
+      status: "succeeded",
+      output: { path: join(workspace, "staging", "hook", "notify.sh") },
+    });
+    expect(await readFile(join(workspace, "staging", "hook", "notify.sh"), "utf8")).toBe("echo hi\n");
+    expect((await stat(join(workspace, "staging"))).mode & 0o777).toBe(0o700);
+    await symlink(outside, join(workspace, "out"));
+    await expect(run("write", { path: "out/new/planted.txt", data: data("x") })).rejects.toThrow("workspace_link_denied");
+    await expect(stat(join(outside, "new"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("refuses paths outside every project directory, through .. or through a link", async () => {
     const { project, outside, run } = await setup();
     for (const path of [join(outside, "secret.txt"), join(project, "..", "outside", "secret.txt"), "/etc/hosts"])
