@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -120,6 +120,13 @@ export class Bot {
       () => this.host.output(),
     );
     return this.since(before);
+  }
+
+  /** Puts a file in the shared workspace, `/home/shared` in the bot's sandbox. */
+  async file(name: string, text: string): Promise<void> {
+    const shared = join(this.host.stateDir, "data/yesimbot/shared-workspace");
+    await mkdir(shared, { recursive: true });
+    await writeFile(join(shared, name), text);
   }
 
   /** A heartbeat with this plan comes due now; what the bot does until it is over, telling the owner included. */

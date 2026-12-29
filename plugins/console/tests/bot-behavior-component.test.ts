@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import * as vue from "vue";
 
 import { ApiError, type api } from "../web/src/lib/api";
+import * as modelThinking from "../web/src/lib/model-thinking";
 import * as pluginConfig from "../web/src/lib/plugin-config";
 import * as autosave from "../web/src/state/autosave";
 import * as fields from "../web/src/state/config-fields";
@@ -26,7 +27,9 @@ interface Bindings {
   policy: ReturnType<typeof createContextPolicyEditor>;
   editor: ReturnType<typeof fields.createConfigFieldsEditor>;
   value(path: readonly string[]): unknown;
+  choice(path: readonly string[]): string;
   setFlag(row: Row, enabled: boolean): void;
+  setText(row: Row, text: string): void;
   setUnlimited(row: Row, unlimited: boolean): void;
   setNumber(row: Row, event: Event): void;
   retryPolicy(): Promise<boolean | void> | undefined;
@@ -75,6 +78,7 @@ async function harness(role: "owner" | "member" = "owner", part: "speaking" | "r
             resourceReadTimeout: { type: "number" },
             inboundImages: { type: "number" },
             inboundMediaMiB: { type: "number" },
+            heartbeat: { type: "object", dict: { thinkingLevel: { type: "union", meta: { default: "low" } } } },
             groupRelays: { type: "union", list: [{ type: "number" }, { type: "const", value: null }], meta: { default: 20 } },
             tasks: { type: "object", dict: { maxMinutes: { type: "number" }, maxRunning: { type: "number" } } },
           },
@@ -116,6 +120,7 @@ async function harness(role: "owner" | "member" = "owner", part: "speaking" | "r
               removeItem: (key) => void storage.delete(key),
             }),
         },
+        "../lib/model-thinking": modelThinking,
         "../lib/plugin-config": pluginConfig,
         "../lib/toast": {
           toast,
@@ -212,6 +217,16 @@ it("sets how often bots wake each other in a group in one field: its default lik
   expect((await h.render()).list.match(/不限/g)).toHaveLength(1);
 });
 
+it("shows how much heartbeats think by default, and keeps a choice to follow the model", async () => {
+  const h = await harness("owner", "runtime");
+  expect(h.state.choice(["heartbeat", "thinkingLevel"])).toBe("low");
+  h.state.setText(h.row("heartbeat.thinkingLevel"), "");
+  await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
+  await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
+  expect(h.writes()[0][1]!.config).toEqual({ ...h.config, heartbeat: { thinkingLevel: "" } });
+  expect(h.state.choice(["heartbeat", "thinkingLevel"])).toBe("");
+});
+
 it("saves the owner's long-conversation settings to the shared policy, never to the bot", async () => {
   const h = await harness("owner", "runtime");
   expect(h.state.visibleSections.value.filter((s) => s.requires === "session")).toHaveLength(2);
@@ -258,6 +273,8 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
     "timeZone",
     "schedules.minCronIntervalMinutes",
     "schedules.maxEnabledSchedules",
+    "schedules.thinkingLevel",
+    "heartbeat.thinkingLevel",
     "heartbeat.quietStart",
     "heartbeat.quietEnd",
     "heartbeat.dailyNotices",

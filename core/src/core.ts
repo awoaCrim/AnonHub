@@ -424,15 +424,19 @@ export class YesImBotCore implements CoreService {
     }
   }
 
-  private workerModel(record: Pick<TaskRecord, "heartbeat" | "modelRef">, scope: ChannelContext) {
+  /** Heartbeats and schedules in the background think as much as their own setting says; other work as its model is set. */
+  private workerModel(record: Pick<TaskRecord, "heartbeat" | "kind" | "modelRef">, scope: ChannelContext) {
     const heartbeat = record.heartbeat && record.modelRef ? this.heartbeatModel(scope) : undefined;
     const ref = selectTaskModel(
       [...this.modelChoices(scope), ...(heartbeat ? [heartbeat] : [])],
       record.modelRef,
       this.model.listChatModels().map((model) => model.fullId),
     );
+    const thinkingLevel = record.kind === "schedule" && (record.heartbeat ? this.config.heartbeat : this.config.schedules).thinkingLevel;
     try {
-      return this.model.resolveChatModel(ref, scope);
+      const chat = this.model.resolveChatModel(ref, scope);
+      // A model without reasoning is asked for none: some services refuse the parameter.
+      return thinkingLevel && chat.entry.reasoning !== false ? this.model.resolveChatModel(ref, scope, { thinkingLevel }) : chat;
     } catch {
       throw taskError(TASK_ERRORS.task_model_unavailable);
     }

@@ -277,22 +277,31 @@ describe("background-task model policy", () => {
   });
 });
 
-async function serviceFixture(taskModels?: string[], auxiliaryModel?: string) {
+async function serviceFixture(taskModels?: string[], auxiliaryModel?: string, settings: Record<string, unknown> = {}) {
   const path = await directory();
   const service = new YesImBotCore({
     baseDir: path,
-    config: { basePath: path, chatModel: "test:main", ...(taskModels ? { taskModels } : {}), ...(auxiliaryModel ? { auxiliaryModel } : {}) },
+    config: { basePath: path, chatModel: "test:main", ...(taskModels ? { taskModels } : {}), ...(auxiliaryModel ? { auxiliaryModel } : {}), ...settings },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
     accounts: () => [],
   });
-  const models = ["main", "alternate", "worker", "cheap", "plain"].map((id) => ({ id, toolCall: id !== "plain" }));
+  const models = ["main", "alternate", "worker", "cheap", "plain"].map((id) => ({
+    id,
+    toolCall: id !== "plain",
+    ...(id === "plain" ? { reasoning: false } : { reasoning: true, thinkingLevel: "high" as const }),
+  }));
+  /** What the latest model was made with. */
+  const asked: { thinkingLevel?: string } = {};
   const unregister = service.model.register({
     id: "test",
     capabilities: { chat: true, embedding: false },
     chatModels: () => models,
     embeddingModels: () => [],
-    chat: () => reportingModel(),
+    chat: (_id, entry) => {
+      asked.thinkingLevel = entry?.thinkingLevel;
+      return reportingModel();
+    },
   });
   const channel = { conversation: { currentSessionId: () => "session" }, resources: { imageInput: false, listReaders: () => [] } };
   const internal = service as unknown as { channels: { storedContext: unknown; resolve: unknown } };
@@ -309,7 +318,7 @@ async function serviceFixture(taskModels?: string[], auxiliaryModel?: string) {
     createdAt: 0,
     updatedAt: 0,
   };
-  return { service, host, record, unregister };
+  return { service, host, record, unregister, asked };
 }
 
 describe("Core worker model dispatch", () => {
@@ -352,6 +361,35 @@ describe("Core worker model dispatch", () => {
     expect((setup.config.model as { modelId: string }).modelId).toBe("cheap");
     await setup.release?.();
     await expect(host.prepare({ ...record, modelRef: "test:cheap" }, new AbortController().signal)).rejects.toThrow("task_model_not_allowed");
+  });
+
+  it.each([
+    ["a heartbeat, by default", {}, { kind: "schedule", heartbeat: true }, "low"],
+    ["a heartbeat, as set", { heartbeat: { thinkingLevel: "minimal" } }, { kind: "schedule", heartbeat: true }, "minimal"],
+    ["a heartbeat that follows its model", { heartbeat: { thinkingLevel: "" } }, { kind: "schedule", heartbeat: true }, "high"],
+    ["a scheduled task, by default", {}, { kind: "schedule" }, "high"],
+    ["a scheduled task, as set", { schedules: { thinkingLevel: "medium" } }, { kind: "schedule" }, "medium"],
+    ["delegated work", { schedules: { thinkingLevel: "medium" } }, { kind: "task" }, "high"],
+  ] as const)("sets how much %s thinks", async (_name, settings, work, level) => {
+    const { host, record, asked } = await serviceFixture(["test:worker"], undefined, settings);
+    const setup = await host.prepare({ ...record, ...work, modelRef: "test:worker" }, new AbortController().signal);
+    expect(asked.thinkingLevel).toBe(level);
+    await setup.release?.();
+  });
+
+  it("asks a model without reasoning for no thinking level", async () => {
+    const { host, record, asked } = await serviceFixture(["test:plain"]);
+    const setup = await host.prepare({ ...record, kind: "schedule", heartbeat: true, modelRef: "test:plain" }, new AbortController().signal);
+    expect(asked.thinkingLevel).toBeUndefined();
+    await setup.release?.();
+  });
+
+  it("changes how much heartbeats think without a restart", async () => {
+    const { service, host, record, asked } = await serviceFixture(["test:worker"]);
+    await service.reconfigure({ chatModel: "test:main", taskModels: ["test:worker"], heartbeat: { thinkingLevel: "medium" } });
+    const setup = await host.prepare({ ...record, kind: "schedule", heartbeat: true, modelRef: "test:worker" }, new AbortController().signal);
+    expect(asked.thinkingLevel).toBe("medium");
+    await setup.release?.();
   });
 
   it.each([undefined, "test:removed", "gone:model", "test:plain"])("has no heartbeat model when the auxiliary one is %s", async (auxiliaryModel) => {

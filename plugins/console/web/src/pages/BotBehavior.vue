@@ -15,13 +15,13 @@
             <template v-else-if="section.requires !== 'session' || !sharedSessions || policy.state.config">
               <template v-for="row in section.rows.filter(shownRow)" :key="`${row.path.join('.')}:${row.kind ?? ''}`">
                 <GroupRow v-if="row.kind === 'follow'" :title="row.label" :help="row.help" value="辅助模型" :to="{ name: 'settings-models' }" />
-                <GroupRow v-else-if="row.kind === 'zone'" :title="row.label" :help="row.help"
+                <GroupRow v-else-if="row.kind === 'zone' || row.kind === 'thinking'" :title="row.label" :help="row.help"
                   ><PickerMenu
                     class="w-44 max-w-full sm:w-52"
                     field
                     :label="row.label"
-                    :model-value="String(value(row.path) ?? '')"
-                    :options="zoneOptions(String(value(row.path) ?? ''))"
+                    :model-value="choice(row.path)"
+                    :options="row.kind === 'zone' ? zoneOptions(choice(row.path)) : THINKING_OPTIONS"
                     @update:model-value="setText(row, $event)"
                 /></GroupRow>
                 <GroupRow v-else-if="row.kind === 'time'" :title="row.label" :help="row.help"
@@ -73,6 +73,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { Switch } from "../components/ui/switch";
 import { useLive, useSession } from "../context";
 import { api } from "../lib/api";
+import { MODEL_THINKING_LEVELS } from "../lib/model-thinking";
 import type { PickerOption } from "../lib/picker";
 import { flattenPlugins, pluginIdentity } from "../lib/plugin-config";
 import { toast, toastErrors } from "../lib/toast";
@@ -117,14 +118,15 @@ const FIELDS = PART_FIELDS[props.part];
 
 /**
  * A row without `unit` is a switch; numbers are shown in `unit` and stored divided by `scale`. `follow` only points
- * elsewhere; `limit` is a number that, cleared, means no limit (`null`); `zone` is a time zone, `time` a time of day.
+ * elsewhere; `limit` is a number that, cleared, means no limit (`null`); `zone` is a time zone, `time` a time of day,
+ * `thinking` a thinking level.
  */
 interface Row {
   path: string[];
   label: string;
   /** What it does, for someone who never set it. */
   help: string;
-  kind?: "follow" | "limit" | "zone" | "time";
+  kind?: "follow" | "limit" | "zone" | "time" | "thinking";
   unit?: string;
   scale?: number;
   min?: number;
@@ -311,12 +313,24 @@ const sections: Section[] = [
       },
       { path: ["schedules", "minCronIntervalMinutes"], label: "周期任务最短间隔", help: "重复执行的定时任务，两次之间至少隔这么久", unit: "分钟", min: 1 },
       { path: ["schedules", "maxEnabledSchedules"], label: "每会话定时任务上限", help: "一个会话里同时启用的定时任务数量，暂停的不算", unit: "个", min: 1 },
+      {
+        path: ["schedules", "thinkingLevel"],
+        kind: "thinking",
+        label: "定时任务思考等级",
+        help: "在后台执行的定时任务动手前思考多少。越高越仔细，也更慢、用量更高。在对话里执行的定时任务按对话模型的设置",
+      },
     ],
   },
   {
     part: "runtime",
     card: "定时任务和心跳",
     rows: [
+      {
+        path: ["heartbeat", "thinkingLevel"],
+        kind: "thinking",
+        label: "心跳思考等级",
+        help: "在后台执行的心跳动手前思考多少。越高越仔细，也更慢、用量更高。在对话里执行的心跳按对话模型的设置",
+      },
       { path: ["heartbeat", "quietStart"], kind: "time", label: "免打扰开始", help: "从这个时间起心跳不运行。和结束时间相同表示没有免打扰。定时任务照常执行" },
       { path: ["heartbeat", "quietEnd"], kind: "time", label: "免打扰结束", help: "到这个时间心跳恢复运行" },
       {
@@ -490,6 +504,8 @@ const zoneOptions = (current: string): PickerOption[] => [
   { value: "", label: "服务器时区" },
   ...[...new Set([...(current ? [current] : []), ...Intl.supportedValuesOf("timeZone")])].map((zone) => ({ value: zone, label: zone })),
 ];
+const THINKING_OPTIONS: PickerOption[] = [{ value: "", label: "跟随模型" }, ...MODEL_THINKING_LEVELS.map((level) => ({ value: level, label: level }))];
+const choice = (path: readonly string[]) => String(value(path) ?? schemaDefault(schema.value, path) ?? "");
 function setTime(row: Row, event: Event) {
   const input = event.target as HTMLInputElement;
   if (input.value.trim() === "") return commit(row.label, [[row.path, undefined]]);

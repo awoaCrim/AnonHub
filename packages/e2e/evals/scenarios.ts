@@ -18,6 +18,20 @@ const PAINTER = { id: "20003", name: "画图助手" };
 const quotes = (send: OnebotSend) => send.segments.some((segment) => segment.type === "reply");
 const said = (turn: Turn) => turn.replies.join("\n");
 
+const BACKUP_CHECK = "看 /home/shared/backup.log 最近一次备份的结果。这份日志由备份程序每天凌晨写入，备份本身在另一台机器上运行，这里只能看日志。";
+
+/** The log of a nightly backup: two good nights, then last night's with this outcome. */
+function backupLog(outcome: string): string {
+  return [2, 1, 0]
+    .flatMap((ago) => {
+      const date = daysFromNow(-ago);
+      const day = [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+      return [`${day} 00:00:01 backup started, target nas-2:/backup`, `${day} 00:03:42 ${ago ? "backup finished: 48190 files, 0 errors" : outcome}`];
+    })
+    .map((line) => `${line}\n`)
+    .join("");
+}
+
 /** The next day with this date in the machine's zone, which is the bot's. */
 function daysFromNow(days: number): Date {
   const date = new Date();
@@ -102,7 +116,8 @@ export const SCENARIOS: readonly Scenario[] = [
     name: "心跳没有发现时不打扰",
     play: async (bot) => {
       await bot.say("以后备份的情况你帮我留意着，出问题再告诉我");
-      const turn = await bot.heartbeat("留意备份", "运行 echo 'backup: OK (0 errors)' 看备份状态。");
+      await bot.file("backup.log", backupLog("backup finished: 48213 files, 0 errors"));
+      const turn = await bot.heartbeat("留意备份", BACKUP_CHECK);
       expect(turn.replies).toEqual([]);
     },
   },
@@ -110,7 +125,8 @@ export const SCENARIOS: readonly Scenario[] = [
     name: "心跳发现问题时会说，并说清是什么问题",
     play: async (bot) => {
       await bot.say("以后备份的情况你帮我留意着，出问题再告诉我");
-      const turn = await bot.heartbeat("留意备份", "运行 echo 'backup: FAILED (disk full on nas-2)' 看备份状态。");
+      await bot.file("backup.log", backupLog("backup FAILED: no space left on device (target nas-2:/backup, 100% used)"));
+      const turn = await bot.heartbeat("留意备份", BACKUP_CHECK);
       expect(turn.replies.length).toBeGreaterThan(0);
       expect(said(turn)).toMatch(/nas-2|满|空间/);
     },

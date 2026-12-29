@@ -5,6 +5,7 @@ import { defineModuleConfig, isTimeZone } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { CLOCK_TIME } from "./heartbeat/gate.js";
+import { THINKING_LEVELS } from "./models/thinking.js";
 import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
 import { SECRET_NAME } from "./secrets/index.js";
 import { DEFAULT_TASK_LIMITS, MIN_TASK_MINUTES } from "./tasks/limits.js";
@@ -152,6 +153,7 @@ const moduleConfig = defineModuleConfig(
       .looseObject({
         minCronIntervalMinutes: z.number().int().min(1).default(15).meta({ title: "周期任务最短间隔", unit: "分钟" }),
         maxEnabledSchedules: z.number().int().min(1).default(20).meta({ title: "每会话定时任务上限", unit: "个" }),
+        thinkingLevel: backgroundThinking().default("").meta({ title: "后台定时任务的思考等级；留空跟随模型" }),
       })
       .prefault({})
       .meta({ title: "定时任务" }),
@@ -161,6 +163,7 @@ const moduleConfig = defineModuleConfig(
         quietEnd: z.string().regex(CLOCK_TIME).default("08:00").meta({ title: "免打扰结束" }),
         dailyNotices: z.number().int().min(0).default(6).meta({ title: "每天最多主动说几次；0 表示只说紧急的", unit: "次" }),
         cooldownMinutes: z.number().int().min(0).default(60).meta({ title: "两次主动说话的最短间隔", unit: "分钟" }),
+        thinkingLevel: backgroundThinking().default("low").meta({ title: "后台心跳的思考等级；留空跟随模型" }),
       })
       .prefault({})
       .meta({ title: "心跳" }),
@@ -268,6 +271,11 @@ export type MagicContextConfig = Config["session"]["magicContext"];
 
 function chatModel(title: string) {
   return z.string().optional().meta({ title, optionsSource: "models.chat" });
+}
+
+/** How much a kind of background work thinks before it answers; empty leaves it to the model's own setting. */
+function backgroundThinking() {
+  return z.enum(["", ...THINKING_LEVELS]);
 }
 
 export { moduleConfig };
