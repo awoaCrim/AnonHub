@@ -67,7 +67,7 @@ export const TASK_ERRORS = defineErrors({
     status: 409,
   },
   task_character_config: {
-    model: "普通 bot 新建时要写 persona（它的 SOUL.md），不配 tools 和 computer：它在后台能用全部工具。没有保存。",
+    model: "普通 bot 新建时要写 persona（它的 SOUL.md），不配 title、tools 和 computer：它在后台能用全部工具。没有保存。",
     user: "普通 Bot 要写人设，不单独配工具和电脑。",
     status: 400,
   },

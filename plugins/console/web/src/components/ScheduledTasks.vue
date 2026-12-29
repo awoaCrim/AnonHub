@@ -20,9 +20,12 @@
           <button type="button" class="grid min-w-0 flex-1 gap-1 text-left" :disabled="!!deleting" @click="openTask(task, $event)">
             <strong class="truncate text-sm font-medium">{{ task.title }}</strong
             ><span class="truncate text-xs text-muted-foreground"
-              >负责：{{ task.agent ?? destination(task) }}<template v-if="groupTitle(task)"> · # {{ groupTitle(task) }}</template> · 下次：{{
-                when(task)
-              }}</span
+              ><template v-if="agent === undefined">负责：{{ task.agent ?? destination(task) }} · </template
+              ><template v-else-if="!agent">{{ destination(task) }} · </template
+              ><template v-if="groupTitle(task)"># {{ groupTitle(task) }} · </template>下次：{{ when(task)
+              }}<template v-if="agent !== undefined && task.lastResult">
+                · 上次：{{ time(task.lastResult.occurrenceAt, task.timeZone) }} {{ outcome(task) }}</template
+              ></span
             >
           </button>
           <button v-if="switchable(task)" type="button" class="plan-state" :disabled="!enabled || switching === task.id" @click="toggle(task)">
@@ -186,7 +189,9 @@ const props = withDefaults(
     scope: { platform: string; selfId?: string; channelId: string; type: string };
     group?: string;
     /** 子 bot pictures by name, for the rows. */
-    avatars?: Record<string, Pick<BotView, "avatar" | "engine"> | undefined>;
+    avatars?: Record<string, Pick<BotView, "avatar" | "engine" | "title"> | undefined>;
+    /** One bot's schedules, of every conversation; empty: those the main bot does itself. */
+    agent?: string;
     /** `list` is the page's own layout: rows parted by hairlines, the state at the right. */
     layout?: "list";
   }>(),
@@ -215,7 +220,7 @@ function restoreRunsFocus(event: Event) {
 watch(editing, (value) => emit("dirty", !!value));
 const snapshot = ref<SchedulesSnapshot>();
 // The page of every bot lists the instance's schedules; beside a conversation there are only its own (user, 2026-12-02).
-const instanceWide = computed(() => props.layout === "list");
+const instanceWide = computed(() => props.layout === "list" && props.agent === undefined);
 /** The group a schedule is in: one of its members', or the main bot's own, made in its conversation there. */
 const groupOf = (task: ScheduledTask) => agents.data?.groups.find((group) => (task.groupId ? group.id === task.groupId : group.channel === task.channelId));
 /** The web chat is one conversation to its owner, also for schedules made in an earlier one of it. */
@@ -227,7 +232,13 @@ const inScope = (task: ScheduledTask) =>
 const recentness = (task: ScheduledTask) => Date.parse(task.createdAt ?? task.updatedAt ?? "") || 0;
 const tasks = computed(() =>
   (snapshot.value?.tasks ?? [])
-    .filter((task) => (props.group ? groupOf(task)?.id === props.group : instanceWide.value || (inScope(task) && !task.groupId && !groupOf(task))))
+    .filter((task) =>
+      props.agent !== undefined
+        ? (task.agent ?? "") === props.agent
+        : props.group
+          ? groupOf(task)?.id === props.group
+          : instanceWide.value || (inScope(task) && !task.groupId && !groupOf(task)),
+    )
     .sort((a, b) => recentness(b) - recentness(a)),
 );
 const selected = computed(() => tasks.value.find((task) => task.id === selectedId.value));
@@ -329,7 +340,7 @@ async function load() {
  */
 const subject = computed(() => {
   const { platform, selfId, channelId, type } = props.scope;
-  return JSON.stringify([props.enabled, ...(instanceWide.value ? [] : platform === "web" ? [platform, type] : [platform, selfId, channelId, type])]);
+  return JSON.stringify([props.enabled, ...(props.layout === "list" ? [] : platform === "web" ? [platform, type] : [platform, selfId, channelId, type])]);
 });
 watch(
   subject,

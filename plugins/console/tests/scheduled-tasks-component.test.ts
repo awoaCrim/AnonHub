@@ -21,6 +21,7 @@ interface TaskFixture {
   channelId?: string;
   type?: string;
   groupId?: string;
+  agent?: string | null;
 }
 
 interface SnapshotFixture {
@@ -46,7 +47,7 @@ interface Bindings {
   saved(task?: TaskFixture): Promise<void>;
 }
 
-function harness(platform = "web", layout?: "list", group?: string) {
+function harness(platform = "web", layout?: "list", group?: string, agent?: string) {
   let dispose = () => {};
   const confirm = vi.fn(async () => true);
   const toast = vi.fn();
@@ -79,7 +80,7 @@ function harness(platform = "web", layout?: "list", group?: string) {
         "@yesimbot/contracts/platforms": platforms,
       })[name] ?? ui(name),
   });
-  const props = vue.reactive({ enabled: true, scope: { platform, selfId: "bot", channelId: "owner", type: "direct" }, layout, group });
+  const props = vue.reactive({ enabled: true, scope: { platform, selfId: "bot", channelId: "owner", type: "direct" }, layout, group, agent });
   const scope = vue.effectScope();
   const state = scope.run(() => module.exports.default.setup(props, { expose: () => {}, emit: () => {} }))!;
   return {
@@ -348,6 +349,23 @@ it("lists schedules newest first by creation time, then last edit, keeping the s
     };
     expect(h.state.tasks.value.map((task) => task.id)).toEqual(["new", "edited-only", "old", "undated-a", "undated-b"]);
   } finally {
+    h.dispose();
+  }
+});
+
+it("lists one bot's plans on its page, whatever conversation they belong to, and the main bot's own on the main bot's", async () => {
+  const tasks = [
+    { id: "disk", agent: "运维", platform: "onebot", channelId: "1", type: "guild" },
+    { id: "own", agent: null, platform: "onebot", channelId: "1", type: "guild" },
+    { id: "post", agent: "外联", platform: "web", channelId: "owner", type: "direct" },
+  ];
+  for (const [agent, ids] of [
+    ["运维", ["disk"]],
+    ["", ["own"]],
+  ] as const) {
+    const h = harness("web", "list", undefined, agent);
+    h.state.snapshot.value = { available: true, tasks };
+    expect(h.state.tasks.value.map((task) => task.id)).toEqual(ids);
     h.dispose();
   }
 });

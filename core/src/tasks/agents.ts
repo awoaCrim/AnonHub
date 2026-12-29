@@ -11,6 +11,9 @@ import { splitLists, type ResultList } from "./changes.js";
 /** How long a 子 bot's persona may be. */
 export const AGENT_PERSONA_MAX = 16000;
 
+/** How long a 子 bot's 岗位 may be: a few words. */
+export const AGENT_TITLE_MAX = 20;
+
 /** 子 bot one instance may have; past it the main bot hands work to one it already has. */
 export const MAX_AGENTS = 20;
 
@@ -24,6 +27,8 @@ export type AgentEngine = "pi" | CodingCli;
 
 export interface TaskAgent {
   readonly name: string;
+  /** Its post in a few words (服务器运维), as the console shows it beside a name that is a code; absent: the name says it. */
+  readonly title?: string;
   readonly duty: string;
   /** Its persona and tone (its SOUL.md); may be empty. */
   readonly persona: string;
@@ -99,8 +104,9 @@ export interface CharacterBots {
   folder(id: string): string;
 }
 
-/** What a save changes; `null` takes a computer or workspace away. `engine` only takes on a new bot. */
+/** What a save changes; `null` takes a computer or workspace away, an empty `title` the post. `engine` only takes on a new bot. */
 export interface TaskAgentChange {
+  title?: string;
   duty?: string;
   persona?: string;
   tools?: readonly string[];
@@ -161,8 +167,10 @@ export class AgentRegistry {
       const model = change.model ?? current?.model;
       const conversation = current ? current.conversation : change.conversation;
       const shared = change.shared ?? current?.shared;
+      const title = change.title ?? current?.title;
       return {
         name,
+        ...(title ? { title } : {}),
         duty: change.duty ?? current?.duty ?? "",
         persona: change.persona ?? current?.persona ?? "",
         tools: [...new Set(change.tools ?? current?.tools ?? [])],

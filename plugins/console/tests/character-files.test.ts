@@ -244,15 +244,37 @@ it("keeps a 子 bot's window on its page, and its edits, when a new snapshot of 
     },
     props,
   );
-  h.state.tab.value = "sessions";
+  h.state.tab.value = "lessons";
   h.state.draft.value.persona = "谨慎";
   props.bot = { ...bot, sessions: [] } as typeof bot;
   await vue.nextTick();
-  expect(h.state.tab.value).toBe("sessions");
+  expect(h.state.tab.value).toBe("lessons");
   expect(h.state.draft.value.persona).toBe("谨慎");
   props.bot = { ...bot, name: "资料" };
   await vue.nextTick();
-  expect(h.state.tab.value).toBe("persona");
+  expect(h.state.tab.value).toBe("duty");
+  h.dispose();
+});
+
+// Its computer went with every save of 配置, so one that was removed since refused a new post as well (2026-12-29).
+it("saves a 子 bot's post without its computer, which did not change", async () => {
+  const bot = { name: "ops", duty: "服务器", persona: "", tools: ["bash"], computer: "gone", lessons: "", updatedAt: 0 };
+  const api = vi.fn(async () => ({}));
+  const h = setup<{ title: vue.WritableComputedRef<string>; save(): Promise<void> }>(
+    "SubBotEditor.vue",
+    {
+      vue: { ...vue, onBeforeUnmount() {} },
+      "@yesimbot/contracts/role-cards": roleCards,
+      "../lib/api": { api, ApiError },
+      "../lib/dialog": { confirmDialog: vi.fn() },
+      "../lib/devices": { isComputerDevice: () => true },
+      "../lib/toast": { toast() {}, toastErrors() {} },
+    },
+    vue.reactive({ open: true, bot, names: [], tools: [], models: [], computers: [] }),
+  );
+  h.state.title.value = "服务器运维";
+  await h.state.save();
+  expect(api.mock.calls).toEqual([["/yesimbot/api/v1/agents", { name: "ops", title: "服务器运维", tools: ["bash"] }]]);
   h.dispose();
 });
 
@@ -260,8 +282,8 @@ it("keeps a 子 bot's window on its page, and its edits, when a new snapshot of 
 it("edits another 普通 bot's files, makes it the main bot and removes it", async () => {
   const h = editor({ bot: AOI });
   await vi.waitFor(() => expect(h.state.soul.value).toContain("吉他手"));
-  // No MEMORY.md of its own: what its tasks learned is the 经验 section of its AGENTS.md. Its sessions are a page of their own.
-  expect(h.state.tabs.value.map((item) => item.id)).toEqual(["persona", "agents", "config", "sessions"]);
+  // No MEMORY.md of its own: what its tasks learned is the 经验 section of its AGENTS.md. Its sessions are on its own page.
+  expect(h.state.tabs.value.map((item) => item.id)).toEqual(["persona", "agents", "config"]);
   expect(h.state.agents.value).toBe("话少\n\n## 经验\n\n面板在 8080。");
   h.state.agents.value = "话少\n\n## 经验\n\n面板在 9090。";
   expect(dirty(h)).toEqual(["agents"]);

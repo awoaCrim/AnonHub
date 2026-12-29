@@ -1,10 +1,9 @@
 <template>
-  <BotFileWindow
+  <BotEditorWindow
     v-model:tab="tab"
     :open="open"
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
-    :text="{ persona: soul, memory: undefined, agents, config: undefined, sessions: undefined }[tab]"
     :busy="busy || state.busy || state.loading"
     :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
@@ -30,10 +29,9 @@
         ><Trash2
       /></Button>
     </template>
-    <textarea v-show="tab === 'persona'" v-model="soul" class="bot-file-text" spellcheck="false" aria-label="SOUL.md" :disabled="locked"></textarea>
+    <textarea v-show="tab === 'persona'" v-model="soul" class="bot-text" spellcheck="false" aria-label="人设" :disabled="locked"></textarea>
     <MemoryFile v-if="open && main" v-show="tab === 'memory'" ref="memoryFile" @state="memory = $event" />
-    <textarea v-show="tab === 'agents'" v-model="agents" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
-    <BotSessions v-if="bot && !main" v-show="tab === 'sessions'" :sessions="bot.sessions ?? []" />
+    <textarea v-show="tab === 'agents'" v-model="agents" class="bot-text" spellcheck="false" aria-label="约定和经验"></textarea>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <div v-if="create && state.snapshot?.presets.length" class="field">
         <span class="field-name">模板</span>
@@ -61,7 +59,7 @@
         <input ref="pictureInput" class="sr-only" tabindex="-1" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择图片" @change="picked" />
       </div>
     </div>
-  </BotFileWindow>
+  </BotEditorWindow>
 </template>
 <script setup lang="ts">
 import {
@@ -87,25 +85,23 @@ import { useTopic } from "../lib/use-topic";
 import { injectBotIdentity } from "../shell/bot-identity";
 import BotAvatar from "../shell/BotAvatar.vue";
 import { cardPictureUrl, createRoleEditor } from "../state/role-editor";
-import BotFileWindow from "./BotFileWindow.vue";
-import BotSessions from "./BotSessions.vue";
+import BotEditorWindow from "./BotEditorWindow.vue";
 import MemoryFile from "./MemoryFile.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 
-export type CharacterFile = "persona" | "memory" | "agents" | "config" | "sessions";
+export type CharacterFile = "persona" | "memory" | "agents" | "config";
 
 /**
- * A 普通 bot as its files, the main one and the others alike (user, 2026-12-02; the roles follow Muse): SOUL.md is its
- * role card's text, AGENTS.md how it works and what its tasks learned (its 经验 section), and the main bot alone has
- * MEMORY.md, the instance's memories.
+ * What a 普通 bot is made of, the main one and the others alike (user, 2026-12-02): 人设 is its role card's text (SOUL.md),
+ * 约定和经验 how it works and what its tasks learned (AGENTS.md), and the main bot alone has 记忆, the instance's memories.
  * 配置 holds the card's names and pictures. Pictures apply at once, the rest with 保存. Without `bot` it is the main bot
  * that has no card yet, which 保存 makes; with `create` a new bot, blank or a copy of a built-in card.
  */
 const props = defineProps<{ open: boolean; bot?: BotView; create?: boolean; file?: CharacterFile }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; removed: [] }>();
 const identity = injectBotIdentity();
 const plugins = useTopic<PluginsSnapshot>("plugins");
 const bots = useTopic<BotsSnapshot>("agents");
@@ -149,11 +145,10 @@ const tabs = computed(() => {
   const config = { id: "config" as const, label: "配置", dirty: !!preset.value || namesDirty.value || model.value !== savedModel.value };
   if (preset.value) return [config];
   return [
-    { id: "persona" as const, label: "SOUL.md", note: "人设", dirty: soul.value !== savedSoul.value },
-    ...(main.value ? [{ id: "memory" as const, label: "MEMORY.md", note: "记忆", dirty: memory.value.dirty }] : []),
-    { id: "agents" as const, label: "AGENTS.md", note: "约定和经验", dirty: agents.value !== savedAgents.value },
+    { id: "persona" as const, label: "人设", dirty: soul.value !== savedSoul.value },
+    ...(main.value ? [{ id: "memory" as const, label: "记忆", dirty: memory.value.dirty }] : []),
+    { id: "agents" as const, label: "约定和经验", dirty: agents.value !== savedAgents.value },
     config,
-    ...(props.bot && !main.value ? [{ id: "sessions" as const, label: "会话", dirty: false }] : []),
   ];
 });
 const changed = computed(() => tabs.value.some((item) => item.dirty));
@@ -265,6 +260,7 @@ async function remove() {
   if (!(await view.remove(bot.character!))) return;
   toast("已删除");
   emit("close");
+  emit("removed");
 }
 
 let picking: RoleCardPictureKey = "reference";

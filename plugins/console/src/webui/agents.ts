@@ -6,13 +6,14 @@ import { builtinToolDeclarations } from "@yesimbot/contracts";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import { AGENT_PERSONA_MAX, THREAD_TITLE_MAX, type CharacterBot, type GroupMessage, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
+import { AGENT_PERSONA_MAX, AGENT_TITLE_MAX, THREAD_TITLE_MAX, type CharacterBot, type GroupMessage, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
+import { channelScope } from "../conversation-history.js";
 import type { Host } from "../host.js";
 import { relayChatUsername } from "../relay-chat-identity.js";
-import { type BotGroup, type BotGroupsActivity, type BotSession, type BotsSnapshot, type BotView } from "../shared/agents.js";
+import { type BotGroup, type BotGroupsActivity, type BotSession, type BotsSnapshot, type BotView, type BotWork } from "../shared/agents.js";
 import type { ChatMessage, ChatSendResponse, ChatSnapshot } from "../shared/chat.js";
 import { readRaw } from "./chat-uploads.js";
 import type { installChat } from "./chat.js";
@@ -22,7 +23,7 @@ import { scheduleManager } from "./schedules.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
 /** `said`: what the account holder writes in a group, as long as a web chat message (the two share the composer). */
-const LIMITS = { name: 40, persona: AGENT_PERSONA_MAX, said: 32_000, tools: 100, tool: 80, model: 512, messages: 200 };
+const LIMITS = { name: 40, title: AGENT_TITLE_MAX, persona: AGENT_PERSONA_MAX, said: 32_000, tools: 100, tool: 80, model: 512, messages: 200 };
 
 /** A request that carries an AGENTS.md, which has no length limit: only the request itself is bounded. */
 const AGENTS_BODY_BYTES = 4 * 1024 * 1024;
@@ -50,6 +51,9 @@ function toolChoices(groups: readonly { name: string }[]): string[] {
   return [...[...new Set(names)].sort(), ...groups.map((group) => `${group.name}-*`)];
 }
 
+/** A task in one line, as its first words put it. */
+const titleOf = (row: Pick<TaskRecord, "title" | "instruction">) => row.title ?? row.instruction.split("\n")[0]!.slice(0, 100);
+
 const text = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
 
 const CLIENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -75,9 +79,10 @@ function chatMessage(message: GroupMessage): ChatMessage {
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
-  const { name, duty, persona, tools, computer, workspace, engine, model, shared, lessons, remove, ...rest } = body;
+  const { name, title, duty, persona, tools, computer, workspace, engine, model, shared, lessons, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
+  if (title !== undefined && !text(title, LIMITS.title)) return undefined;
   if (duty !== undefined && (typeof duty !== "string" || !duty.trim())) return undefined;
   if (persona !== undefined && !text(persona, LIMITS.persona)) return undefined;
   if (lessons !== undefined && typeof lessons !== "string") return undefined;
@@ -93,6 +98,7 @@ function parse(body: Record<string, unknown>) {
     remove: remove === true,
     lessons: lessons as string | undefined,
     change: {
+      ...(title === undefined ? {} : { title: (title as string).trim() }),
       ...(duty === undefined ? {} : { duty: duty as string }),
       ...(persona === undefined ? {} : { persona: persona as string }),
       ...(tools === undefined ? {} : { tools: tools as string[] }),
@@ -171,11 +177,13 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
   const view = async (name: string): Promise<BotView | undefined> => {
     const agent = await tasks().agents.get(name);
     if (!agent) return undefined;
-    const { createdAt: _createdAt, tools, ...shown } = agent;
+    const { createdAt: _createdAt, tools, conversation, ...shown } = agent;
+    const home = conversation ? await channelScope(ctx, conversation).catch(() => undefined) : undefined;
     const picture = await readFile(avatarPath(name)).catch(() => undefined);
     const unknownTools = tasks().unknownTools(agent);
     return {
       ...shown,
+      ...(home ? { home } : {}),
       tools: [...tools],
       ...(unknownTools.length ? { unknownTools } : {}),
       ...(picture ? { avatar: contentHash(picture).slice(0, 16) } : {}),
@@ -196,10 +204,19 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
     },
     () => tasks().mainName(),
   );
-  /** Every bot's sessions, by bot name. */
-  const sessions = async (): Promise<Map<string, BotSession[]>> => {
+  /** Every bot's sessions and what it is at, by bot name. */
+  const activity = async (): Promise<{ sessions: Map<string, BotSession[]>; work: Map<string, BotWork> }> => {
     const [threads, rows] = await Promise.all([tasks().threads.list(), tasks().store.list()]);
     const byBot = new Map<string, BotSession[]>();
+    const work = new Map<string, BotWork>();
+    const live = (status: string) => status === "running" || status === "queued";
+    for (const row of rows) {
+      // What a bot only said in a group is no work.
+      if (!row.agent || (row.group && row.kind !== "schedule" && !row.workedAt)) continue;
+      const shown = work.get(row.agent);
+      if (shown && (live(shown.status) === live(row.status) ? shown.updatedAt >= row.updatedAt : live(shown.status))) continue;
+      work.set(row.agent, { title: titleOf(row), status: row.status, updatedAt: row.updatedAt });
+    }
     for (const thread of threads.sort((a, b) => b.updatedAt - a.updatedAt)) {
       const rounds = rows.filter((row) => row.thread === thread.id).sort((a, b) => a.createdAt - b.createdAt);
       byBot.set(thread.agent, [
@@ -208,11 +225,11 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
           id: thread.id,
           title: thread.title,
           ...(thread.group ? { group: thread.group } : {}),
-          busy: rounds.some((row) => row.status === "running" || row.status === "queued"),
+          busy: rounds.some((row) => live(row.status)),
           ...(thread.archivedAt ? { archived: true as const } : {}),
           rounds: rounds.map((row) => ({
             id: row.id,
-            title: row.title ?? row.instruction.split("\n")[0]!.slice(0, 100),
+            title: titleOf(row),
             status: row.status,
             updatedAt: row.updatedAt,
           })),
@@ -220,7 +237,7 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         },
       ]);
     }
-    return byBot;
+    return { sessions: byBot, work };
   };
   const snapshot = async (): Promise<BotsSnapshot> => {
     const [items, kept] = await Promise.all([
@@ -229,10 +246,16 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
         ...((await tasks().characters?.list()) ?? []).map((bot) => characterView(bot).catch(() => undefined)),
         ...(await tasks().agents.list()).map((agent) => view(agent.name)),
       ]),
-      sessions(),
+      activity(),
     ]);
     return {
-      items: items.filter((item) => !!item).map((item) => (kept.has(item.name) ? { ...item, sessions: kept.get(item.name) } : item)),
+      items: items
+        .filter((item) => !!item)
+        .map((item) => {
+          const sessions = kept.sessions.get(item.name),
+            work = kept.work.get(item.name);
+          return { ...item, ...(sessions ? { sessions } : {}), ...(work ? { work } : {}) };
+        }),
       tools: toolChoices(runtime().agent.toolGroups()),
       models: [...tasks().models()],
       main: await tasks().mainName(),

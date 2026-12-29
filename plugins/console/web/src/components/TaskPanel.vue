@@ -23,14 +23,14 @@
         </div>
         <LimitedList
           :items="group.items"
-          :limit="props.group ? undefined : Infinity"
+          :limit="props.group || agent !== undefined ? undefined : Infinity"
           :open="listOpen === group.label"
           :button-label="`查看全部 ${group.items.length} 项`"
           :dialog-title="group.label"
           @update:open="(value: boolean) => (listOpen = value ? group.label : '')"
         >
           <template #row="{ item: task }">
-            <button v-if="group.working && task.agent" type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
+            <button v-if="group.working && task.agent && !agent" type="button" class="side-row plain-row" :disabled="!!busy" @click="openTask(task, $event)">
               <span class="plain-icon"><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 20px" /></span>
               <span class="min-w-0 flex-1">
                 <strong class="plain-title">{{ task.agent }}</strong>
@@ -54,9 +54,12 @@
                 <strong class="plain-title">{{ title(task) }}</strong>
                 <span class="side-row-meta"
                   ><template v-if="task.agent"
-                    ><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{ task.agent }}</span
-                    ><span aria-hidden="true">·</span
-                    ><template v-if="sessionOf(task)"
+                    ><template v-if="!agent"
+                      ><SubBotAvatar :name="task.agent" v-bind="avatars?.[task.agent]" style="--avatar-size: 16px" /><span class="truncate">{{
+                        task.agent
+                      }}</span
+                      ><span aria-hidden="true">·</span></template
+                    ><template v-if="sessionOf(task) && sessionOf(task) !== title(task)"
                       ><span class="truncate">{{ sessionOf(task) }}</span
                       ><span aria-hidden="true">·</span></template
                     ></template
@@ -200,6 +203,7 @@ import type { conversationName } from "../lib/conversation-names";
 import { documentPreview } from "../lib/document-summary";
 import { trackEditor } from "../lib/editor-guard";
 import { formatTime } from "../lib/format";
+import { TASK_STATUS, taskLive } from "../lib/task-status";
 import { toast } from "../lib/toast";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
@@ -251,24 +255,17 @@ interface Snapshot {
 }
 /**
  * `group` shows the work handed over in that group instead of one conversation's (a group's sidebar); beside a
- * conversation, work of a group names it (`groupTitles`, by ID).
+ * conversation, work of a group names it (`groupTitles`, by ID). `agent` shows one bot's work, wherever it came from; empty:
+ * the main bot's own.
  */
 const props = defineProps<{
   conversation?: { channel: string; session?: string };
   group?: string;
+  agent?: string;
   groupTitles?: Record<string, string>;
-  avatars?: Record<string, Pick<BotView, "avatar" | "engine"> | undefined>;
+  avatars?: Record<string, Pick<BotView, "avatar" | "engine" | "title"> | undefined>;
 }>();
-const labels: Record<Status, string> = {
-  queued: "等待执行",
-  running: "执行中",
-  succeeded: "已完成",
-  failed: "未完成",
-  cancelled: "已取消",
-  unknown: "已中断",
-};
-const live = (status: Status) => status === "queued" || status === "running";
-const active = (task: Task) => live(task.status);
+const active = (task: Task) => taskLive(task.status);
 /** How many approvals and always-allowed tools the panel lists above the tasks. */
 const approvals = ref(0);
 const taskList = ref<HTMLElement>(),
@@ -295,9 +292,12 @@ const taskList = ref<HTMLElement>(),
   stepsLoading = ref(false),
   stepsError = ref("");
 // Beside a conversation every conversation's work shows, the others' named (`elsewhere`); a group's panel keeps its own.
-const scoped = computed(() => (props.group ? items.value.filter((t) => t.group === props.group) : props.conversation ? items.value : []));
+const scoped = computed(() => {
+  if (props.agent !== undefined) return items.value.filter((t) => (t.agent ?? "") === props.agent);
+  return props.group ? items.value.filter((t) => t.group === props.group) : props.conversation ? items.value : [];
+});
 const conversationOf = useConversationNames();
-const elsewhere = (task: Task) => !!task.scope && !!props.conversation && task.channel !== props.conversation.channel;
+const elsewhere = (task: Task) => !!task.scope && (props.agent !== undefined || (!!props.conversation && task.channel !== props.conversation.channel));
 trackEditor(
   () => false,
   () => !!busy.value,
@@ -305,7 +305,7 @@ trackEditor(
 function iconFor(task: Task) {
   return { queued: Clock3, running: LoaderCircle, succeeded: Check, failed: X, cancelled: X, unknown: Minus }[task.status];
 }
-const statusLabel = (task: Task) => labels[task.status];
+const statusLabel = (task: Task) => TASK_STATUS[task.status];
 function title(task: Task) {
   const line = (task.title ?? task.instruction).split("\n")[0]?.slice(0, 100) ?? "";
   // Shown as plain text: without the Markdown marks the instruction may carry.
@@ -344,7 +344,7 @@ const RESULT = "result";
 const resultShown = computed(() => tab.value === RESULT && !!selected.value?.result);
 function pick(id: string) {
   tab.value = id;
-  follow.value = id === steps.value.at(-1)?.id && !!selected.value && live(selected.value.status);
+  follow.value = id === steps.value.at(-1)?.id && !!selected.value && taskLive(selected.value.status);
   tabOpen.value = true;
   pane.value?.scrollTo({ top: 0 });
 }
@@ -372,7 +372,7 @@ watch(
   () => selected.value?.status,
   (status, before) => {
     // A task that ends while open stays on the step being read; one opened after it ended opens on what it reported.
-    if (status && before && !live(status)) follow.value = false;
+    if (status && before && !taskLive(status)) follow.value = false;
   },
 );
 function updateOpen(open: boolean) {

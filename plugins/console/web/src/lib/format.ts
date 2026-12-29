@@ -39,5 +39,13 @@ export function formatTime(value: Date | number | string, style: "clock" | "minu
   return `${day} ${clock}`;
 }
 
+/** When something last happened, at a glance: the time today, else the day. */
+export function formatLast(value: number, now = Date.now()): string {
+  const date = toDate(value);
+  return date.toDateString() === toDate(now).toDateString()
+    ? `${pad(date.getHours())}:${pad(date.getMinutes())}`
+    : `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 /** Connection state words used everywhere a device, account or bridge shows one. */
 export const onlineLabel = (online: boolean | undefined) => (online === undefined ? "未知" : online ? "在线" : "离线");

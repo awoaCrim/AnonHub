@@ -38,6 +38,7 @@
               :name="member.name"
               :avatar="member.avatar"
               :engine="member.engine"
+              :title="member.title"
               style="--avatar-size: 44px"
             />
           </div>
@@ -123,7 +124,7 @@ const props = defineProps<{
   startingSession: boolean;
   botName: string;
   status?: string;
-  group?: { title: string; members: Pick<BotView, "name" | "avatar" | "engine">[] };
+  group?: { title: string; members: Pick<BotView, "name" | "avatar" | "engine" | "title">[] };
 }>();
 const inline = computed(() => props.desktop && props.panel !== "computer");
 const layers = provideDialogLayers();

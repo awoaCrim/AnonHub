@@ -43,6 +43,7 @@ import { declareBuiltinTools } from "../tools/capabilities.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
 import {
   AGENT_PERSONA_MAX,
+  AGENT_TITLE_MAX,
   GroupLog,
   AgentMemory,
   AgentRegistry,
@@ -1176,7 +1177,7 @@ export class Tasks {
     const known = await characters.list();
     let character = known.find((item) => item.name === name);
     if (character && character.id === characters.main) throw taskError(TASK_ERRORS.task_character_main);
-    if (change.tools || change.computer || (!character && !change.persona?.trim())) throw taskError(TASK_ERRORS.task_character_config);
+    if (change.title || change.tools || change.computer || (!character && !change.persona?.trim())) throw taskError(TASK_ERRORS.task_character_config);
     if (!character) {
       if (await this.agents.get(name)) throw taskError(TASK_ERRORS.task_agent_name_taken);
       if (known.length >= MAX_AGENTS) throw taskError(TASK_ERRORS.task_agent_limit);
@@ -1495,6 +1496,12 @@ export class Tasks {
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
           type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
+          title: z
+            .string()
+            .trim()
+            .max(AGENT_TITLE_MAX)
+            .optional()
+            .describe("子 bot 的岗位名，几个字（比如 服务器运维），主人在网页上靠它认出这个 bot；新建时写上"),
           duty: z.string().min(1).optional().describe("子 bot 负责哪项工作；普通 bot 做事的约定（AGENTS.md）"),
           persona: z
             .string()
@@ -2871,6 +2878,7 @@ export function taskOverview(
             const unknown = unknownTools(agent);
             return {
               name: agent.name,
+              ...(agent.title ? { title: agent.title } : {}),
               duty: clipText(agent.duty, AGENT_DUTY_POINTS),
               ...(agent.character ? { type: "bot" } : { tools: agent.tools }),
               ...(unknown.length ? { unknownTools: unknown } : {}),

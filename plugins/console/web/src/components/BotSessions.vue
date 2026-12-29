@@ -1,6 +1,6 @@
 <template>
-  <div class="grid min-h-0 content-start overflow-y-auto px-5 py-4">
-    <p v-if="!sessions.length" class="py-2 text-sm text-muted-foreground">暂无会话</p>
+  <div class="grid content-start">
+    <p v-if="!sessions.length" class="text-sm text-muted-foreground">暂无会话</p>
     <template v-for="part in parts" :key="part.key">
       <button v-if="part.archived" type="button" class="archive-toggle" :aria-expanded="archivedOpen" @click="archivedOpen = !archivedOpen">
         <component :is="archivedOpen ? ArrowDown2 : ArrowRight2" class="size-4 shrink-0" aria-hidden="true" />已归档 {{ part.items.length }}
@@ -62,7 +62,7 @@
               <span
                 class="shrink-0 text-muted-foreground"
                 :class="{ 'text-primary': round.status === 'running', 'text-destructive': round.status === 'failed' }"
-                >{{ STATUS[round.status] ?? round.status }}</span
+                >{{ TASK_STATUS[round.status] ?? round.status }}</span
               >
               <time class="shrink-0 text-muted-foreground">{{ formatTime(round.updatedAt) }}</time>
             </li>
@@ -79,6 +79,7 @@ import { computed, nextTick, ref } from "vue";
 import type { BotSession, BotSessionRequest, BotsSnapshot } from "../../../src/shared/agents";
 import { api, ApiError } from "../lib/api";
 import { formatTime } from "../lib/format";
+import { TASK_STATUS } from "../lib/task-status";
 import { toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import { Button } from "./ui/button";
@@ -98,14 +99,6 @@ const parts = computed(() => {
 });
 /** As Core's THREAD_TITLE_MAX. */
 const TITLE_MAX = 40;
-const STATUS: Record<string, string> = {
-  queued: "等待执行",
-  running: "执行中",
-  succeeded: "已完成",
-  failed: "未完成",
-  cancelled: "已取消",
-  unknown: "已中断",
-};
 const bots = useTopic<BotsSnapshot>("agents");
 const groupTitles = computed(() => Object.fromEntries((bots.data?.groups ?? []).map((group) => [group.id, group.title])));
 const opened = ref(""),

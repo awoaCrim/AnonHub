@@ -1,4 +1,4 @@
-import { PLATFORMS, platformOfAdapter, WEB_CHAT, type PlatformDefinition } from "@yesimbot/contracts/platforms";
+import { PLATFORMS, platformOfAdapter, WEB_CHAT, webChatUser, type PlatformDefinition } from "@yesimbot/contracts/platforms";
 
 /**
  * The web chat is a platform of its own (`web`): the account holder's private chat with their bot,
@@ -6,6 +6,9 @@ import { PLATFORMS, platformOfAdapter, WEB_CHAT, type PlatformDefinition } from 
  * list platforms people connect or reply in leave it out.
  */
 export const WEB_PLATFORM: string = WEB_CHAT.platform;
+
+/** The account holder's first web chat, as a schedule's conversation. */
+export const WEB_SCOPE = { platform: WEB_PLATFORM, type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser("") };
 
 export const isWebPlatform = (id: string) => id === WEB_PLATFORM;
 

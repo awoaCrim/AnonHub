@@ -6,6 +6,7 @@ import { featureLink } from "./lib/features";
 import type { Session } from "./lib/session";
 import { safeReturnPath } from "./lib/session";
 import { pages, settingsPages, type NavItem } from "./nav";
+import Bot from "./pages/Bot.vue";
 import BotModels from "./pages/BotModels.vue";
 import Bots from "./pages/Bots.vue";
 import Conversations from "./pages/Conversations.vue";
@@ -95,6 +96,7 @@ export function createRoutes(): RouteRecordRaw[] {
   return [
     { path: "/conversations", name: "conversations", component: Conversations, meta: { ...meta(pages.conversations), fill: true, header: false } },
     { path: pages.bots.path, name: pages.bots.name, component: Bots, meta: { ...meta(pages.bots), header: false } },
+    { path: `${pages.bots.path}/:name`, name: "bot", component: Bot, meta: { ...meta(pages.bots), header: false } },
     { path: "/login", name: "login", component: Login, meta: { title: "登录", public: true, shell: false } },
     { path: "/setup", name: "setup", component: Setup, meta: { title: "设置机器人", shell: false } },
     { path: "/", name: "home", component: Home, meta: { ...meta(pages.home), header: false } },

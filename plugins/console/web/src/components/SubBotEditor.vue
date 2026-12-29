@@ -1,11 +1,10 @@
 <template>
-  <BotFileWindow
+  <BotEditorWindow
     v-if="draft"
     v-model:tab="tab"
     :open="open"
-    :title="bot ? bot.name : '新建子 Bot'"
+    :title="bot ? bot.title || bot.name : '新建子 Bot'"
     :tabs="tabs"
-    :text="tab === 'config' || tab === 'sessions' ? undefined : draft[tab]"
     :busy="busy"
     :valid="valid"
     :creating="!bot"
@@ -14,7 +13,9 @@
     @reset="reset"
     @avatar="setAvatar"
   >
-    <template v-if="bot" #avatar><SubBotAvatar :name="draft.name" :avatar="avatar" :engine="draft.engine" style="--avatar-size: 28px" /></template>
+    <template v-if="bot" #avatar
+      ><SubBotAvatar :name="draft.name" :title="bot.title" :avatar="avatar" :engine="draft.engine" style="--avatar-size: 28px"
+    /></template>
     <template v-if="bot" #actions>
       <Button v-if="avatar" variant="ghost" size="icon-sm" class="rounded-full" aria-label="移除头像" title="移除头像" :disabled="busy" @click="setAvatar(null)"
         ><GalleryRemove
@@ -32,6 +33,7 @@
     </template>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
       <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
+      <label class="field"><span class="field-name">岗位</span><Input v-model="title" maxlength="20" placeholder="服务器运维" /></label>
       <div class="field">
         <span class="field-name">类型</span>
         <PickerMenu v-if="!bot" field label="类型" :model-value="draft.engine ?? 'pi'" :options="engineOptions" @update:model-value="setEngine" />
@@ -77,11 +79,10 @@
         </ToggleGroup>
       </div>
     </div>
-    <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-file-text" maxlength="16000" spellcheck="false" aria-label="SOUL.md"></textarea>
-    <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-file-text" spellcheck="false" aria-label="AGENTS.md"></textarea>
-    <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-file-text" spellcheck="false" aria-label="MEMORY.md"></textarea>
-    <BotSessions v-if="bot" v-show="tab === 'sessions'" :sessions="bot.sessions ?? []" />
-  </BotFileWindow>
+    <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-text" maxlength="16000" spellcheck="false" aria-label="人设"></textarea>
+    <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-text" spellcheck="false" aria-label="职责"></textarea>
+    <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-text" spellcheck="false" aria-label="经验"></textarea>
+  </BotEditorWindow>
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
@@ -95,8 +96,7 @@ import { isComputerDevice } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { toast, toastErrors } from "../lib/toast";
-import BotFileWindow from "./BotFileWindow.vue";
-import BotSessions from "./BotSessions.vue";
+import BotEditorWindow from "./BotEditorWindow.vue";
 import HelpTip from "./HelpTip.vue";
 import PickerMenu from "./PickerMenu.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
@@ -106,15 +106,15 @@ import { Switch } from "./ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /**
- * One 子 bot as its files (user's layout, 2026-12-02; the roles follow Muse): SOUL.md is its persona, AGENTS.md what it
- * is responsible for, MEMORY.md what its tasks learned, which it rewrites itself. 配置 holds what is no text: the
- * computer and the tools. Nothing is written until 保存; without `bot` it makes a new one.
+ * What one 子 bot is made of: 职责 what it is responsible for (its AGENTS.md), 人设 its persona (SOUL.md), 经验 what its
+ * tasks learned, which it rewrites itself (MEMORY.md), 配置 what is no text: its post, the computer and the tools.
+ * Nothing is written until 保存; without `bot` it makes a new one.
  */
-const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: DeviceView[]; file?: Tab }>();
-const emit = defineEmits<{ close: [] }>();
-type Tab = "config" | "persona" | "duty" | "lessons" | "sessions";
+const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: DeviceView[] }>();
+const emit = defineEmits<{ close: []; removed: [] }>();
+type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
-  task_agent_config_required: "要写明 AGENTS.md。",
+  task_agent_config_required: "要写明职责。",
   task_agent_model_required: "要选择默认模型。",
   task_model_not_allowed: "此模型已不可用，请重新选择。",
   task_agent_name_taken: "已经有这个名字的 Bot。",
@@ -130,6 +130,13 @@ function setEngine(value: string) {
   if (!draft.value) return;
   draft.value.engine = value === "claude" || value === "codex" || value === "muse" ? value : undefined;
 }
+/** Its post as typed; blank is none. */
+const title = computed({
+  get: () => draft.value?.title ?? "",
+  set: (value: string) => {
+    if (draft.value) draft.value.title = value.trim() ? value : undefined;
+  },
+});
 /** Its workspace as typed; blank is none. */
 const workspace = computed({
   get: () => draft.value?.workspace ?? "",
@@ -137,19 +144,18 @@ const workspace = computed({
     if (draft.value) draft.value.workspace = value.trim() ? value : undefined;
   },
 });
-const tab = ref<Tab>("persona");
+const tab = ref<Tab>("duty");
 const draft = ref<BotView>();
 const avatar = ref<string>();
 const busy = ref(false),
   error = ref("");
 toastErrors(error, () => (error.value = ""), busy);
-const tabs = computed((): { id: Tab; label: string; note?: string; dirty: boolean }[] =>
+const tabs = computed((): { id: Tab; label: string; dirty: boolean }[] =>
   [
-    { id: "persona" as const, label: "SOUL.md", note: "人设" },
-    ...(props.bot ? [{ id: "lessons" as const, label: "MEMORY.md", note: "经验" }] : []),
-    { id: "duty" as const, label: "AGENTS.md", note: "职责" },
+    { id: "duty" as const, label: "职责" },
+    { id: "persona" as const, label: "人设" },
+    ...(props.bot ? [{ id: "lessons" as const, label: "经验" }] : []),
     { id: "config" as const, label: "配置" },
-    ...(props.bot ? [{ id: "sessions" as const, label: "会话" }] : []),
   ].map((item) => ({ ...item, dirty: dirty(item.id) })),
 );
 const blank = (): SubBot => ({ name: "", duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 });
@@ -164,17 +170,18 @@ watch(
     if (!open) return;
     reset();
     avatar.value = props.bot?.avatar;
-    tab.value = props.file ?? (props.bot ? "persona" : "config");
+    tab.value = props.bot ? "duty" : "config";
   },
   { immediate: true },
 );
 const saved = computed(() => props.bot ?? blank());
 function dirty(id: Tab): boolean {
   const now = draft.value;
-  if (!now || id === "sessions") return false;
+  if (!now) return false;
   if (id === "config")
     return (
       now.name !== saved.value.name ||
+      (now.title ?? "").trim() !== (saved.value.title ?? "") ||
       (now.engine ?? "") !== (saved.value.engine ?? "") ||
       (now.computer ?? "") !== (saved.value.computer ?? "") ||
       (now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ||
@@ -251,9 +258,11 @@ async function save() {
     ...(dirty("persona") ? { persona: now.persona } : {}),
     ...(dirty("config")
       ? {
+          ...((now.title ?? "").trim() !== (saved.value.title ?? "") ? { title: (now.title ?? "").trim() } : {}),
           tools: now.tools,
-          computer: now.computer ?? null,
-          workspace: now.workspace?.trim() || null,
+          // Only when changed: a computer that is gone since refuses nothing else.
+          ...((now.computer ?? "") !== (saved.value.computer ?? "") ? { computer: now.computer ?? null } : {}),
+          ...((now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ? { workspace: now.workspace?.trim() || null } : {}),
           ...(!props.bot && now.engine ? { engine: now.engine } : {}),
           ...(now.model !== saved.value.model ? { model: now.model } : {}),
           ...(!!now.shared !== !!saved.value.shared ? { shared: !!now.shared } : {}),
@@ -272,6 +281,7 @@ async function remove() {
   if (!(await send({ name: bot.name, remove: true }))) return;
   toast("已删除");
   emit("close");
+  emit("removed");
 }
 
 /** The picture is its own file: set or removed at once, apart from 保存. */

@@ -136,6 +136,41 @@ it("lets the account holder set up, change and remove a 子 bot, lessons include
   expect(await h.tasks.memory.read("运维")).toBe("");
 });
 
+// User, 2026-12-29: the page shows bots at work, not files: a post beside the name, and what each is at.
+it("shows a 子 bot's post and what it is at, or did last", async () => {
+  const h = await fixture();
+  expect((await h.post({ name: "ops", title: " 服务器运维 ", duty: "服务器" })).body).toMatchObject({ name: "ops", title: "服务器运维" });
+  expect((await h.post({ name: "ops", title: "长".repeat(21) })).status).toBe(400);
+  const shown = async () =>
+    ((await h.topics.get("agents")!.get({ role: "owner" } as never)) as { items: { name: string; work?: { title: string; status: string } }[] }).items.find(
+      (item) => item.name === "ops",
+    )!;
+  expect(await shown()).not.toHaveProperty("work");
+  const make = async (key: string, status: string, extra: Record<string, unknown> = {}) => {
+    const { record } = await h.tasks.store.create({
+      key,
+      channel: "web",
+      session: "s.jsonl",
+      kind: "task",
+      instruction: `${key}\n细节`,
+      agent: "ops",
+      ...extra,
+    });
+    await h.tasks.store.update(record.id, (row) => {
+      row.status = status as never;
+    });
+  };
+  await make("查磁盘", "running");
+  await make("换证书", "failed");
+  // What is under way comes before what ended later, and a word said in a group is no work.
+  await make("在吗", "running", { group: "g1" });
+  expect((await shown()).work).toMatchObject({ title: "查磁盘", status: "running" });
+  // The main bot reads the post too: the account holder may call the bot by it.
+  const status = (h.tasks.plugin({ channel: "web", session: "s.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_status")!;
+  expect(await status.execute({}, { toolCallId: "c", messages: [] } as never)).toMatchObject({ agents: [{ name: "ops", title: "服务器运维" }] });
+  expect((await h.post({ name: "ops", title: "" })).body).not.toHaveProperty("title");
+});
+
 it("refuses malformed requests and anyone but the account holder", async () => {
   const h = await fixture();
   for (const body of [{}, { name: "" }, { name: "a", tools: [1] }, { name: "a", duty: "b", tools: ["x"], extra: 1 }, { name: "a", remove: false }])

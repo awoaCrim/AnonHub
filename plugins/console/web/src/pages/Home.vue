@@ -25,8 +25,8 @@
         /></Button>
       </Teleport>
       <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
-      <WebChat v-show="!group" :chat="chat" />
-      <BotGroupView v-if="group" :key="group.id" :group="group" :bots="bots" @edit-bot="editBot" />
+      <WebChat v-show="!group" ref="webChat" :chat="chat" />
+      <BotGroupView v-if="group" :key="group.id" :group="group" :bots="bots" @edit-bot="openBot" />
     </div>
     <ChatSidebar
       :group="sidebarGroup"
@@ -57,21 +57,12 @@
         :busy="chat.typing.value"
         @back="setPanel('tasks')"
         @close="setPanelOpen(false)"
-        @edit-bot="editBot"
+        @edit-bot="openBot"
         @manage-group="editingGroup = true"
       />
     </ChatSidebar>
     <!-- After the sidebar: on a phone that is a sheet, and these open over it. -->
-    <CharacterEditor :open="editing === 'bot'" :bot="character" :file="file" @close="closeEditor" />
-    <SubBotEditor
-      :open="editing === 'sub'"
-      :bot="subBot"
-      :names="[]"
-      :tools="agents.data?.tools ?? []"
-      :models="agents.data?.models ?? []"
-      :computers="computers"
-      @close="closeEditor"
-    />
+    <CharacterEditor :open="editing" :bot="character" :file="file" @close="closeEditor" />
     <BotGroupEditor
       :open="creatingGroup || editingGroup"
       :group="editingGroup ? group : undefined"
@@ -98,7 +89,6 @@ import ChannelSwitcher from "../components/ChannelSwitcher.vue";
 import CharacterEditor, { type CharacterFile } from "../components/CharacterEditor.vue";
 import ChatSidebar, { type ChatPanel } from "../components/ChatSidebar.vue";
 import ChatSideContent from "../components/ChatSideContent.vue";
-import SubBotEditor from "../components/SubBotEditor.vue";
 import { Button } from "../components/ui/button";
 import WebChat from "../components/WebChat.vue";
 import { api } from "../lib/api";
@@ -136,29 +126,36 @@ const sidebarGroup = computed(
   () =>
     group.value && {
       title: group.value.title,
-      members: group.value.members.map((name) => ({ name, avatar: bots.value[name]?.avatar, engine: bots.value[name]?.engine })),
+      members: group.value.members.map((name) => ({
+        name,
+        avatar: bots.value[name]?.avatar,
+        engine: bots.value[name]?.engine,
+        title: bots.value[name]?.title,
+      })),
     },
 );
-/** Which bot's files are open: the main one's from the sidebar's avatar or a link (`?document=role|memory`), any from a group's message. */
-const editing = ref<"bot" | "sub">(),
-  editedName = ref(""),
+/** The main bot's editor, opened from the sidebar's avatar or a link (`?document=role|memory`). */
+const editing = ref(false),
   file = ref<CharacterFile>();
-const character = computed(() => (agents.data?.items ?? []).find((item) => (editedName.value ? item.name === editedName.value && item.character : item.main)));
-const subBot = computed(() => (bots.value[editedName.value]?.character ? undefined : bots.value[editedName.value]));
+const character = computed(() => (agents.data?.items ?? []).find((item) => item.main));
 function openFile(name: CharacterFile) {
-  editedName.value = "";
   file.value = name;
-  editing.value = "bot";
+  editing.value = true;
 }
-function editBot(name: string) {
-  const bot = bots.value[name];
-  if (!bot) return;
-  editedName.value = bot.main ? "" : name;
-  file.value = undefined;
-  editing.value = bot.character || bot.main ? "bot" : "sub";
+/** A bot met in a group opens on its own page. */
+function openBot(name: string) {
+  if (bots.value[name]) void router.push({ name: "bot", params: { name } });
 }
+/** `?ask=<bot>` starts a message that hands that bot some work: the main bot reads it and passes it on. */
+const webChat = ref<InstanceType<typeof WebChat>>();
+onMounted(() => {
+  const { ask, ...query } = route.query;
+  if (typeof ask !== "string" || !ask) return;
+  webChat.value?.compose(`让 ${ask} `);
+  void router.replace({ query, hash: route.hash });
+});
 function closeEditor() {
-  editing.value = undefined;
+  editing.value = false;
   if (route.query.document) void router.replace({ query: { ...route.query, document: undefined }, hash: route.hash });
 }
 watch(

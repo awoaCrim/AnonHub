@@ -12,10 +12,10 @@
       <strong class="plain-title">增减成员</strong>
     </button>
     <button v-for="name in group.members" :key="name" type="button" class="side-row" :disabled="!bots[name]" @click="emit('edit-bot', name)">
-      <SubBotAvatar :name="name" :avatar="bots[name]?.avatar" />
+      <SubBotAvatar :name="name" v-bind="avatars[name]" />
       <span class="grid min-w-0 flex-1 text-left">
         <strong class="plain-title">{{ name }}</strong>
-        <span class="truncate text-xs text-muted-foreground">{{ bots[name]?.duty ?? "已删除" }}</span>
+        <span class="truncate text-xs text-muted-foreground">{{ bots[name] ? bots[name].title || bots[name].duty : "已删除" }}</span>
       </span>
     </button>
   </section>
@@ -80,7 +80,9 @@ const emit = defineEmits<{ back: []; close: []; "edit-bot": [name: string]; "man
 /** A group's schedules are listed under its work. */
 const schedulesShown = computed(() => props.panel === (props.group ? "tasks" : "schedules"));
 const titles = computed(() => Object.fromEntries(props.groups.map((group) => [group.id, group.title])));
-const avatars = computed(() => Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot && { avatar: bot.avatar, engine: bot.engine }])));
+const avatars = computed(() =>
+  Object.fromEntries(Object.entries(props.bots).map(([name, bot]) => [name, bot && { avatar: bot.avatar, engine: bot.engine, title: bot.title }])),
+);
 // A string first: a new chat snapshot with the same conversation keeps the same scope object.
 const conversationId = computed(() => props.conversation?.id ?? "");
 const scheduleScope = computed(() => ({ platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser(conversationId.value) }));

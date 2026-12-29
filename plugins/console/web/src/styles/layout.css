@@ -532,9 +532,35 @@
   }
 }
 
-/* A bot's file open for editing (BotFileWindow): borderless text in the code face. */
-.bot-file-text {
-  @apply font-mono text-foreground;
+/* Tabs under a page's or a window's title: words over a hairline, the open one underlined. */
+.hub-tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 24px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+}
+.hub-tab {
+  @apply text-muted-foreground;
+  flex: none;
+  padding-bottom: 10px;
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+}
+/* The row scrolls sideways when it is narrow, which would cut an outline outside the tab. */
+.hub-tab:focus-visible {
+  border-radius: 4px;
+  outline-offset: -2px;
+}
+.hub-tab.active {
+  @apply text-foreground;
+  border-bottom-color: var(--text);
+}
+
+/* What a bot is told, open for editing (BotEditorWindow): borderless text. */
+.bot-text {
+  @apply text-foreground;
   border: 0;
   flex: 1;
   width: 100%;
@@ -542,7 +568,7 @@
   padding: 16px 20px;
   resize: none;
   background: transparent;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.75;
   outline: none;
 }

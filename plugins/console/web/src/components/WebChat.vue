@@ -5,6 +5,7 @@
     </ChatMessages>
 
     <ChatComposer
+      ref="composer"
       v-model="draft"
       input-id="web-chat-input"
       :class="{ dropping: dragging, refusing: dragging && !acceptsDrop() }"
@@ -79,7 +80,7 @@
 </template>
 <script setup lang="ts">
 import { Loader as LoaderCircle, Add as Plus, Stars as Sparkles } from "reicon-vue";
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 
 import type { ChatAttachment, ChatSnapshot, ChatUploadReply, ChatUploadStatus } from "../../../src/shared/chat";
 import { api, ApiError } from "../lib/api";
@@ -158,7 +159,15 @@ watch(
   { immediate: true },
 );
 
-const draft = ref("");
+const draft = ref(""),
+  composer = ref<InstanceType<typeof ChatComposer>>();
+defineExpose({
+  /** Starts a message for the account holder to finish. */
+  compose(text: string) {
+    draft.value = text;
+    void nextTick(() => composer.value?.field()?.focus());
+  },
+});
 const fileInput = ref<HTMLInputElement>();
 const files = ref<Array<{ id: string; name: string; kind: string }>>([]),
   /** Images can be sent; `fileUploads`: the conversation's computer also takes other files. */

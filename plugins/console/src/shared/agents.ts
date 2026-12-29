@@ -4,6 +4,8 @@
  */
 export interface BotView {
   name: string;
+  /** A 子 bot's post in a few words, shown before its name. */
+  title?: string;
   /** A 普通 bot's character ID. */
   character?: string;
   /** The 普通 bot the conversations speak as. */
@@ -34,6 +36,17 @@ export interface BotView {
   lessons?: string;
   /** Its sessions, newest first. */
   sessions?: BotSession[];
+  /** What it is at, or did last. */
+  work?: BotWork;
+  /** The conversation a 子 bot belongs to; absent: the account holder's. */
+  home?: { type: "channel" | "guild" | "direct"; platform: string; channelId: string; guildId?: string; userId?: string; selfId?: string };
+  updatedAt: number;
+}
+
+/** One piece of a bot's work: the one under way, else the latest. */
+export interface BotWork {
+  title: string;
+  status: string;
   updatedAt: number;
 }
 
@@ -95,6 +108,8 @@ export type BotGroupsActivity = Record<string, { said: number; replying: string[
 export type SubBotRequest =
   | {
       name: string;
+      /** Empty takes it away. */
+      title?: string;
       duty?: string;
       persona?: string;
       tools?: string[];

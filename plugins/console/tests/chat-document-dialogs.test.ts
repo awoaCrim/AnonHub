@@ -12,6 +12,7 @@ import LimitedList from "../web/src/components/LimitedList.vue";
 import WorkStepView from "../web/src/components/WorkStepView.vue";
 import { ApiError } from "../web/src/lib/api";
 import * as summaries from "../web/src/lib/document-summary";
+import * as taskStatus from "../web/src/lib/task-status";
 import * as workSteps from "../web/src/lib/work-steps";
 import { ui } from "./fixtures/ui";
 
@@ -72,6 +73,7 @@ function documentComponent<T>(name: string, imports: Record<string, unknown>, in
         "../lib/format": { formatTime: () => "刚刚" },
         "../lib/toast": { toast() {} },
         "../lib/use-topic": { useTopic: () => ({ data: undefined }) },
+        "../lib/task-status": taskStatus,
         "../lib/use-conversation-names": { useConversationNames: () => () => "" },
         "../lib/work-steps": workSteps,
         "./ui/dialog": dialog,
@@ -172,6 +174,7 @@ function taskPanel(tasks: BackgroundTask[]) {
       "../lib/api": { api: request, ApiError },
       "../lib/dialog": { confirmDiscard: vi.fn(async () => true) },
       "../lib/use-topic": { useTopic: () => topic },
+      "../lib/task-status": taskStatus,
       "../lib/use-conversation-names": { useConversationNames: () => () => "" },
     },
     { conversation: { channel: "web:owner", session: "today" } },
@@ -199,6 +202,7 @@ it("opens a running task on its newest call, lists every call as a tab in order,
     {
       "../lib/api": { api: request, ApiError },
       "../lib/use-topic": { useTopic: () => topic },
+      "../lib/task-status": taskStatus,
       "../lib/use-conversation-names": { useConversationNames: () => () => "" },
       "./WorkStepView.vue": { default: WorkStepView },
     },
@@ -378,6 +382,7 @@ it("shows a task's content and result only in its detail dialog", async () => {
       "../lib/api": { api: request, ApiError },
       "../lib/dialog": { confirmDiscard: discard },
       "../lib/use-topic": { useTopic: () => ({ data: { items: [task] } }) },
+      "../lib/task-status": taskStatus,
       "../lib/use-conversation-names": { useConversationNames: () => () => "" },
     },
     { conversation: { channel: "web:owner", session: "today" } },

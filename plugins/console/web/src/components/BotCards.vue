@@ -1,102 +1,120 @@
 <template>
   <section class="grid gap-9" aria-label="全部 Bot">
-    <LoadingRows v-if="!topic.data && !topic.failed" :count="2" label="正在读取 Bot" />
-    <p v-else-if="topic.failed && !topic.data" class="text-sm text-destructive" role="alert">暂时无法读取 Bot，请稍后重试。</p>
-    <template v-else>
-      <section v-for="group in groups" :key="group.label" class="grid gap-4" :aria-label="group.label">
-        <h2 v-if="groups.length > 1" class="text-sm font-semibold">{{ group.label }}</h2>
-        <div class="arrive-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <article v-for="bot in group.bots" :key="keyOf(bot)" class="bot-card">
-            <div class="flex items-center gap-3">
-              <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 40px" />
-              <SubBotAvatar v-else :name="bot.name" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 40px" />
-              <div class="grid min-w-0 flex-1">
-                <span class="flex min-w-0 items-center gap-2"
-                  ><strong class="truncate text-sm font-semibold">{{ bot.name }}</strong
-                  ><Badge v-if="bot.main" class="rounded-lg px-2 py-0">主 Bot</Badge></span
-                >
-                <span v-if="bot.duty" class="truncate text-xs text-muted-foreground">{{ bot.duty }}</span>
-              </div>
-            </div>
-            <p class="truncate font-mono text-[11px] text-muted-foreground">{{ bot.main ? "SOUL.md · MEMORY.md · AGENTS.md" : "SOUL.md · AGENTS.md" }}</p>
-            <div class="flex gap-2">
-              <Button size="sm" class="flex-1 rounded-lg" @click="edit(bot)">编辑文件</Button>
-              <Button v-if="bot.main" variant="outline" size="sm" class="rounded-lg" as-child><RouterLink :to="pages.home.path">单聊</RouterLink></Button>
-            </div>
-          </article>
-        </div>
-      </section>
-    </template>
-    <CharacterEditor :open="open && target.kind === 'bot'" :bot="target.kind === 'bot' ? targetBot : undefined" :create="target.create" @close="open = false" />
+    <p v-if="topic.failed && !topic.data" class="text-sm text-destructive" role="alert">暂时无法读取 Bot，请稍后重试。</p>
+    <LoadingRows v-else-if="!topic.data" :count="2" label="正在读取 Bot" />
+    <div v-else class="arrive-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <RouterLink v-for="bot in cards" :key="bot.name" :to="{ name: 'bot', params: { name: bot.name } }" class="bot-card">
+        <span class="flex min-w-0 items-center gap-3">
+          <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 44px" />
+          <SubBotAvatar v-else :name="bot.name" :title="bot.title" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 44px" />
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="flex min-w-0 items-center gap-2"
+              ><strong class="truncate text-base font-semibold leading-tight">{{ bot.title || bot.name }}</strong
+              ><Badge v-if="bot.main" class="rounded-lg px-2 py-0">主 Bot</Badge></span
+            >
+            <span v-if="about(bot)" class="truncate text-xs text-muted-foreground">{{ about(bot) }}</span>
+          </span>
+        </span>
+        <span v-if="!bot.main" class="flex min-h-6 min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <template v-if="bot.work">
+            <LoaderCircle v-if="bot.work.status === 'running'" class="size-4 shrink-0 animate-spin text-foreground" aria-hidden="true" />
+            <span
+              v-if="bot.work.status !== 'succeeded'"
+              class="shrink-0"
+              :class="bot.work.status === 'failed' ? 'text-destructive' : taskLive(bot.work.status) ? 'font-medium text-foreground' : ''"
+              >{{ TASK_STATUS[bot.work.status] ?? bot.work.status }}</span
+            >
+            <span class="min-w-0 flex-1 truncate" :class="{ 'text-foreground': taskLive(bot.work.status) }">{{ documentPreview(bot.work.title) }}</span>
+            <time v-if="!taskLive(bot.work.status)" class="shrink-0 text-xs">{{ formatLast(bot.work.updatedAt) }}</time>
+          </template>
+          <template v-else>暂无活动</template>
+        </span>
+      </RouterLink>
+    </div>
+    <CharacterEditor :open="creating === 'bot'" create @close="creating = undefined" />
     <SubBotEditor
-      :open="open && target.kind === 'sub'"
-      :bot="target.kind === 'sub' ? targetBot : undefined"
+      :open="creating === 'sub'"
       :names="bots.map((bot) => bot.name)"
       :tools="topic.data?.tools ?? []"
       :models="topic.data?.models ?? []"
       :computers="computers"
-      @close="open = false"
+      @close="creating = undefined"
     />
   </section>
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
+import { Loader as LoaderCircle } from "reicon-vue";
 import { computed, ref } from "vue";
 
 import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
+import type { SchedulesSnapshot } from "../../../src/shared/schedules";
+import { api } from "../lib/api";
+import { documentPreview } from "../lib/document-summary";
+import { formatLast } from "../lib/format";
+import { TASK_STATUS, taskLive } from "../lib/task-status";
+import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
-import { pages } from "../nav";
-import { injectBotIdentity } from "../shell/bot-identity";
 import BotAvatar from "../shell/BotAvatar.vue";
 import CharacterEditor from "./CharacterEditor.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import SubBotEditor from "./SubBotEditor.vue";
 import { Badge } from "./ui/badge";
-import { Button } from "./ui/button";
 
 /**
- * Every bot of the instance as a card (user's layout, 2026-12-02): the 普通 bots with the main one first, then the 子 bots,
- * which can never be the main one. A card opens its files.
+ * Every bot of the instance as a member of a team (user, 2026-12-29): who it is, what it is at. One list, not
+ * sorted into groups, the main bot first. A card opens the bot's own page; what it is made of is set there.
  */
-type Card = Pick<BotView, "name" | "character" | "main" | "duty" | "avatar">;
+type Card = Pick<BotView, "name" | "title" | "main" | "duty" | "avatar" | "engine" | "shared" | "home" | "work">;
 defineProps<{ computers: DeviceView[] }>();
-const identity = injectBotIdentity();
 const topic = useTopic<BotsSnapshot>("agents");
+const conversationOf = useConversationNames();
 const bots = computed(() => topic.data?.items ?? []);
-const groups = computed((): { label: string; bots: Card[] }[] => {
-  const characters = bots.value.filter((bot) => bot.character);
+const cards = computed((): Card[] => {
   // A main bot without a card speaks with the built-in persona.
-  const main: Card = characters.find((bot) => bot.main) ?? { name: identity.value.name, main: true, duty: "" };
+  const main: Card = bots.value.find((bot) => bot.main) ?? { name: topic.data?.main ?? "", main: true, duty: "" };
+  return [main, ...bots.value.filter((bot) => !bot.main)];
+});
+/** How many plans under way each bot has. */
+const plans = ref<Record<string, number>>({});
+void api<SchedulesSnapshot>("/yesimbot/api/v1/schedules")
+  .then(({ tasks }) => {
+    const counts: Record<string, number> = {};
+    for (const task of tasks) if (task.agent && task.state === "enabled") counts[task.agent] = (counts[task.agent] ?? 0) + 1;
+    plans.value = counts;
+  })
+  // The 定时计划 tab beside this list reads the same and says so when it fails.
+  .catch(() => {});
+/** Its name under its post, whose it is, and its plans. */
+function about(bot: Card): string {
+  if (bot.main) return documentPreview(bot.duty);
   return [
-    { label: "普通 Bot", bots: [main, ...characters.filter((bot) => !bot.main)] },
-    { label: "子 Bot", bots: bots.value.filter((bot) => !bot.character) },
-  ].filter((group) => group.bots.length);
-});
-const keyOf = (bot: Card) => bot.character ?? (bot.main ? "main" : `sub:${bot.name}`);
-/** What the windows show; it stays while they close. */
-const target = ref<{ kind: "bot" | "sub"; key?: string; create?: boolean }>({ kind: "bot" });
-const open = ref(false);
-const targetBot = computed(() => bots.value.find((bot) => keyOf(bot) === target.value.key));
-function edit(bot: Card) {
-  target.value = { kind: bot.character || bot.main ? "bot" : "sub", key: keyOf(bot) };
-  open.value = true;
+    bot.title ? bot.name : "",
+    bot.shared ? "全实例共用" : bot.home ? conversationOf(bot.home) : "",
+    plans.value[bot.name] ? `${plans.value[bot.name]} 个计划` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
-defineExpose({
-  create(kind: "bot" | "sub") {
-    target.value = { kind, create: kind === "bot" };
-    open.value = true;
-  },
-});
+const creating = ref<"bot" | "sub">();
+defineExpose({ create: (kind: "bot" | "sub") => (creating.value = kind) });
 </script>
 <style scoped>
+@reference "../styles/app.css";
 .bot-card {
+  @apply text-foreground no-underline;
   display: grid;
-  gap: 12px;
+  align-content: start;
+  gap: 16px;
   min-width: 0;
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
+}
+.bot-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
 }
 </style>

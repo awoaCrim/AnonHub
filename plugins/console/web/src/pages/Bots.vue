@@ -28,13 +28,12 @@
         </button>
       </nav>
       <BotCards v-show="tab === 'bots'" ref="list" :computers="computers" />
-      <ScheduledTasks v-show="tab === 'schedules'" :scope="SCOPE" layout="list" />
+      <ScheduledTasks v-show="tab === 'schedules'" :scope="WEB_SCOPE" layout="list" />
     </div>
   </div>
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
-import { WEB_CHAT, webChatUser } from "@yesimbot/contracts/platforms";
 import { Add as Plus } from "reicon-vue";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -43,19 +42,21 @@ import ScheduledTasks from "../components/ScheduledTasks.vue";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
 import { loadDevices } from "../lib/devices";
+import { toast } from "../lib/toast";
+import { WEB_SCOPE } from "../lib/web-platform";
 import { fullPage } from "../shell/page-width";
 
 /**
  * Every bot of the instance, the main one first, and every schedule, whichever conversation it belongs to (user,
  * 2026-12-02), on two tabs under the page's own title (user's layout).
  */
-const SCOPE = { platform: "web", type: "direct", selfId: WEB_CHAT.selfId, channelId: webChatUser("") };
 const TABS = [
   { id: "bots", label: "全部 Bot" },
   { id: "schedules", label: "定时计划" },
 ] as const;
 const tab = ref<(typeof TABS)[number]["id"]>("bots");
 const list = ref<{ create: (kind: "bot" | "sub") => void }>();
+/** What a new bot can be given. */
 const devices = ref<DeviceView[]>([]);
 const computers = computed(() => devices.value.filter((device) => !device.revokedAt));
 onMounted(async () => {
@@ -63,34 +64,16 @@ onMounted(async () => {
   try {
     devices.value = (await loadDevices()).devices;
   } catch {
-    // Without the list a 子 bot's computer shows as it is set; choosing another needs the page again.
+    toast("暂时无法读取电脑，请稍后重试。", "danger");
   }
 });
 onBeforeUnmount(() => (fullPage.value = false));
 </script>
 <style scoped>
-@reference "../styles/app.css";
 .hub {
   height: 100%;
   overflow-y: auto;
   padding: 36px 56px;
-}
-.hub-tabs {
-  display: flex;
-  gap: 24px;
-  border-bottom: 1px solid var(--line);
-}
-.hub-tab {
-  @apply text-muted-foreground;
-  margin-bottom: -1px;
-  padding-bottom: 10px;
-  border-bottom: 2px solid transparent;
-  font-size: 13px;
-  font-weight: 500;
-}
-.hub-tab.active {
-  @apply text-foreground;
-  border-bottom-color: var(--text);
 }
 @media (max-width: 900px) {
   .hub {

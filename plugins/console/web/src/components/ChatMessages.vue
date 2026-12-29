@@ -32,6 +32,7 @@
                 :name="row.message.sender"
                 :avatar="bots?.[row.message.sender]?.avatar"
                 :engine="bots?.[row.message.sender]?.engine"
+                :title="bots?.[row.message.sender]?.title"
                 style="--avatar-size: 32px"
               />
             </button>
@@ -95,6 +96,7 @@
             :name="name"
             :avatar="bots?.[name]?.avatar"
             :engine="bots?.[name]?.engine"
+            :title="bots?.[name]?.title"
             style="--avatar-size: 32px"
         /></span>
         <div class="bubble">
