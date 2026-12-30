@@ -181,8 +181,9 @@ export function joinInstructions(conventions: string, lessons: string): string {
 
 /**
  * The file in a system prompt, between marks: its own headings look like those of the sections around it, and a bot
- * rewriting it copied those sections into the file (production, 2026-12-25: found in two instances).
+ * rewriting it copied those sections into the file (production, 2026-12-25: found in two instances). A mark in the text
+ * itself is escaped: it would end the file early and pass the rest off as the program's own words.
  */
 function instructionsPrompt(title: string, text: string): string {
-  return `# ${title}（AGENTS.md）\n\n<agents_md>\n${text}\n</agents_md>`;
+  return `# ${title}（AGENTS.md）\n\n<agents_md>\n${text.replace(/<(?=\/?agents_md\b)/gi, "&lt;")}\n</agents_md>`;
 }
