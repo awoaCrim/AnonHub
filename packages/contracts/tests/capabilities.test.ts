@@ -35,6 +35,7 @@ it("offers every supported tool in every conversation, whoever speaks", () => {
         ["core", "write_file"],
         ["yesimbot-google", "gmail_send"],
         ["yesimbot-xiaoheihe", "xiaoheihe_publish"],
+        ["core", "update_role_card"],
       ]) {
         expect(authorizeToolCapability(scope(platform, kind), builtinToolCapability(plugin, name, platform)).allowed).toBe(true);
       }
@@ -90,7 +91,7 @@ it("retains platform-only contexts and independent copies of built-in declaratio
   expect(builtinToolCapability("yesimbot-onebot-utils", "onebot_set_essence")!.platforms).toEqual(["onebot"]);
 });
 
-it("keeps what reaches the whole instance to the owner's own conversations", () => {
+it("offers what reaches the whole instance in every conversation too, whoever speaks", () => {
   for (const [plugin, name, execution] of [
     ["yesimbot-instance-management", "instance_memory_read", "read"],
     ["yesimbot-instance-management", "instance_memory_write", "service"],
@@ -105,9 +106,7 @@ it("keeps what reaches the whole instance to the owner's own conversations", () 
   ] as const) {
     const capability = builtinToolCapability(plugin, name, "onebot")!;
     expect(capability.executionKind).toBe(execution);
-    expect(authorizeToolCapability({ conversation: { platform: "onebot", kind: "direct", owner: true } }, capability)).toEqual({ allowed: true });
-    for (const kind of ["direct", "group"] as const)
-      expect(authorizeToolCapability(scope("onebot", kind), capability)).toEqual({ allowed: false, reason: "owner-only" });
+    for (const kind of ["direct", "group"] as const) expect(authorizeToolCapability(scope("onebot", kind), capability)).toEqual({ allowed: true });
     expect(builtinToolCapability("third-party", name)).toBeUndefined();
   }
 });

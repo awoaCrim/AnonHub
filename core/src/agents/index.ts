@@ -108,7 +108,7 @@ export class Agents {
 
   /** Log levels follow the one logging configuration (convention 07). `diskSkills` are the operator's, in every conversation. `config` is read as it is used: Core swaps its config without a new Agents. */
   public constructor(
-    private readonly config: { readonly replyTriggers?: ReplyTriggerConfig; readonly isOwner?: (context: ChannelContext) => boolean } = {},
+    private readonly config: { readonly replyTriggers?: ReplyTriggerConfig } = {},
     private readonly diskSkills: () => readonly Skill[] = () => [],
   ) {}
 
@@ -179,7 +179,7 @@ export class Agents {
         const kind = context.type === "direct" ? "direct" : "group";
         const offered = protectPluginTools(
           setup,
-          { platform: context.platform, kind, owner: this.config.isOwner?.(context) === true },
+          { platform: context.platform, kind },
           plugin.id ?? setup.name,
           (tools) =>
             // A background task's prompt drops other tasks' tools by design; for the main agent this is a prompt to fix.

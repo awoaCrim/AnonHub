@@ -15,10 +15,10 @@ export function declareBuiltinTools(tools: readonly AgentTool[], pluginId: strin
 
 /**
  * Core-owned final boundary, applied after all plugin filters and again at execution: a conversation is offered every
- * tool its platform, chat kind and owner support; write tools only where `writes` is true (`writeToolsOffered`).
+ * tool its platform and chat kind support; write tools only where `writes` is true (`writeToolsOffered`).
  */
 export function capabilityBoundary(scope: ToolCapabilityScope, writes = true): Pick<AgentPlugin, "filterTools" | "beforeToolCall"> {
-  const conversation = Object.freeze({ platform: scope.platform, kind: scope.kind, owner: scope.owner === true });
+  const conversation = Object.freeze({ platform: scope.platform, kind: scope.kind });
   const toolsByName = new Map<string, AgentTool>();
   const allowed = (tool: AgentTool) => authorizeToolCapability({ conversation }, tool.capability).allowed && (writes || isReadOnlyTool(tool.capability));
   return {

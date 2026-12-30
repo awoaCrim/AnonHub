@@ -28,7 +28,6 @@ import { isWebChatAccount, type ChatAccount } from "../accounts.js";
 import { createContextWorkspaceTools, createFinishTool, createReadTool, type DeliveredNotice, type SendFailedNotice } from "../agents/tools.js";
 import type { WillReservationOutcome, WillState } from "../agents/will.js";
 import { type ChannelContext, deriveChannelKey } from "../channels/index.js";
-import { isOwnerConversation } from "../channels/owner.js";
 import { createInternalHistoryProjectionPlugin } from "../conversations/internal-history.js";
 import { createReplyJournalHistoryPlugin } from "../conversations/reply-journal.js";
 import type { CoreEventBus } from "../events.js";
@@ -203,7 +202,6 @@ export class ChannelRuntime {
     const conversation = {
       platform: this.context.platform,
       kind: this.context.type === "direct" ? ("direct" as const) : ("group" as const),
-      owner: isOwnerConversation(this.context, options.config.ownerAccounts),
     };
     this.agent = createAgent({
       id: channelKey,

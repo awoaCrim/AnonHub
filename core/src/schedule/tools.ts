@@ -12,7 +12,7 @@ import { MAX_WATCH_LENGTH, watched, watchReading } from "./watch.js";
 
 const LIST_SCHEMA = z.strictObject({
   all: z.boolean().describe("true 列出本实例所有会话的计划，不只是当前会话").optional(),
-  id: z.string().max(128).describe("看一个计划的完整内容和最近的执行记录").optional(),
+  id: z.string().max(128).describe("看一个计划（可以是任一会话的）的完整内容和最近的执行记录").optional(),
   before: z.string().max(256).describe("执行记录翻到更早一页：上次返回的 nextCursor").optional(),
 });
 
@@ -62,19 +62,17 @@ export interface ScheduleToolDeps {
   readonly agents?: AgentLookup;
   /** The console group's member at work, who does the schedules made there. */
   readonly member?: string;
-  /** One of the owner's own conversations: its tools reach every conversation's plans, others only their own. */
-  readonly everywhere?: boolean;
   /** Runs a watch's command; absent where the conversation may not run commands, and `watch` is then not offered. */
   readonly shell?: WatchShell;
 }
 
 /**
  * Builds the Schedule tools for an AgentPlugin runtime. `schedule_create` makes a plan in the captured conversation
- * only; the others reach its plans, and with `everywhere` any conversation's, changing each where it lives. In a group of the console (`scope.groupId`) the schedules made are the group's, and the member at work
- * (`member`) does them.
+ * only; the others reach any conversation's plans by `all` or ID, and change each where it lives. In a group of the
+ * console (`scope.groupId`) the schedules made are the group's, and the member at work (`member`) does them.
  */
 export function createScheduleTools(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleToolDeps = {}): AgentTool[] {
-  return [createTool(scope, store, deps), listTool(scope, store, deps), updateTool(scope, store, deps), deleteTool(scope, store, deps)];
+  return [createTool(scope, store, deps), listTool(scope, store), updateTool(scope, store, deps), deleteTool(store)];
 }
 
 /** Runs a new watch once: it must work, and what it prints is where the watch starts from. */
@@ -255,7 +253,6 @@ function createTool(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleTo
 function listTool(
   scope: ScheduleScope,
   store: ScheduleStore,
-  { everywhere }: ScheduleToolDeps,
 ): AgentTool<
   ListToolInput,
   | ScheduleProjection[]
@@ -266,9 +263,9 @@ function listTool(
   return {
     name: "schedule_list",
     description:
-      `列出当前会话的全部计划（普通定时任务和心跳）；${everywhere ? "all=true 列出本实例所有会话的，带上所在会话；" : ""}带 id 看一个计划的完整内容和最近的执行记录。` +
+      "列出当前会话的全部计划（普通定时任务和心跳）；all=true 列出本实例所有会话的，带上所在会话；带 id 看一个计划的完整内容和最近的执行记录。" +
       "查询是否开启心跳时以 purpose=heartbeat 和 state=enabled 判断，不能只看标题。lastResult 只说明那一轮是否结束、有没有发出消息，不代表外部操作成功；completed 且 notified=false 是那一轮自己选择不发，不是故障；undelivered 才是发了没送达。failed 的 error 里是那一轮没完成的原因，failuresInARow 是最近连续失败的次数。",
-    inputSchema: everywhere ? LIST_SCHEMA : LIST_SCHEMA.omit({ all: true }),
+    inputSchema: LIST_SCHEMA,
     execute: async ({ all, id, before }) => {
       if (id === undefined) {
         if (!all) return (await store.list(scope)).map(toProjection);
@@ -277,7 +274,7 @@ function listTool(
         return (await store.listAll()).sort((a, b) => due(a) - due(b)).map((row) => ({ ...toProjection(row), ...where(row) }));
       }
       try {
-        const { schedule } = await store.find(id, everywhere ? undefined : scope);
+        const { schedule } = await store.find(id);
         const runs = await store.listRunsManaged(id, before);
         return { schedule: toDetail(schedule), runs: runs.runs.map(toRunView), nextCursor: runs.nextCursor };
       } catch (cause) {
@@ -289,11 +286,11 @@ function listTool(
 }
 
 function updateTool(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleToolDeps): AgentTool<UpdateToolInput, MutationResult> {
-  const { rearm, agents, shell, everywhere } = deps;
+  const { rearm, agents, shell } = deps;
   return {
     name: "schedule_update",
     description:
-      "更新一个定时任务或心跳（id 取自 schedule_list）的标题、提示词、输出方式、执行规则或状态，没填的不变。标题和提示词是用户定的，用户要求时才改。" +
+      "更新一个定时任务或心跳（任一会话的，id 取自 schedule_list）的标题、提示词、输出方式、执行规则或状态，没填的不变。标题和提示词是用户定的，用户要求时才改。" +
       "state 可以和其他字段一起给：enabled 恢复，paused 暂停，cancelled 取消且不可恢复，确定不要了才用。",
     inputSchema: updateSchema(scope, store.limits.minCronIntervalMinutes, shell !== undefined),
     execute: async ({ id, title, prompt, agent, delivery, purpose, at, cron, timeZone, watch, state }) => {
@@ -309,7 +306,8 @@ function updateTool(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleTo
       let target: ScheduleScope;
       try {
         await knownAgent(agents, agent);
-        const found = await store.find(id, everywhere ? undefined : scope);
+        // Any conversation's schedule: it is changed where it lives.
+        const found = await store.find(id);
         target = found.scope;
         if (watch === "") patch = { ...patch, watch: null };
         else if (watch !== undefined) patch = { ...patch, watch: await tryWatch(shell, { ...target, agent: agent ?? found.schedule.agent }, watch) };
@@ -338,13 +336,14 @@ function updateTool(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleTo
   };
 }
 
-function deleteTool(scope: ScheduleScope, store: ScheduleStore, { everywhere }: ScheduleToolDeps): AgentTool<z.infer<typeof DELETE_SCHEMA>, DeleteResult> {
+function deleteTool(store: ScheduleStore): AgentTool<z.infer<typeof DELETE_SCHEMA>, DeleteResult> {
   return {
     name: "schedule_delete",
-    description: "删除已完成或已取消的定时任务和心跳（id 取自 schedule_list），连同执行记录，不可恢复。用户要求删除或清理时才用。没删的在 kept 里，带原因。",
+    description:
+      "删除已完成或已取消的定时任务和心跳（任一会话的，id 取自 schedule_list），连同执行记录，不可恢复。用户要求删除或清理时才用。没删的在 kept 里，带原因。",
     inputSchema: DELETE_SCHEMA,
     execute: async ({ ids }) => {
-      const { deleted, kept } = await store.deleteOver(ids, everywhere ? undefined : scope);
+      const { deleted, kept } = await store.deleteOver(ids);
       return {
         deleted: deleted.map(({ id, title }) => ({ id, title })),
         ...(kept.length ? { kept: kept.map(({ id, cause }) => ({ id, ...toToolResult(cause).error })) } : {}),

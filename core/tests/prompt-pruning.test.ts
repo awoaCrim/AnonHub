@@ -6,16 +6,7 @@ import { protectPluginTools, unavailableBuiltinTools, withoutUnavailableTools } 
 describe("one table decides which tools a conversation has, and prompts follow it", () => {
   it("lists what a QQ group and a QQ private chat cannot use (sensitive tools are no longer in the list)", () => {
     const group = unavailableBuiltinTools({ platform: "onebot", kind: "group" });
-    expect(group).toEqual(
-      expect.arrayContaining([
-        "relay_to_conversation",
-        "list_conversations",
-        "instance_memory_read",
-        "update_instructions",
-        "update_role_card",
-        "coding_sessions",
-      ]),
-    );
+    expect(group).toEqual(["web_create_reaction"]);
     for (const usable of [
       "send_message",
       "finish",
@@ -36,10 +27,9 @@ describe("one table decides which tools a conversation has, and prompts follow i
     ])
       expect(group).not.toContain(usable);
     const direct = unavailableBuiltinTools({ platform: "onebot", kind: "direct" });
-    expect(direct).toEqual(expect.arrayContaining(["instance_memory_read", "update_instructions", "onebot_group_admin", "onebot_set_essence"]));
-    const owner = unavailableBuiltinTools({ platform: "onebot", kind: "direct", owner: true });
+    expect(direct).toEqual(expect.arrayContaining(["onebot_group_admin", "onebot_set_essence"]));
     for (const usable of ["relay_to_conversation", "instance_memory_read", "update_instructions", "update_role_card", "coding_session_send"])
-      expect(owner).not.toContain(usable);
+      expect(direct).not.toContain(usable);
     for (const usable of ["computer_browser", "read_file", "gmail", "onebot_set_qq_profile", "xiaoheihe", "xiaoheihe_publish"])
       expect(direct).not.toContain(usable);
   });
@@ -66,14 +56,14 @@ describe("one table decides which tools a conversation has, and prompts follow i
     const plugin: AgentPlugin = {
       name: "workspace",
       tools: [tool("read_file"), tool("render")],
-      appendSystemPrompt: () => "用 readFile 读文件。用 render 渲染网页。也可以用 instance_memory_read 看实例记忆。",
+      appendSystemPrompt: () => "用 readFile 读文件。用 render 渲染网页。也可以用 web_create_reaction 贴表情。",
     };
     const removed = vi.fn();
     const protectedPlugin = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "core", removed);
     const tools = (await (typeof protectedPlugin.tools === "function" ? protectedPlugin.tools({} as never) : protectedPlugin.tools)) ?? [];
     expect(tools.map((item) => item.name)).toEqual(["read_file", "render"]);
     expect(await protectedPlugin.appendSystemPrompt?.({} as never)).toBe("用 readFile 读文件。用 render 渲染网页。");
-    expect(removed).toHaveBeenCalledWith(["instance_memory_read"]);
+    expect(removed).toHaveBeenCalledWith(["web_create_reaction"]);
     // A private chat prunes the same unavailable tool; the sensitive readFile stays in both.
     const direct = protectPluginTools(plugin, { platform: "onebot", kind: "direct" }, "core");
     await (typeof direct.tools === "function" ? direct.tools({} as never) : direct.tools);
@@ -85,8 +75,8 @@ describe("one table decides which tools a conversation has, and prompts follow i
     const skill = (name: string, tools?: string[]) => ({ name, description: name, instructions: `# ${name}`, ...(tools ? { tools } : {}) });
     const plugin: SkillfulPlugin = {
       name: "mixed",
-      tools: [tool("read_file"), tool("instance_memory_read")],
-      skills: [skill("files", ["read_file"]), skill("memory", ["instance_memory_read"]), skill("howto")],
+      tools: [tool("read_file"), tool("web_create_reaction")],
+      skills: [skill("files", ["read_file"]), skill("memory", ["web_create_reaction"]), skill("howto")],
     };
     const group = protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "core");
     expect(group.skills?.map((item) => item.name)).toEqual(["files", "howto"]);
@@ -95,7 +85,7 @@ describe("one table decides which tools a conversation has, and prompts follow i
   it("also prunes a plugin that brings no tools of its own", async () => {
     const plugin: AgentPlugin = {
       name: "notes",
-      appendSystemPrompt: () => "需要时用 instance_memory_read 查实例记忆。需要时用 gmail 查邮件。平时正常聊天。",
+      appendSystemPrompt: () => "需要时用 web_create_reaction 贴表情。需要时用 gmail 查邮件。平时正常聊天。",
     };
     expect(await protectPluginTools(plugin, { platform: "onebot", kind: "group" }, "notes").appendSystemPrompt?.({} as never)).toBe(
       "需要时用 gmail 查邮件。平时正常聊天。",

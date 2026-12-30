@@ -123,10 +123,10 @@ export class ScheduleStore {
     return this.mutate(async () => this.updateRow(await this.fetchRow(scope, id), input));
   }
 
-  /** A schedule by ID, with the conversation it belongs to: any conversation's, or only one of `within`. */
-  public find(id: string, within?: ScheduleScope): Promise<{ schedule: Schedule; scope: ScheduleScope }> {
+  /** Any conversation's schedule by ID, with the conversation it belongs to: the bot's tools reach every conversation's plans. */
+  public find(id: string): Promise<{ schedule: Schedule; scope: ScheduleScope }> {
     return this.mutate(async () => {
-      const row = (await this.table.get({ ...(within ? scopeQuery(within) : {}), id }))[0];
+      const row = (await this.table.get({ id }))[0];
       if (!row) throw reject("schedule_not_found", `schedule ${id} not found`);
       const scope = {
         type: row.type,
@@ -179,15 +179,14 @@ export class ScheduleStore {
 
   /**
    * Deletes the schedules that will not run again, with their run history: completed or cancelled, and no run under way
-   * (a once schedule is completed as soon as its run starts). The others stay, each with why. With `within`, only that
-   * conversation's are there.
+   * (a once schedule is completed as soon as its run starts). The others stay, each with why.
    */
-  public deleteOver(ids: readonly string[], within?: ScheduleScope): Promise<{ deleted: Schedule[]; kept: { id: string; cause: AppError }[] }> {
+  public deleteOver(ids: readonly string[]): Promise<{ deleted: Schedule[]; kept: { id: string; cause: AppError }[] }> {
     return this.mutate(async () => {
       const deleted: Schedule[] = [];
       const kept: { id: string; cause: AppError }[] = [];
       for (const id of new Set(ids)) {
-        const row = (await this.table.get({ ...(within ? scopeQuery(within) : {}), id }))[0];
+        const row = (await this.table.get({ id }))[0];
         if (!row) kept.push({ id, cause: reject("schedule_not_found", `schedule ${id} not found`) });
         else if ((row.state !== "completed" && row.state !== "cancelled") || row.lastResult?.status === "submitting")
           kept.push({ id, cause: reject("schedule_not_over", `schedule ${id} is ${row.state}, last run ${row.lastResult?.status ?? "none"}`) });

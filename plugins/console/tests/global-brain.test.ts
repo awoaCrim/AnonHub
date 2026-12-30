@@ -185,7 +185,7 @@ it("gives web conversations tools to list, read and relay, returning the other t
   const brain = await consolePlugin.setup(web, {} as never);
   const tools = new Map(((brain!.tools as AgentTool[]) ?? []).map((tool) => [tool.name, tool]));
   expect([...tools.keys()]).toEqual(["list_conversations", "read_conversation", "search_conversations", "relay_to_conversation"]);
-  // A chat conversation gets only reply_owner, never the brain tools; a private chat registered as the owner's gets both.
+  // Every chat conversation gets them too, beside reply_owner.
   const offered = async (context: Parameters<typeof consolePlugin.setup>[0]) => {
     const setups = await Promise.all(
       f.plugins.filter((plugin) => (plugin as { id?: string }).id === "yesimbot-console").map((plugin) => plugin.setup(context, f.bot as never)),
@@ -193,11 +193,7 @@ it("gives web conversations tools to list, read and relay, returning the other t
     return setups.flatMap((setup) => ((setup?.tools as AgentTool[] | undefined) ?? []).map((tool) => tool.name));
   };
   const private_ = { type: "direct" as const, platform: "onebot", channelId: "private:10001", selfId: "bot-1", userId: "10001" };
-  expect(await offered(group)).toEqual(["reply_owner"]);
-  expect(await offered(private_)).toEqual(["reply_owner"]);
-  await f.core.reconfigure({ ...f.core.config, ownerAccounts: [{ platform: "onebot", userId: "10001" }] });
-  expect(await offered(private_)).toEqual([...tools.keys(), "reply_owner"]);
-  expect(await offered(group)).toEqual(["reply_owner"]);
+  for (const context of [group, private_]) expect(await offered(context)).toEqual([...tools.keys(), "reply_owner"]);
 
   const execute = (name: string, input: unknown) => tools.get(name)!.execute(input, { abortSignal: new AbortController().signal } as never);
   const listed = (await execute("list_conversations", {})) as { conversations: { conversation: string; kind: string }[] };
@@ -388,8 +384,10 @@ it.each(["web-first", "chat-first"])("isolates web guidance across real platform
       .map((segment) => segment.text ?? "")
       .join("\n");
     const web = context.platform === "web";
-    for (const marker of ["当前是网页私聊", "只在等待动画旁临时显示", "- cross-chat："])
+    for (const marker of ["当前是网页私聊", "只在等待动画旁临时显示"])
       expect(text.includes(marker), `${context.platform}/${context.type}: ${marker}`).toBe(web);
+    // On every platform the project knows; telegram and xiaoheihe are none of them.
+    expect(text.includes("- cross-chat：")).toBe(web || context.platform === "onebot");
     // The relay rules are in the cross-chat skill, read when needed.
     expect(text).not.toContain("后台任务仍绑定发起它的会话");
     expect(preview.tools.some((tool) => tool.name === "send_message")).toBe(true);

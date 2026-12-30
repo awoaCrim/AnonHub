@@ -1530,7 +1530,7 @@ export class Tasks {
           "新建、修改或删除 bot；新建的子 bot 归这个会话，别的会话看不到也用不了，设为 shared 的除外。修改时只写要改的项。子 bot 按工作分：一个子 bot 负责一项工作（比如运维服务器、维护攻略站、整理某类资料），这项工作要用电脑、文件还是外部服务都由它自己做完，不要按操作类型拆成电脑 bot、文件 bot。新建时写 duty；tools 不写就是后台工具都能用，写了只用这些（可用的见 task_create），MCP 服务器写「服务器名-*」整个给它，给了的在任何会话里都能用；返回或 task_status 里有 unknownTools 的，是它工具里已经不存在的名字，改成现有的；电脑工具跟着 computer 走，不给 computer 就不能用电脑。普通 bot 有完整人设、工具都能用，以后可以当主 bot，新建时写 type=bot 和 persona。分工明确的用子 bot，要独立人格的用普通 bot。子 bot 的 engine 建好后不能改。",
         inputSchema: z.strictObject({
           name: z.string().min(1).max(40),
-          type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot（只有主人自己的会话能新建、修改和删除）"),
+          type: z.enum(["sub", "bot"]).optional().describe("新建哪种：sub 子 bot（默认），bot 普通 bot"),
           title: z
             .string()
             .trim()
@@ -1574,9 +1574,8 @@ export class Tasks {
           if (found && !usable(found)) throw taskError(TASK_ERRORS.task_agent_name_taken);
           const known = found;
           const holder = await this.isHolder(origin.channel);
-          // Elsewhere only the 子 bots made there are its own: a 普通 bot is the whole instance's.
-          const own = known ? !known.character && known.conversation === origin.channel : type !== "bot";
-          if (!holder && (change.shared !== undefined || !own)) throw taskError(TASK_ERRORS.task_agent_not_yours);
+          if (!holder && (change.shared !== undefined || (known && !known.character && known.conversation !== origin.channel)))
+            throw taskError(TASK_ERRORS.task_agent_not_yours);
           if (remove && known?.character) return this.removeCharacter(name.trim());
           if (remove) return { name: name.trim(), removed: await this.removeAgent(name.trim()) };
           const character = known ? !!known.character : type === "bot";

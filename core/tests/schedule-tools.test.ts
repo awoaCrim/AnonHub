@@ -30,9 +30,8 @@ function createStoreDouble() {
   };
 }
 
-/** As in the owner's own conversations, whose tools reach every conversation's plans. */
 function createTools(store: StoreDouble): AgentTool[] {
-  return createScheduleTools(scope, store as unknown as ScheduleStore, { everywhere: true });
+  return createScheduleTools(scope, store as unknown as ScheduleStore);
 }
 
 function makeSchedule(overrides: Partial<Schedule> = {}): Schedule {
@@ -168,16 +167,6 @@ describe("schedule agent tools", () => {
     expect(validate({ all: true })).toBe(true);
     expect(validate({ id: "s-1", before: "c1" })).toBe(true);
     expect(validate({ channelId: "room-2" })).toBe(false);
-  });
-
-  it("offers only this conversation's plans outside the owner's", async () => {
-    const store = createStoreDouble();
-    const [, listTool] = createScheduleTools(scope, store as unknown as ScheduleStore);
-    expect(validator(listTool)({ all: true })).toBe(false);
-    expect(listTool.description).not.toContain("all=true");
-    store.listRunsManaged.mockResolvedValue({ runs: [], nextCursor: null });
-    await execute(listTool, { id: "s-1" });
-    expect(store.find).toHaveBeenCalledWith("s-1", scope);
   });
 
   it("lists every conversation's schedules with where each runs, and one schedule in full with its runs", async () => {

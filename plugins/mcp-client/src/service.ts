@@ -158,7 +158,6 @@ export class McpService {
           capability: offered.find((entry) => entry.tool.name === name)?.tool.capability,
         })),
       );
-    // Core, which knows the owner's conversations, takes it and its skill away in the others (`owner`).
     const admin = { tools: [this.serversTool()], skills: [MCP_SERVERS_SKILL] };
     if (!anyAllowed(offered.map((entry) => entry.tool.name))) return { name: "mcp-client", ...admin };
 
@@ -193,7 +192,7 @@ export class McpService {
   private serversTool(): AgentTool {
     return {
       name: "mcp_servers",
-      capability: { platforms: PLATFORMS.map((platform) => platform.id), executionKind: "service", owner: true },
+      capability: { platforms: PLATFORMS.map((platform) => platform.id), executionKind: "service" },
       description:
         "MCP 服务器的状态：不带参数列出全部服务器（运行状态、起始时间、最近的错误、工具）；带 server 再加上它最近写到 stderr 的输出（最多 " +
         MCP_STDERR_LINES +

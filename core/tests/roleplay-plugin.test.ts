@@ -302,8 +302,8 @@ describe("RoleplayPlugin", () => {
       const agentPlugin = await plugin.setup(scope, {} as never);
       return ((await (agentPlugin.tools as (runtime: unknown) => Promise<AgentToolLike[]>)?.({})) ?? []) as AgentToolLike[];
     };
-    // Core offers it only in the owner's own conversations (its declaration), whatever the plugin gives.
-    expect(builtinToolCapability("core", "update_role_card")).toMatchObject({ executionKind: "service", owner: true });
+    // A write tool: Core keeps it out of a group without 允许写工具.
+    expect(builtinToolCapability("core", "update_role_card")).toMatchObject({ executionKind: "service" });
     const owner = await plugin.setup(direct("owner"), {} as never);
     const tool = ((await (owner.tools as (runtime: unknown) => Promise<AgentToolLike[]>)({})) as AgentToolLike[]).find(
       (item) => item.name === "update_role_card",

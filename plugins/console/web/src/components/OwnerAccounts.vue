@@ -30,7 +30,7 @@
     <SettingsSubpage :open="adding" title="添加主人账号" dialog-class="sm:max-w-md" @update:open="adding = $event">
       <form :id="formId" class="grid gap-4" @submit.prevent="add">
         <SettingsGroup>
-          <GroupRow :title="idLabel" help="和这个账号的私聊与网页对话一样：能管理整个实例、共用长期记忆、看到所有会话的任务" :icon="User">
+          <GroupRow :title="idLabel" help="和这个账号的私聊与网页对话一样：共用长期记忆，后台任务能查阅所有会话以前的工作" :icon="User">
             <SuggestInput v-model="draft" class="control mono-input target" label="机器人的好友" :options="friends" />
           </GroupRow>
         </SettingsGroup>
@@ -66,8 +66,8 @@ import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 
 /**
- * The accounts on one platform whose private chats are the owner's own (Core's `ownerAccounts`). Set only here: the
- * bot's own config tool refuses to change them.
+ * The accounts on one platform whose private chats are the owner's own (Core's `ownerAccounts`): they share the web
+ * chat's long-term memory.
  */
 interface OwnerAccount {
   platform: string;

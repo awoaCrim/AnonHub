@@ -34,9 +34,9 @@ describe("shared plugin capability permissions", () => {
     await host.stop();
   });
 
-  it("offers the owner's tools and their skill only in the owner's conversations", async () => {
-    const agents = new Agents({ isOwner: (context) => context.type === "direct" });
-    const servers = { ...tool("servers"), capability: { ...tool("servers").capability!, owner: true as const } };
+  it("offers a skill only where one of its tools is", async () => {
+    const agents = new Agents();
+    const servers = { ...tool("servers"), capability: { ...tool("servers").capability!, contexts: ["direct" as const] } };
     agents.use({
       id: "admin",
       setup: () => ({

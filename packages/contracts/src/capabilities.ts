@@ -25,7 +25,6 @@ export const toolCapabilitySchema = z
     executionKind: toolExecutionKindSchema,
     contexts: z.array(conversationKind).min(1).max(2).optional(),
     workers: z.array(taskWorkerKindSchema).max(2).optional(),
-    owner: z.literal(true).optional(),
   })
   .strict();
 
@@ -35,12 +34,9 @@ export interface ToolCapability {
   readonly contexts?: readonly ("direct" | "group")[];
   /** The background tasks that may use the tool; absent: every one (a computer tool only on a computer). */
   readonly workers?: readonly TaskWorkerKind[];
-  /** Only in the owner's own conversations: it reaches the whole instance. */
-  readonly owner?: true;
 }
 
-/** `owner`: this is one of the owner's own conversations (their web chat, or a private chat of an account registered as theirs). */
-export type ToolCapabilityScope = Pick<ConversationIdentity, "platform" | "kind"> & { readonly owner?: boolean };
+export type ToolCapabilityScope = Pick<ConversationIdentity, "platform" | "kind">;
 
 export interface ToolDescriptor {
   readonly name: string;
@@ -51,9 +47,9 @@ export interface ToolDescriptor {
 
 export type CapabilityDecision =
   | { allowed: true }
-  | { allowed: false; reason: "invalid-identity" | "undeclared-tool" | "unsupported-platform" | "unsupported-context" | "owner-only" };
+  | { allowed: false; reason: "invalid-identity" | "undeclared-tool" | "unsupported-platform" | "unsupported-context" };
 
-/** Whether a declared tool works here: on this platform, in this kind of chat and, for one of the instance's own, only with its owner. */
+/** Whether a declared tool works here: on this platform and in this kind of chat. Nobody's identity enters into it. */
 export function authorizeToolCapability(identity: { readonly conversation: ToolCapabilityScope }, capability: ToolCapability | undefined): CapabilityDecision {
   const scope = identity.conversation;
   if (!scope || !opaqueId.safeParse(scope.platform).success || !conversationKind.safeParse(scope.kind).success)
@@ -63,7 +59,6 @@ export function authorizeToolCapability(identity: { readonly conversation: ToolC
   const declared = parsed.data;
   if (!declared.platforms.includes(scope.platform)) return { allowed: false, reason: "unsupported-platform" };
   if (declared.contexts && !declared.contexts.includes(scope.kind)) return { allowed: false, reason: "unsupported-context" };
-  if (declared.owner && scope.owner !== true) return { allowed: false, reason: "owner-only" };
   return { allowed: true };
 }
 
@@ -88,23 +83,14 @@ function fixed(names: readonly string[]) {
   for (const name of names) fixedPlatforms.add(`core\0${name}`);
 }
 
-function narrow(plugin: string, names: readonly string[], change: Pick<ToolCapability, "workers" | "owner">) {
+/** Narrows which background tasks get already registered tools; see `ToolCapability.workers`. */
+function onlyFor(plugin: string, names: readonly string[], workers: readonly TaskWorkerKind[]) {
   for (const name of names) {
     const key = `${plugin}\0${name}`;
     const declared = registry.get(key);
     if (!declared) throw new Error(`undeclared_tool: ${plugin}/${name}`);
-    registry.set(key, Object.freeze({ ...declared, ...change }));
+    registry.set(key, Object.freeze({ ...declared, workers: Object.freeze([...workers]) }));
   }
-}
-
-/** Narrows which background tasks get already registered tools; see `ToolCapability.workers`. */
-function onlyFor(plugin: string, names: readonly string[], workers: readonly TaskWorkerKind[]) {
-  narrow(plugin, names, { workers: Object.freeze([...workers]) });
-}
-
-/** Keeps already registered tools to the owner's own conversations; see `ToolCapability.owner`. */
-function ownerOnly(plugin: string, names: readonly string[]) {
-  narrow(plugin, names, { owner: true });
 }
 
 // Platform-independent Core mechanics adapt to the current transport; extensions cannot claim a
@@ -153,14 +139,6 @@ register("yesimbot-xiaoheihe", ["xiaoheihe_publish"], "service");
 fixed(["update_role_card", "schedule_list", "schedule_create", "schedule_update", "schedule_delete", "recall", "remember", "pin", "heartbeat_preferences"]);
 fixed(["read_file", "list_files", "bash", "write_file", "edit_file", "render", "annotate_image"]);
 fixed(["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"]);
-
-// What reaches the whole instance: how its bot works, its other conversations, every conversation's memory, and the
-// owner's own Claude Code, Codex and Muse sessions. The instance_* tools and mcp_servers declare the same themselves.
-ownerOnly("core", ["update_instructions", "update_role_card", "coding_sessions", "coding_session_read", "coding_session_send"]);
-ownerOnly("yesimbot-console", ["list_conversations", "read_conversation", "search_conversations", "relay_to_conversation"]);
-ownerOnly("yesimbot-instance-management", ["instance_memory_read", "instance_memory_write"]);
-// A public address anyone may post to, each post a turn of the bot: elsewhere the owner opens one in the settings.
-ownerOnly("yesimbot-notification-links", ["notification_link"]);
 
 // Background tasks get every tool but these: configuring bots, deleting plans, and chat itself (stickers, long-term
 // memory, the bot's card) stay with the main conversation, and a schedule run speaks only through it.
