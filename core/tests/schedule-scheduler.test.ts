@@ -281,7 +281,8 @@ describe("ScheduleScheduler", () => {
     vi.setSystemTime(new Date(T0));
     await scheduler.start();
     vi.spyOn(store, "claim").mockRejectedValueOnce(new Error("database unavailable before claim"));
-    await expect((scheduler as unknown as { wake(): Promise<void> }).wake()).rejects.toThrow("database unavailable before claim");
+    await (scheduler as unknown as { wake(): Promise<void> }).wake();
+    expect(records).toContainEqual(expect.objectContaining({ event: "schedule.submit_failed" }));
     scheduler.stop();
     const replacementStore = newStore(model);
     const replacement = newScheduler(replacementStore, messenger);
@@ -293,6 +294,30 @@ describe("ScheduleScheduler", () => {
     } finally {
       replacement.stop();
     }
+  });
+
+  it("submits the other due schedules when the store fails for one, and that one a minute later", async () => {
+    vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
+    await store.create(sharedScope, { title: "one", prompt: "p", kind: "once", at: T0 });
+    await store.create(sharedScope, { title: "two", prompt: "p", kind: "once", at: T0 });
+    vi.setSystemTime(new Date(T0));
+    vi.spyOn(store, "claim").mockRejectedValueOnce(new Error("database is locked"));
+    await scheduler.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(trigger).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(trigger).toHaveBeenCalledTimes(2);
+  });
+
+  it("goes on when the schedules could not be read once", async () => {
+    vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
+    await store.create(sharedScope, { title: "standup", prompt: "p", kind: "once", at: T0 });
+    await scheduler.start();
+    vi.spyOn(store, "listEnabled").mockRejectedValueOnce(new Error("database is locked"));
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(records).toContainEqual(expect.objectContaining({ event: "schedule.wake_failed" }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(trigger).toHaveBeenCalledTimes(1);
   });
 
   it("does not duplicate a trigger when the same occurrence is woken twice", async () => {

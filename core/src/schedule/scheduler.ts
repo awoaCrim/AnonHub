@@ -17,6 +17,9 @@ export const MAX_CONCURRENT_TRIGGERS = 5;
 /** Node's largest reliable timeout delay; longer waits are re-evaluated in chunks. */
 const MAX_TIMER_DELAY = 0x7fffffff;
 
+/** After the store failed, what is due is tried again this much later: at once would spin while the store stays broken. */
+const STORE_FAILED_WAIT = 60_000;
+
 /** Starts a one-shot timer and returns its cancel; the host's timers go away with the plugin. */
 export type ScheduleTimer = (callback: () => void, milliseconds: number) => () => void;
 
@@ -123,7 +126,7 @@ export class ScheduleScheduler {
     await this.arm();
   }
 
-  private async arm(): Promise<void> {
+  private async arm(atLeast = 0): Promise<void> {
     if (!this.running) return;
     const rows = await this.store.listEnabled();
     if (!this.running) return;
@@ -131,7 +134,10 @@ export class ScheduleScheduler {
     this.cancelTimer?.();
     this.cancelTimer = null;
     if (!earliest?.nextRunAt) return;
-    const delay = Math.max(0, Date.parse(earliest.nextRunAt) - this.deps.clock.now());
+    this.wakeIn(Math.max(atLeast, Date.parse(earliest.nextRunAt) - this.deps.clock.now()));
+  }
+
+  private wakeIn(delay: number): void {
     this.cancelTimer = this.deps.timer(
       () => {
         this.cancelTimer = null;
@@ -141,60 +147,82 @@ export class ScheduleScheduler {
     );
   }
 
+  /** Submits what is due and sets the timer for what comes next, also when the store failed: no other schedule may stop for it. */
   private async wake(): Promise<void> {
     if (!this.running) return;
+    try {
+      const all = await this.submitDue();
+      await this.arm(all ? 0 : STORE_FAILED_WAIT);
+    } catch (cause) {
+      this.logger.error("schedule.wake_failed", { ...errorFields(cause) });
+      if (this.running && !this.cancelTimer) this.wakeIn(STORE_FAILED_WAIT);
+    }
+  }
+
+  /** True unless the store failed for one of the due occurrences, which then stays due. */
+  private async submitDue(): Promise<boolean> {
+    let all = true;
     const now = this.deps.clock.now();
     const rows = await this.store.listEnabled();
     for (const row of rows) {
       if (!this.running) break;
       const occurrenceAt = row.nextRunAt;
       if (occurrenceAt === null || Date.parse(occurrenceAt) > now) break;
-      const quiet = row.purpose === "heartbeat" ? this.deps.heartbeats.quietUntil(conversationOf(row)) : undefined;
-      if (quiet !== undefined) {
-        await this.store.postpone(row.id, occurrenceAt, quiet);
-        continue;
-      }
-      if (row.watch) {
-        const due = await this.store.takeCheck(row.id, occurrenceAt);
-        if (due?.watch && !this.checking.has(due.id)) {
-          this.checking.add(due.id);
-          void this.check(due, due.watch, occurrenceAt)
-            .catch((cause) => this.logger.warn("schedule.check_failed", { id: due.id, occurrenceAt, ...errorFields(cause) }))
-            .finally(() => this.checking.delete(due.id));
-        }
-        continue;
-      }
-      const key = triggerKey(row.id, occurrenceAt);
-      if (this.live.has(key)) continue;
-      const owner: LiveTrigger = { admitted: false };
-      // Register before claim: recovery must also recognize a claim whose write is still in flight.
-      this.live.set(key, owner);
-      const release = () => {
-        if (this.live.get(key) === owner) this.live.delete(key);
-      };
-      let submitted = false;
       try {
-        const claimed = await this.store.claim(row.id, occurrenceAt);
-        if (!claimed) continue;
-        if (!this.running) {
-          await this.store.finish(claimed.id, occurrenceAt, "interrupted", undefined, undefined, "runtime_closed");
-          continue;
-        }
-        if (this.full()) {
-          await this.store.finish(claimed.id, occurrenceAt, "missed", undefined, undefined, "concurrency_limit");
-          this.logger.warn("schedule.missed", { id: claimed.id, title: claimed.title, occurrenceAt, reason: "too_many_running" });
-          continue;
-        }
-        owner.admitted = true;
-        submitted = true;
-        void this.runTrigger(claimed, occurrenceAt)
-          .catch((cause) => this.logger.warn("schedule.history_finish_failed", { id: claimed.id, occurrenceAt, ...errorFields(cause) }))
-          .finally(release);
-      } finally {
-        if (!submitted) release();
+        await this.submit(row, occurrenceAt);
+      } catch (cause) {
+        all = false;
+        this.logger.error("schedule.submit_failed", { id: row.id, title: row.title, occurrenceAt, ...errorFields(cause) });
       }
     }
-    await this.arm();
+    return all;
+  }
+
+  private async submit(row: Schedule, occurrenceAt: string): Promise<void> {
+    const quiet = row.purpose === "heartbeat" ? this.deps.heartbeats.quietUntil(conversationOf(row)) : undefined;
+    if (quiet !== undefined) {
+      await this.store.postpone(row.id, occurrenceAt, quiet);
+      return;
+    }
+    if (row.watch) {
+      const due = await this.store.takeCheck(row.id, occurrenceAt);
+      if (due?.watch && !this.checking.has(due.id)) {
+        this.checking.add(due.id);
+        void this.check(due, due.watch, occurrenceAt)
+          .catch((cause) => this.logger.warn("schedule.check_failed", { id: due.id, occurrenceAt, ...errorFields(cause) }))
+          .finally(() => this.checking.delete(due.id));
+      }
+      return;
+    }
+    const key = triggerKey(row.id, occurrenceAt);
+    if (this.live.has(key)) return;
+    const owner: LiveTrigger = { admitted: false };
+    // Register before claim: recovery must also recognize a claim whose write is still in flight.
+    this.live.set(key, owner);
+    const release = () => {
+      if (this.live.get(key) === owner) this.live.delete(key);
+    };
+    let submitted = false;
+    try {
+      const claimed = await this.store.claim(row.id, occurrenceAt);
+      if (!claimed) return;
+      if (!this.running) {
+        await this.store.finish(claimed.id, occurrenceAt, "interrupted", undefined, undefined, "runtime_closed");
+        return;
+      }
+      if (this.full()) {
+        await this.store.finish(claimed.id, occurrenceAt, "missed", undefined, undefined, "concurrency_limit");
+        this.logger.warn("schedule.missed", { id: claimed.id, title: claimed.title, occurrenceAt, reason: "too_many_running" });
+        return;
+      }
+      owner.admitted = true;
+      submitted = true;
+      void this.runTrigger(claimed, occurrenceAt)
+        .catch((cause) => this.logger.warn("schedule.history_finish_failed", { id: claimed.id, occurrenceAt, ...errorFields(cause) }))
+        .finally(release);
+    } finally {
+      if (!submitted) release();
+    }
   }
 
   private full(): boolean {
