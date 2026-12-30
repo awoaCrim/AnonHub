@@ -5,6 +5,7 @@ import {
   clientFrameSchema,
   DESKTOP_CHUNK_BYTES,
   DEVICE_FEATURES_HEADER,
+  DEVICE_REVOKED_STATUS,
   DEVICE_VERSION_HEADER,
   DEVICE_ROOTS_HEADER,
   DEVICE_WORKSPACE_HEADER,
@@ -403,19 +404,21 @@ export class DeviceGateway {
   }
 
   private readonly upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const deny = () => {
-      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    const deny = (status = "401 Unauthorized") => {
+      socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
       socket.destroy();
     };
     if (request.url?.startsWith("/v1/desktop/")) {
-      void this.desktopUpgrade(request, socket, head).catch(deny);
+      void this.desktopUpgrade(request, socket, head).catch(() => deny());
       return;
     }
     try {
       if (this.stopped || request.url !== "/v1/connect" || request.headers.origin) return deny();
       const match = /^Device ([a-f0-9-]{36}):([a-f0-9]{64})$/.exec(request.headers.authorization ?? "");
-      const device = match && this.registry.authenticate(match[1]!, match[2]!);
+      const device = match && this.registry.authenticate(match[1]!, match[2]!, true);
       if (!device) return deny();
+      // Final, unlike a 401: the device stops dialling.
+      if (device.revokedAt !== undefined) return deny(`${DEVICE_REVOKED_STATUS} Gone`);
       const features = parseDeviceFeatures(request.headers[DEVICE_FEATURES_HEADER]);
       const version = parseDeviceVersion(request.headers[DEVICE_VERSION_HEADER]);
       const projectRoots = parseDeviceRoots(request.headers[DEVICE_ROOTS_HEADER]);

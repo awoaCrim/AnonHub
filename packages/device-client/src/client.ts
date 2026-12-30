@@ -6,6 +6,7 @@ import {
   deviceCredentialSchema,
   DEVICE_FEATURES,
   DEVICE_FEATURES_HEADER,
+  DEVICE_REVOKED_STATUS,
   DEVICE_VERSION_HEADER,
   DEVICE_ROOTS_HEADER,
   DEVICE_WORKSPACE_HEADER,
@@ -212,6 +213,7 @@ export class DeviceClient extends EventEmitter {
     socket.on("unexpected-response", (_request, response) => {
       answered = true;
       cause = `http_${response.statusCode}`;
+      if (response.statusCode === DEVICE_REVOKED_STATUS) this.authorizationRevoked = true;
       response.resume();
       socket.terminate();
     });
@@ -243,8 +245,8 @@ export class DeviceClient extends EventEmitter {
       this.executor.cancelAll();
       this.desktop.close();
       if (code === 4003) this.authorizationRevoked = true;
-      this.emit("offline", code === 4003 ? "revoked" : "disconnected", { route: local ? "local" : "public", cause: cause ?? `closed_${code}` });
-      if (code === 4003) this.stopped = true;
+      this.emit("offline", this.authorizationRevoked ? "revoked" : "disconnected", { route: local ? "local" : "public", cause: cause ?? `closed_${code}` });
+      if (this.authorizationRevoked) this.stopped = true;
       if (!this.stopped) {
         this.retry = setTimeout(() => this.connect(), Math.max(100, this.options.reconnectMs ?? 3000));
       }

@@ -103,6 +103,9 @@ export const MAX_PROJECT_ROOTS = 32;
 /** The client's workspace directory; encoded like `DEVICE_ROOTS_HEADER` (one path). */
 export const DEVICE_WORKSPACE_HEADER = "x-yesimbot-device-workspace";
 
+/** The HTTP status that turns away a device whose authorization was revoked: final, so it stops dialling. */
+export const DEVICE_REVOKED_STATUS = 410;
+
 /** Header value for `DEVICE_ROOTS_HEADER`: URI-encoded JSON, so any path stays a valid header value. */
 export function encodeDeviceRoots(roots: readonly string[]): string {
   return encodeURIComponent(JSON.stringify(roots));

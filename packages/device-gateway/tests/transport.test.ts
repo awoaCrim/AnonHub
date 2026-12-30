@@ -366,6 +366,20 @@ describe("real WebSocket device transport", () => {
     expect(gateway.registry.authenticate(b.credential.deviceId, b.credential.secret)).toBeDefined();
     expect(b.client.online).toBe(true);
   });
+
+  it("tells a device revoked while it was away, which then stops dialling", async () => {
+    const { gateway, enroll } = await fixture();
+    const { client, credential } = await enroll(tenant, [driver()]);
+    const refused = new Promise<string>((resolve) => client.on("offline", (reason: string) => reason === "revoked" && resolve(reason)));
+    client.disconnect();
+    await gateway.registry.revoke(tenant, credential.deviceId);
+    await refused;
+    expect(client.revoked).toBe(true);
+    const again = vi.fn();
+    client.on("offline", again);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(again).not.toHaveBeenCalled();
+  });
 });
 
 it("cannot replay an operation by selecting a replacement device", async () => {
