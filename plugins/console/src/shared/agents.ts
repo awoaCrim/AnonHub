@@ -116,7 +116,7 @@ export type SubBotRequest =
       name: string;
       /** Empty takes it away. */
       title?: string;
-      /** Takes the place of its picture; `null`: a Claude Code / Codex bot wears its CLI's mark again. */
+      /** Takes the place of its picture; `null`: a bot that runs on a CLI wears its mark again. */
       look?: BotLook | null;
       duty?: string;
       persona?: string;
@@ -140,6 +140,16 @@ export interface BotFilesRequest {
   agents?: string;
   /** Its default model; only with `character`. */
   model?: string;
+}
+
+/** `POST /yesimbot/api/v1/agents/tasks`: hands a bot work itself; the result goes to the main bot of the open private chat. */
+export interface BotAssignRequest {
+  name: string;
+  text: string;
+  /** One of its sessions to carry on; absent: a new one. */
+  session?: string;
+  /** A UUID: the same one sent again is the same work. */
+  clientId: string;
 }
 
 /** Where a bot's picture is read (same-origin, owner only); `POST` there with the raw image sets a 子 bot's. */

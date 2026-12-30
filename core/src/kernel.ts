@@ -179,6 +179,7 @@ export type { CharacterBot, CharacterBots, GroupMessage } from "./tasks/agents.j
 export { AGENT_PERSONA_MAX, AGENT_TITLE_MAX, toolSelected } from "./tasks/agents.js";
 export { MAX_TEMPERATURE } from "./models/config.js";
 
+export { MAX_TASK_INSTRUCTION } from "./tasks/limits.js";
 export { THREAD_TITLE_MAX, type TaskThread } from "./tasks/threads.js";
 
 export { groupChatBrief, groupLine, MAIN_BOT_NAME, pagedLines, type GroupWord } from "./tasks/groups.js";

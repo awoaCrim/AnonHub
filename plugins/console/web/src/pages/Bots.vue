@@ -33,16 +33,15 @@
   </div>
 </template>
 <script setup lang="ts">
-import type { DeviceView } from "@yesimbot/contracts";
 import { Add as Plus } from "reicon-vue";
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 
 import BotCards from "../components/BotCards.vue";
 import ScheduledTasks from "../components/ScheduledTasks.vue";
 import { Button } from "../components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/ui/dropdown-menu";
-import { loadDevices } from "../lib/devices";
 import { toast } from "../lib/toast";
+import { useComputers } from "../lib/use-computers";
 import { WEB_SCOPE } from "../lib/web-platform";
 import { fullPage } from "../shell/page-width";
 
@@ -56,17 +55,9 @@ const TABS = [
 ] as const;
 const tab = ref<(typeof TABS)[number]["id"]>("bots");
 const list = ref<{ create: (kind: "bot" | "sub") => void }>();
-/** What a new bot can be given. */
-const devices = ref<DeviceView[]>([]);
-const computers = computed(() => devices.value.filter((device) => !device.revokedAt));
-onMounted(async () => {
-  fullPage.value = true;
-  try {
-    devices.value = (await loadDevices()).devices;
-  } catch {
-    toast("暂时无法读取电脑，请稍后重试。", "danger");
-  }
-});
+/** What a new bot can be given, and where each of them works. */
+const computers = useComputers(() => toast("暂时无法读取电脑，请稍后重试。", "danger"));
+onMounted(() => (fullPage.value = true));
 onBeforeUnmount(() => (fullPage.value = false));
 </script>
 <style scoped>

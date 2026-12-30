@@ -30,7 +30,7 @@ export interface TaskAgent {
   readonly name: string;
   /** Its post in a few words (服务器运维), as the console shows it beside a name that is a code; absent: the name says it. */
   readonly title?: string;
-  /** The character it is drawn as, given when it is made; absent: a Claude Code / Codex bot, which wears that CLI's mark. */
+  /** The character it is drawn as, given when it is made; absent: a bot that runs on a CLI, which wears that CLI's mark. */
   readonly look?: BotLook;
   readonly duty: string;
   /** Its persona and tone (its SOUL.md); may be empty. */
@@ -177,9 +177,7 @@ export class AgentRegistry {
       const conversation = current ? current.conversation : change.conversation;
       const shared = change.shared ?? current?.shared;
       const title = change.title ?? current?.title;
-      const look =
-        (change.look === undefined ? current?.look : change.look) ??
-        (engine === "claude" || engine === "codex" ? undefined : nextBotLook(others.flatMap((row) => row.look ?? [])));
+      const look = (change.look === undefined ? current?.look : change.look) ?? (engine ? undefined : nextBotLook(others.flatMap((row) => row.look ?? [])));
       return {
         name,
         ...(title ? { title } : {}),

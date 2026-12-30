@@ -58,7 +58,7 @@ import { Button } from "./ui/button";
 /** What a 子 bot can look like: a character and its color, its CLI's mark (`null`), or a picture of one's own. */
 const props = defineProps<{ look?: BotLook; avatar?: string; engine?: BotView["engine"] }>();
 const emit = defineEmits<{ pick: [look: BotLook | null]; upload: [] }>();
-const mark = computed(() => props.engine === "claude" || props.engine === "codex");
+const mark = computed(() => !!props.engine);
 const parts = computed(() => (props.look ? splitBotLook(props.look) : undefined));
 const color = computed(() => parts.value?.color ?? "blue");
 </script>

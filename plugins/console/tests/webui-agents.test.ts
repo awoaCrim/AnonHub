@@ -15,11 +15,17 @@ import { TopicRegistry } from "../src/webui/topics.js";
 
 // User, 2026-12-02: the main bot sets up the 子 bot, and the account holder can too.
 const dirs: string[] = [];
+const started: Tasks[] = [];
 afterEach(async () => {
+  // A task still writes its files until it has stopped.
+  await Promise.all(started.splice(0).map((tasks) => tasks.stop()));
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
 const COMPUTER = "0b0d6c4e-6a53-4d6e-9f3b-2f3a8f0f8a11";
+
+/** The owner's open web conversation. */
+const WEB_CONTEXT = { type: "direct", platform: "web", channelId: "webui", selfId: "webui", userId: "webui" };
 
 /** A 1×1 PNG. */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -38,6 +44,7 @@ async function fixture() {
       return { bytes: new Uint8Array(PNG), mediaType: "image/png" };
     },
   });
+  started.push(tasks);
   const instructions = new Instructions({ path: (character = "") => join(path, character, "AGENTS.md") }, () => () => {});
   const routes = new Map<string, (http: unknown) => unknown>();
   const current = { session: { role: "owner" } as { role: string } | undefined };
@@ -55,7 +62,7 @@ async function fixture() {
           tasks,
           instructions,
           agent: { use: vi.fn(() => () => {}), toolGroups: () => [{ name: "poe2brain", tools: ["poe2brain-poe2_status"] }] },
-          taskOrigin: async () => ({ channel: "web", session: "s.jsonl" }),
+          taskOrigin: async (scope: unknown) => ({ scope, channel: "web", session: "s.jsonl" }),
         },
         on: vi.fn(),
       }),
@@ -66,7 +73,8 @@ async function fixture() {
     },
   };
   const saved = installAgents(ctx as never, { sessionFromCookie: () => current.session, sameOrigin: () => true } as never, topics, {
-    context: async () => ({}) as never,
+    context: async () => WEB_CONTEXT as never,
+    conversationOf: () => "",
     authenticate,
     typingIn: () => false,
     subscribe: () => () => {},
@@ -172,6 +180,28 @@ it("shows a 子 bot's post and what it is at, or did last", async () => {
   const status = (h.tasks.plugin({ channel: "web", session: "s.jsonl" }).tools as AgentTool[]).find((tool) => tool.name === "task_status")!;
   expect(await status.execute({}, { toolCallId: "c", messages: [] } as never)).toMatchObject({ agents: [{ name: "ops", title: "服务器运维" }] });
   expect((await h.post({ name: "ops", title: "" })).body).not.toHaveProperty("title");
+});
+
+it("hands a bot work from its card, in the open private chat's name and on this login", async () => {
+  const h = await fixture();
+  const TASKS = "/yesimbot/api/v1/agents/tasks";
+  await h.post({ name: "ops", duty: "服务器" });
+  const work = { name: "ops", text: " 查磁盘 ", clientId: "11111111-1111-4111-8111-111111111111" };
+  for (const body of [{}, { ...work, text: " " }, { ...work, clientId: "x" }, { ...work, session: "x" }, { ...work, extra: 1 }])
+    expect(await h.post(body, TASKS)).toMatchObject({ status: 400, body: { message: "invalid_agent_request" } });
+  const { status, body } = await h.post(work, TASKS);
+  expect(status).toBe(200);
+  expect(await h.tasks.store.get((body as { id: string }).id)).toMatchObject({
+    agent: "ops",
+    instruction: "查磁盘",
+    channel: "web",
+    byOwner: true,
+    source: { actorIds: ["webui"], messageIds: [work.clientId] },
+  });
+  expect(h.authenticate).toHaveBeenCalledWith("", expect.any(Function));
+  expect(await h.post({ ...work, name: "gone" }, TASKS)).toMatchObject({ status: 404, body: { message: "task_agent_unknown" } });
+  h.current.session = { role: "member" };
+  expect((await h.post(work, TASKS)).status).toBe(403);
 });
 
 it("refuses malformed requests and anyone but the account holder", async () => {

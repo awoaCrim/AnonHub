@@ -10,17 +10,16 @@
       <template v-else>
         <header class="flex flex-wrap items-center gap-x-4 gap-y-5">
           <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 64px" />
-          <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 64px" />
+          <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" badge style="--avatar-size: 64px" />
           <div class="grid min-w-0 flex-1 gap-1 max-sm:basis-2/3">
             <h1 class="truncate text-xl font-semibold tracking-tight">{{ bot.title || bot.name }}</h1>
             <p v-if="about" class="truncate text-sm text-muted-foreground">
-              {{ about }}<span v-if="computer && !computer.online" class="ml-2 text-destructive">离线</span>
+              {{ about }}<span v-if="computer" class="ml-2" :class="{ 'text-destructive': !computer.online }">{{ computer.online ? "在线" : "离线" }}</span>
             </p>
           </div>
           <div class="flex gap-2">
-            <Button size="sm" class="rounded-lg" as-child
-              ><RouterLink :to="{ path: pages.home.path, query: bot.main ? {} : { ask: bot.name } }">{{ bot.main ? "单聊" : "派活" }}</RouterLink></Button
-            >
+            <Button v-if="bot.main" size="sm" class="rounded-lg" as-child><RouterLink :to="pages.home.path">单聊</RouterLink></Button>
+            <Button v-else size="sm" class="rounded-lg" @click="assigning = true">派活</Button>
             <Button variant="outline" size="sm" class="rounded-lg" @click="editing = true">设置</Button>
           </div>
         </header>
@@ -46,6 +45,7 @@
         </div>
       </template>
     </div>
+    <AssignWork :bot="assigning ? bot : undefined" @close="assigning = false" @sent="tab = 'work'" />
     <CharacterEditor v-if="bot && isCharacter" :open="editing" :bot="bot.character ? bot : undefined" @close="editing = false" @removed="leave" />
     <SubBotEditor
       v-else-if="bot"
@@ -61,12 +61,12 @@
   </div>
 </template>
 <script setup lang="ts">
-import type { DeviceView } from "@yesimbot/contracts";
 import { ArrowLeft } from "reicon-vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
+import AssignWork from "../components/AssignWork.vue";
 import BotSessions from "../components/BotSessions.vue";
 import CharacterEditor from "../components/CharacterEditor.vue";
 import ChatMarkdown from "../components/ChatMarkdown.vue";
@@ -77,7 +77,7 @@ import SubBotAvatar from "../components/SubBotAvatar.vue";
 import SubBotEditor from "../components/SubBotEditor.vue";
 import TaskPanel from "../components/TaskPanel.vue";
 import { Button } from "../components/ui/button";
-import { loadDevices } from "../lib/devices";
+import { useComputers } from "../lib/use-computers";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
 import { WEB_SCOPE } from "../lib/web-platform";
@@ -87,8 +87,8 @@ import { fullPage } from "../shell/page-width";
 
 /**
  * One bot at its desk (user, 2026-12-29): what it is responsible for, what it is doing and did, its sessions and its
- * plans. 派活 opens the private chat with the main bot, which hands the work over and checks what comes back. What the
- * bot is made of is under 设置.
+ * plans. 派活 hands it work itself; the main bot checks what comes back and tells it in the private chat. What the bot is
+ * made of is under 设置.
  */
 const route = useRoute(),
   router = useRouter();
@@ -112,13 +112,14 @@ const TABS = [
 ] as const;
 const tabs = computed(() => TABS.filter((item) => item.id !== "sessions" || !bot.value?.main));
 const tab = ref<(typeof TABS)[number]["id"]>("work");
-const editing = ref(false);
+const editing = ref(false),
+  assigning = ref(false);
 watch(name, () => {
   tab.value = "work";
   editing.value = false;
+  assigning.value = false;
 });
-const devices = ref<DeviceView[]>([]);
-const computers = computed(() => devices.value.filter((device) => !device.revokedAt));
+const computers = useComputers();
 const computer = computed(() => computers.value.find((device) => device.deviceId === bot.value?.computer));
 const about = computed(() => {
   const shown = bot.value;
@@ -130,14 +131,7 @@ const about = computed(() => {
 function leave() {
   void router.replace(pages.bots.path);
 }
-onMounted(async () => {
-  fullPage.value = true;
-  try {
-    devices.value = (await loadDevices()).devices;
-  } catch {
-    // Without the list its computer goes unnamed; choosing another needs the page again.
-  }
-});
+onMounted(() => (fullPage.value = true));
 onBeforeUnmount(() => (fullPage.value = false));
 </script>
 <style scoped>

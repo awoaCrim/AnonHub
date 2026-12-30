@@ -471,6 +471,51 @@ export class Tasks {
     this.changed();
     return record;
   }
+  /**
+   * The account holder hands a bot work themselves, from its card: in a session of its, or a new one named after the
+   * work's first line. The result goes to the main bot of `origin`, as with work it handed over itself. `key`: the same
+   * work sent twice is one task.
+   */
+  async assign(origin: TaskOrigin, work: { agent: string; instruction: string; session?: string }, key: string): Promise<TaskRecord> {
+    const { agent, instruction, session } = work;
+    if (!(await this.bots()).some((bot) => bot.name === agent))
+      throw taskError((await this.bot(agent)) ? TASK_ERRORS.task_character_main : TASK_ERRORS.task_agent_unknown);
+    const { scope } = origin;
+    const source: TaskSource | undefined =
+      scope?.type === "direct" && scope.selfId && scope.userId
+        ? { platform: scope.platform, selfId: scope.selfId, channelId: scope.channelId, kind: "direct", actorIds: [scope.userId], messageIds: [key] }
+        : undefined;
+    const title = [...instruction.trim().split("\n")[0]!.trim()].slice(0, THREAD_TITLE_MAX).join("");
+    return this.inSession(origin.channel, agent, session ? { id: session } : { title }, (thread) =>
+      this.create(origin, "task", instruction, key, [], { agent, title, thread, byOwner: true, source }),
+    );
+  }
+  /** Creates a round of a bot in the session named, which an archived one comes back for, or in a new one, which goes again when no round was made in it. */
+  private async inSession(
+    channel: string,
+    agent: string,
+    session: { id: string } | { title: string },
+    create: (thread: string) => Promise<TaskRecord>,
+  ): Promise<TaskRecord> {
+    if ("id" in session) {
+      const thread = await this.threads.get(session.id);
+      if (!thread || thread.agent !== agent || !(await this.threadsIn(channel))(thread.id)) throw taskError(TASK_ERRORS.task_session_unknown);
+      if (thread.archivedAt) await this.archiveThread(thread.id, false);
+      return create(thread.id);
+    }
+    // One opened in a group's conversation is marked with that group.
+    const opened = await this.threads.create(agent, session.title, await this.groups?.of(channel));
+    let created: TaskRecord;
+    try {
+      created = await create(opened.id);
+    } catch (error) {
+      await this.threads.remove(opened.id);
+      throw error;
+    }
+    // Asked again, it finds the task made before, in the session opened then.
+    if (created.thread !== opened.id) await this.threads.remove(opened.id);
+    return created;
+  }
   async create(
     origin: TaskOrigin,
     kind: TaskKind,
@@ -495,6 +540,8 @@ export class Tasks {
       source?: TaskSource;
       /** The bot's session this round belongs to. */
       thread?: string;
+      /** The account holder handed it over themselves (`assign`). */
+      byOwner?: true;
     } = {},
   ) {
     if (this.stopped) throw taskError(TASK_ERRORS.task_service_stopping);
@@ -540,6 +587,7 @@ export class Tasks {
       ...(after.length ? { after } : {}),
       ...(cli ? { coding: cli.target } : {}),
       ...(thread ? { thread } : {}),
+      ...(options.byOwner ? { byOwner: true as const } : {}),
     });
     if (result.created) {
       // A schedule run's context is Core's own (its due event first, which memory reads use for a private chat's user).
@@ -1454,23 +1502,15 @@ export class Tasks {
           const agent = (await this.bots()).find((item) => item.name === name && usable(item));
           const known = agent ? undefined : await this.bot(name);
           if (!agent) throw taskError(known && known.character && usable(known) ? TASK_ERRORS.task_character_main : TASK_ERRORS.task_agent_unknown);
+          // The main bot says which of the bot's sessions the work goes into, or opens one with a title of its own.
+          if (!input.session === !input.sessionTitle) throw taskError(TASK_ERRORS.task_session_choice);
           const context = await this.requestContext(
             origin,
             execution.messages.filter((m) => m.role === "custom" && (m.type === "yesimbot.message" || m.type === "yesimbot.event")),
           );
           const inherited = latest?.turnId === execution.turnId ? turnMessages(latest.messages, latest.opening) : undefined;
-          // The main bot says which of the bot's sessions the work goes into, or opens one with a title of its own.
-          if (!input.session === !input.sessionTitle) throw taskError(TASK_ERRORS.task_session_choice);
-          const thread = input.session ? await this.threads.get(input.session) : undefined;
-          if (thread ? thread.agent !== name || !(await this.threadsIn(origin.channel))(thread.id) : input.session)
-            throw taskError(TASK_ERRORS.task_session_unknown);
-          // Carrying on an archived session brings it back.
-          if (thread?.archivedAt) await this.archiveThread(thread.id, false);
-          // One opened in a group's conversation is marked with that group.
-          const opened = thread ? undefined : await this.threads.create(name, input.sessionTitle!, await this.groups?.of(origin.channel));
-          let created: TaskRecord;
-          try {
-            created = await this.create(origin, "task", input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
+          return this.inSession(origin.channel, name, input.session ? { id: input.session } : { title: input.sessionTitle! }, (thread) =>
+            this.create(origin, "task", input.instruction, `${execution.turnId}:${execution.toolCallId}`, context, {
               agent: name,
               title: input.title,
               model: input.model,
@@ -1478,15 +1518,9 @@ export class Tasks {
               continues: receivedTaskResult(execution.messages),
               timeLimitMinutes: input.timeLimitMinutes,
               after: input.after,
-              thread: (thread ?? opened)!.id,
-            });
-          } catch (error) {
-            if (opened) await this.threads.remove(opened.id);
-            throw error;
-          }
-          // A call made again finds the task it made before, in the session it opened then.
-          if (opened && created.thread !== opened.id) await this.threads.remove(opened.id);
-          return created;
+              thread,
+            }),
+          );
         },
       },
       {
@@ -2524,7 +2558,7 @@ export class Tasks {
         ? undefined
         : afterTaskContext((await Promise.all((record.after ?? []).map((other) => this.store.get(other)))).filter((task) => !!task));
       const asked = [record.instruction, ...(record.updates ?? [])].join("\n");
-      const delegation = record.followUp ?? (carried ? `主对话的新要求：${asked}` : asked);
+      const delegation = record.followUp ?? (carried ? `${record.byOwner ? "主人直接交给你的" : "主对话的"}新要求：${asked}` : asked);
       // What its settings give a 子 bot that this run lacks, told so it neither works around them nor counts on them.
       const lacking = role && !role.character ? role.tools.filter((item) => !core.tools.some((tool) => toolSelected([item], tool.name))) : [];
       let input = [

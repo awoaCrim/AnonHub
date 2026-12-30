@@ -10,12 +10,14 @@ import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
 import {
   AGENT_PERSONA_MAX,
   AGENT_TITLE_MAX,
+  MAX_TASK_INSTRUCTION,
   MAX_TEMPERATURE,
   THREAD_TITLE_MAX,
   type CharacterBot,
   type GroupMessage,
   type TaskRecord,
 } from "koishi-plugin-yesimbot/kernel";
+import { z } from "zod/v4";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
@@ -61,6 +63,13 @@ function toolChoices(groups: readonly { name: string }[]): string[] {
 
 /** A task in one line, as its first words put it. */
 const titleOf = (row: Pick<TaskRecord, "title" | "instruction">) => row.title ?? row.instruction.split("\n")[0]!.slice(0, 100);
+
+const ASSIGN = z.strictObject({
+  name: z.string().min(1).max(LIMITS.name),
+  text: z.string().trim().min(1).max(MAX_TASK_INSTRUCTION),
+  session: z.uuid().optional(),
+  clientId: z.uuid(),
+});
 
 const text = (value: unknown, max: number) => typeof value === "string" && value.length <= max;
 
@@ -309,6 +318,32 @@ export function installAgents(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
       if (input.lessons !== undefined) await tasks().memory.write(input.name, input.lessons);
       signal.emit();
       http.body = await view(input.name);
+    } catch (error) {
+      const answer = toHttp(error);
+      http.status = answer.status === 500 ? 503 : answer.status;
+      http.body = { message: answer.status === 500 ? "agents_unavailable" : answer.body.code };
+    }
+  });
+  /** `BotAssignRequest`. */
+  ctx.server.post("/yesimbot/api/v1/agents/tasks", async (http) => {
+    if (!authorizeOwner(http, auth, true)) return;
+    const cookie = http.get("cookie");
+    const session = auth.sessionFromCookie(cookie);
+    const body = await readAdminLoginBody(http, 64 * 1024).catch(() => undefined);
+    if (!authorizeOwner(http, auth, true)) return;
+    const { success, data } = ASSIGN.safeParse(body);
+    if (!success) {
+      http.status = 400;
+      http.body = { message: "invalid_agent_request" };
+      return;
+    }
+    try {
+      const context = await chat.context();
+      // What the work does in the private chat's name rests on this login.
+      chat.authenticate(chat.conversationOf(context)!, () => auth.sessionFromCookie(cookie) === session);
+      const { name, text: instruction, session: thread, clientId } = data;
+      const { id } = await tasks().assign(await runtime().taskOrigin(context), { agent: name, instruction, session: thread }, clientId);
+      http.body = { id };
     } catch (error) {
       const answer = toHttp(error);
       http.status = answer.status === 500 ? 503 : answer.status;

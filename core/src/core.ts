@@ -688,7 +688,7 @@ export class YesImBotCore implements CoreService {
               ...taskEventBase(scope),
               eventType: "task.result",
               task: { id: record.id, status: record.status },
-              text: `电脑上编程会话的报告（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result })}。把结果告诉用户；会话在向主人提问时，把问题和选项原样转给用户，等用户回答后用 coding_session_send 带 message 回答它，不要替用户选。`,
+              text: `${handedOverNote(record)}电脑上编程会话的报告（不是新的用户请求）：${JSON.stringify({ status: record.status, result: record.result })}。把结果告诉用户；会话在向主人提问时，把问题和选项原样转给用户，等用户回答后用 coding_session_send 带 message 回答它，不要替用户选。`,
             },
             { trigger: true, ifBusy: "defer", historyMode: "event" },
           );
@@ -699,7 +699,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `${streakNote(streak)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts })}。${moment}判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户：报告是后台自己说的，转告时保留其中的前提和限定，它没核实的不说成已确认。没完成又没有被真正阻塞时（只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做，不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${BLOCKED_WORK}条件齐了用 task_control 的 update 让那个任务接着做。${modelSwitch(this.isOwnerContext(scope))}`,
+            text: `${streakNote(streak)}${handedOverNote(record)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts })}。${moment}判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户：报告是后台自己说的，转告时保留其中的前提和限定，它没核实的不说成已确认。没完成又没有被真正阻塞时（只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做，不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${BLOCKED_WORK}条件齐了用 task_control 的 update 让那个任务接着做。${modelSwitch(this.isOwnerContext(scope))}`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -869,6 +869,11 @@ function heartbeatNotice(scope: ChannelContext, record: TaskRecord, notices: rea
 function streakNote(streak: Awaited<ReturnType<Tasks["failureStreak"]>>): string {
   if (!streak) return "";
   return `注意：${streak.of}已经连续 ${streak.count} 次没有完成，之前几次的原因：${streak.earlier.map((reason) => `「${reason}」`).join("、")}。原因相同就不要原样再试：先换模型、换 bot 或换做法，做不到就告诉对方。\n`;
+}
+
+/** The account holder handed this work to the bot from the console, so the conversation reads here what it was. */
+function handedOverNote(record: Pick<TaskRecord, "byOwner" | "agent" | "instruction">): string {
+  return record.byOwner ? `这件事是主人在 bot 的页面上直接交给「${record.agent}」的，对话里没有提过，内容是：${JSON.stringify(record.instruction)}。\n` : "";
 }
 
 /** What a report cannot know: what was said and done since its run began, so the bot checks before it passes it on or asks for something. */

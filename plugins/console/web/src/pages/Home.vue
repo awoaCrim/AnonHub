@@ -25,7 +25,7 @@
         /></Button>
       </Teleport>
       <!-- The private chat stays mounted under a group, so a draft and its scroll position are there on the way back. -->
-      <WebChat v-show="!group" ref="webChat" :chat="chat" />
+      <WebChat v-show="!group" :chat="chat" />
       <BotGroupView v-if="group" :key="group.id" :group="group" :bots="bots" @edit-bot="openBot" />
     </div>
     <ChatSidebar
@@ -146,14 +146,6 @@ function openFile(name: CharacterFile) {
 function openBot(name: string) {
   if (bots.value[name]) void router.push({ name: "bot", params: { name } });
 }
-/** `?ask=<bot>` starts a message that hands that bot some work: the main bot reads it and passes it on. */
-const webChat = ref<InstanceType<typeof WebChat>>();
-onMounted(() => {
-  const { ask, ...query } = route.query;
-  if (typeof ask !== "string" || !ask) return;
-  webChat.value?.compose(`让 ${ask} `);
-  void router.replace({ query, hash: route.hash });
-});
 function closeEditor() {
   editing.value = false;
   if (route.query.document) void router.replace({ query: { ...route.query, document: undefined }, hash: route.hash });

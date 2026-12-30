@@ -111,6 +111,8 @@ export interface TaskRecord {
   conversation?: string;
   /** The bot's session this round belongs to (`ThreadStore`). */
   thread?: string;
+  /** The account holder handed it over themselves: its conversation has not heard of it before the result comes. */
+  byOwner?: true;
 }
 
 /**

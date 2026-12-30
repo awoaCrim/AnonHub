@@ -3,13 +3,15 @@
     <p v-if="topic.failed && !topic.data" class="text-sm text-destructive" role="alert">暂时无法读取 Bot，请稍后重试。</p>
     <LoadingRows v-else-if="!topic.data" :count="2" label="正在读取 Bot" />
     <div v-else class="arrive-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <RouterLink v-for="bot in cards" :key="bot.name" :to="{ name: 'bot', params: { name: bot.name } }" class="bot-card">
+      <div v-for="bot in cards" :key="bot.name" class="bot-card">
         <span class="flex min-w-0 items-center gap-3">
           <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 44px" />
-          <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" style="--avatar-size: 44px" />
+          <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" badge style="--avatar-size: 44px" />
           <span class="grid min-w-0 flex-1 gap-1">
             <span class="flex min-w-0 items-center gap-2"
-              ><strong class="truncate text-base font-semibold leading-tight">{{ bot.title || bot.name }}</strong
+              ><RouterLink :to="{ name: 'bot', params: { name: bot.name } }" class="card-link truncate text-base font-semibold leading-tight">{{
+                bot.title || bot.name
+              }}</RouterLink
               ><Badge v-if="bot.main" class="rounded-lg px-2 py-0">主 Bot</Badge></span
             >
             <span v-if="about(bot)" class="truncate text-xs text-muted-foreground">{{ about(bot) }}</span>
@@ -29,8 +31,15 @@
           </template>
           <template v-else>暂无活动</template>
         </span>
-      </RouterLink>
+        <span v-if="computerOf(bot)" class="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+          <Laptop class="size-4 shrink-0" aria-hidden="true" />
+          <span class="min-w-0 truncate">{{ computerOf(bot)!.name }}</span>
+          <span class="shrink-0" :class="{ 'text-destructive': !computerOf(bot)!.online }">{{ computerOf(bot)!.online ? "在线" : "离线" }}</span>
+        </span>
+        <Button v-if="!bot.main" size="sm" class="assign rounded-lg" @click="assigning = bot.name">派活</Button>
+      </div>
     </div>
+    <AssignWork :bot="bots.find((bot) => bot.name === assigning)" @close="assigning = ''" />
     <CharacterEditor :open="creating === 'bot'" create @close="creating = undefined" />
     <SubBotEditor
       :open="creating === 'sub'"
@@ -44,7 +53,7 @@
 </template>
 <script setup lang="ts">
 import type { DeviceView } from "@yesimbot/contracts";
-import { Loader as LoaderCircle } from "reicon-vue";
+import { Laptop, Loader as LoaderCircle } from "reicon-vue";
 import { computed, ref } from "vue";
 
 import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
@@ -56,18 +65,21 @@ import { TASK_STATUS, taskLive } from "../lib/task-status";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
 import BotAvatar from "../shell/BotAvatar.vue";
+import AssignWork from "./AssignWork.vue";
 import CharacterEditor from "./CharacterEditor.vue";
 import LoadingRows from "./LoadingRows.vue";
 import SubBotAvatar from "./SubBotAvatar.vue";
 import SubBotEditor from "./SubBotEditor.vue";
 import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
 
 /**
  * Every bot of the instance as a member of a team (user, 2026-12-29): who it is, what it is at. One list, not
- * sorted into groups, the main bot first. A card opens the bot's own page; what it is made of is set there.
+ * sorted into groups, the main bot first. A card opens the bot's own page; what it is made of is set there. 派活 hands
+ * it work from here.
  */
-type Card = Pick<BotView, "name" | "title" | "main" | "duty" | "look" | "avatar" | "engine" | "shared" | "home" | "work">;
-defineProps<{ computers: DeviceView[] }>();
+type Card = Pick<BotView, "name" | "title" | "main" | "duty" | "look" | "avatar" | "engine" | "computer" | "shared" | "home" | "work">;
+const props = defineProps<{ computers: DeviceView[] }>();
 const topic = useTopic<BotsSnapshot>("agents");
 const conversationOf = useConversationNames();
 const bots = computed(() => topic.data?.items ?? []);
@@ -97,13 +109,16 @@ function about(bot: Card): string {
     .filter(Boolean)
     .join(" · ");
 }
+/** The computer it works on, while that is one of the instance's. */
+const computerOf = (bot: Card) => (bot.computer ? props.computers.find((device) => device.deviceId === bot.computer) : undefined);
+const assigning = ref("");
 const creating = ref<"bot" | "sub">();
 defineExpose({ create: (kind: "bot" | "sub") => (creating.value = kind) });
 </script>
 <style scoped>
 @reference "../styles/app.css";
 .bot-card {
-  @apply text-foreground no-underline;
+  position: relative;
   display: grid;
   align-content: start;
   gap: 16px;
@@ -116,5 +131,37 @@ defineExpose({ create: (kind: "bot" | "sub") => (creating.value = kind) });
 .bot-card:hover {
   border-color: var(--line-strong);
   background: var(--surface-2);
+}
+/* The whole card opens the bot; 派活 lies above that. */
+.card-link {
+  @apply text-foreground no-underline outline-none;
+}
+.card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+}
+.card-link:focus-visible::after {
+  @apply ring-3 ring-ring/50;
+}
+.assign {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  opacity: 0;
+}
+.bot-card:hover .assign,
+.bot-card:focus-within .assign {
+  opacity: 1;
+}
+/* Nothing hovers on a touch screen: the button stays, and the name leaves it room. */
+@media (hover: none) {
+  .assign {
+    position: static;
+    justify-self: start;
+    opacity: 1;
+  }
 }
 </style>
