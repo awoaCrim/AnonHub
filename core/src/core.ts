@@ -511,10 +511,6 @@ export class YesImBotCore implements CoreService {
         const scope = await this.channels.storedContext(channel);
         return !!scope && isOwnerChat(scope.platform, scope.type);
       },
-      readsAllWork: async (record) => {
-        const scope = await this.channels.storedContext(record.channel);
-        return scope?.type === "direct";
-      },
       toolFailed: (taskId, toolName, error) => log.warn("task.tool.failed", { taskId, toolName, ...errorFields(error) }),
       computers: async () =>
         (this.devices.available ? await this.devices.list() : [])

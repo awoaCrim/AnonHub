@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { type AgentTool } from "@yesimbot/agent-runtime";
+import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChannelContext } from "../src/channels/index.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
+import { waitForTask } from "./helpers/wait.js";
 
 // User, 2026-12-21: a conversation's bot sees and hands work only to the 子 bots made there; the account holder's own
 // chat sees every one of them.
@@ -98,4 +100,57 @@ it("lets every conversation hand work to a shared 子 bot, each in sessions of i
   await call("owner", "task_agent", { name: "general", shared: false });
   expect(await names("group")).toEqual([]);
   await manager.stop();
+});
+
+// A friend's private chat once searched the work of every conversation: being a direct chat was taken for being the owner's.
+it("shows a bot's earlier work of every conversation only to a task of the account holder's own chat", async () => {
+  const path = await mkdtemp(join(tmpdir(), "yib-task-agent-scope-"));
+  dirs.push(path);
+  const seen: string[] = [];
+  let step = 0;
+  const model = new MockLanguageModelV3({
+    doStream: async (options) => {
+      const [toolName, input] = step++ % 2 ? ["task_report", { status: "succeeded", result: "好了" }] : ["task_history", {}];
+      if (toolName === "task_report") seen.push(JSON.stringify(options.prompt.filter((message) => message.role === "tool")));
+      return {
+        stream: convertArrayToReadableStream([
+          { type: "stream-start" as const, warnings: [] },
+          { type: "tool-call" as const, toolCallId: `call-${step}`, toolName: toolName as string, input: JSON.stringify(input) },
+          {
+            type: "finish" as const,
+            finishReason: { unified: "tool-calls" as const, raw: "tool-calls" },
+            usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          },
+        ]),
+      } as never;
+    },
+  });
+  const friend = "direct-onebot-friend";
+  const manager = new Tasks(path, {
+    prepare: async () => ({ config: { model, tools: [] } }),
+    holderChat: (channel) => channel === origins.owner.channel,
+    notify: vi.fn(async () => "delivered" as const),
+    diagnostic: vi.fn(),
+    changed: vi.fn(),
+  });
+  await manager.start();
+  try {
+    await manager.saveAgent("资料", { duty: "整理资料", shared: true });
+    const { record } = await manager.store.create({
+      key: "old",
+      channel: origins.group.channel,
+      session: "b.jsonl",
+      kind: "content",
+      instruction: "群里的旧事",
+    });
+    await manager.store.update(record.id, (row) => void (row.status = "succeeded"));
+    for (const [index, channel] of [friend, origins.owner.channel].entries()) {
+      const task = await manager.create({ channel, session: "s.jsonl" }, "task", "查以前的工作", `task-${index}`, [], { agent: "资料" });
+      await waitForTask(async () => expect((await manager.store.get(task.id))?.status).toBe("succeeded"));
+    }
+    expect(seen[0]).not.toContain("群里的旧事");
+    expect(seen[1]).toContain("群里的旧事");
+  } finally {
+    await manager.stop();
+  }
 });

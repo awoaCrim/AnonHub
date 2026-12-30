@@ -308,8 +308,6 @@ export interface TaskHost {
     writeLessons(text: string, character?: string, seen?: string): Promise<void>;
   };
   diagnostic(error: unknown): void;
-  /** Whether a task's conversation may see all of its bot's earlier work: the account holder's own direct chat. */
-  readsAllWork?(record: TaskRecord): Promise<boolean> | boolean;
   /**
    * Whether a conversation is the account holder's own chat, which sees every 子 bot; elsewhere a conversation sees the
    * 子 bots made there (user, 2026-12-21). Absent: a host without conversations of its own, whose bots are all shared.
@@ -2033,7 +2031,7 @@ export class Tasks {
       const settings = setup.compaction ?? DEFAULT_COMPACTION;
       // What the bot did before, as far as this conversation may see it: searched with task_history, never listed in the
       // prompt (user, 2026-12-08: a group's task sees that group's work, a direct chat its own, the owner's all of it).
-      const seesAll = !!(await this.host.readsAllWork?.(record));
+      const seesAll = !!(await this.host.holderChat?.(record.channel));
       const pastWork = async () =>
         role
           ? (await this.store.list())
