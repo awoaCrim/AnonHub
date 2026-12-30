@@ -43,7 +43,7 @@ export interface SchedulesSnapshot {
   tasks: ScheduledTask[];
 }
 
-/** `POST /yesimbot/api/v1/schedules/run` with a plan's `id`: `started` is false when its check found nothing new. */
+/** `POST /yesimbot/api/v1/schedules/run` with a plan's `id`: `started` is false when its check found nothing new; `skipCheck` runs it anyway. */
 export interface ScheduleRunResult {
   started: boolean;
   task?: ScheduledTask;

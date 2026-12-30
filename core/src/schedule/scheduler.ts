@@ -10,7 +10,7 @@ import { reject } from "./errors.js";
 import type { ScheduleRunReason } from "./run-history.js";
 import { directUserId, ScheduleStore } from "./store.js";
 import type { Schedule, ScheduleLastResult, ScheduleWatch } from "./types.js";
-import { watchChange, watched, watchReading, type WatchShellResult } from "./watch.js";
+import { uncheckedWatch, watchChange, watched, watchReading, type WatchShellResult } from "./watch.js";
 
 /** Upper bound on concurrent Core trigger calls the scheduler admits. */
 export const MAX_CONCURRENT_TRIGGERS = 5;
@@ -133,13 +133,14 @@ export class ScheduleScheduler {
   /**
    * The account holder has a plan done now, as if it had come due: a watch checks first, and a heartbeat may speak only
    * where it might anyway. Its own times stay as they are. True once its run started, false when its check found nothing
-   * new; the run itself goes on after that.
+   * new; the run itself goes on after that. `skipCheck`: the task is done without a look at what its watch prints, which
+   * stays as last seen.
    */
-  public async runNow(id: string): Promise<boolean> {
+  public async runNow(id: string, { skipCheck = false }: { skipCheck?: boolean } = {}): Promise<boolean> {
     const { schedule: row } = await this.store.find(id);
-    if (row.lastResult?.status === "submitting" || this.checking.has(id)) throw reject("schedule_running", `schedule ${id} is running`);
+    if (row.lastResult?.status === "submitting" || (!skipCheck && this.checking.has(id))) throw reject("schedule_running", `schedule ${id} is running`);
     let finding: Finding | undefined;
-    if (row.watch && row.state !== "cancelled") {
+    if (row.watch && !skipCheck && row.state !== "cancelled") {
       this.checking.add(id);
       try {
         finding = await this.look(row, row.watch);
@@ -324,7 +325,8 @@ export class ScheduleScheduler {
     const background = row.delivery === "silent" || (heartbeat && !heartbeats.gate(conversation).open);
     const detail = { id: row.id, title: row.title, occurrenceAt };
     this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}), ...(byHand ? { byHand } : {}) });
-    const prompt = change === undefined ? row.prompt : `${row.prompt}\n\n${change}`;
+    const found = change ?? (byHand && row.watch ? uncheckedWatch(row.watch) : undefined);
+    const prompt = found === undefined ? row.prompt : `${row.prompt}\n\n${found}`;
     const plan = { title: row.title, prompt: row.prompt, owner: heartbeat && this.deps.isOwner(contextOf(row)) };
     const text = heartbeat
       ? background

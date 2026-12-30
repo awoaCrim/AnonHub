@@ -64,7 +64,7 @@
             aria-label="立即运行"
             title="立即运行"
             :disabled="!enabled || !!deleting || loading || starting || selected.lastResult?.status === 'submitting'"
-            @click="runNow(selected, $event)"
+            @click="runNow(selected, $event.currentTarget as HTMLElement)"
             ><Play
           /></Button>
           <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="执行记录" title="执行记录" @click="openRuns"><History /></Button>
@@ -181,7 +181,7 @@ import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
 import { platformName, terms } from "../lib/terms";
-import { toast } from "../lib/toast";
+import { dismissToast, toast } from "../lib/toast";
 import { useTopic } from "../lib/use-topic";
 import LimitedList from "./LimitedList.vue";
 import LoadingRows from "./LoadingRows.vue";
@@ -408,19 +408,25 @@ const RUN_ERRORS: Record<string, string> = {
   schedule_not_found: "这个计划已经不在了。",
 };
 /** Has a plan done now, and shows the run in its records; a check that found nothing new starts none. */
-async function runNow(task: ScheduledTask, event: MouseEvent) {
+/** The notice that a check kept a plan from running, until the next attempt. */
+let heldBack: number | undefined;
+async function runNow(task: ScheduledTask, trigger: HTMLElement, skipCheck = false) {
   if (starting.value) return;
-  const trigger = event.currentTarget as HTMLElement;
+  if (heldBack !== undefined) dismissToast(heldBack);
+  heldBack = undefined;
   starting.value = true;
   try {
-    const result = await api<ScheduleRunResult>("/yesimbot/api/v1/schedules/run", { id: task.id });
+    const result = await api<ScheduleRunResult>("/yesimbot/api/v1/schedules/run", { id: task.id, ...(skipCheck ? { skipCheck } : {}) });
     if (disposed) return;
     await replaceRow(result.task);
-    if (!result.started) toast(result.task?.watch?.problem ? `检查没有成功：${result.task.watch.problem}` : "检查过了，没有变化。");
-    else if (selectedId.value === task.id) {
+    if (!result.started) {
+      // A first check only records where things stand.
+      const why = result.task?.watch?.problem ? "检查失败" : task.watch?.checkedAt ? "检查无变化" : "首次检查已记录当前结果";
+      heldBack = toast(`${why}，本次未运行`, "warn", undefined, { label: "跳过检查并运行", run: () => void runNow(result.task ?? task, trigger, true) });
+    } else if (selectedId.value === task.id) {
       runsTrigger = trigger;
       runsOpen.value = true;
-    }
+    } else toast("已开始运行。");
   } catch (cause) {
     if (disposed) return;
     toast((cause instanceof ApiError && RUN_ERRORS[cause.code]) || "没有运行，请重试。", "danger");

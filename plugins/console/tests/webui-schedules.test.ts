@@ -26,7 +26,7 @@ function setup() {
     runs: vi.fn(async (_id: string, _before?: string): Promise<ScheduleRunsSnapshot> => ({ runs: [], nextCursor: null, retainedLimit: 100 })),
     update: vi.fn(async () => {}),
     delete: vi.fn(async () => {}),
-    run: vi.fn(async (_id: string) => true),
+    run: vi.fn(async (_id: string, _options?: { skipCheck?: boolean }) => true),
   };
   const origin = { value: false };
   installSchedules(
@@ -215,12 +215,14 @@ it("runs a plan now for the owner only, and says when its check found nothing", 
   const h = setup();
   expect((await h.write("run", { id: "task" })).status).toBe(403);
   h.origin.value = true;
-  for (const body of [null, {}, { id: "" }, { id: "task", revision: "x" }]) expect((await h.write("run", body)).status).toBe(400);
+  for (const body of [null, {}, { id: "" }, { id: "task", revision: "x" }, { id: "task", skipCheck: 1 }]) expect((await h.write("run", body)).status).toBe(400);
   expect(h.model.run).not.toHaveBeenCalled();
   h.get.mockResolvedValue([{ id: "task", state: "enabled", lastResult: { occurrenceAt: "2026-11-14T01:00:00Z", status: "submitting" } }]);
   expect((await h.write("run", { id: "task" })).body).toMatchObject({ started: true, task: { id: "task", lastResult: { status: "submitting" } } });
   h.model.run.mockResolvedValueOnce(false);
   expect((await h.write("run", { id: "task" })).body).toMatchObject({ started: false });
+  expect((await h.write("run", { id: "task", skipCheck: true })).body).toMatchObject({ started: true });
+  expect(h.model.run).toHaveBeenLastCalledWith("task", { skipCheck: true });
   h.model.run.mockRejectedValueOnce(new AppError(SCHEDULE_ERRORS.schedule_running));
   expect(await h.write("run", { id: "task" })).toMatchObject({ status: 409, body: { message: "schedule_running" } });
 });

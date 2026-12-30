@@ -45,14 +45,15 @@ interface Bindings {
   updateOpen(open: boolean): Promise<void>;
   cancelEditing(): void;
   saved(task?: TaskFixture): Promise<void>;
-  runNow(task: TaskFixture, event: unknown): Promise<void>;
+  runNow(task: TaskFixture, trigger: unknown, skipCheck?: boolean): Promise<void>;
   runsOpen: vue.Ref<boolean>;
 }
 
 function harness(platform = "web", layout?: "list", group?: string, agent?: string) {
   let dispose = () => {};
   const confirm = vi.fn(async () => true);
-  const toast = vi.fn();
+  const toast = vi.fn(() => 7);
+  const dismissToast = vi.fn();
   const api = vi.fn(async (): Promise<SnapshotFixture> => ({ available: true, tasks: [] }));
   const { descriptor } = parse(readFileSync(new URL("../web/src/components/ScheduledTasks.vue", import.meta.url), "utf8"));
   const script = compileScript(descriptor, { id: "schedules-test" });
@@ -71,7 +72,7 @@ function harness(platform = "web", layout?: "list", group?: string, agent?: stri
         "../lib/api": { api, ApiError },
         "../lib/editor-guard": { trackEditor: () => {} },
         "../lib/dialog": { confirmDialog: confirm },
-        "../lib/toast": { toast },
+        "../lib/toast": { toast, dismissToast },
         "../lib/use-topic": { useTopic: () => ({ data: { items: [], groups: [{ id: "g1", title: "运维群" }] } }) },
         "./LimitedList.vue": { default: {} },
         "./LoadingRows.vue": { default: {} },
@@ -89,6 +90,7 @@ function harness(platform = "web", layout?: "list", group?: string, agent?: stri
     state,
     confirm,
     toast,
+    dismissToast,
     props,
     api,
     dispose: () => {
@@ -179,12 +181,23 @@ it("runs a plan now and shows its records, or says that nothing changed", async 
   await vue.nextTick();
   h.api.mockResolvedValueOnce({ started: false, task } as never);
   await h.state.runNow(task, {});
-  expect(h.toast).toHaveBeenLastCalledWith("检查过了，没有变化。");
-  expect(h.state.runsOpen.value).toBe(false);
-  h.api.mockResolvedValueOnce({ started: true, task: { ...task, title: "正在跑" } } as never);
-  await h.state.runNow(task, {});
   expect(h.api).toHaveBeenLastCalledWith("/yesimbot/api/v1/schedules/run", { id: "a" });
-  expect(h.state.runsOpen.value).toBe(true);
+  expect(h.toast).toHaveBeenLastCalledWith("首次检查已记录当前结果，本次未运行", "warn", undefined, expect.anything());
+  const checked = { ...task, watch: { command: "price", checkedAt: "2026-12-30T00:00:00Z" } };
+  h.api.mockResolvedValueOnce({ started: false, task: { ...checked, watch: { ...checked.watch, problem: "电脑离线" } } } as never);
+  await h.state.runNow(checked, {});
+  expect(h.toast).toHaveBeenLastCalledWith("检查失败，本次未运行", "warn", undefined, expect.anything());
+  h.api.mockResolvedValueOnce({ started: false, task: checked } as never);
+  await h.state.runNow(checked, {});
+  expect(h.toast).toHaveBeenLastCalledWith("检查无变化，本次未运行", "warn", undefined, { label: "跳过检查并运行", run: expect.any(Function) });
+  expect(h.state.runsOpen.value).toBe(false);
+  // One notice at a time.
+  expect(h.dismissToast).toHaveBeenCalledTimes(2);
+  h.api.mockResolvedValueOnce({ started: true, task: { ...task, title: "正在跑" } } as never);
+  (h.toast.mock.lastCall as unknown as [string, string, undefined, { run(): void }])[3].run();
+  await vi.waitFor(() => expect(h.state.runsOpen.value).toBe(true));
+  expect(h.api).toHaveBeenLastCalledWith("/yesimbot/api/v1/schedules/run", { id: "a", skipCheck: true });
+  await vi.waitFor(() => expect(h.state.starting.value).toBe(false));
   expect(h.state.snapshot.value!.tasks).toEqual([{ id: "a", title: "正在跑" }]);
   h.api.mockRejectedValueOnce(new ApiError(409, "schedule_running"));
   await h.state.runNow(task, {});

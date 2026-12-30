@@ -172,6 +172,17 @@ it("checks first when it is run by hand, and does the task only on a change", as
   expect(await only()).toMatchObject({ state: "paused", watch: { output: "80" } });
 });
 
+it("does the task without a check when told to, and leaves what the watch saw as it was", async () => {
+  answer = printed("80");
+  const { id } = await watching("100");
+  await scheduler.start();
+  expect(await scheduler.runNow(id, { skipCheck: true })).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shell).not.toHaveBeenCalled();
+  expect(told()).toMatch(/没有先运行盯着的命令[^]*上次的输出：\n100$/);
+  expect((await only()).watch).toMatchObject({ output: "100" });
+});
+
 it("holds a plan without its watch to the usual interval again", async () => {
   const { id } = await watching("100");
   await expect(store.update(scope, id, { watch: null })).rejects.toMatchObject({ code: "invalid_schedule" });

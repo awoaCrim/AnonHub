@@ -39,7 +39,7 @@ const PATCH = z
 
 const CHANGE = z.strictObject({ id: text(128), revision: z.string().regex(/^[a-f0-9]{64}$/), patch: PATCH.optional() });
 
-const RUN = z.strictObject({ id: text(128) });
+const RUN = z.strictObject({ id: text(128), skipCheck: z.boolean().optional() });
 
 type SchedulePatch = z.output<typeof PATCH>;
 
@@ -130,7 +130,7 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
       if (!success) throw new AppError(SCHEDULE_ERRORS.invalid_schedule, { effect: "none", cause: error });
       const manager = scheduleManager(ctx);
       if (!manager) throw new AppError(SCHEDULE_ERRORS.schedules_unavailable, { effect: "none" });
-      const started = await manager.run(data.id);
+      const started = await manager.run(data.id, { skipCheck: data.skipCheck });
       const task = await readBack(manager, data.id);
       if (authorized()) http.body = { started, ...(task ? { task } : {}) } satisfies ScheduleRunResult;
     } catch (cause) {
