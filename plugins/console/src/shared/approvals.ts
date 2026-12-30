@@ -9,7 +9,7 @@ export interface ApprovalView {
   readonly createdAt: number;
   readonly server: string;
   readonly tool: string;
-  /** The call's arguments as JSON; known secrets masked. */
+  /** The call's arguments as JSON. */
   readonly detail: string;
 }
 

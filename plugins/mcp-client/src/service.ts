@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { jsonSchema, type AgentTool, type AgentToolExecuteContext } from "@yesimbot/agent-runtime";
 import { channelStorageDirectory } from "@yesimbot/contracts";
-import { AppError, decodeBase64, errorFields, logger, redact, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
+import { AppError, decodeBase64, errorFields, logger, toToolResult, type Clock, type ToolFailure } from "@yesimbot/foundation";
 import { createToolPolicyHooks, guardToolPolicy, hasAllowedTools, PLATFORMS, toolSelected } from "koishi-plugin-yesimbot/kernel";
 import type {
   ApprovalRecord,
@@ -66,7 +66,7 @@ const MCP_CONFIRMATION_GUIDANCE =
   "控制台的决定会以事件通知你：批准了就用完全相同的参数再调用一次，拒绝了就告诉对方。" +
   "不得自行编造或复用短码，也不得自行填写确认字段；参数变化后必须重新申请。";
 
-/** Content blocks, or a failure; a failure the server reported carries its own (redacted) text. */
+/** Content blocks, or a failure; a failure the server reported carries its own text. */
 export type McpToolOutput = Array<McpToolOutputBlock> | (ToolFailure & { serverMessage?: string; reason?: string });
 
 /** A configured server as `mcp_servers` shows it. */
@@ -440,11 +440,11 @@ export class McpService {
               return { ...toToolResult(error), reason: failureReason(cause) };
             }
             // The server answered, but with `isError`: the tool itself failed, which is not a success. Its own text is the
-            // tool's answer, as on success, so the model sees it (redacted) to correct its call (MCP spec).
+            // tool's answer, as on success, so the model sees it to correct its call (MCP spec).
             if (result.isError === true) {
               const serverMessage = describeContent(result.content);
               log.warn("tool.reported_error", { tool: exposedName, server: name, upstream: serverMessage });
-              return { ...toToolResult(new AppError(MCP_ERRORS.mcp_tool_failed, { effect: "unknown" })), serverMessage: redact(serverMessage) };
+              return { ...toToolResult(new AppError(MCP_ERRORS.mcp_tool_failed, { effect: "unknown" })), serverMessage };
             }
             return result.content as Array<McpToolOutputBlock>;
           },
@@ -727,13 +727,13 @@ function formatBytes(length: number): string {
   return `${length} B`;
 }
 
-/** The text of an `isError` answer, bounded. */
-/** Why a connection or call failed, as the bot reads it: the error's own message, redacted. */
+/** Why a connection or call failed, as the bot reads it: the error's own message. */
 function failureReason(error: unknown): string {
   const detail = error instanceof AppError ? error.detail : undefined;
-  return redact(detail ?? (error instanceof Error ? error.message : String(error)));
+  return detail ?? (error instanceof Error ? error.message : String(error));
 }
 
+/** The text of an `isError` answer, bounded. */
 function describeContent(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content

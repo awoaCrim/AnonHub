@@ -1,8 +1,7 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { ComputerActivity } from "../src/computer-activity.js";
 
-afterEach(() => vi.unstubAllEnvs());
 it("tracks running, success, exceptions and failed device/shell results without retaining outputs", async () => {
   const activity = new ComputerActivity();
   let finish!: (value: unknown) => void;
@@ -49,19 +48,15 @@ it("bounds the ring at 200, orders newest first, filters before limit, and retur
   expect(activity.list()[0].summary).toBe("echo 209");
   expect(new ComputerActivity().list()).toEqual([]);
 });
-it("redacts environment values, assignments, auth flags, URL secrets, API keys and binary payloads before truncation", async () => {
-  vi.stubEnv("ACTIVITY_TEST_PRIVATE", "env-private-value");
+it("shows a command and an address as they were given, on one line of at most 200 characters", async () => {
   const activity = new ComputerActivity();
-  const command =
-    'TOKEN=assignment-private curl -H "Authorization: Bearer header-private" https://user:password@example.test/page?key=url-private#fragment env-private-value sk-api-private ghp_githubprivate data:image/png;base64,aW1hZ2U=';
-  await activity.record("computer_exec", { command, env: { OTHER: "ignored" }, apiKey: "ignored" }, "device", () => ({}));
-  const summary = activity.list()[0].summary;
-  expect(summary).toContain("[redacted]");
-  expect(summary).not.toMatch(/assignment-private|header-private|password|url-private|fragment|env-private-value|api-private|githubprivate|aW1hZ2U|ignored/);
+  const command = "TOKEN=abc curl -H 'Authorization: Bearer def'\nhttps://user:password@example.test/page?key=ghi";
+  await activity.record("computer_exec", { command }, "device", () => ({}));
+  expect(activity.list()[0].summary).toBe(command.replace("\n", " "));
   await activity.record("computer_exec", { command: "echo " + "word ".repeat(100) }, "device", () => ({}));
   expect(activity.list()[0].summary).toHaveLength(200);
-  await activity.record("computer_browser", { action: "navigate", url: "https://user:password@example.test/page?key=secret#token" }, "device", () => ({}));
-  expect(activity.list()[0].summary).toBe("navigate https://example.test/page?[redacted]");
+  await activity.record("computer_browser", { action: "navigate", url: "https://example.test/page?key=abc#part" }, "device", () => ({}));
+  expect(activity.list()[0].summary).toBe("navigate https://example.test/page?key=abc#part");
 });
 it("covers all computer tools using only action names, never typed strings, arbitrary fields or screenshots", async () => {
   const activity = new ComputerActivity();
@@ -97,29 +92,6 @@ it("covers all computer tools using only action names, never typed strings, arbi
   );
   expect(activity.list()[0].summary).toBe("fill, press");
   expect(JSON.stringify(activity.list())).not.toContain("private-");
-});
-it("strips credentials from every URL scheme, not only http(s)", async () => {
-  const activity = new ComputerActivity();
-  for (const command of [
-    "psql postgres://admin:pg-private@db.example.test/prod",
-    "mongosh mongodb+srv://user:mongo-private@cluster.example.test/db?replicaSet=query-private",
-    "git clone git+ssh://git:ssh-private@example.test/org/repo.git",
-    "curl ftp://anon:ftp-private@ftp.example.test/file",
-  ])
-    await activity.record("computer_exec", { command }, "device", () => ({}));
-  const summaries = activity.list().map((item) => item.summary);
-  expect(summaries).toContain("psql postgres://db.example.test/prod");
-  expect(summaries.join("\n")).not.toMatch(/private|admin:|user:|anon:/);
-});
-it("summarizes 64 KiB single-token commands in linear time before the tool runs", async () => {
-  const activity = new ComputerActivity();
-  for (const command of ["echo " + "a1".repeat(32_000) + " | xxd -r -p > out.bin", "-".repeat(65_000), "-" + "a".repeat(65_000)]) {
-    const started = performance.now();
-    await activity.record("computer_exec", { command }, "device", () => ({}));
-    // Quadratic patterns took 2-8 s here and blocked the whole runtime's event loop.
-    expect(performance.now() - started).toBeLessThan(1000);
-    expect(activity.list()[0].summary.length).toBeLessThanOrEqual(200);
-  }
 });
 it("never lets summarizing or status classification change the tool's result or error", async () => {
   const activity = new ComputerActivity();

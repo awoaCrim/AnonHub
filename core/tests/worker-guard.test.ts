@@ -81,7 +81,7 @@ describe("background task activity", () => {
       {
         toolCallId: "2",
         toolName: "computer_exec",
-        args: { command: "curl -H 'Authorization: Bearer abc123secret' https://example.com" },
+        args: { command: "curl https://example.com" },
         result: { status: "succeeded", output: { exitCode: 7 } },
         isError: false,
       },
@@ -104,7 +104,6 @@ describe("background task activity", () => {
     expect(summary).toContain("→ 退出码 7");
     expect(summary).toContain("rejected stale_browser_snapshot");
     expect(summary).not.toContain("hunter2");
-    expect(summary).not.toContain("abc123secret");
     expect(summary).not.toContain("task_report");
   });
 
@@ -115,15 +114,14 @@ describe("background task activity", () => {
     expect(new WorkerActivity().summary(true)).toContain("请先核实");
   });
 
-  it("hides the value after a password or token option in a listed command", () => {
+  it("lists a command as it was given", () => {
     const activity = new WorkerActivity();
     activity.plugin.afterToolCall!(
       { toolCallId: "1", toolName: "computer_exec", args: { command: "npm login --password hunter2 --token=npm_abc123" }, result: {}, isError: false },
       {} as never,
     );
     const summary = activity.summary();
-    expect(summary).toContain("npm login --password [redacted]");
-    expect(summary).not.toMatch(/hunter2|npm_abc123/);
+    expect(summary).toContain("npm login --password hunter2 --token=npm_abc123");
   });
 
   it("does not list a refused command or write among what was changed", () => {

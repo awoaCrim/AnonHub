@@ -16,8 +16,6 @@ export * from "./png.js";
 
 export * from "./records.js";
 
-export * from "./redact.js";
-
 export * from "./retry.js";
 
 export * from "./storage.js";

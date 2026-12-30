@@ -1,5 +1,4 @@
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
-import { collectSecretValues } from "../config/secrets.js";
 import { ConfigError, ConfigStore } from "../config/store.js";
 import type { Host, HttpContext } from "../host.js";
 import { pluginBaseName } from "../shared/plugin-catalog.js";
@@ -26,7 +25,6 @@ export function installPlugins(ctx: Host, auth: AdminAuth, topics: TopicRegistry
   const store = new ConfigStore(ctx);
   const catalog = store.catalog;
   const signal = new ChangeSignal();
-  const logSecrets = new Set<string>();
   let disposed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const changed = () => {
@@ -92,23 +90,6 @@ export function installPlugins(ctx: Host, auth: AdminAuth, topics: TopicRegistry
   post("update", async (input) => {
     if (!input.config || typeof input.config !== "object" || Array.isArray(input.config)) invalid();
     const path = string(input.path);
-    let name: string;
-    try {
-      name = pluginBaseName(decodeURIComponent(path.split("/").at(-1)!));
-    } catch {
-      invalid();
-    }
-    const { schema, dynamics } = await catalog.schema(name!);
-    // Capture submitted secrets before Loader can report an apply failure in its logs.
-    // They may never become part of loader.config if the transaction rolls back.
-    if (schema) for (const secret of collectSecretValues(input.config, schema, dynamics)) logSecrets.add(secret);
-    else {
-      const collect = (value: unknown) => {
-        if (typeof value === "string" && value) logSecrets.add(value);
-        else if (value && typeof value === "object") Object.values(value).forEach(collect);
-      };
-      collect(input.config);
-    }
     return store.update(string(input.revision), path, input.config as Record<string, unknown>);
   });
   post("enabled", (input) => {
@@ -121,7 +102,7 @@ export function installPlugins(ctx: Host, auth: AdminAuth, topics: TopicRegistry
     if (!Number.isSafeInteger(input.index) || (input.index as number) < 0) invalid();
     return store.move(string(input.revision), string(input.path), string(input.target, true), input.index as number);
   });
-  return { store, catalog, logSecrets };
+  return { store, catalog };
 }
 
 function invalid(): never {

@@ -8,7 +8,7 @@ describe("conversation logger", () => {
     const records: LogRecord[] = [];
     configureLogging({ sink: (record) => records.push(record) });
     const log = conversationLogger("yesimbot.channel-runtime", "onebot:room");
-    log.warn("runtime.turn.consume_failed", { turnId: "turn-1", cause: new AppError("internal_error", { detail: "token sk-abcdefghijklmnopqrstuvwx" }) });
+    log.warn("runtime.turn.consume_failed", { turnId: "turn-1", cause: new AppError("internal_error", { detail: "the upstream closed" }) });
     log.warn("runtime.step_limit", { channel: "ignored", steps: 40 });
     expect(records[0]).toMatchObject({
       scope: "yesimbot.channel-runtime",
@@ -16,10 +16,10 @@ describe("conversation logger", () => {
       channel: "onebot:room",
       turnId: "turn-1",
       code: "internal_error",
+      detail: "the upstream closed",
     });
     expect(records[0]).not.toHaveProperty("cause");
     expect(records[0]).not.toHaveProperty("field_turnId");
-    expect(JSON.stringify(records[0])).not.toContain("sk-abcdefghijklmnopqrstuvwx");
     expect(records[1]).toMatchObject({ channel: "onebot:room", steps: 40 });
     expect(records[1]).not.toHaveProperty("turnId");
   });

@@ -76,7 +76,6 @@ export interface Loader {
   writable: boolean | undefined;
   baseDir: string | undefined;
   isTruthyLike(value: unknown): boolean;
-  interpolate?(config: unknown): unknown;
   keyFor(plugin: unknown): string;
   resolve(name: string): Promise<{ moduleConfig?: unknown; usage?: unknown } | undefined>;
   reload(parent: ScopeHost, key: string, config: unknown): Promise<ForkLike | undefined>;

@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { AppError, httpFetch, isPublicAddress, type HttpFetchSeams } from "../src/index.js";
+import { AppError, httpFetch, isPublicAddress, safeURL, type HttpFetchSeams } from "../src/index.js";
 
 let server: Server;
 let port: number;
@@ -239,4 +239,9 @@ describe("httpFetch internal and public", () => {
     expect(await code(httpFetch(`http://127.0.0.1:${port}/big-declared`, options))).toBe("network_response_too_large");
     await expect(httpFetch(`http://127.0.0.1:${port}/ok`, { ...options, timeoutMs: 0 })).rejects.toThrow(RangeError);
   });
+});
+
+it("safeURL drops credentials, query and fragment", () => {
+  expect(safeURL("https://a:b@host.example:8443/x/y?q=1#h")).toBe("https://host.example:8443/x/y");
+  expect(safeURL("not a url")).toBe("");
 });

@@ -1,4 +1,4 @@
-import { AppError, redact } from "@yesimbot/foundation";
+import { AppError } from "@yesimbot/foundation";
 import { APICallError } from "ai";
 
 const tagged = new WeakMap<object, ModelFailureInfo>();
@@ -26,7 +26,7 @@ export interface ModelFailureInfo {
   /** For an unclassified failure: the error chain's names and system codes, never provider prose or request data. */
   readonly cause?: string;
   /**
-   * What the model service said about it (its error message), redacted and clipped: often the only lead on what to do,
+   * What the model service said about it (its error message), clipped: often the only lead on what to do,
    * like 「今天暂时不能发图片」 or a daily quota used up (preview, 2026-12-20: without it the main bot retried the same
    * rejected screenshots thirteen times).
    */
@@ -79,7 +79,7 @@ export function classifyModelError(error: unknown): ModelFailureInfo {
       const detail = object(data) && object(data.error) ? data.error : data;
       const code = object(detail) ? [detail.code, detail.type, detail.status].filter((value) => typeof value === "string").join(" ") : "";
       const message = object(detail) && typeof detail.message === "string" ? detail.message : error.message;
-      const said = redact(message.replace(/\s+/g, " ").trim()).slice(0, SAID_CHARS);
+      const said = message.replace(/\s+/g, " ").trim().slice(0, SAID_CHARS);
       if (status !== undefined) return { kind: classifyModelFailure(status, code, message), status, ...(said ? { said } : {}) };
     }
     // Held back before it was sent (by this program itself): retrying the same request is refused the same way.

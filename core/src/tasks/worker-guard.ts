@@ -1,6 +1,6 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
-import { AppError, redact } from "@yesimbot/foundation";
+import { AppError } from "@yesimbot/foundation";
 
 import { CALLS_HEADING, CHANGES_HEADING } from "./changes.js";
 import { readOnlyCommand } from "./shell-command.js";
@@ -18,8 +18,6 @@ export const REPORTING_TOOLS: ReadonlySet<string> = new Set(["task_report", "tas
 const FILE_WRITES = new Set(["write_file", "edit_file"]);
 /** Input fields that say what a call did without carrying what was typed or sent. */
 const DETAIL_FIELDS = ["action", "tool", "host", "ref", "url", "command", "path", "jobId", "id"] as const;
-/** A secret given as a command option (`--password x`, `--token=x`), beyond what the report redaction catches. */
-const SECRET_OPTION = /(--?(?:password|passwd|pass|token|secret|api[-_]?key|auth)(?:=|\s+))("[^"]*"|'[^']*'|\S+)/gi;
 
 /** One tool call as a task that ended without a report lists it. */
 type WorkerCall = { tool: string; detail: string; outcome: string };
@@ -29,7 +27,7 @@ type WorkerCall = { tool: string; detail: string; outcome: string };
  * still tells the main conversation how far it got.
  */
 export class WorkerActivity {
-  /** The worker's latest words, for a run that ends without an accepted report (redacted when listed). */
+  /** The worker's latest words, for a run that ends without an accepted report. */
   lastWords?: string;
   /** Its calls under way, which the console shows before the transcript has them. */
   readonly live = new LiveSteps();
@@ -68,7 +66,7 @@ export class WorkerActivity {
     if (!this.changeTotal) return "";
     const shown = this.recentChanges.length < this.changeTotal ? `，最近 ${this.recentChanges.length} 项` : "";
     const lines = this.recentChanges.map((call) => `- ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
-    return redact(`\n${CHANGES_HEADING}${this.changeTotal} 项${shown}）：\n${lines}`);
+    return `\n${CHANGES_HEADING}${this.changeTotal} 项${shown}）：\n${lines}`;
   }
 
   /**
@@ -80,9 +78,8 @@ export class WorkerActivity {
     const counts = [...this.counts].map(([tool, count]) => `${tool} ×${count}`).join("、");
     const recent = this.recent.map((call, index) => `${index + 1}. ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
     return (
-      redact(
-        `已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。\n${CALLS_HEADING}${this.total} 次工具（${counts}），最后 ${this.recent.length} 次：\n${recent}`,
-      ) + this.changes()
+      `已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。\n${CALLS_HEADING}${this.total} 次工具（${counts}），最后 ${this.recent.length} 次：\n${recent}` +
+      this.changes()
     );
   }
 
@@ -177,10 +174,7 @@ function callDetail(args: unknown): string {
   if (!args || typeof args !== "object") return "";
   const input = args as Record<string, unknown>;
   return DETAIL_FIELDS.filter((field) => typeof input[field] === "string" || typeof input[field] === "number")
-    .map(
-      (field) =>
-        `${field}=${clip(field === "command" ? String(input[field]).replace(SECRET_OPTION, "$1[redacted]") : String(input[field]), field === "command" ? 80 : 60)}`,
-    )
+    .map((field) => `${field}=${clip(String(input[field]), field === "command" ? 80 : 60)}`)
     .join(" ");
 }
 

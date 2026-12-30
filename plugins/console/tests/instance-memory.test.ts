@@ -42,7 +42,6 @@ async function fixture() {
     scope: webChatContext,
     bot: { platform: "web", selfId: "bot" } as never,
     profile: CONVERSATION_PROFILE,
-    logSecrets: new Set(),
     groups: new BotGroups(
       "/nonexistent/groups.json",
       { now: () => 0 },

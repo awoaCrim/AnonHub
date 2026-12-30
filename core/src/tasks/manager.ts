@@ -19,7 +19,6 @@ import {
   formatForModel,
   newId,
   readJson,
-  redact,
   systemClock,
   toChatText,
   toToolResult,
@@ -2150,7 +2149,7 @@ export class Tasks {
           const reject = (code: string, message: string) => {
             rejectedReport = {
               code,
-              result: input && typeof input === "object" && typeof input.result === "string" ? redact(input.result) : "",
+              result: input && typeof input === "object" && typeof input.result === "string" ? input.result : "",
             };
             return { ok: false, executionStatus: "not_started", changed: false, error: { code, message } };
           };
@@ -2453,7 +2452,7 @@ export class Tasks {
         invalid: (tool, args) => {
           if (tool !== "task_report") return;
           const draft = (args as { result?: unknown } | undefined)?.result;
-          rejectedReport = { code: "task_report_input_invalid", result: typeof draft === "string" ? redact(draft) : "" };
+          rejectedReport = { code: "task_report_input_invalid", result: typeof draft === "string" ? draft : "" };
         },
       });
       const releaseModel = pi.useModel(modelKey, language, {
@@ -3139,7 +3138,7 @@ function progressText(progress: TaskProgressDetail): string {
 }
 
 function lastWordsNote(activity: WorkerActivity): string {
-  return activity.lastWords ? `\n代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n${redact(activity.lastWords)}` : "";
+  return activity.lastWords ? `\n代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n${activity.lastWords}` : "";
 }
 
 function budgetExceeded(error: unknown): error is AppError {

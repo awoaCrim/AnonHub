@@ -14,7 +14,7 @@ export function workerTurnFailed(diagnostic: AgentDiagnostic, diagnosticId: stri
 }
 
 /**
- * The classification, with what the model service said about it (redacted); never request bodies or stack/cause text.
+ * The classification, with what the model service said about it; never request bodies or stack/cause text.
  * `activity` replaces the closing advice with what the worker did (`WorkerActivity.summary`).
  */
 export function taskFailureReason(error: unknown, activity?: string): string {
@@ -39,7 +39,7 @@ export function taskModelFailure(error: unknown): ModelFailureInfo | undefined {
   return diagnosticFailure(diagnostic);
 }
 
-/** A passing failure of the model service that a worker now waits out, as the service put it (redacted). */
+/** A passing failure of the model service that a worker now waits out, as the service put it. */
 export function outageFailure(diagnostic: AgentDiagnostic): ModelFailureInfo {
   return diagnostic.modelFailure ? diagnosticFailure(diagnostic) : { kind: "unavailable" };
 }

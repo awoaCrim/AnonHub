@@ -30,13 +30,15 @@ describe("logger", () => {
     expect(records[1]).not.toHaveProperty("channel");
   });
 
-  it("redacts strings, turns errors into error fields and keeps reserved names", () => {
+  it("writes strings as they are, turns errors into error fields and keeps reserved names", () => {
     const error = new AppError("network_failed", { cause: new Error("GET https://x.example/a?token=abc failed") });
     logger("mcp").warn("server.failed", { url: "https://x.example/mcp?token=abc", key: "sk-abcdefghijkl", error, channel: "spoofed" });
-    const text = JSON.stringify(records[0]);
-    expect(text).not.toContain("token=abc");
-    expect(text).not.toContain("sk-abcdefghijkl");
-    expect(records[0]).toMatchObject({ error: { name: "AppError", message: "network_failed" }, field_channel: "spoofed" });
+    expect(records[0]).toMatchObject({
+      url: "https://x.example/mcp?token=abc",
+      key: "sk-abcdefghijkl",
+      error: { name: "AppError", message: "network_failed", causes: ["Error: GET https://x.example/a?token=abc failed"] },
+      field_channel: "spoofed",
+    });
   });
 
   it("marks every cut it makes in a log line", () => {

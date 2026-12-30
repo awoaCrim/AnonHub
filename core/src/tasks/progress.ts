@@ -1,5 +1,3 @@
-import { redact } from "@yesimbot/foundation";
-
 import type { WorkStep } from "./steps.js";
 import { callOutcome, REPORTING_TOOLS } from "./worker-guard.js";
 
@@ -42,7 +40,7 @@ export function recentSteps(steps: readonly WorkStep[], now: number): string[] {
  * given: the main conversation reads this, and a few whole ones would fill its context.
  */
 export function stepSummary(step: WorkStep, now: number): string {
-  const what = clip(redact(subject(step)), STEP_POINTS);
+  const what = clip(subject(step), STEP_POINTS);
   if (step.status === "running") return `${what}：进行中${step.at === undefined ? "" : `，已 ${duration(now - step.at)}`}`;
   const took = step.at !== undefined && step.endedAt !== undefined ? `，${duration(step.endedAt - step.at)}` : "";
   return `${what}：${outcome(step)}${took}`;
@@ -50,7 +48,7 @@ export function stepSummary(step: WorkStep, now: number): string {
 
 /** What the worker last wrote, cut short. */
 export function shortWords(words: string): string {
-  return clip(redact(words), WORDS_POINTS);
+  return clip(words, WORDS_POINTS);
 }
 
 export function duration(ms: number): string {

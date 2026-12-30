@@ -1,4 +1,3 @@
-import { redact } from "@yesimbot/foundation";
 import { APPROVAL_ERRORS, type ApprovalRecord } from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
@@ -94,7 +93,7 @@ export function installApprovals(ctx: Host, auth: AdminAuth, topics: TopicRegist
   });
 }
 
-/** A pending request as its card shows it; arguments as indented JSON, known secrets masked. */
+/** A pending request as its card shows it; arguments as indented JSON. */
 function view(record: ApprovalRecord, scope: ApprovalView["scope"]): ApprovalView {
   const subject = record.subject;
   return {
@@ -105,6 +104,6 @@ function view(record: ApprovalRecord, scope: ApprovalView["scope"]): ApprovalVie
     createdAt: record.createdAt,
     server: subject.server,
     tool: subject.tool,
-    detail: redact(JSON.stringify(subject.args, null, 2)),
+    detail: JSON.stringify(subject.args, null, 2),
   };
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConfigError } from "../src/config/store.js";
 import type { LogsSnapshot } from "../src/shared/webui.js";
 import { installPlugins } from "../src/webui/plugins.js";
-import { installSystem, redactLog } from "../src/webui/system.js";
+import { installSystem } from "../src/webui/system.js";
 import { TopicRegistry } from "../src/webui/topics.js";
 
 const fake = vi.hoisted(() => ({
@@ -94,8 +94,8 @@ function fixture(tenant = false) {
   const current = { session: { role: "owner" } as { role: string } | undefined, sameOrigin: true };
   const auth = { sessionFromCookie: () => current.session, sameOrigin: () => current.sameOrigin };
   const topics = new TopicRegistry();
-  const { catalog, logSecrets } = installPlugins(ctx as never, auth as never, topics);
-  installSystem(ctx as never, auth as never, topics, catalog, logSecrets, tenant);
+  installPlugins(ctx as never, auth as never, topics);
+  installSystem(ctx as never, auth as never, topics, tenant);
   const dispose = () => hooks.get("dispose")?.forEach((fn) => fn());
   cleanup.push(dispose);
   const emit = (name: string) => hooks.get(name)?.forEach((fn) => fn());
@@ -264,7 +264,7 @@ it("pushes runtime status changes and invalidates schemas only while alive", asy
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("exposes only read-only system fields and bounded redacted logs, then removes the logger target", async () => {
+it("exposes only read-only system fields and bounded logs, then removes the logger target", async () => {
   const { call, logListeners, topics, dispose } = fixture();
   const system = await call("GET", "system");
   expect(system.body).toEqual({ port: 5140, host: "127.0.0.1", baseDir: "/private/runtime", nodeVersion: process.version, uptime: expect.any(Number) });
@@ -275,39 +275,20 @@ it("exposes only read-only system fields and bounded redacted logs, then removes
       timestamp: Date.now(),
       level: "info",
       name: "example",
-      content: `line ${id} named-secret schema-secret Bearer other-secret`,
+      content: `line ${id}`,
     });
   const notify = vi.fn();
   const off = topics.get("logs")!.subscribe(notify);
-  logListeners[0]!({ id: 506, timestamp: 2000000000000, level: "warn", name: "example", content: "apiKey=external-secret" });
+  logListeners[0]!({ id: 506, timestamp: 2000000000000, level: "warn", name: "example", content: "apiKey=as-written" });
   expect(notify).toHaveBeenCalledTimes(1);
   off();
   const body = (await topics.get("logs")!.get({ role: "owner" } as never)) as LogsSnapshot;
   expect(body.entries).toHaveLength(500);
   expect(body.entries[0].id).toBe(7);
-  expect(body.entries.at(-1)).toEqual({ id: 506, timestamp: 2000000000000, level: "warn", name: "example", content: "apiKey=[redacted]" });
-  for (const value of ["named-secret", "schema-secret", "other-secret", "external-secret"]) expect(JSON.stringify(body)).not.toContain(value);
+  expect(body.entries.at(-1)).toEqual({ id: 506, timestamp: 2000000000000, level: "warn", name: "example", content: "apiKey=as-written" });
   dispose();
   expect(logListeners).toHaveLength(0);
   expect(topics.get("logs")).toBeUndefined();
-});
-
-it("redacts authorization headers, URL credentials, and quoted secrets", () => {
-  expect(redactLog('https://user:pass@host.test Authorization: Bearer abcd {"password":"hello world"}', [])).toBe(
-    'https://host.test/ Authorization: Bearer [redacted] {"password":[redacted]}',
-  );
-});
-
-it("redacts submitted schema secrets even when Loader fails and rolls configuration back", async () => {
-  const { call, target, topics } = fixture();
-  fake.update.mockImplementationOnce(async () => {
-    target.record!({ id: 1, timestamp: Date.now(), type: "error", level: 1, name: "example", content: "apply failed with new-custom-secret", meta: {} });
-    throw new ConfigError(503, "apply_failed", undefined, true);
-  });
-  expect((await call("POST", "plugins/update", { revision: "v1", path: "example", config: { custom: "new-custom-secret" } })).status).toBe(503);
-  const logs = await topics.get("logs")!.get({ role: "owner" } as never);
-  expect(JSON.stringify(logs)).not.toContain("new-custom-secret");
-  expect(JSON.stringify(logs)).toContain("[redacted]");
 });
 
 it("rechecks the session after asynchronous configuration reads", async () => {
@@ -318,11 +299,6 @@ it("rechecks the session after asynchronous configuration reads", async () => {
   });
   const response = await call("GET", "plugins/config", undefined, { query: { path: "example" } });
   expect([response.status, response.body]).toEqual([401, { message: "login_required" }]);
-});
-
-// Production, 2026-12: an MCP server's environment held "1" and "0", and every digit in the log came out masked.
-it("masks configured secrets literally, but no value too short to be a credential", () => {
-  expect(redactLog("exited at 10:05 with abcdef and a.+b-secret", ["1", "0", "abcdef", "a.+b-secret"])).toBe("exited at 10:05 with [redacted] and [redacted]");
 });
 
 it("reports the actual server listener when address settings live in the server plugin", async () => {

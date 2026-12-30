@@ -63,15 +63,13 @@ describe("error exits", () => {
     expect(toChatText(new Error("x"), "bad id with spaces")).toBe("内部错误，操作没有完成。 [internal_error]");
   });
 
-  it("logs name, code, redacted detail and cause chain", () => {
-    const fields = errorFields(leaky);
-    expect(fields).toMatchObject({ name: "AppError", message: "test_upstream_busy" });
-    const text = JSON.stringify(fields);
-    expect(text).not.toContain("sk-detailsecret123456");
-    expect(text).not.toContain("AIzaSyLeakedKey123456");
-    expect(text).not.toContain("abcdef123456");
-    expect(fields.causes).toHaveLength(1);
-    expect(fields.causes![0]).toContain("https://api.example/v1");
+  it("logs name, code, detail and cause chain as they are", () => {
+    expect(errorFields(leaky)).toMatchObject({
+      name: "AppError",
+      message: "test_upstream_busy",
+      detail: "upstream said key=sk-detailsecret123456",
+      causes: ["Error: POST https://api.example/v1?key=AIzaSyLeakedKey123456 failed: Bearer abcdef123456"],
+    });
   });
 
   it("stops at five causes and at a cycle", () => {

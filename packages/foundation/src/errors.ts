@@ -1,5 +1,3 @@
-import { redact } from "./redact.js";
-
 const CODE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const CJK = /[㐀-鿿]/;
 const DIAGNOSTIC_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -46,7 +44,7 @@ export interface AppErrorOptions {
   readonly status?: number;
   readonly retryable?: boolean;
   readonly effect?: ErrorEffect;
-  /** Goes to logs only, after redaction. */
+  /** Goes to logs only. */
   readonly detail?: string;
   /** A server's own wait hint (for example Retry-After), in milliseconds. */
   readonly retryAfterMs?: number;
@@ -141,10 +139,10 @@ export function toChatText(error: unknown, diagnosticId?: string): string {
   return `${catalog.get(code)!.user} [${code}]${id}`;
 }
 
-/** The only way an error enters a log: name, code, redacted and truncated message, detail and cause chain. */
+/** The only way an error enters a log: name, code, truncated message, detail and cause chain. */
 export function errorFields(cause: unknown): ErrorFields {
   const fields: { name: string; code?: string; message: string; detail?: string; causes?: string[] } = describe(cause, 500);
-  if (cause instanceof AppError && cause.detail) fields.detail = cut(redact(cause.detail), 1000);
+  if (cause instanceof AppError && cause.detail) fields.detail = cut(cause.detail, 1000);
   const causes: string[] = [];
   const seen = new Set<unknown>([cause]);
   let next = cause instanceof Error ? cause.cause : undefined;
@@ -165,7 +163,7 @@ function failure(code: string, retryable: boolean, effect: ErrorEffect): ToolFai
 function describe(value: unknown, limit: number): { name: string; code?: string; message: string } {
   if (value instanceof Error) {
     const code = (value as { code?: unknown }).code;
-    return { name: value.name, ...(typeof code === "string" && code ? { code } : {}), message: cut(redact(value.message), limit) };
+    return { name: value.name, ...(typeof code === "string" && code ? { code } : {}), message: cut(value.message, limit) };
   }
   let text: string;
   try {
@@ -173,7 +171,7 @@ function describe(value: unknown, limit: number): { name: string; code?: string;
   } catch {
     text = String(value);
   }
-  return { name: typeof value, message: cut(redact(text), limit) };
+  return { name: typeof value, message: cut(text, limit) };
 }
 
 /** A cut is always marked, so a reader of the log knows the text goes on. */

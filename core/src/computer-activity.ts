@@ -68,7 +68,7 @@ export interface ComputerActivityItem {
   origin?: { platform: string; channelId: string; turnId?: string; toolCallId?: string; runtime?: string };
 }
 
-/** Runtime-owned, bounded and ephemeral. Raw inputs/results and screenshots are never retained. */
+/** Runtime-owned, bounded and ephemeral. Results, typed text and screenshots are never retained. */
 export class ComputerActivity {
   private readonly items: ComputerActivityItem[] = [];
   private readonly listeners = new Set<(item: ComputerActivityItem) => void>();
@@ -154,48 +154,11 @@ function object(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-/** Redact before truncation, including assignment/flag values and URL credentials/query/fragment.
- * Text entered into controls is deliberately omitted: password fields cannot reliably be identified.
- * Commands reach 64 KiB and this runs before the tool, so every pattern must stay linear: token-start
- * lookbehinds stop a long run (e.g. a hex payload) from being rescanned at each of its offsets.
- */
-function scrub(value: string, input: Record<string, unknown> = {}): string {
-  let text = value.slice(0, 65536);
-  const localSecrets = [
-    ...Object.values(object(input.env)),
-    ...Object.entries(input)
-      .filter(([key]) => /key|token|secret|pass|credential/i.test(key))
-      .map(([, entry]) => entry),
-  ];
-  for (const secret of localSecrets) {
-    if (typeof secret === "string" && secret) text = text.split(secret).join("[redacted]");
-  }
-  for (const [name, secret] of Object.entries(process.env)) {
-    if (!secret || (secret.length < 8 && !/key|token|secret|pass|credential/i.test(name))) continue;
-    for (const form of new Set([secret, encodeURIComponent(secret)])) text = text.split(form).join("[redacted]");
-  }
-  return (
-    text
-      .replace(/data:[^\s]+/gi, "[redacted]")
-      // Any scheme: postgres://user:pass@host and git+ssh:// carry credentials as often as https.
-      .replace(/(?<![a-z\d+.-])[a-z][a-z\d+.-]{0,31}:\/\/[^\s'"<>]+/gi, (raw) => {
-        try {
-          const url = new URL(raw);
-          return `${url.protocol}//${url.host}${url.pathname}${url.search ? "?[redacted]" : ""}`;
-        } catch {
-          return "[redacted]";
-        }
-      })
-      .replace(/(?<![\w$:-])([\w$:-]+\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s;|&]+)/g, "$1[redacted]")
-      .replace(/(?<![\w-])(--?[\w-]+\s+)(?:"[^"]*"|'[^']*'|[^\s;|&]+)/g, "$1[redacted]")
-      .replace(/\b(?:bearer|basic)\s+\S+/gi, "[redacted]")
-      .replace(/\b(?:sk-|gh[pousr]_|github_pat_|AIza)[\w-]+/g, "[redacted]")
-      .replace(/[A-Za-z0-9_+/=-]{24,}/g, "[redacted]")
-      .replace(/"[^"]*"|'[^']*'/g, "[redacted]")
-      // Intentional control-character stripping in a plain-text UI summary.
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u001f\u007f]/g, " ")
-  );
+/** One line of at most 200 characters. Text entered into controls is no part of a summary. */
+function oneLine(value: string): string {
+  // Intentional control-character stripping in a plain-text UI summary.
+  // eslint-disable-next-line no-control-regex
+  return value.slice(0, 200).replace(/[\u0000-\u001f\u007f]/g, " ");
 }
 
 function action(value: unknown): string {
@@ -205,10 +168,9 @@ function action(value: unknown): string {
 function summarize(tool: ComputerTool, input: unknown): string {
   const value = object(input);
   if (tool === "computer_exec")
-    return scrub(
+    return oneLine(
       typeof value.description === "string" && value.description.trim() ? value.description : typeof value.command === "string" ? value.command : "command",
-      value,
-    ).slice(0, 200);
+    );
   if (tool === "remote_file")
     return `${typeof value.action === "string" ? value.action : "file"} ${String(value.host ?? "")}:${String(value.path ?? "")}`.slice(0, 200);
   if (tool === "computer_job")
@@ -231,5 +193,5 @@ function summarize(tool: ComputerTool, input: unknown): string {
       .map((entry) => action(object(entry).tool))
       .join(", ");
   const url = value.url ?? args.url;
-  return `${name}${typeof url === "string" && /^https?:\/\//i.test(url) ? ` ${scrub(url)}` : ""}`.slice(0, 200);
+  return `${name}${typeof url === "string" && /^https?:\/\//i.test(url) ? ` ${oneLine(url)}` : ""}`.slice(0, 200);
 }

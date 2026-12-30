@@ -10,12 +10,7 @@ it.each([
   ["computer_exec", { command: "pwd" }, "命令行", "pwd"],
   ["computer_exec", { description: "查看当前目录", command: "pwd" }, "命令行", "查看当前目录"],
   ["computer_ui", { tool: "screenshot" }, "桌面操作", "screenshot"],
-  [
-    "computer_browser",
-    { action: "navigate", targetId: "tab1", url: "https://example.test/?token=private" },
-    "浏览器",
-    "navigate https://example.test/?[redacted]",
-  ],
+  ["computer_browser", { action: "navigate", targetId: "tab1", url: "https://example.test/?page=2" }, "浏览器", "navigate https://example.test/?page=2"],
 ])("records %s at the actual routed device without exposing results", async (name, input, label, summary) => {
   const activity = new ComputerActivity();
   const invoke = vi.fn(async () => ({ status: "succeeded", output: { text: "private output" } }));

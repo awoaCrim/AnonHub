@@ -504,3 +504,17 @@ function blockList(ipv4: ReadonlyArray<readonly [string, number]>, ipv6: Readonl
   for (const [network, prefix] of ipv6) list.addSubnet(network, prefix, "ipv6");
   return list;
 }
+
+/** A URL without credentials, query or fragment; empty when the text is not a URL. */
+export function safeURL(value: string): string {
+  try {
+    const url = new URL(value);
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}

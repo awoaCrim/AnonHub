@@ -165,7 +165,7 @@ it("keeps an unaccepted report as an unverified draft when the correction reques
       if (++requests > 1) throw providerError();
       return toolStream(
         "task_report",
-        { status: "failed", result: "已完成文件读取，未能渲染。token=PRIVATE_TOKEN\n" + "未完成部分。".repeat(1000), extra: "查看内部错误" },
+        { status: "failed", result: "已完成文件读取，未能渲染。\n" + "未完成部分。".repeat(1000), extra: "查看内部错误" },
         "bad-report",
       );
     },
@@ -182,7 +182,7 @@ it("keeps an unaccepted report as an unverified draft when the correction reques
     expect(record.result).toContain("已完成文件读取，未能渲染");
     expect(record.result).toContain("未完成部分。".repeat(1000));
     expect(record.result).toContain("模型服务的说明：SECRET_PROVIDER_BODY");
-    expect(record.result).not.toMatch(/PRIVATE_TOKEN|PRIVATE_REQUEST/);
+    expect(record.result).not.toContain("PRIVATE_REQUEST");
     expect(requests).toBe(2);
   } finally {
     await manager.stop();

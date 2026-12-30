@@ -1,23 +1,10 @@
-import { redact, registerSecret } from "@yesimbot/foundation";
-
 import type { AdminAuth } from "../admin-auth.js";
-import type { PluginCatalog } from "../config/catalog.js";
-import { collectSecretValues, isObject } from "../config/secrets.js";
 import type { Host } from "../host.js";
-import { pluginBaseName } from "../shared/plugin-catalog.js";
 import type { LogsSnapshot, SystemSnapshot, WebUILogEntry } from "../shared/webui.js";
 import { authorizeOwner } from "./plugins.js";
 import { ChangeSignal, type TopicRegistry } from "./topics.js";
 
-const secretKey = /(?:password|passwd|secret|token|api[-_]?key|credential|authorization|cookie|private[-_]?key)/i;
-
-/** No metadata, raw errors or credentials are passed through to the browser: the instance's secrets join the process's, which `redact` masks. */
-export function redactLog(text: string, secrets: Iterable<string>): string {
-  for (const value of secrets) registerSecret(value);
-  return redact(text);
-}
-
-export function installSystem(ctx: Host, auth: AdminAuth, topics: TopicRegistry, catalog: PluginCatalog, secrets = new Set<string>(), tenant = false) {
+export function installSystem(ctx: Host, auth: AdminAuth, topics: TopicRegistry, tenant = false) {
   ctx.server.get("/yesimbot/api/v1/system", (http) => {
     if (!authorizeOwner(http, auth)) return;
     // The manager uses an internal owner cookie when relaying a member's child requests.
@@ -41,58 +28,8 @@ export function installSystem(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
   const entries: WebUILogEntry[] = [];
   const signal = new ChangeSignal();
   let disposed = false;
-  let refresh = Promise.resolve();
-  const refreshSecrets = () => {
-    let config = ctx.loader.config;
-    try {
-      config = structuredClone(config);
-    } catch {
-      /* Read-only JavaScript configs can contain functions. */
-    }
-    let resolved = config;
-    try {
-      resolved = (ctx.loader.interpolate?.(config) ?? config) as typeof config;
-    } catch {
-      /* Disabled entries may contain unresolved expressions. */
-    }
-    collectNamedSecrets(config, secrets);
-    collectNamedSecrets(resolved, secrets);
-    return (refresh = refresh
-      .catch(() => {})
-      .then(async () => {
-        if (disposed) return;
-        collectNamedSecrets(ctx.loader.config, secrets);
-        const walk = async (tree: unknown): Promise<void> => {
-          if (disposed || !isObject(tree)) return;
-          for (const [key, config] of Object.entries(tree)) {
-            if (key.startsWith("$")) continue;
-            const name = pluginBaseName(key);
-            if (name === "group") {
-              await walk(config);
-              continue;
-            }
-            try {
-              const { schema, dynamics } = await catalog.schema(name);
-              if (disposed) return;
-              if (schema) for (const secret of collectSecretValues(config, schema, dynamics)) secrets.add(secret);
-              else collectStrings(config, secrets); // Unknown schema cannot establish which values are safe.
-            } catch {
-              if (!disposed) collectStrings(config, secrets);
-            }
-          }
-        };
-        await walk(config.plugins);
-        await walk(resolved.plugins);
-      }));
-  };
-  // Keep previous secret values too: buffered log lines may predate a config edit.
-  void refreshSecrets();
-  ctx.on("config", () => {
-    void refreshSecrets();
-  });
   const stopLog = ctx.onLog((record) => {
     if (disposed || record.timestamp < startedAt) return;
-    collectNamedSecrets(ctx.loader.config, secrets);
     entries.push({
       id: record.id,
       timestamp: record.timestamp,
@@ -106,31 +43,14 @@ export function installSystem(ctx: Host, auth: AdminAuth, topics: TopicRegistry,
   const unregister = topics.register({
     name: "logs",
     authorize: (session) => !tenant && session.role !== "member",
-    async get(): Promise<LogsSnapshot> {
-      await refreshSecrets();
-      return { entries: entries.map((entry) => ({ ...entry, name: redactLog(entry.name, secrets), content: redactLog(entry.content, secrets) })) };
-    },
+    get: async (): Promise<LogsSnapshot> => ({ entries: [...entries] }),
     subscribe: (listener) => signal.subscribe(listener),
   });
   ctx.on("dispose", () => {
     disposed = true;
     stopLog();
     entries.length = 0;
-    secrets.clear();
     unregister();
   });
   return { stopLog };
-}
-
-function collectStrings(value: unknown, result: Set<string>) {
-  if (typeof value === "string" && value) result.add(value);
-  else if (value && typeof value === "object") for (const child of Object.values(value)) collectStrings(child, result);
-}
-
-function collectNamedSecrets(value: unknown, result: Set<string>) {
-  if (!value || typeof value !== "object") return;
-  for (const [key, child] of Object.entries(value)) {
-    if (secretKey.test(key)) collectStrings(child, result);
-    else collectNamedSecrets(child, result);
-  }
 }

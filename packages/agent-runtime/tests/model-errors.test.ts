@@ -34,7 +34,7 @@ describe("safe model failure categories", () => {
     expect(formatErrorCause(error)).toContain(`模型服务的说明：${said}`);
     expect(formatErrorCause(error)).not.toMatch(/secret request|secret\.invalid/);
   });
-  it("keeps what the service said without the credentials in it", () => {
+  it("keeps what the service said as it said it", () => {
     const error = new APICallError({
       message: "x",
       url: "https://model.invalid",
@@ -45,7 +45,7 @@ describe("safe model failure categories", () => {
     expect(classifyModelError(error)).toEqual({
       kind: "invalid_request",
       status: 400,
-      said: "今天暂时不能发图片哦 Bearer [redacted] see https://host.invalid/a",
+      said: "今天暂时不能发图片哦 Bearer abcdefgh123 see https://u:p@host.invalid/a?key=1",
     });
   });
   it("follows the final SDK retry cause and preserves ordinary tool errors", () => {

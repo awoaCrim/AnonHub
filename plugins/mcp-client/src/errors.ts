@@ -2,7 +2,7 @@ import { defineErrors } from "@yesimbot/foundation";
 
 /**
  * Configuration and credential failures say which category failed, never the file or value behind it. A failed call or
- * connection also hands the model its reason (redacted), so the bot can fix the server.
+ * connection also hands the model its reason, so the bot can fix the server.
  */
 export const MCP_ERRORS = defineErrors({
   mcp_token_path_empty: { model: "令牌文件路径是空的。", user: "令牌文件必须填写非空路径。", status: 400 },

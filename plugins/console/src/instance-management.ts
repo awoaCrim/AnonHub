@@ -8,7 +8,7 @@ import { CONVERSATION_PROFILE, PLATFORMS, type CapabilityProfile, type ChannelCo
 import { z } from "zod/v4";
 
 import type { BotGroups } from "./bot-groups.js";
-import { collectSecretValues, isObject } from "./config/secrets.js";
+import { isObject } from "./config/secrets.js";
 import { ConfigError, ConfigStore } from "./config/store.js";
 import type { Host } from "./host.js";
 import { createGroupTools, GROUP_ERRORS } from "./instance-groups.js";
@@ -21,7 +21,6 @@ import { pluginBaseName } from "./shared/plugin-catalog.js";
 import type { PluginConfigEntry, PluginsSnapshot } from "./shared/plugin-config.js";
 import { extensionItems } from "./webui/extensions.js";
 import { sharedAppConfigured } from "./webui/google.js";
-import { redactLog } from "./webui/system.js";
 
 const CONFIG = { path: z.string(), revision: z.string(), config: z.record(z.string(), z.unknown()), enabled: z.boolean() };
 const MEMORY_ERRORS = new Map([
@@ -76,7 +75,6 @@ interface InstanceToolContext {
   scope: ChannelContext;
   bot: ChatAccount;
   profile: CapabilityProfile;
-  logSecrets: Set<string>;
   groups: BotGroups;
   /** A hosted member instance: the host's log is not its own to read, as on the console's log page. */
   tenant?: boolean;
@@ -90,7 +88,7 @@ const MODEL_SWITCH_TOOL = "instance_model_switch";
 
 /** All targets are closed over this runtime's stores. No instance/account/filesystem target is accepted. */
 export function createInstanceTools(ctx: Host, store: ConfigStore, context: InstanceToolContext): AgentTool[] {
-  const { scope, profile, logSecrets, groups, tenant } = context;
+  const { scope, profile, groups, tenant } = context;
   // Core offers these only in the owner's own conversations (`owner`): actions still take a no-op `authorize` where the stores ask for one.
   const authorize = () => {};
   const memory = () => {
@@ -177,7 +175,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
       : [
           tool(
             "instance_logs",
-            "读取宿主程序的日志（只读，凭据已打码），查工具、MCP 服务器、模型、后台任务出错的原因。不带参数是最近一小时；since、until 写 ISO 时间（如 2026-12-21T08:00:00Z）；level 只看这一级及更严重的（warn 是警告和错误）；scope 按模块前缀筛（如 yesimbot.mcp-client）；text 按包含的文字筛（如服务器名、工具名、诊断编号）。查某次回复为什么慢，text 填 runtime.turn.timing：每轮一条，从收到消息算起，firstReplyMs 是到第一条回复的毫秒数，由 heldMs（等消息说完）、queuedMs（等上一轮结束）、contextMs（整理历史）、modelMs（模型）、toolsMs（工具，最久的在 slowestTool）、sendMs（发送）相加而成。",
+            "读取宿主程序的日志（只读），查工具、MCP 服务器、模型、后台任务出错的原因。不带参数是最近一小时；since、until 写 ISO 时间（如 2026-12-21T08:00:00Z）；level 只看这一级及更严重的（warn 是警告和错误）；scope 按模块前缀筛（如 yesimbot.mcp-client）；text 按包含的文字筛（如服务器名、工具名、诊断编号）。查某次回复为什么慢，text 填 runtime.turn.timing：每轮一条，从收到消息算起，firstReplyMs 是到第一条回复的毫秒数，由 heldMs（等消息说完）、queuedMs（等上一轮结束）、contextMs（整理历史）、modelMs（模型）、toolsMs（工具，最久的在 slowestTool）、sendMs（发送）相加而成。",
             false,
             {
               since: z.string().optional(),
@@ -197,7 +195,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
                 ...(value.scope !== undefined ? { scope: string(value.scope) } : {}),
                 ...(value.text !== undefined ? { text: string(value.text) } : {}),
               });
-              return { records: records.map((record) => redactFields(record, logSecrets)) };
+              return { records };
             },
           ),
         ]),
@@ -332,11 +330,10 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
         }
         const current = revision(value.revision);
         if (!isObject(value.config)) throw Error("invalid_instance_request");
-        const { schema, dynamics } = await editable(path);
+        await editable(path);
         // Whom the bot takes for its owner is never its own to change: a page or a mail could ask it to.
         if (JSON.stringify(value.config.ownerAccounts) !== JSON.stringify((await store.read(path)).config.ownerAccounts))
           return { error: "owner_accounts_console_only" };
-        for (const secret of collectSecretValues(value.config, schema, dynamics)) logSecrets.add(secret);
         return store.update(current, path, value.config, authorize);
       },
     ),
@@ -448,7 +445,7 @@ export function createInstanceTools(ctx: Host, store: ConfigStore, context: Inst
 }
 
 /** Register as a normal channel plugin, so background tasks receive the same trusted stores. */
-export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, groups: BotGroups, tenant: boolean) {
+export function installInstanceManagement(ctx: Host, groups: BotGroups, tenant: boolean) {
   const store = new ConfigStore(ctx, { selfService: true });
   ctx.on("internal/schema", () => store.catalog.invalidate());
   ctx.on("config", () => store.catalog.invalidate());
@@ -460,7 +457,6 @@ export function installInstanceManagement(ctx: Host, logSecrets: Set<string>, gr
           scope: context,
           bot,
           profile: runtime?.profile ?? CONVERSATION_PROFILE,
-          logSecrets,
           groups,
           tenant,
         });
@@ -501,14 +497,6 @@ function catalogView(snapshot: PluginsSnapshot) {
 }
 
 /** A call that omits a field its action needs is refused with what to add, not run. */
-/** A log record with every string in it masked by the instance's known secrets. */
-function redactFields(value: unknown, secrets: Iterable<string>): unknown {
-  if (typeof value === "string") return redactLog(value, secrets);
-  if (Array.isArray(value)) return value.map((item) => redactFields(item, secrets));
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactFields(item, secrets)]));
-  return value;
-}
-
 function need(value: Record<string, unknown>, ...fields: string[]) {
   const missing = fields.filter((field) => value[field] === undefined);
   return missing.length

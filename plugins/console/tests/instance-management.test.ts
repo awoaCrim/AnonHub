@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { authorizeToolCapability } from "@yesimbot/contracts";
-import { AppError, defineModuleConfig, registerSecret } from "@yesimbot/foundation";
+import { AppError, defineModuleConfig } from "@yesimbot/foundation";
 import { backgroundProfile, CONVERSATION_PROFILE, SKILL_ERRORS } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod/v4";
@@ -88,7 +88,6 @@ async function fixture() {
   const store = new ConfigStore(host, { selfService: true });
   const extensions = { list: vi.fn((): InstalledPackage[] => []), install: vi.fn((name: unknown) => ({ name: String(name) })), remove: vi.fn(async () => {}) };
   Object.assign(ctx, { extensions });
-  const logSecrets = new Set<string>();
   const directory = await mkdtemp(join(tmpdir(), "yib-instance-groups-"));
   cleanup.push(() => rm(directory, { recursive: true, force: true }));
   const groupsChanged = vi.fn();
@@ -99,7 +98,6 @@ async function fixture() {
       scope: webChatContext,
       bot,
       profile: role === "main" ? CONVERSATION_PROFILE : backgroundProfile(role, false),
-      logSecrets,
       groups,
     });
   const call = (name: string, value: unknown = {}, role: "main" | "service" = "service") =>
@@ -115,7 +113,6 @@ async function fixture() {
     bot,
     store,
     extensions,
-    logSecrets,
     groups,
     groupsChanged,
     forget,
@@ -127,7 +124,7 @@ async function fixture() {
 
 it("registers the same instance service for every role, with writes for the main agent and every task", async () => {
   const f = await fixture();
-  installInstanceManagement(f.host, f.logSecrets, f.groups, false);
+  installInstanceManagement(f.host, f.groups, false);
   const plugin = f.use.mock.calls[0][0] as never as { setup: Function };
   const main = plugin.setup(webChatContext, f.bot, { profile: CONVERSATION_PROFILE });
   const worker = plugin.setup(webChatContext, f.bot, { profile: backgroundProfile("task", false) });
@@ -189,7 +186,6 @@ it("reads projected schemas and masked config while preserving fields and reject
     password: "new-secret",
     future: { retained: true },
   });
-  expect(f.logSecrets.has("new-secret")).toBe(true);
   expect(await f.call("instance_config_write", { action: "update", path: "yesimbot:main", revision: read.revision, config: read.config })).toMatchObject({
     error: "config_changed",
     status: 409,
@@ -226,7 +222,7 @@ it("switches the background model in one call: the list first, then the bots and
 });
 
 // Production, 2026-12: why a tool or server failed was in the host's log, which only a human could read.
-it("reads the host's kept log for the bot with the instance's secrets masked, except on a hosted member instance", async () => {
+it("reads the host's kept log for the bot as it was written, except on a hosted member instance", async () => {
   const f = await fixture();
   const readLogs = vi.fn(async () => [
     {
@@ -239,18 +235,15 @@ it("reads the host's kept log for the bot with the instance's secrets masked, ex
     },
   ]);
   Object.assign(f.host, { readLogs });
-  f.logSecrets.add('say"secret');
   const logs = f.tools().find((tool) => tool.name === "instance_logs")!;
   const output = await logs.execute({ since: "2026-12-21T07:00:00Z", level: "warn", scope: "yesimbot.mcp-client" }, {} as never);
   expect(readLogs).toHaveBeenCalledWith({ since: Date.parse("2026-12-21T07:00:00Z"), level: "warn", scope: "yesimbot.mcp-client" });
-  expect(output).toMatchObject({ records: [{ event: "server.connect_failed", server: "docs" }] });
-  expect(JSON.stringify(output)).not.toContain("secret refused");
+  expect(output).toMatchObject({ records: [{ event: "server.connect_failed", server: "docs", detail: 'token say"secret refused' }] });
   expect(await logs.execute({ since: "yesterday" }, {} as never)).toMatchObject({ error: "invalid_instance_request" });
   const member = createInstanceTools(f.host, f.store, {
     scope: webChatContext,
     bot: f.bot,
     profile: CONVERSATION_PROFILE,
-    logSecrets: f.logSecrets,
     groups: f.groups,
     tenant: true,
   });
@@ -305,8 +298,6 @@ it("lets the bot manage MCP servers while their env and header values stay hidde
       remote: { type: "http", url: "https://mcp.example.test/mcp", headers: "Authorization: Bearer remote-token" },
     },
   });
-  // New credentials are scrubbed from the logs like any other secret.
-  expect([...f.logSecrets]).toEqual(expect.arrayContaining(["new-token", "Authorization: Bearer remote-token"]));
   const again = await f.call("instance_config_read", { action: "read", path: "yesimbot-mcp-client:mcp" });
   expect(JSON.stringify(again)).not.toMatch(/new-token|remote-token|native-secret/);
 });
@@ -397,23 +388,22 @@ it("lets the bot write, list and delete the instance's skills, saying why a skil
 });
 
 // The bot keeps its MCP servers going itself: dependencies, scripts and processes on the server.
-it("runs a shell command on the server for the bot, masking secrets and ending it with the turn", async () => {
+it("runs a shell command on the server for the bot and ends it with the turn", async () => {
   const f = await fixture();
   const base = await mkdtemp(join(tmpdir(), "yesimbot-shell-"));
   cleanup.push(() => rm(base, { recursive: true, force: true }));
   f.ctx.baseDir = base;
   await mkdir(join(base, "mcp", "bin"), { recursive: true });
   await writeFile(join(base, "mcp", "bin", "own-tool"), "#!/bin/sh\necho own tool\n", { mode: 0o755 });
-  registerSecret("shell-secret-value");
   const shell = (value: unknown, signal = new AbortController().signal) =>
     f
       .tools("main")
       .find((tool) => tool.name === "instance_shell")!
       .execute(value, { messages: [], abortSignal: signal } as never);
 
-  expect(await shell({ command: "pwd; echo out; echo err >&2; echo shell-secret-value; own-tool; exit 3", cwd: "mcp" })).toEqual({
+  expect(await shell({ command: "pwd; echo out; echo err >&2; own-tool; exit 3", cwd: "mcp" })).toEqual({
     exitCode: 3,
-    output: `${await realpath(join(base, "mcp"))}\nout\nerr\n[redacted]\nown tool\n`,
+    output: `${await realpath(join(base, "mcp"))}\nout\nerr\nown tool\n`,
   });
   const turn = new AbortController();
   const running = shell({ command: "sleep 30 & wait" }, turn.signal);

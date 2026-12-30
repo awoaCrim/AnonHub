@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { errorFields } from "./errors.js";
-import { redact } from "./redact.js";
 
 const LEVELS: Readonly<Record<LogLevel, number>> = { debug: 10, info: 20, warn: 30, error: 40 };
 const SCOPE = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
@@ -43,8 +42,7 @@ export interface LogRecord {
 
 /**
  * `logger("roleplay").warn("card.update_failed", { ...errorFields(error) })`: a dotted event name and fields, one JSON
- * line, with the current channel and turn added from the async context. Strings are redacted.
- */
+ * line, with the current channel and turn added from the async context. */
 export function logger(scope: string): Logger {
   if (!SCOPE.test(scope)) throw new Error(`log scope must be dotted lowercase: ${scope}`);
   const emit = (level: LogLevel) => (event: string, fields?: LogFields) => {
@@ -90,7 +88,7 @@ export function observeLogs(observer: (record: LogRecord) => void): () => void {
 }
 
 function clean(value: unknown, depth: number): unknown {
-  if (typeof value === "string") return redact(value.length > MAX_STRING ? value.slice(0, MAX_STRING) + "…" : value);
+  if (typeof value === "string") return value.length > MAX_STRING ? value.slice(0, MAX_STRING) + "…" : value;
   if (value instanceof Error) return errorFields(value);
   if (value === null || typeof value !== "object") return typeof value === "bigint" ? value.toString() : value;
   if (depth >= 4) return "[nested]";

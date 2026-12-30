@@ -40,27 +40,6 @@ export function restoreSecrets(value: unknown, original: unknown, schema: Plugin
   return restore(value, original);
 }
 
-/** Server-only collection for scrubbing log output; never return these values in an API. */
-export function collectSecretValues(value: unknown, schema: PluginSchemaNode | null, dynamics: Record<string, PluginSchemaNode> = {}): string[] {
-  const result: string[] = [];
-  const visit = (original: unknown, redacted: unknown) => {
-    if (isSecretMarker(redacted)) {
-      // A secret may be a whole object (a union of a dictionary and a string): every string inside it counts.
-      const strings = (item: unknown): void => {
-        if (typeof item === "string" && item) result.push(item);
-        else if (Array.isArray(item)) item.forEach(strings);
-        else if (isObject(item)) Object.values(item).forEach(strings);
-      };
-      strings(original);
-      return;
-    }
-    if (Array.isArray(redacted)) redacted.forEach((item, index) => visit(Array.isArray(original) ? original[index] : undefined, item));
-    else if (isObject(redacted)) for (const [key, item] of Object.entries(redacted)) visit(isObject(original) ? original[key] : undefined, item);
-  };
-  visit(value, redactSecrets(value, schema, dynamics));
-  return result;
-}
-
 /**
  * A module config as `config/<id>.json` stores it (convention 02 rule 4): each non-empty value the form marks secret
  * becomes `{ $secret: "<JSON pointer>" }`, and the secrets file maps the pointer to the value. Found the way the console
