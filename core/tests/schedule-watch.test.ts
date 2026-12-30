@@ -172,6 +172,26 @@ it("checks first when it is run by hand, and does the task only on a change", as
   expect(await only()).toMatchObject({ state: "paused", watch: { output: "80" } });
 });
 
+it("checks nothing that comes due while a change found by hand is being taken up", async () => {
+  answer = printed("80");
+  const { id } = await watching("100");
+  await scheduler.start();
+  const start = store.startNow.bind(store);
+  let begin!: () => void;
+  vi.spyOn(store, "startNow").mockImplementationOnce(async (...args) => {
+    await new Promise<void>((resolve) => (begin = resolve));
+    return start(...args);
+  });
+  const byHand = scheduler.runNow(id);
+  await vi.advanceTimersByTimeAsync(FIVE);
+  expect(shell).toHaveBeenCalledTimes(1);
+  begin();
+  expect(await byHand).toBe(true);
+  await vi.advanceTimersByTimeAsync(FIVE);
+  expect(ran).toHaveBeenCalledTimes(1);
+  expect((await only()).watch).toMatchObject({ output: "80" });
+});
+
 it("does the task without a check when told to, and leaves what the watch saw as it was", async () => {
   answer = printed("80");
   const { id } = await watching("100");

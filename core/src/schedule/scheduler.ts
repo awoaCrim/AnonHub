@@ -139,21 +139,28 @@ export class ScheduleScheduler {
   public async runNow(id: string, { skipCheck = false }: { skipCheck?: boolean } = {}): Promise<boolean> {
     const { schedule: row } = await this.store.find(id);
     if (row.lastResult?.status === "submitting" || (!skipCheck && this.checking.has(id))) throw reject("schedule_running", `schedule ${id} is running`);
-    let finding: Finding | undefined;
-    if (row.watch && !skipCheck && row.state !== "cancelled") {
-      this.checking.add(id);
-      try {
-        finding = await this.look(row, row.watch);
-      } finally {
-        this.checking.delete(id);
-      }
-      if (!finding) return false;
+    if (!row.watch || skipCheck || row.state === "cancelled") {
+      await this.startByHand(id);
+      return true;
     }
+    // Held until its run is recorded: a check that comes due in between would find the same change again.
+    this.checking.add(id);
+    try {
+      const finding = await this.look(row, row.watch);
+      if (!finding) return false;
+      await this.startByHand(id, finding);
+      return true;
+    } finally {
+      this.checking.delete(id);
+    }
+  }
+
+  private async startByHand(id: string, finding?: Finding): Promise<void> {
     if (this.full()) throw reject("schedule_busy", `${MAX_CONCURRENT_TRIGGERS} runs under way`);
     const occurrenceAt = new Date(this.deps.clock.now()).toISOString();
-    const run = await this.begin(row.id, occurrenceAt, () => this.store.startNow(id, occurrenceAt), { finding, byHand: true });
-    run!.ended.catch((cause) => this.logger.warn("schedule.history_finish_failed", { id, occurrenceAt, ...errorFields(cause) }));
-    return true;
+    const run = await this.begin(id, occurrenceAt, () => this.store.startNow(id, occurrenceAt), { finding, byHand: true });
+    if (!run) throw reject("schedule_running", `schedule ${id} is running`);
+    run.ended.catch((cause) => this.logger.warn("schedule.history_finish_failed", { id, occurrenceAt, ...errorFields(cause) }));
   }
 
   /** Re-evaluates persisted earliest work after a successful management mutation. */
@@ -294,6 +301,9 @@ export class ScheduleScheduler {
     { finding, byHand }: { finding?: Finding; byHand?: true },
   ): Promise<{ ended: Promise<void> } | undefined> {
     const key = triggerKey(id, occurrenceAt);
+    // Asked for twice in one millisecond: the first is under way, and its place must not be given up with the second.
+    if (this.live.has(key)) return undefined;
+    // No await between the callers' `full()` and this: the place is taken in the same step it was found free.
     const owner: LiveTrigger = { admitted: true };
     this.live.set(key, owner);
     const release = () => {

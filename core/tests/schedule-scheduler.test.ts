@@ -411,6 +411,35 @@ describe("ScheduleScheduler", () => {
     expect((await store.listRunsManaged(ids[0]!)).runs).toEqual([]);
   });
 
+  it("admits no more than the limit when plans are run at the same moment, by hand and by the timer", async () => {
+    trigger.mockImplementation(() => new Promise<void>(() => {}));
+    const ids: string[] = [];
+    for (let i = 0; i < 9; i++) ids.push((await store.create(sharedScope, { title: `p${i}`, prompt: "p", kind: "cron", cron: "0 9 * * *" })).id);
+    vi.setSystemTime(new Date(Date.parse(T0) - 60_000));
+    for (let i = 0; i < 3; i++) await store.create(sharedScope, { title: `due${i}`, prompt: "p", kind: "once", at: T0 });
+    await scheduler.start();
+    for (const id of ids.slice(0, 2)) await scheduler.runNow(id);
+    vi.advanceTimersByTime(60_000);
+    const results = await Promise.allSettled(ids.slice(2).map((id) => scheduler.runNow(id)));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(results.some((result) => result.status === "rejected")).toBe(true);
+    expect(trigger).toHaveBeenCalledTimes(MAX_CONCURRENT_TRIGGERS);
+  });
+
+  it("keeps counting a run when the same plan is asked for twice in one millisecond", async () => {
+    trigger.mockImplementation(() => new Promise<void>(() => {}));
+    const ids: string[] = [];
+    for (let i = 0; i <= MAX_CONCURRENT_TRIGGERS; i++)
+      ids.push((await store.create(sharedScope, { title: `p${i}`, prompt: "p", kind: "cron", cron: "0 9 * * *" })).id);
+    await scheduler.start();
+    const twice = await Promise.allSettled([scheduler.runNow(ids[0]!), scheduler.runNow(ids[0]!)]);
+    expect(twice).toMatchObject([{ status: "fulfilled" }, { status: "rejected", reason: { code: "schedule_running" } }]);
+    for (const id of ids.slice(1, MAX_CONCURRENT_TRIGGERS)) await scheduler.runNow(id);
+    await expect(scheduler.runNow(ids[MAX_CONCURRENT_TRIGGERS]!)).rejects.toMatchObject({ code: "schedule_busy" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(trigger).toHaveBeenCalledTimes(MAX_CONCURRENT_TRIGGERS);
+  });
+
   it("finalizes a rejected trigger as failed", async () => {
     vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
     const created = await store.create(sharedScope, { title: "standup", prompt: "Prepare the daily standup.", kind: "once", at: T0 });

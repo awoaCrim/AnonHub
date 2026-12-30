@@ -184,9 +184,9 @@ it("runs a plan now and shows its records, or says that nothing changed", async 
   expect(h.api).toHaveBeenLastCalledWith("/yesimbot/api/v1/schedules/run", { id: "a" });
   expect(h.toast).toHaveBeenLastCalledWith("首次检查已记录当前结果，本次未运行", "warn", undefined, expect.anything());
   const checked = { ...task, watch: { command: "price", checkedAt: "2026-12-30T00:00:00Z" } };
-  h.api.mockResolvedValueOnce({ started: false, task: { ...checked, watch: { ...checked.watch, problem: "电脑离线" } } } as never);
+  h.api.mockResolvedValueOnce({ started: false, task: { ...checked, watch: { ...checked.watch, problem: "退出码 1：连不上\n第二行" } } } as never);
   await h.state.runNow(checked, {});
-  expect(h.toast).toHaveBeenLastCalledWith("检查失败，本次未运行", "warn", undefined, expect.anything());
+  expect(h.toast).toHaveBeenLastCalledWith("检查失败，本次未运行：退出码 1：连不上", "warn", undefined, expect.anything());
   h.api.mockResolvedValueOnce({ started: false, task: checked } as never);
   await h.state.runNow(checked, {});
   expect(h.toast).toHaveBeenLastCalledWith("检查无变化，本次未运行", "warn", undefined, { label: "跳过检查并运行", run: expect.any(Function) });

@@ -421,8 +421,12 @@ async function runNow(task: ScheduledTask, trigger: HTMLElement, skipCheck = fal
     await replaceRow(result.task);
     if (!result.started) {
       // A first check only records where things stand.
-      const why = result.task?.watch?.problem ? "检查失败" : task.watch?.checkedAt ? "检查无变化" : "首次检查已记录当前结果";
-      heldBack = toast(`${why}，本次未运行`, "warn", undefined, { label: "跳过检查并运行", run: () => void runNow(result.task ?? task, trigger, true) });
+      const problem = result.task?.watch?.problem?.split("\n")[0];
+      const why = problem ? "检查失败" : task.watch?.checkedAt ? "检查无变化" : "首次检查已记录当前结果";
+      heldBack = toast(`${why}，本次未运行${problem ? `：${problem}` : ""}`, "warn", undefined, {
+        label: "跳过检查并运行",
+        run: () => void runNow(result.task ?? task, trigger, true),
+      });
     } else if (selectedId.value === task.id) {
       runsTrigger = trigger;
       runsOpen.value = true;

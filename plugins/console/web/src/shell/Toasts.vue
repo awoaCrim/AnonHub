@@ -9,10 +9,13 @@
       @update:open="!$event && dismissToast(item.id)"
     >
       <component :is="item.tone === 'ok' ? Check : Danger" class="toast-icon size-[18px] shrink-0" aria-hidden="true" />
-      <ToastTitle class="min-w-0 flex-1 break-words text-sm">{{ item.text }}</ToastTitle>
-      <ToastAction v-if="item.action" as-child :alt-text="item.action.label"
-        ><Button variant="outline" size="sm" class="rounded-full" @click="runAction(item.id, item.action.run)">{{ item.action.label }}</Button></ToastAction
-      >
+      <!-- A long text takes the whole width, its action below it. -->
+      <div class="flex min-w-0 flex-1 gap-3" :class="item.text.length > LONG_TEXT ? 'flex-col items-start' : 'items-center'">
+        <ToastTitle class="min-w-0 break-words text-sm" :class="{ 'flex-1': item.text.length <= LONG_TEXT }">{{ item.text }}</ToastTitle>
+        <ToastAction v-if="item.action" as-child :alt-text="item.action.label"
+          ><Button variant="outline" size="sm" class="rounded-full" @click="runAction(item.id, item.action.run)">{{ item.action.label }}</Button></ToastAction
+        >
+      </div>
       <ToastClose as-child
         ><Button
           variant="ghost"
@@ -36,6 +39,8 @@ import { Toast, ToastAction, ToastProvider, ToastViewport, ToastTitle, ToastClos
 import { dismissToast, toasts } from "../lib/toast";
 import Icon from "./Icon.vue";
 
+/** Characters a text may have beside its action. */
+const LONG_TEXT = 24;
 function runAction(id: number, run: () => void) {
   dismissToast(id);
   run();

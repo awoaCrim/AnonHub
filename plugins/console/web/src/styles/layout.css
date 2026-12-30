@@ -595,6 +595,16 @@
 [data-slot="dialog-content"]:has([data-slot="dialog-actions"] > :nth-child(3)) [data-slot="dialog-header"] {
   padding-right: 132px;
 }
+[data-slot="dialog-content"]:has([data-slot="dialog-actions"] > :nth-child(5)) [data-slot="dialog-header"] {
+  padding-right: 204px;
+}
+/* On a phone that many leave no room beside them: the title goes below. */
+@media (max-width: 639px) {
+  [data-slot="dialog-content"]:has([data-slot="dialog-actions"] > :nth-child(5)) [data-slot="dialog-body"]:not(.p-0) > [data-slot="dialog-header"] {
+    padding-top: 56px;
+    padding-right: 24px;
+  }
+}
 [data-slot="dialog-body"]:not(.p-0) [data-slot="dialog-footer"] {
   position: sticky;
   z-index: 1;
