@@ -41,7 +41,8 @@
       </div>
       <div v-if="!draft.engine" class="field">
         <span class="field-name flex items-center">温度<HelpTip label="温度" text="越高越随意，越低越稳定" /></span>
-        <Input v-model="temperature" type="number" min="0" max="2" step="any" placeholder="跟随模型" aria-label="温度" />
+        <Input v-model="temperature" type="number" min="0" max="2" step="any" placeholder="跟随模型" aria-label="温度" :aria-invalid="wrongTemperature" />
+        <p v-if="wrongTemperature" class="m-0 text-sm text-destructive" role="alert">温度须在 0 到 2 之间。</p>
       </div>
       <div class="field">
         <span class="field-name">电脑</span>
@@ -85,7 +86,6 @@
   </BotEditorWindow>
 </template>
 <script setup lang="ts">
-import type { DeviceView } from "@yesimbot/contracts";
 import type { BotLook } from "@yesimbot/contracts/bot-looks";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { Trash2 } from "reicon-vue";
@@ -97,6 +97,7 @@ import { isComputerDevice } from "../lib/devices";
 import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { toast, toastErrors } from "../lib/toast";
+import type { ComputerView } from "../lib/use-computers";
 import BotEditorWindow from "./BotEditorWindow.vue";
 import BotLookPicker from "./BotLookPicker.vue";
 import HelpTip from "./HelpTip.vue";
@@ -112,7 +113,7 @@ import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
  * tasks learned, which it rewrites itself (MEMORY.md), 配置 what is no text: its post, the computer and the tools.
  * Nothing is written until 保存; without `bot` it makes a new one.
  */
-const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: DeviceView[] }>();
+const props = defineProps<{ open: boolean; bot?: BotView; names: string[]; tools: string[]; models: string[]; computers: ComputerView[] }>();
 const emit = defineEmits<{ close: []; removed: [] }>();
 type Tab = "config" | "persona" | "duty" | "lessons";
 const ERRORS: Record<string, string> = {
@@ -152,6 +153,10 @@ const temperature = computed({
   set: (value: string | number) => {
     if (draft.value) draft.value.temperature = value === "" ? undefined : Number(value);
   },
+});
+const wrongTemperature = computed(() => {
+  const value = draft.value?.engine ? undefined : draft.value?.temperature;
+  return value !== undefined && !(value >= 0 && value <= 2);
 });
 const tab = ref<Tab>("duty");
 const draft = ref<BotView>();
@@ -212,7 +217,7 @@ const valid = computed(
     !!draft.value &&
     !!draft.value.name.trim() &&
     !!draft.value.duty.trim() &&
-    (draft.value.temperature === undefined || (draft.value.temperature >= 0 && draft.value.temperature <= 2)) &&
+    !wrongTemperature.value &&
     // A CLI works in a directory of its computer, with its own model.
     (draft.value.engine ? !!draft.value.computer && !!draft.value.workspace?.trim() : !!props.bot || props.models.length < 2 || !!model.value),
 );
@@ -256,10 +261,7 @@ async function send(request: SubBotRequest): Promise<boolean> {
 
 async function save() {
   const now = draft.value;
-  if (!now || !valid.value) {
-    error.value = ERRORS.task_agent_config_required!;
-    return;
-  }
+  if (!now || !valid.value) return;
   const name = now.name.trim();
   if (!props.bot && props.names.includes(name)) {
     error.value = "已经有这个名字的 Bot。";

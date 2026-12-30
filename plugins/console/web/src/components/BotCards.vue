@@ -34,7 +34,7 @@
         <span v-if="computerOf(bot)" class="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
           <Laptop class="size-4 shrink-0" aria-hidden="true" />
           <span class="min-w-0 truncate">{{ computerOf(bot)!.name }}</span>
-          <span class="shrink-0" :class="{ 'text-destructive': !computerOf(bot)!.online }">{{ computerOf(bot)!.online ? "在线" : "离线" }}</span>
+          <span class="shrink-0" :class="{ 'text-destructive': computerOf(bot)!.online === false }">{{ onlineLabel(computerOf(bot)!.online) }}</span>
         </span>
         <Button v-if="!bot.main" size="sm" class="assign rounded-lg" @click="assigning = bot.name">派活</Button>
       </div>
@@ -52,7 +52,6 @@
   </section>
 </template>
 <script setup lang="ts">
-import type { DeviceView } from "@yesimbot/contracts";
 import { Laptop, Loader as LoaderCircle } from "reicon-vue";
 import { computed, ref } from "vue";
 
@@ -60,8 +59,9 @@ import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
 import type { SchedulesSnapshot } from "../../../src/shared/schedules";
 import { api } from "../lib/api";
 import { documentPreview } from "../lib/document-summary";
-import { formatLast } from "../lib/format";
+import { formatLast, onlineLabel } from "../lib/format";
 import { TASK_STATUS, taskLive } from "../lib/task-status";
+import type { ComputerView } from "../lib/use-computers";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";
 import BotAvatar from "../shell/BotAvatar.vue";
@@ -79,7 +79,7 @@ import { Button } from "./ui/button";
  * it work from here.
  */
 type Card = Pick<BotView, "name" | "title" | "main" | "duty" | "look" | "avatar" | "engine" | "computer" | "shared" | "home" | "work">;
-const props = defineProps<{ computers: DeviceView[] }>();
+const props = defineProps<{ computers: ComputerView[] }>();
 const topic = useTopic<BotsSnapshot>("agents");
 const conversationOf = useConversationNames();
 const bots = computed(() => topic.data?.items ?? []);
@@ -126,11 +126,12 @@ defineExpose({ create: (kind: "bot" | "sub") => (creating.value = kind) });
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
+  background: var(--badge-ground);
+  --badge-ground: color-mix(in srgb, var(--surface-2) 45%, var(--bg));
 }
 .bot-card:hover {
   border-color: var(--line-strong);
-  background: var(--surface-2);
+  --badge-ground: var(--surface-2);
 }
 /* The whole card opens the bot; 派活 lies above that. */
 .card-link {

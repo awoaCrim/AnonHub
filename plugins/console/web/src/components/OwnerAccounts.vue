@@ -20,7 +20,7 @@
             type="button"
             :aria-label="`移除主人账号 ${account.userId}`"
             :disabled="!editable"
-            @click="commit(all.filter((item) => item !== account))"
+            @click="remove(account)"
             ><X
           /></Button>
         </GroupRow>
@@ -51,6 +51,7 @@ import { computed, onBeforeUnmount, ref, toRaw, watch } from "vue";
 import type { ContactsResponse } from "../../../src/shared/contacts";
 import type { PluginsSnapshot } from "../../../src/shared/plugin-config";
 import { api } from "../lib/api";
+import { confirmDialog } from "../lib/dialog";
 import type { PickerOption } from "../lib/picker";
 import { flattenPlugins, pluginIdentity } from "../lib/plugin-config";
 import { toast, toastErrors } from "../lib/toast";
@@ -117,9 +118,16 @@ function open() {
 function commit(next: OwnerAccount[]) {
   void autosave.commit("主人账号", [[["ownerAccounts"], structuredClone(toRaw(next).map((item) => ({ ...item })))]]);
 }
+/** The last one is asked about: after it no private chat here is the owner's. */
+async function remove(account: OwnerAccount) {
+  const last = accounts.value.length === 1;
+  if (last && !(await confirmDialog({ title: `移除最后一个主人账号「${nameOf(account.userId) ?? account.userId}」？`, confirmLabel: "移除", danger: true })))
+    return;
+  commit(all.value.filter((item) => item.platform !== account.platform || item.userId !== account.userId));
+}
 function add() {
   const userId = displayChannelId(props.platform, draft.value.trim());
-  if (/\s/.test(userId) || (props.platform === "onebot" && !/^\d+$/.test(userId))) problem.value = `${idLabel}不正确。`;
+  if (!userId || /\s/.test(userId) || (props.platform === "onebot" && !/^\d+$/.test(userId))) problem.value = `${idLabel}不正确。`;
   else if (accounts.value.some((account) => account.userId === userId)) problem.value = "这个账号已经在列表里了。";
   else {
     commit([...all.value, { platform: props.platform, userId }]);

@@ -14,7 +14,7 @@
           <div class="grid min-w-0 flex-1 gap-1 max-sm:basis-2/3">
             <h1 class="truncate text-xl font-semibold tracking-tight">{{ bot.title || bot.name }}</h1>
             <p v-if="about" class="truncate text-sm text-muted-foreground">
-              {{ about }}<span v-if="computer" class="ml-2" :class="{ 'text-destructive': !computer.online }">{{ computer.online ? "在线" : "离线" }}</span>
+              {{ about }}<span v-if="computer" class="ml-2" :class="{ 'text-destructive': computer.online === false }">{{ onlineLabel(computer.online) }}</span>
             </p>
           </div>
           <div class="flex gap-2">
@@ -77,6 +77,7 @@ import SubBotAvatar from "../components/SubBotAvatar.vue";
 import SubBotEditor from "../components/SubBotEditor.vue";
 import TaskPanel from "../components/TaskPanel.vue";
 import { Button } from "../components/ui/button";
+import { onlineLabel } from "../lib/format";
 import { useComputers } from "../lib/use-computers";
 import { useConversationNames } from "../lib/use-conversation-names";
 import { useTopic } from "../lib/use-topic";

@@ -27,6 +27,7 @@ interface Bindings {
   nameOf(userId: string): string | undefined;
   open(): void;
   add(): void;
+  remove(account: Account): Promise<void>;
 }
 
 const cleanups: (() => void)[] = [];
@@ -37,6 +38,7 @@ async function harness(options: { locked?: boolean } = {}) {
   const config = { untouched: "preserved", ownerAccounts: [{ platform: "telegram", userId: "someone" }] };
   const request = vi.fn(async (_path: string, _body?: unknown) => ({ config, revision: "revision" }));
   const toast = vi.fn();
+  const confirm = vi.fn(async (_options: { title: string }) => false);
   const plugins = vue.reactive({
     data: { writable: true, tree: [{ name: "yesimbot", path: "yesimbot:core", enabled: true, group: false, locked: options.locked }] },
   });
@@ -54,6 +56,7 @@ async function harness(options: { locked?: boolean } = {}) {
         "@yesimbot/contracts/platforms": platforms,
         "reicon-vue": {},
         "./SuggestInput.vue": { default: {} },
+        "../lib/dialog": { confirmDialog: confirm },
         "../lib/plugin-config": pluginConfig,
         "../lib/toast": { toast, toastErrors() {} },
         "../lib/use-topic": { useTopic: () => plugins },
@@ -76,7 +79,7 @@ async function harness(options: { locked?: boolean } = {}) {
   });
   await vi.waitFor(() => expect(state.editor.state.config).toBeDefined());
   const saved = () => request.mock.calls.flatMap(([, body]) => (body ? [(body as { config: { ownerAccounts: Account[] } }).config.ownerAccounts] : []));
-  return { state, saved, toast };
+  return { state, saved, toast, confirm };
 }
 
 it("adds an owner account of this platform, leaves the other platforms' alone and offers 撤销", async () => {
@@ -108,6 +111,9 @@ it("saves nothing for a number that is not one or is already listed", async () =
   state.draft.value = "abc";
   state.add();
   expect([state.adding.value, state.problem.value]).toEqual([true, "QQ 号不正确。"]);
+  state.draft.value = "private:";
+  state.add();
+  expect([state.adding.value, state.problem.value]).toEqual([true, "QQ 号不正确。"]);
   state.draft.value = "20002";
   state.add();
   await vi.waitFor(() => expect(saved()).toHaveLength(1));
@@ -116,6 +122,25 @@ it("saves nothing for a number that is not one or is already listed", async () =
   state.add();
   expect([state.adding.value, state.problem.value]).toEqual([true, "这个账号已经在列表里了。"]);
   expect(saved()).toHaveLength(1);
+});
+
+it("asks before the last account of the platform goes, and only then", async () => {
+  const { state, saved, confirm } = await harness();
+  for (const [count, id] of ["20002", "30003"].entries()) {
+    state.open();
+    state.draft.value = id;
+    state.add();
+    await vi.waitFor(() => expect(saved()).toHaveLength(count + 1));
+  }
+  await state.remove({ platform: "onebot", userId: "30003" });
+  await vi.waitFor(() => expect(saved()).toHaveLength(3));
+  expect(confirm).not.toHaveBeenCalled();
+  await state.remove({ platform: "onebot", userId: "20002" });
+  expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ title: "移除最后一个主人账号「主人」？" }));
+  expect(saved()).toHaveLength(3);
+  confirm.mockResolvedValueOnce(true);
+  await state.remove({ platform: "onebot", userId: "20002" });
+  await vi.waitFor(() => expect(saved().at(-1)).toEqual([{ platform: "telegram", userId: "someone" }]));
 });
 
 it("cannot be edited while the core settings are locked", async () => {

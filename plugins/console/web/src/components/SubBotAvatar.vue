@@ -57,6 +57,10 @@ span.sub-bot-avatar {
   background: #fff;
   box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
 }
+/* Set off from the picture by a line in the ground's own colour (`--badge-ground` where that is not the page's). */
+.badge.engine {
+  box-shadow: 0 0 0 2px var(--badge-ground, var(--bg));
+}
 .engine img {
   width: 64%;
   height: 64%;

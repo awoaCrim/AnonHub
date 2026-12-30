@@ -27,7 +27,7 @@ export const CAPABILITY_NAMES: Record<DeviceCapability, string> = {
 };
 
 /** A device only for file storage is not a computer the model can operate. */
-export function isComputerDevice(device: DeviceView): boolean {
+export function isComputerDevice(device: Pick<DeviceView, "capabilities">): boolean {
   return device.capabilities.some((capability) => capability.startsWith("computer."));
 }
 
