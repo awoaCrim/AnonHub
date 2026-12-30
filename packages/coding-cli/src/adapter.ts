@@ -16,6 +16,8 @@ export interface Report {
   /** One of the CLI's own events. */
   event(row: Json): void;
   project(directory: string | undefined): void;
+  waiting(): void;
+  sending(): void;
   session(id: string): void;
   ask(questions: Question[]): void;
   info(cacheExpiresAt: number | null, quota: string | null): void;

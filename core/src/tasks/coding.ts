@@ -21,6 +21,11 @@ export interface CodingTarget {
   message?: string;
 }
 
+/** Whether two tasks send into the same session; one that only watches sends nothing. */
+export function sameSession(a: CodingTarget | undefined, b: CodingTarget | undefined): boolean {
+  return !!a?.message && !!b?.message && !!a.session && a.session === b.session && a.cli === b.cli && a.deviceId === b.deviceId;
+}
+
 /** Starts the script on the computer as a background job and returns the job's ID. */
 export async function startScript(shell: ComputerShell, args: ScriptArgs): Promise<string> {
   const source = codingScript();
@@ -107,7 +112,7 @@ export function codingReport(
       break;
     case "refused":
       status = "failed";
-      text = `${who}没有发送：${ended.detail ?? "被拒绝。"}`;
+      text = `${who}没有发送：${ended.detail ?? "被拒绝。"}${stream.questions.length ? `\n它问的是：\n${questionText(stream)}\n主人回答后用 coding_session_send 发给它，这条消息还需要的话在那之后重新发。` : ""}`;
       break;
     default: {
       status = "failed";

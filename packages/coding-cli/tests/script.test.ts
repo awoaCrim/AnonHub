@@ -360,17 +360,18 @@ it("follows the copy Claude starts when the resumed session still runs, without 
   expect(endOf(lines)).toEqual({ yesimbot: "end", reason: "completed" });
 });
 
-it("refuses a session open in a terminal or busy, and still lets it be watched", async () => {
+it("refuses a session open in a terminal, busy or not, and lets a busy one be watched", async () => {
   const box = await sandbox();
   await writeFile(box.transcript, jsonl(userLine("a"), assistantLine("b")));
   await box.setAgents([{ pid: 5, cwd: PROJECT, kind: "interactive", sessionId: SESSION, status: "idle", startedAt: 1 }]);
   expect(endOf(await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT, message: "hi" }))).toMatchObject({ reason: "refused" });
-  await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "busy", startedAt: 1 }]);
+  await box.setAgents([{ pid: 5, cwd: PROJECT, kind: "interactive", sessionId: SESSION, status: "busy", startedAt: 1 }]);
   const refused = endOf(await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT, message: "hi" }));
-  expect(refused).toMatchObject({ reason: "refused", detail: expect.stringContaining("正在运行") });
+  expect(refused).toMatchObject({ reason: "refused", detail: expect.stringContaining("终端") });
   expect(box.calls().some((call) => call.args.includes("--bg") || call.args[0] === "stop")).toBe(false);
 
-  // Watching the busy one follows its turn to the end.
+  // Watching a busy one follows its turn to the end.
+  await box.setAgents([{ id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, status: "busy", startedAt: 1 }]);
   const watched = await box.script({ cmd: "run", cli: "claude", id: SESSION, project: PROJECT }, async (printed) => {
     // The project line comes just before the script takes the transcript's size to watch from.
     await printed('"project"');
@@ -379,6 +380,57 @@ it("refuses a session open in a terminal or busy, and still lets it be watched",
   });
   expect(watched.some((line) => line.type === "assistant")).toBe(true);
   expect(endOf(watched)).toMatchObject({ reason: "completed" });
+});
+
+// Owner's decision: a message to a session at work waits for that turn instead of being refused.
+it("holds a message until the turn under way has ended, then sends it and reports only its own turn", async () => {
+  const box = await sandbox();
+  await writeFile(box.transcript, jsonl(userLine("a")));
+  const row = { id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, startedAt: 1 };
+  await box.setAgents([{ ...row, status: "busy" }]);
+  const lines = await box.script({ cmd: "run", cli: "claude", id: SESSION, message: "接着做" }, async (printed) => {
+    await printed('"waiting"');
+    // Idle between two of its own turns is no end.
+    await box.setAgents([{ ...row, status: "idle" }]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await box.setAgents([{ ...row, status: "busy" }]);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(box.calls().some((call) => call.args.includes("--bg") || call.args[0] === "stop")).toBe(false);
+    appendFileSync(box.transcript, jsonl(assistantLine("上一轮的结果")));
+    await box.setAgents([{ ...row, status: "idle", state: "done" }]);
+    await box.waitFor(join(box.state, "started"));
+    appendFileSync(box.transcript, jsonl(userLine("接着做"), assistantLine("接着做完了")));
+    await box.setAgents([{ ...row, status: "idle", state: "done" }]);
+  });
+  expect(box.calls().find((call) => call.args.includes("--bg"))!.args).toEqual(["--bg", "--resume", SESSION, "接着做"]);
+  expect(lines.flatMap((line) => (["waiting", "sending", "session"].includes(String(line.yesimbot)) ? [line.yesimbot] : []))).toEqual([
+    "waiting",
+    "sending",
+    "session",
+  ]);
+  expect(JSON.stringify(lines)).not.toContain("上一轮的结果");
+  expect(JSON.stringify(lines)).toContain("接着做完了");
+  expect(endOf(lines)).toEqual({ yesimbot: "end", reason: "completed" });
+});
+
+it("does not give a held message as the answer to a question the turn stopped at", async () => {
+  const box = await sandbox();
+  await writeFile(box.transcript, jsonl(userLine("a")));
+  const row = { id: SHORT, cwd: PROJECT, kind: "background", sessionId: SESSION, startedAt: 1 };
+  await box.setAgents([{ ...row, status: "busy" }]);
+  const held = await box.script({ cmd: "run", cli: "claude", id: SESSION, message: "接着做" }, async (printed) => {
+    await printed('"waiting"');
+    appendFileSync(box.transcript, jsonl(askLine("toolu_q")));
+    await box.setAgents([{ ...row, status: "waiting" }]);
+  });
+  // The same when Core held it behind an earlier message.
+  const behind = await box.script({ cmd: "run", cli: "claude", id: SESSION, message: "接着做", queued: true });
+  for (const lines of [held, behind]) {
+    expect(lines.find((line) => line.yesimbot === "ask")).toMatchObject({ questions: [{ question: "用哪个数据库？" }] });
+    expect(endOf(lines)).toMatchObject({ reason: "refused", detail: expect.stringContaining("没有发出") });
+    expect(lines.some((line) => line.yesimbot === "sending")).toBe(false);
+  }
+  expect(box.calls().some((call) => call.args.includes("--bg") || call.args[0] === "stop")).toBe(false);
 });
 
 it("does not miss a result written while it asks whether the session still runs", async () => {
@@ -698,6 +750,28 @@ it("sends to Codex with no sandbox, forwards its events and ends when the turn c
   expect(endOf(lines)).toMatchObject({ reason: "completed" });
   const resumed = await box.script({ cmd: "run", cli: "codex", id: "thread-1", project: PROJECT, message: "接着" });
   expect(endOf(resumed)).toMatchObject({ reason: "refused" });
+});
+
+it("holds a message to Codex until the turn under way has ended", async () => {
+  const box = await sandbox();
+  const dir = join(box.home, ".codex", "sessions", "2026", "12", "15");
+  await mkdir(dir, { recursive: true });
+  const rollout = join(dir, "rollout-2026-12-15T10-00-00-thread-1.jsonl");
+  await writeFile(
+    rollout,
+    jsonl(
+      { type: "session_meta", timestamp: at(), payload: { id: "thread-1", cwd: PROJECT } },
+      { type: "event_msg", timestamp: at(), payload: { type: "task_started" } },
+    ),
+  );
+  const lines = await box.script({ cmd: "run", cli: "codex", id: "thread-1", message: "接着" }, async (printed) => {
+    await printed('"waiting"');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(box.calls()).toEqual([]);
+    appendFileSync(rollout, jsonl({ type: "event_msg", timestamp: at(), payload: { type: "task_complete" } }));
+  });
+  expect(readFileSync(join(box.state, "codex-input"), "utf8")).toBe("接着");
+  expect(endOf(lines)).toMatchObject({ reason: "completed" });
 });
 
 it("watches a Codex turn through its rollout until it completes", async () => {

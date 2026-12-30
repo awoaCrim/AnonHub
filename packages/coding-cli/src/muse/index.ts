@@ -50,6 +50,7 @@ export const muse: Adapter = {
       report.project(args.project);
       const from = (await history(chat, 1)).at(-1)?.seq ?? 0;
       const earlier = new Set((await approvalsOrNone(report))?.map((item) => item.id));
+      report.sending();
       return await follow({ chat, from, earlier, project: args.project, failed: await sending(chat, args.message) }, timing, report);
     } catch (error) {
       if (error instanceof LoginNeeded) return { reason: "failed", detail: error.message };

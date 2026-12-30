@@ -101,20 +101,32 @@ async function watch(args: RunArgs, timing: Timing, report: Report): Promise<Out
 }
 
 async function send(args: RunArgs, message: string, timing: Timing, report: Report): Promise<Outcome> {
-  const agent = args.id ? (await agents()).find(named(args.id)) : undefined;
+  let agent = args.id ? (await agents()).find(named(args.id)) : undefined;
+  let queued = args.queued;
+  if (agent && !agent.interactive && stateOf(agent) === "running") {
+    queued = true;
+    report.project(agent.cwd);
+    report.waiting();
+    agent = await turnEnded(agent.sessionId, timing);
+  }
+  if (agent?.interactive) return { reason: "refused", detail: "这个会话开在主人的终端里，不能往里发消息；可以只监视。" };
   const state = stateOf(agent);
-  if (state === "terminal") return { reason: "refused", detail: "这个会话开在主人的终端里，不能往里发消息；可以只监视。" };
-  if (state === "running") return { reason: "refused", detail: "这个会话正在运行，等这一轮结束后再发；可以只监视。" };
   const resume = agent?.sessionId ?? args.id;
   const file = resume ? await transcriptOf(resume) : undefined;
   if (resume && !agent && !file) return NOT_FOUND;
   const earlier = file ? parseTranscript(await readFile(file, "utf8")) : [];
-  const answers = state === "asking" || openQuestions(earlier).length > 0;
+  const open = openQuestions(earlier);
+  if (queued && (state === "asking" || open.length)) {
+    report.ask(open.length ? open : await waitingOn(agent));
+    return { reason: "refused", detail: "消息排队时，它停下来向主人提问了；这条消息不是对问题的回答，没有发出。" };
+  }
+  const answers = state === "asking" || open.length > 0;
   // A background session has to end before it is resumed. One that does not goes on, and Claude Code resumes a copy.
   if (agent?.id && (state === "idle" || state === "asking")) await stopAgent(agent.id);
   const from = file ? (await stat(file)).size : 0;
   const project = args.project ?? agent?.cwd ?? rowsWithDirectory(earlier);
   report.project(project);
+  report.sending();
   const { code, stdout, stderr } = await startTurn({
     message: answers ? `你刚才用 AskUserQuestion 提的问题被中断了，会话一直在等回答。这是主人对它的回答：\n${message}` : message,
     project,
@@ -143,6 +155,25 @@ async function send(args: RunArgs, message: string, timing: Timing, report: Repo
     timing,
     report,
   );
+}
+
+/**
+ * Waits for a background session's turn to end and returns the session as it is then. It counts as busy while commands
+ * it left in the background still run. Between two turns it may look idle for a moment, so it has to stay so: twice as
+ * long as whoever watches that turn takes to see its end, or the next turn would be told as part of it.
+ */
+async function turnEnded(sessionId: string, timing: Timing): Promise<Agent | undefined> {
+  let quietSince: number | undefined;
+  for (;;) {
+    const agent = (await agents()).find(named(sessionId));
+    if (agent?.interactive) return agent;
+    if (stateOf(agent) === "running") quietSince = undefined;
+    else {
+      quietSince ??= now();
+      if (now() - quietSince >= timing.settleMs * 2) return agent;
+    }
+    await sleep(timing.pollMs);
+  }
 }
 
 /** Asks until there is an answer; undefined after the last try. */

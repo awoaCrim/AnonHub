@@ -12,6 +12,9 @@ const TAIL_LINES = 12;
 /** Steps one run keeps; past it the run goes on and shows no more. */
 export const EXECUTOR_STEPS_MAX = 1000;
 
+/** The step a message shows while it waits for the session's turn under way. */
+const WAIT_STEP = "yesimbot-wait";
+
 /** How long one read of a job waits for it to end when nothing is waiting to be read. */
 export const EXECUTOR_POLL_MS = 5000;
 
@@ -64,6 +67,8 @@ export class ExecutorStream {
   failure?: string;
   /** The latest error event, which may be only a retry. */
   lastError?: string;
+  /** The message went out, or was about to; until then the session is as it was. */
+  sent = false;
   /** How the script says the turn ended; absent while it runs. */
   ended?: Outcome;
   /** What a session waits on, when it asked. */
@@ -111,6 +116,13 @@ export class ExecutorStream {
         return;
       case "ask":
         this.questions = line.questions.map((item) => ({ question: item.question, options: item.options.map((option) => option.label) }));
+        return;
+      case "waiting":
+        this.step(WAIT_STEP, "coding_wait", { description: "消息在排队，等它正在做的这一轮结束" }, false, false, undefined);
+        return;
+      case "sending":
+        this.sent = true;
+        if (this.byId.has(WAIT_STEP)) this.step(WAIT_STEP, "coding_wait", { description: "它的上一轮结束了，消息已发出" }, true, false, undefined);
         return;
       case "session":
         this.session = line.id;

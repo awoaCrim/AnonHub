@@ -81,6 +81,8 @@ function reportOf(cli: CodingCli): Report {
   return {
     event: print,
     project: (project) => project && print({ yesimbot: "info", project }),
+    waiting: () => print({ yesimbot: "waiting" }),
+    sending: () => print({ yesimbot: "sending" }),
     session: (id) => print({ yesimbot: "session", cli, id }),
     ask: (questions) => print({ yesimbot: "ask", questions }),
     info: (cacheExpiresAt, quota) => print({ yesimbot: "info", ...(cacheExpiresAt ? { cacheExpiresAt } : {}), ...(quota ? { quota } : {}) }),

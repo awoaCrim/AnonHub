@@ -57,8 +57,10 @@ export interface RunArgs {
   id?: string;
   project?: string;
   name?: string;
-  /** What is sent; absent: the turn under way is only watched. */
+  /** What is sent, once the session's turn under way has ended; absent: that turn is only watched. */
   message?: string;
+  /** The message was written before the session's last turn ended, so it answers no question that turn asked. */
+  queued?: boolean;
   /** Whether the CLI works without asking for permission; otherwise under the user's own settings of that CLI. */
   skipPermissions: boolean;
 }
@@ -100,6 +102,10 @@ export interface Outcome {
 export type ScriptLine =
   | ({ yesimbot: "result" } & Json)
   | ({ yesimbot: "end" } & Outcome)
+  /** The message waits for the session's turn under way to end. */
+  | { yesimbot: "waiting" }
+  /** The message goes out now; before this line nothing of the session was touched. */
+  | { yesimbot: "sending" }
   | { yesimbot: "session"; cli: CodingCli; id: string }
   | { yesimbot: "ask"; questions: Question[] }
   | { yesimbot: "info"; project?: string; cacheExpiresAt?: number; quota?: string }

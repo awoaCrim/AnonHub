@@ -23,6 +23,7 @@ const SESSION = "11111111-aaaa-4bbb-8ccc-222222222222";
 const execution = (toolCallId: string) => ({ turnId: `turn-${toolCallId}`, toolCallId, messages: [] }) as never;
 const lines = (...events: object[]) => events.map((event) => JSON.stringify(event)).join("\n") + "\n";
 const end = (reason: string, detail?: string) => ({ yesimbot: "end", reason, ...(detail ? { detail } : {}) });
+const sending = { yesimbot: "sending" };
 const text = (value: string) => ({ type: "assistant", sessionId: SESSION, message: { role: "assistant", content: [{ type: "text", text: value }] } });
 const tool = (id: string, name: string, input: object) => ({
   type: "assistant",
@@ -360,7 +361,10 @@ it("refuses what cannot be sent, and a computer that is not there", async () => 
 
 it.each(["claude", "codex"])("stops the %s turn it sent and then its job when the task is cancelled, but only the job of a watch", async (cli) => {
   const h = await harness();
-  h.shell.respond = (args) => (args.cmd === "stop" ? { output: lines({ yesimbot: "result", stopped: true }), exitCode: 0 } : { output: lines(text("在做")) });
+  h.shell.respond = (args) =>
+    args.cmd === "stop"
+      ? { output: lines({ yesimbot: "result", stopped: true }), exitCode: 0 }
+      : { output: lines(...(args.message ? [sending] : []), text("在做")) };
   try {
     const sent = await sendTo(h, { cli });
     await waitForTask(async () => expect((await h.manager.store.get(sent.id))?.codingJob).toBeDefined());
@@ -389,13 +393,70 @@ it.each([
   ["the stop itself failed", { yesimbot: "result", error: "failed", detail: "boom" }, "不确定它是否还在运行"],
 ])("says so when the cancelled turn may not have stopped: %s", async (_name, answer, said) => {
   const h = await harness();
-  h.shell.respond = (args) => (args.cmd === "stop" ? { output: lines(answer), exitCode: 1 } : { output: lines(text("在做")) });
+  h.shell.respond = (args) => (args.cmd === "stop" ? { output: lines(answer), exitCode: 1 } : { output: lines(sending, text("在做")) });
   try {
     const sent = await sendTo(h, { cli: "codex" });
     await waitForTask(async () => expect((await h.manager.store.get(sent.id))?.codingJob).toBeDefined());
     await h.manager.cancel(sent.id);
     await waitForTask(async () => expect((await h.manager.store.get(sent.id))!.result).toContain("Codex 会话可能没有停下"));
     expect((await h.manager.store.get(sent.id))!.result).toContain(said);
+  } finally {
+    await h.manager.stop();
+  }
+});
+
+// Owner's decision: a message to a session at work waits for that turn; giving it up must not end the turn, which is someone else's.
+it("leaves the session's turn alone when a message still waiting for it is cancelled", async () => {
+  const h = await harness();
+  h.shell.respond = () => ({ output: lines({ yesimbot: "waiting" }) });
+  try {
+    const sent = await sendTo(h);
+    await waitForTask(async () => expect((await h.manager.steps(sent.id)).steps).toMatchObject([{ tool: "coding_wait", status: "running" }]));
+    await h.manager.cancel(sent.id);
+    await waitForTask(async () => expect((await h.manager.store.get(sent.id))!.result).toContain("消息还没有发出"));
+    expect(h.shell.stopped).toContain((await h.manager.store.get(sent.id))!.codingJob ?? [...h.shell.jobs.keys()][0]);
+    expect(h.shell.runs.map((args) => args.cmd)).toEqual(["run"]);
+  } finally {
+    await h.manager.stop();
+  }
+});
+
+it("sends messages into one session one after another, and marks those written before the last turn ended", async () => {
+  const h = await harness();
+  h.shell.respond = () => ({ output: lines(sending, text("好"), end("completed")) });
+  try {
+    const first = await sendTo(h, { message: "一" }, "1");
+    await waitForTask(async () => expect((await h.manager.store.get(first.id))?.codingJob).toBeDefined());
+    const [second, third] = await Promise.all([sendTo(h, { message: "二" }, "2"), sendTo(h, { message: "三" }, "3")]);
+    // Another session, and a watch of this one, do not wait.
+    const other = await sendTo(h, { id: "22222222-aaaa-4bbb-8ccc-222222222222", message: "别的" }, "4");
+    await waitForTask(async () => expect((await h.manager.store.get(other.id))?.codingJob).toBeDefined());
+    expect([await h.status(second.id), await h.status(third.id)]).toEqual(["queued", "queued"]);
+    h.shell.respond = () => ({ output: lines(sending, text("好"), end("completed")), exitCode: 0 });
+    h.shell.jobs.values().next().value!.exitCode = 0;
+    await waitForTask(async () => expect(await h.status(third.id)).toBe("succeeded"));
+    const runs = h.shell.runs.filter((args) => args.id === SESSION);
+    expect(runs.map((args) => args.message)).toEqual(["一", "二", "三"]);
+    expect(runs.map((args) => args.queued)).toEqual([undefined, true, true]);
+    // Written after the turn ended: it may answer what the turn asked.
+    const later = await sendTo(h, { message: "四" }, "5");
+    await waitForTask(async () => expect(await h.status(later.id)).toBe("succeeded"));
+    expect(h.shell.runs.at(-1)).not.toHaveProperty("queued");
+  } finally {
+    await h.manager.stop();
+  }
+});
+
+it("passes on the question that kept a waiting message from going out", async () => {
+  const h = await harness();
+  const asked = { yesimbot: "ask", questions: [{ question: "用哪个数据库？", options: [{ label: "SQLite" }] }] };
+  h.shell.respond = () => ({ output: lines({ yesimbot: "waiting" }, asked, end("refused", "没有发出。")), exitCode: 2 });
+  try {
+    const task = await sendTo(h);
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("failed"));
+    const report = (await h.manager.store.get(task.id))!.result!;
+    expect(report).toContain("没有发出");
+    expect(report).toContain("用哪个数据库？（选项：SQLite）");
   } finally {
     await h.manager.stop();
   }

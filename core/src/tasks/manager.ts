@@ -59,7 +59,7 @@ import {
   type TaskAgent,
   type TaskAgentChange,
 } from "./agents.js";
-import { codingReport, listedSessions, scriptResult, startScript, type CodingTarget } from "./coding.js";
+import { codingReport, listedSessions, sameSession, scriptResult, startScript, type CodingTarget } from "./coding.js";
 import {
   compactionRequest,
   LESSONS_RULE,
@@ -861,16 +861,18 @@ export class Tasks {
     }
   }
   /**
-   * Whether every task it waits for ended, and no other round of its session
-   * runs or was handed over before it: a session does one round at a time, in order.
+   * Whether every task it waits for ended, and no other round of its session, or message into the same Claude Code /
+   * Codex session, runs or was handed over before it: a session does one at a time, in order.
    */
   private async ready(id: string) {
     const record = await this.store.get(id);
-    if (record?.status === "queued" && record.thread) {
-      const rounds = (await this.store.list()).filter((row) => row.thread === record.thread && row.id !== id);
-      // A round still closing (its run not done writing the session back) counts as under way.
-      const busy = (row: TaskRecord) => row.status === "running" || (row.status === "queued" ? row.createdAt < record.createdAt : this.controllers.has(row.id));
-      if (rounds.some(busy)) return false;
+    if (record?.status === "queued" && (record.thread || record.coding)) {
+      const place = (row: TaskRecord) => this.pending.findIndex((item) => item.id === row.id);
+      const earlier = (row: TaskRecord) => row.createdAt < record.createdAt || (row.createdAt === record.createdAt && place(row) < place(record));
+      // A run still closing (not done writing its session back) counts as under way.
+      const busy = (row: TaskRecord) => row.status === "running" || (row.status === "queued" ? earlier(row) : this.controllers.has(row.id));
+      const shared = (row: TaskRecord) => (!!record.thread && row.thread === record.thread) || sameSession(row.coding, record.coding);
+      if ((await this.store.list()).some((row) => row.id !== id && shared(row) && busy(row))) return false;
     }
     for (const other of record?.status === "queued" ? (record.after ?? []) : []) {
       const task = await this.store.get(other);
@@ -1662,7 +1664,7 @@ export class Tasks {
           "给电脑上的 Claude Code、Codex 或 Muse 会话发消息，让它接着做；不带 id 就新开一个会话（要写 cli 和 project）。用主人自己的设置、MCP 和技能" +
           (this.limits.codingSkipPermissions ? "，权限全开" : "，权限按主人在电脑上的设置") +
           "。后台进行，立即返回任务编号；这一轮结束、被中止、出错、额度用完、或它向主人提问时，结果会自己回到这里，不用轮询。" +
-          "不写 message 只监视（Muse 不支持）：跟着会话正在做的这一轮（比如主人在终端里开的），结束时报告；会话没在运行就立刻告知。开在主人终端里或正在运行的会话不能发消息，只能监视。会话在等主人回答它的问题时，把主人的回答写成 message 发给它。task_control 的 cancel 会停下发出去的这一轮。",
+          "不写 message 只监视（Muse 不支持）：跟着会话正在做的这一轮（比如主人在终端里开的），结束时报告；会话没在运行就立刻告知。会话正在运行时，消息排队，这一轮结束后自动发出，照常发就行，不用等。开在主人终端里的会话不能发消息，只能监视。会话在等主人回答它的问题时，把主人的回答写成 message 发给它。task_control 的 cancel 会停下发出去的这一轮；还在排队的只是不再发，会话正在做的不受影响。",
         inputSchema: z.strictObject({
           id: z.string().min(1).max(80).optional().describe("接着哪个会话；不写是新会话"),
           cli: z.enum(CODING_CLIS).optional().describe("写了 id 或新会话时必填"),
@@ -1863,6 +1865,7 @@ export class Tasks {
           ...(target.project ? { project: target.project } : {}),
           ...(target.name ? { name: target.name } : {}),
           ...(target.message ? { message: target.message } : {}),
+          ...(await this.wroteBeforeTurnEnded(record)),
           skipPermissions: this.limits.codingSkipPermissions,
         });
         const started = job;
@@ -1916,27 +1919,51 @@ export class Tasks {
     }
     await this.notifyPending(id);
   }
+  /** A message handed over while an earlier one was at work in the session answers no question that one's turn asked. */
+  private async wroteBeforeTurnEnded(record: TaskRecord): Promise<{ queued?: true }> {
+    if (record.agent) return {};
+    const rows = await this.store.list();
+    const queued = rows.some(
+      (row) => row.id !== record.id && row.status === "succeeded" && sameSession(row.coding, record.coding) && (row.ranAt ?? 0) > record.createdAt,
+    );
+    return queued ? { queued } : {};
+  }
   /**
-   * Cancelled: the turn a message started is stopped first, then the job that follows it. A turn that is only watched is
-   * someone else's and goes on. A turn that did not stop is said in the task's result: it goes on changing things.
+   * Cancelled: the turn a message started is stopped first, then the job that follows it. A turn that is only watched,
+   * or that a message still waits for, is someone else's and goes on. A turn that did not stop is said in the task's
+   * result: it goes on changing things.
    */
-  private async stopCoding(record: TaskRecord, stream: ExecutorStream, shell: ComputerShell | undefined, job: string | undefined) {
+  private async stopCoding(record: TaskRecord, seen: ExecutorStream, shell: ComputerShell | undefined, job: string | undefined) {
+    if (!shell || !job) return;
     const target = record.coding!;
-    const session = stream.session ?? target.session;
-    let going: string | undefined;
-    if (job && target.message && session && this.host.shell)
-      try {
-        const fresh = await this.host.shell(record, target.deviceId, AbortSignal.timeout(60_000));
-        const result = await scriptResult(fresh, { cmd: "stop", cli: target.cli, id: session });
-        if (!result.stopped && result.reason !== "not_running") going = String(result.detail);
-      } catch (cause) {
-        this.host.diagnostic(cause);
-        going = "停止命令没有执行成功，不确定它是否还在运行。";
+    const stop = () => shell.stop(job).catch((cause) => this.host.diagnostic(cause));
+    if (!target.message || !this.host.shell) return void (await stop());
+    let stopped = false;
+    let note: string | undefined;
+    try {
+      const fresh = await this.host.shell(record, target.deviceId, AbortSignal.timeout(60_000));
+      let stream = seen;
+      if (!seen.sent) {
+        // Not seen going out: once its job is stopped it no longer can, and the job's whole output says whether it had.
+        await fresh.stop(job);
+        stopped = true;
+        stream = new ExecutorStream(target.cli, () => this.clock.now());
+        await followJob(fresh, job, stream);
       }
-    if (shell && job) await shell.stop(job).catch((cause) => this.host.diagnostic(cause));
-    if (going)
+      const session = stream.session ?? target.session;
+      if (!stream.sent) note = "消息还没有发出。";
+      else if (session) {
+        const result = await scriptResult(fresh, { cmd: "stop", cli: target.cli, id: session });
+        if (!result.stopped && result.reason !== "not_running") note = `电脑上的 ${CLI_NAMES[target.cli]} 会话可能没有停下：${String(result.detail)}`;
+      }
+    } catch (cause) {
+      this.host.diagnostic(cause);
+      note = `电脑上的 ${CLI_NAMES[target.cli]} 会话可能没有停下：停止命令没有执行成功，不确定它是否还在运行。`;
+    }
+    if (!stopped) await stop();
+    if (note)
       await this.store.update(record.id, (row) => {
-        row.result = `${row.result ?? ""}\n电脑上的 ${CLI_NAMES[target.cli]} 会话可能没有停下：${going}`.trim();
+        row.result = `${row.result ?? ""}\n${note}`.trim();
       });
   }
   private executorStepsPath(id: string) {

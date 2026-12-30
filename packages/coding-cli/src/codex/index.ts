@@ -12,7 +12,7 @@ import { stopTurn } from "./turns.js";
 
 /** A turn that has begun counts as running while its rollout was written this recently. */
 const RUNNING_MS = 30_000;
-/** A watched turn whose rollout stays unwritten this long has lost its process. */
+/** A turn that is watched or waited for has lost its process once its rollout stays unwritten this long. */
 const LOST_MS = 120_000;
 /** How often a watched rollout is looked at. */
 const READ_MS = 500;
@@ -60,15 +60,19 @@ export const codex: Adapter = {
     const file = args.id ? await rolloutOf(args.id) : undefined;
     if (args.id && !file) return NOT_FOUND;
     if (!args.message) return file ? watch(file, timing, report) : NOT_FOUND;
-    if (file && (await running(file))) return { reason: "refused", detail: "这个会话正在运行，等这一轮结束后再发；可以只监视。" };
     const project = args.project ?? (file ? metaOf((await sample(file)).head).project : undefined);
     report.project(project);
+    if (file && (await running(file, LOST_MS))) {
+      report.waiting();
+      while (await running(file, LOST_MS)) await sleep(timing.pollMs);
+    }
+    report.sending();
     return exec(args satisfies RunArgs, args.message, project, report);
   },
 };
 
-async function running(file: string): Promise<boolean> {
-  return turnOpen(latest(await sample(file))) && now() - (await stat(file)).mtimeMs < RUNNING_MS;
+async function running(file: string, writtenWithin = RUNNING_MS): Promise<boolean> {
+  return turnOpen(latest(await sample(file))) && now() - (await stat(file)).mtimeMs < writtenWithin;
 }
 
 /** Follows a turn started elsewhere through its rollout. */

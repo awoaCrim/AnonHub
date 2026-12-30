@@ -104,6 +104,7 @@ const LABELS: Record<string, string> = {
   coding_sessions: "查看编程会话",
   coding_session_read: "读取编程会话",
   coding_session_send: "给编程会话发消息",
+  coding_wait: "排队等待",
   muse_note: "Muse 的说明",
   muse_approval: "等待批准",
 };
