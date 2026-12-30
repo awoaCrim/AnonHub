@@ -150,7 +150,7 @@ describe("onebot-utils plugin", () => {
 
   it("declares the enabled-tool configuration fields", () => {
     const fields = (configForm(moduleConfig.schema) as { properties: Record<string, unknown> }).properties;
-    expect(Object.keys(fields)).toEqual(["moderationGroups", "encourageReactions", "quoteReplyAfterMessages", "parseImages"]);
+    expect(Object.keys(fields)).toEqual(["moderationGroups", "encourageReactions", "parseImages"]);
   });
 
   it("encourages reactions when configured without relying on legacy tool selection", async () => {
@@ -162,35 +162,26 @@ describe("onebot-utils plugin", () => {
     expect((await legacyDisabled.getTools()).some((t) => t.name === "onebot_create_reaction")).toBe(true);
   });
 
-  it("adds configurable quote guidance only to QQ groups", async () => {
-    for (const [type, threshold, expected] of [
-      ["guild", undefined, "5 条"],
-      ["guild", 3, "3 条"],
-      ["guild", 0, undefined],
-      ["direct", 3, undefined],
-    ] as const) {
+  it("tells a chat how to send on the stickers it is shown, and leaves when to quote to Core's prompt", async () => {
+    for (const type of ["guild", "direct"] as const) {
       const { ctx, plugins } = createContext();
-      const plugin = new OnebotUtilsPlugin(ctx as never, { quoteReplyAfterMessages: threshold } as never);
-      await plugin.start();
+      await new OnebotUtilsPlugin(ctx as never, {} as never).start();
       const runtime = await plugins[0]!.setup(createChannelContext({ type }) as never, qq() as never);
       const guidance = await runtime?.appendSystemPrompt?.({} as never);
-      if (expected) expect(guidance).toContain(expected);
-      else expect(guidance).not.toContain("群聊引用");
-      // Whatever else is configured, it knows how to send on the stickers it is shown.
       expect(guidance).toContain('<img src="asset://ID"/>');
+      expect(guidance).not.toContain("<quote");
     }
   });
 
   // A background task never talks in the chat.
-  it("keeps quoting and reactions out of background tasks, and gives them group management guidance", async () => {
-    const seen: Record<string, { quote: boolean; reaction: boolean; moderation: boolean }> = {};
+  it("keeps reactions out of background tasks, and gives them group management guidance", async () => {
+    const seen: Record<string, { reaction: boolean; moderation: boolean }> = {};
     for (const role of [undefined, "main", "task", "schedule"] as const) {
       const { ctx, plugins } = createContext();
       const plugin = new OnebotUtilsPlugin(
         ctx as never,
         {
           encourageReactions: true,
-          quoteReplyAfterMessages: 5,
           moderationGroups: ["group"],
         } as never,
       );
@@ -205,14 +196,14 @@ describe("onebot-utils plugin", () => {
       const skill = (runtime as { skills?: { name: string; instructions: string; tools: string[] }[] } | null)?.skills?.[0];
       const moderation = !!skill?.instructions.includes("群管理") && skill.tools.includes("onebot_group_admin");
       expect(guidance).not.toContain("群管理");
-      seen[String(role)] = { quote: guidance.includes("QQ 群聊引用"), reaction: guidance.includes("QQ 表情回应"), moderation };
+      seen[String(role)] = { reaction: guidance.includes("QQ 表情回应"), moderation };
     }
-    const chat = { quote: true, reaction: true, moderation: true };
+    const chat = { reaction: true, moderation: true };
     expect(seen).toEqual({
       undefined: chat,
       main: chat,
-      task: { quote: false, reaction: false, moderation: true },
-      schedule: { quote: false, reaction: false, moderation: true },
+      task: { reaction: false, moderation: true },
+      schedule: { reaction: false, moderation: true },
     });
   });
 
@@ -465,21 +456,19 @@ describe("onebot-utils behavior", () => {
   });
 
   it("invites reactions in the system prompt only when reactions are encouraged", async () => {
-    for (const [encourageReactions, type, threshold] of [
-      [true, "direct", 5],
-      [true, "guild", 0],
-      [true, "guild", 5],
-      [false, "direct", 5],
-      [false, "guild", 5],
+    for (const [encourageReactions, type] of [
+      [true, "direct"],
+      [true, "guild"],
+      [false, "direct"],
+      [false, "guild"],
     ] as const) {
       const { ctx, plugins } = createContext();
-      const plugin = new OnebotUtilsPlugin(ctx as never, { encourageReactions, quoteReplyAfterMessages: threshold } as never);
+      const plugin = new OnebotUtilsPlugin(ctx as never, { encourageReactions } as never);
       await plugin.start();
       const runtime = await plugins[0]!.setup(createChannelContext({ type }) as never, qq() as never);
       const guidance = await runtime?.appendSystemPrompt?.({} as never);
       if (encourageReactions) expect(guidance).toContain("QQ 表情回应");
       else expect(guidance ?? "").not.toContain("表情回应");
-      if (type === "guild" && threshold > 0) expect(guidance).toContain("QQ 群聊引用");
     }
   });
 

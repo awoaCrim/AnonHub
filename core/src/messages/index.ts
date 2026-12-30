@@ -84,7 +84,7 @@ export interface QuotedHistory {
 export interface MessageQuote {
   readonly messageId: string;
   readonly parts: readonly Part[];
-  readonly author?: { readonly id: string; readonly isBot?: boolean };
+  readonly author?: { readonly id: string; readonly name?: string; readonly isBot?: boolean };
 }
 
 export interface EventMap {
@@ -331,7 +331,11 @@ export function parseReply(raw: string): Part[][] {
 
 function senderLabel(input: Message): string {
   if (input.data.whisper === true) return WHISPER_SENDER;
-  return input.data.user.name ? `${input.data.user.name} (${input.data.user.id})` : input.data.user.id;
+  return personLabel(input.data.user);
+}
+
+function personLabel({ id, name }: { readonly id: string; readonly name?: string }): string {
+  return name ? `${name} (${id})` : id;
 }
 
 /**
@@ -373,7 +377,7 @@ function formatMarkedInput(input: Message | Event): MarkedInput {
 }
 
 function formatQuote(quote: MessageQuote, formatter: PartFormatter = formatPart): string {
-  const sender = quote.author?.id ? ` sender=${JSON.stringify(quote.author.id)}` : "";
+  const sender = quote.author?.id ? ` sender=${JSON.stringify(personLabel(quote.author))}` : "";
   return [`[QUOTED_MESSAGE id=${JSON.stringify(quote.messageId)}${sender}]`, quote.parts.map((part) => formatter(part)).join(""), "[/QUOTED_MESSAGE]"].join(
     "\n",
   );

@@ -83,6 +83,14 @@ describe("the inputs a turn answers", () => {
     );
     expect(await ids({ activeInputs: [said[1]!], messages: said })).toEqual(["d0", "d1"]);
   });
+
+  it("names the author of a quote beside the ID", async () => {
+    const quoting = createMessage(
+      record("m", NOW, "哈哈", { messageId: "q", parts: partsFromElements([h.text("早")]), author: { id: "40000", name: "阿林" } }),
+    );
+    const [read] = (await createModelInputPlugin().toModelMessages!(quoting, { history: [], current: [quoting] } as never)) as { content: string }[];
+    expect(read!.content).toContain('[QUOTED_MESSAGE id="q" sender="阿林 (40000)"]');
+  });
 });
 
 describe("quoted messages found in this conversation's history", () => {

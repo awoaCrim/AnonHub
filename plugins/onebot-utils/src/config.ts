@@ -12,10 +12,6 @@ export const moduleConfig = defineModuleConfig(
       .boolean()
       .default(false)
       .meta({ title: "表情回应\n收到消息后，鼓励模型按语境给原消息贴表情，也可代替不必要的文字确认；不是每条自动贴，需要允许使用表态工具。" }),
-    quoteReplyAfterMessages: z.number().min(0).default(5).meta({
-      title: "引用回复间隔\nQQ 群聊中，待回复消息之后已有至少多少条可见消息时，要求引用原消息。0 表示关闭；仅按模型当前可见消息判断。",
-      unit: "条",
-    }),
     parseImages: z.boolean().default(false).meta({ title: "转发图片信息\n把转发记录里的图片交给模型时附带文件名和大小；关闭时显示为 [图片]。" }),
   }),
 );

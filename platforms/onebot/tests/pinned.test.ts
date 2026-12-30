@@ -460,6 +460,7 @@ describe("QQ input: what Core is handed for NapCat's events (adapter-onebot 6.9.
             ],
             author: {
               id: "300",
+              name: "老王",
             },
           },
         },

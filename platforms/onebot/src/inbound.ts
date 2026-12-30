@@ -193,7 +193,7 @@ function persist(resources: ChannelResources, elements: readonly ElementView[]):
 /** adapter-onebot fetched the message a leading reply points at (`get_msg`); a failure leaves the record without a quote. */
 async function persistQuote(session: OneBotSession, resources: ChannelResources, actions: InboundActions): Promise<MessageQuote | undefined> {
   if (session.replyId === undefined) return undefined;
-  let quoted: { messageId: string; elements: ElementView[]; authorId: string } | undefined;
+  let quoted: { messageId: string; elements: ElementView[]; authorId: string; authorName?: string } | undefined;
   try {
     const data = (await actions.call("get_msg", { message_id: session.replyId })) as Record<string, unknown>;
     const sender = data.sender as Record<string, unknown>;
@@ -203,6 +203,7 @@ async function persistQuote(session: OneBotSession, resources: ChannelResources,
       messageId: `${(data.message_id as { toString(): string }).toString()}`,
       elements: decoded.elements,
       authorId: `${(sender.tiny_id as string | undefined) || (sender.user_id as { toString(): string }).toString()}`,
+      authorName: sender.nickname as string | undefined,
     };
   } catch (error) {
     log.warn("quote.unavailable", { messageId: session.messageId, cause: error });
@@ -212,7 +213,7 @@ async function persistQuote(session: OneBotSession, resources: ChannelResources,
   return {
     messageId: quoted.messageId,
     parts: await persist(resources, await resolveFileSources(session, quoted.elements, actions)),
-    ...(quoted.authorId ? { author: { id: quoted.authorId } } : {}),
+    ...(quoted.authorId ? { author: { id: quoted.authorId, ...(quoted.authorName ? { name: quoted.authorName } : {}) } } : {}),
   };
 }
 
