@@ -7,7 +7,7 @@
           ><RefreshCw :class="{ 'animate-spin': state.loading }"
         /></Button>
       </template>
-      <DialogHeader class="shrink-0 border-b px-5 py-4 pr-32 text-left sm:px-6">
+      <DialogHeader class="shrink-0 border-b py-4 pr-32 pl-5 text-left sm:pl-6">
         <DialogTitle>{{ selected ? "执行详情" : "执行记录" }}</DialogTitle>
         <DialogDescription class="break-words text-sm [overflow-wrap:anywhere]">{{ task.title }}</DialogDescription>
       </DialogHeader>

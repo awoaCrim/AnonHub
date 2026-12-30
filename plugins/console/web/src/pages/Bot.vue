@@ -13,8 +13,9 @@
           <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" badge style="--avatar-size: 64px" />
           <div class="grid min-w-0 flex-1 gap-1 max-sm:basis-2/3">
             <h1 class="truncate text-xl font-semibold tracking-tight">{{ bot.title || bot.name }}</h1>
-            <p v-if="about" class="truncate text-sm text-muted-foreground">
-              {{ about }}<span v-if="computer" class="ml-2" :class="{ 'text-destructive': computer.online === false }">{{ onlineLabel(computer.online) }}</span>
+            <p v-if="about" class="flex min-w-0 gap-2 text-sm text-muted-foreground">
+              <span class="truncate" :title="about">{{ about }}</span
+              ><span v-if="computer" class="shrink-0" :class="{ 'text-destructive': computer.online === false }">{{ onlineLabel(computer.online) }}</span>
             </p>
           </div>
           <div class="flex gap-2">

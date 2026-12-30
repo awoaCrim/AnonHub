@@ -26,7 +26,7 @@ interface Bindings {
   problem: vue.Ref<string>;
   nameOf(userId: string): string | undefined;
   open(): void;
-  add(): void;
+  add(): Promise<void>;
   remove(account: Account): Promise<void>;
 }
 
@@ -79,7 +79,7 @@ async function harness(options: { locked?: boolean } = {}) {
   });
   await vi.waitFor(() => expect(state.editor.state.config).toBeDefined());
   const saved = () => request.mock.calls.flatMap(([, body]) => (body ? [(body as { config: { ownerAccounts: Account[] } }).config.ownerAccounts] : []));
-  return { state, saved, toast, confirm };
+  return { state, saved, toast, confirm, request };
 }
 
 it("adds an owner account of this platform, leaves the other platforms' alone and offers 撤销", async () => {
@@ -87,7 +87,7 @@ it("adds an owner account of this platform, leaves the other platforms' alone an
   expect(state.accounts.value).toEqual([]);
   state.open();
   state.draft.value = " private:20002 ";
-  state.add();
+  await state.add();
   await vi.waitFor(() =>
     expect(saved()).toEqual([
       [
@@ -109,17 +109,17 @@ it("saves nothing for a number that is not one or is already listed", async () =
   const { state, saved } = await harness();
   state.open();
   state.draft.value = "abc";
-  state.add();
+  await state.add();
   expect([state.adding.value, state.problem.value]).toEqual([true, "QQ 号不正确。"]);
   state.draft.value = "private:";
-  state.add();
+  await state.add();
   expect([state.adding.value, state.problem.value]).toEqual([true, "QQ 号不正确。"]);
   state.draft.value = "20002";
-  state.add();
+  await state.add();
   await vi.waitFor(() => expect(saved()).toHaveLength(1));
   state.open();
   state.draft.value = "20002";
-  state.add();
+  await state.add();
   expect([state.adding.value, state.problem.value]).toEqual([true, "这个账号已经在列表里了。"]);
   expect(saved()).toHaveLength(1);
 });
@@ -129,7 +129,7 @@ it("asks before the last account of the platform goes, and only then", async () 
   for (const [count, id] of ["20002", "30003"].entries()) {
     state.open();
     state.draft.value = id;
-    state.add();
+    await state.add();
     await vi.waitFor(() => expect(saved()).toHaveLength(count + 1));
   }
   await state.remove({ platform: "onebot", userId: "30003" });
@@ -146,4 +146,17 @@ it("asks before the last account of the platform goes, and only then", async () 
 it("cannot be edited while the core settings are locked", async () => {
   const { state } = await harness({ locked: true });
   expect(state.editable.value).toBe(false);
+});
+
+it("keeps the window and what was typed when the account was not kept", async () => {
+  const { state, request } = await harness();
+  state.open();
+  state.draft.value = "20002";
+  request.mockImplementation(async (_path, body) => {
+    if (body) throw new Error("offline");
+    return { config: { ownerAccounts: [] }, revision: "revision" } as never;
+  });
+  await state.add();
+  expect([state.adding.value, state.draft.value]).toEqual([true, "20002"]);
+  expect(state.accounts.value).toEqual([]);
 });

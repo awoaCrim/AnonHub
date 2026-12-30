@@ -38,6 +38,8 @@ onBeforeUnmount(() => observer?.disconnect());
 .clipped {
   max-height: 320px;
   overflow: hidden;
+  /* The last lines fade out: there is more. */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent);
 }
 .fold-toggle {
   @apply text-sm font-medium;

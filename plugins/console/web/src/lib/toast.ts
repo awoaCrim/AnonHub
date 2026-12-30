@@ -22,7 +22,9 @@ const durations: Record<Toast["tone"], number> = { ok: 4000, warn: 8000, danger:
 export function toast(text: string, tone: Toast["tone"] = "ok", ms = durations[tone], action?: ToastAction): number | undefined {
   if (!text) return;
   const id = ++next;
-  toasts.push({ id, text, tone, duration: action ? Math.max(ms, 6000) : ms, ...(action ? { action } : {}) });
+  // A failure's follow-up (重试) stays until it is used or closed: a notice that leaves takes the way back with it.
+  const duration = !action ? ms : tone === "danger" ? Infinity : Math.max(ms, 6000);
+  toasts.push({ id, text, tone, duration, ...(action ? { action } : {}) });
   if (toasts.length > 3) toasts.shift();
   return id;
 }

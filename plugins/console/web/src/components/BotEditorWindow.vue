@@ -1,5 +1,5 @@
 <template>
-  <Dialog :open="open" @update:open="!$event && emit('close')">
+  <Dialog :open="open" @update:open="!$event && close()">
     <DialogContent class="flex h-[min(720px,88dvh)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[960px]" :aria-describedby="undefined">
       <template v-if="$slots.actions" #actions><slot name="actions" /></template>
       <DialogHeader class="editor-bar flex-row items-center gap-3 text-left" :class="$slots.actions ? 'pr-44' : 'pr-14'">
@@ -52,7 +52,7 @@
       <div class="flex min-h-0 flex-1 flex-col"><slot /></div>
       <div class="editor-bar flex items-center justify-end gap-2 border-t">
         <Button v-if="!creating" variant="ghost" size="sm" class="text-muted-foreground" :disabled="busy || !changed" @click="emit('reset')">重置</Button>
-        <Button size="sm" :disabled="busy || !changed || !valid" @click="emit('save')">{{ creating ? "创建" : "保存" }}</Button>
+        <Button size="sm" :disabled="busy || (!creating && !changed)" @click="emit('save')">{{ creating ? "创建" : "保存" }}</Button>
       </div>
     </DialogContent>
   </Dialog>
@@ -61,26 +61,37 @@
 import { GalleryEdit } from "reicon-vue";
 import { computed, ref } from "vue";
 
+import { confirmDialog } from "../lib/dialog";
+import { trackEditor } from "../lib/editor-guard";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /**
  * What a bot is made of, open for editing: a bar, its parts as tabs, the open one, 保存. The main bot and the others are
- * edited in the same window; with `looks` its avatar opens those to choose from, else it takes a picture. The parts go by what they are, not by their files' names (user, 2026-12-29).
+ * edited in the same window; with `looks` its avatar opens those to choose from, else it takes a picture. 保存 is
+ * there as soon as something changed: what is still missing is said when it is pressed. Closing asks about unsaved edits. The parts go by what they are, not by their files' names (user, 2026-12-29).
  */
 const props = defineProps<{
   open: boolean;
   title: string;
   tabs: { id: T; label: string; dirty?: boolean }[];
   busy?: boolean;
-  valid?: boolean;
   creating?: boolean;
 }>();
 const emit = defineEmits<{ close: []; save: []; reset: []; avatar: [picture: File] }>();
 const tab = defineModel<T>("tab", { required: true });
 const pictureInput = ref<HTMLInputElement>();
 const changed = computed(() => props.tabs.some((item) => item.dirty));
+async function close() {
+  if (changed.value && !props.busy && !(await confirmDialog({ title: "放弃未保存的修改？", confirmLabel: "放弃", cancelLabel: "继续编辑", danger: true })))
+    return;
+  emit("close");
+}
+trackEditor(
+  () => props.open && changed.value,
+  () => props.open && !!props.busy,
+);
 function pickAvatar(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];

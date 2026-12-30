@@ -34,7 +34,7 @@ test("a short drop stays silent; a longer one shows the loading layer until the 
 
 test("the shell shows its disconnect state only as the full-screen layer", async () => {
   const shell = readFileSync(new URL("../web/src/shell/AppShell.vue", import.meta.url), "utf8");
-  expect(shell).toContain('<ReconnectOverlay :reconnecting="reconnecting" />');
+  expect(shell).toContain('<ReconnectOverlay :reconnecting="reconnecting" @retry="live.retry()" />');
   expect(shell).not.toContain("连接中断，正在重连");
   // Nothing is shown at first paint, even while already reconnecting.
   expect(await renderToString(createSSRApp({ render: () => h(ReconnectOverlay, { reconnecting: true }) }))).not.toContain("正在重新连接");

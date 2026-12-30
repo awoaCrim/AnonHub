@@ -6,7 +6,6 @@
     :title="bot ? bot.title || bot.name : '新建子 Bot'"
     :tabs="tabs"
     :busy="busy"
-    :valid="valid"
     :creating="!bot"
     @close="emit('close')"
     @save="save"
@@ -28,7 +27,6 @@
       /></Button>
     </template>
     <div v-show="tab === 'config'" class="grid min-h-0 content-start gap-6 overflow-y-auto px-5 py-4">
-      <label v-if="!bot" class="field"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
       <label class="field"><span class="field-name">岗位</span><Input v-model="title" maxlength="20" placeholder="服务器运维" /></label>
       <div class="field">
         <span class="field-name">类型</span>
@@ -41,7 +39,7 @@
       </div>
       <div v-if="!draft.engine" class="field">
         <span class="field-name flex items-center">温度<HelpTip label="温度" text="越高越随意，越低越稳定" /></span>
-        <Input v-model="temperature" type="number" min="0" max="2" step="any" placeholder="跟随模型" aria-label="温度" :aria-invalid="wrongTemperature" />
+        <Input v-model="temperature" inputmode="decimal" placeholder="跟随模型" aria-label="温度" :aria-invalid="wrongTemperature" />
         <p v-if="wrongTemperature" class="m-0 text-sm text-destructive" role="alert">温度须在 0 到 2 之间。</p>
       </div>
       <div class="field">
@@ -81,7 +79,17 @@
       </div>
     </div>
     <textarea v-show="tab === 'persona'" v-model="draft.persona" class="bot-text" maxlength="16000" spellcheck="false" aria-label="人设"></textarea>
-    <textarea v-show="tab === 'duty'" v-model="draft.duty" class="bot-text" spellcheck="false" aria-label="职责"></textarea>
+    <label v-if="!bot" v-show="tab === 'duty'" class="field px-5 pt-4"><span class="field-name">名字</span><Input v-model="draft.name" maxlength="40" /></label>
+    <label v-if="!bot" v-show="tab === 'duty'" class="field-name px-5 pt-6" :for="dutyId">职责</label>
+    <textarea
+      :id="dutyId"
+      v-show="tab === 'duty'"
+      v-model="draft.duty"
+      class="bot-text"
+      :class="{ boxed: !bot }"
+      spellcheck="false"
+      aria-label="职责"
+    ></textarea>
     <textarea v-show="tab === 'lessons'" v-model="draft.lessons" class="bot-text" spellcheck="false" aria-label="经验"></textarea>
   </BotEditorWindow>
 </template>
@@ -89,7 +97,7 @@
 import type { BotLook } from "@yesimbot/contracts/bot-looks";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { Trash2 } from "reicon-vue";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 
 import type { BotView, SubBotRequest } from "../../../src/shared/agents";
 import { api, ApiError } from "../lib/api";
@@ -147,17 +155,14 @@ const workspace = computed({
     if (draft.value) draft.value.workspace = value.trim() ? value : undefined;
   },
 });
-/** Its temperature as typed; blank follows its model. */
-const temperature = computed({
-  get: () => draft.value?.temperature ?? "",
-  set: (value: string | number) => {
-    if (draft.value) draft.value.temperature = value === "" ? undefined : Number(value);
-  },
-});
+/** Its temperature as typed, read as a number only where it is used; blank follows its model. */
+const temperature = ref("");
+const typedTemperature = computed(() => (temperature.value.trim() ? Number(temperature.value) : undefined));
 const wrongTemperature = computed(() => {
-  const value = draft.value?.engine ? undefined : draft.value?.temperature;
+  const value = draft.value?.engine ? undefined : typedTemperature.value;
   return value !== undefined && !(value >= 0 && value <= 2);
 });
+const dutyId = useId();
 const tab = ref<Tab>("duty");
 const draft = ref<BotView>();
 const avatar = ref<string>();
@@ -176,6 +181,7 @@ const tabs = computed((): { id: Tab; label: string; dirty: boolean }[] =>
 const blank = (): BotView => ({ name: "", duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 });
 function reset() {
   draft.value = props.bot ? { ...props.bot, tools: [...props.bot.tools] } : blank();
+  temperature.value = String(props.bot?.temperature ?? "");
   error.value = "";
 }
 // Two sources, compared one by one: a new snapshot of the same bot (its sessions, its own lessons) changes neither.
@@ -186,7 +192,7 @@ watch(
     reset();
     avatar.value = props.bot?.avatar;
     look.value = props.bot?.look;
-    tab.value = props.bot ? "duty" : "config";
+    tab.value = "duty";
   },
   { immediate: true },
 );
@@ -196,31 +202,30 @@ function dirty(id: Tab): boolean {
   if (!now) return false;
   if (id === "config")
     return (
-      now.name !== saved.value.name ||
       (now.title ?? "").trim() !== (saved.value.title ?? "") ||
       (now.engine ?? "") !== (saved.value.engine ?? "") ||
       (now.computer ?? "") !== (saved.value.computer ?? "") ||
       (now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ||
       now.model !== saved.value.model ||
-      now.temperature !== saved.value.temperature ||
+      typedTemperature.value !== saved.value.temperature ||
       !!now.shared !== !!saved.value.shared ||
       now.tools.join("\n") !== saved.value.tools.join("\n")
     );
-  return now[id] !== saved.value[id];
+  return now[id] !== saved.value[id] || (id === "duty" && now.name !== saved.value.name);
 }
 /** What its work runs on now: its own choice while that is offered, else the first; a new bot has to choose. */
 const model = computed(() => (draft.value?.model && props.models.includes(draft.value.model) ? draft.value.model : props.bot ? (props.models[0] ?? "") : ""));
 const modelOptions = computed((): PickerOption[] => props.models.map((value) => ({ value, label: value })));
-/** A 子 bot without a duty can do nothing; one without tools has them all. */
-const valid = computed(
-  () =>
-    !!draft.value &&
-    !!draft.value.name.trim() &&
-    !!draft.value.duty.trim() &&
-    !wrongTemperature.value &&
-    // A CLI works in a directory of its computer, with its own model.
-    (draft.value.engine ? !!draft.value.computer && !!draft.value.workspace?.trim() : !!props.bot || props.models.length < 2 || !!model.value),
-);
+/** What still keeps it from being saved, and where that is set. A 子 bot without a duty can do nothing; one without tools has them all. */
+function missing(now: BotView): { tab: Tab; text: string } | undefined {
+  if (!now.name.trim()) return { tab: "duty", text: "还没有写名字。" };
+  if (!now.duty.trim()) return { tab: "duty", text: "还没有写职责。" };
+  // A CLI works in a directory of its computer, with its own model.
+  if (now.engine && !now.computer) return { tab: "config", text: "还没有选择电脑。" };
+  if (now.engine && !now.workspace?.trim()) return { tab: "config", text: "还没有写工作目录。" };
+  if (!now.engine && !props.bot && props.models.length > 1 && !model.value) return { tab: "config", text: "还没有选择默认模型。" };
+  if (wrongTemperature.value) return { tab: "config", text: "温度须在 0 到 2 之间。" };
+}
 /** A tool the bot was given that is no longer declared stays listed, so it can be taken away. */
 const toolChoices = computed(() => [...new Set([...props.tools, ...(draft.value?.tools ?? [])])]);
 /** Tools it was given that are gone: shown struck through, so they can be taken away. */
@@ -261,7 +266,13 @@ async function send(request: SubBotRequest): Promise<boolean> {
 
 async function save() {
   const now = draft.value;
-  if (!now || !valid.value) return;
+  if (!now) return;
+  const lacks = missing(now);
+  if (lacks) {
+    tab.value = lacks.tab;
+    error.value = lacks.text;
+    return;
+  }
   const name = now.name.trim();
   if (!props.bot && props.names.includes(name)) {
     error.value = "已经有这个名字的 Bot。";
@@ -280,7 +291,7 @@ async function save() {
           ...((now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ? { workspace: now.workspace?.trim() || null } : {}),
           ...(!props.bot && now.engine ? { engine: now.engine } : {}),
           ...(now.model !== saved.value.model ? { model: now.model } : {}),
-          ...(now.temperature !== saved.value.temperature ? { temperature: now.temperature ?? null } : {}),
+          ...(typedTemperature.value !== saved.value.temperature ? { temperature: typedTemperature.value ?? null } : {}),
           ...(!!now.shared !== !!saved.value.shared ? { shared: !!now.shared } : {}),
         }
       : {}),
@@ -322,8 +333,8 @@ async function setAvatar(picture: File) {
     avatar.value = result.avatar;
     error.value = "";
     toast("已保存");
-  } catch {
-    error.value = refused;
+  } catch (cause) {
+    error.value = cause instanceof ApiError && cause.code === "invalid_avatar" ? refused : "没有保存，请重试。";
   } finally {
     busy.value = false;
   }
@@ -338,5 +349,12 @@ async function setAvatar(picture: File) {
 }
 .field-name {
   @apply text-sm font-medium;
+}
+/* Beside the name's field it is one as well. */
+.boxed {
+  @apply border-input rounded-md border;
+  width: auto;
+  margin: 8px 20px 16px;
+  padding: 12px;
 }
 </style>

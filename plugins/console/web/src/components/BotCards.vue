@@ -4,7 +4,7 @@
     <LoadingRows v-else-if="!topic.data" :count="2" label="正在读取 Bot" />
     <div v-else class="arrive-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <div v-for="bot in cards" :key="bot.name" class="bot-card">
-        <span class="flex min-w-0 items-center gap-3">
+        <span class="flex min-w-0 items-center gap-3" :class="{ 'card-head': !bot.main }">
           <BotAvatar v-if="bot.main" class="rounded-full" style="--avatar-size: 44px" />
           <SubBotAvatar v-else :name="bot.name" :look="bot.look" :avatar="bot.avatar" :engine="bot.engine" badge style="--avatar-size: 44px" />
           <span class="grid min-w-0 flex-1 gap-1">
@@ -157,12 +157,21 @@ defineExpose({ create: (kind: "bot" | "sub") => (creating.value = kind) });
 .bot-card:focus-within .assign {
   opacity: 1;
 }
+/* While 派活 shows, the name ends before it. */
+.bot-card:hover .card-head,
+.bot-card:focus-within .card-head {
+  padding-right: 60px;
+}
 /* Nothing hovers on a touch screen: the button stays, and the name leaves it room. */
 @media (hover: none) {
   .assign {
     position: static;
     justify-self: start;
     opacity: 1;
+  }
+  .bot-card:hover .card-head,
+  .bot-card:focus-within .card-head {
+    padding-right: 0;
   }
 }
 </style>

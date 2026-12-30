@@ -18,7 +18,9 @@ export function useComputers(failed: () => void = () => {}): Ref<ComputerView[]>
   let disposed = false,
     first = true,
     latest = 0,
+    readAt = 0,
     timer: ReturnType<typeof setTimeout> | undefined;
+  const unknown = () => (computers.value = computers.value.map((device) => ({ ...device, online: undefined })));
   const read = async () => {
     clearTimeout(timer);
     const turn = ++latest;
@@ -32,12 +34,17 @@ export function useComputers(failed: () => void = () => {}): Ref<ComputerView[]>
     if (disposed || turn !== latest) return;
     if (!next && first) failed();
     first = false;
-    computers.value = next ?? computers.value.map((device) => ({ ...device, online: undefined }));
+    if (next) {
+      computers.value = next;
+      readAt = Date.now();
+    } else unknown();
     if (!document.hidden) timer = setTimeout(() => void read(), REFRESH_MS);
   };
   const visibility = () => {
-    if (document.hidden) clearTimeout(timer);
-    else void read();
+    if (document.hidden) return clearTimeout(timer);
+    // Who was connected before a longer absence says nothing about now.
+    if (Date.now() - readAt > REFRESH_MS) unknown();
+    void read();
   };
   document.addEventListener("visibilitychange", visibility);
   void read();

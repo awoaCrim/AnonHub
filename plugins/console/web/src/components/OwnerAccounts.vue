@@ -38,7 +38,7 @@
       </form>
       <template #footer>
         <Button variant="outline" type="button" @click="adding = false">取消</Button>
-        <Button type="submit" :form="formId" :disabled="!editable || !draft.trim()">添加</Button>
+        <Button type="submit" :form="formId" :disabled="!editable || !draft.trim() || autosave.saving.value">添加</Button>
       </template>
     </SettingsSubpage>
   </div>
@@ -116,22 +116,24 @@ function open() {
   adding.value = true;
 }
 function commit(next: OwnerAccount[]) {
-  void autosave.commit("主人账号", [[["ownerAccounts"], structuredClone(toRaw(next).map((item) => ({ ...item })))]]);
+  return autosave.commit("主人账号", [[["ownerAccounts"], structuredClone(toRaw(next).map((item) => ({ ...item })))]]);
 }
 /** The last one is asked about: after it no private chat here is the owner's. */
 async function remove(account: OwnerAccount) {
   const last = accounts.value.length === 1;
   if (last && !(await confirmDialog({ title: `移除最后一个主人账号「${nameOf(account.userId) ?? account.userId}」？`, confirmLabel: "移除", danger: true })))
     return;
-  commit(all.value.filter((item) => item.platform !== account.platform || item.userId !== account.userId));
+  void commit(all.value.filter((item) => item.platform !== account.platform || item.userId !== account.userId));
 }
-function add() {
+/** The window closes once the account is kept: a failed save leaves what was typed. */
+async function add() {
   const userId = displayChannelId(props.platform, draft.value.trim());
   if (!userId || /\s/.test(userId) || (props.platform === "onebot" && !/^\d+$/.test(userId))) problem.value = `${idLabel}不正确。`;
   else if (accounts.value.some((account) => account.userId === userId)) problem.value = "这个账号已经在列表里了。";
   else {
-    commit([...all.value, { platform: props.platform, userId }]);
-    adding.value = false;
+    problem.value = "";
+    await commit([...all.value, { platform: props.platform, userId }]);
+    if (accounts.value.some((account) => account.userId === userId)) adding.value = false;
   }
 }
 watch(

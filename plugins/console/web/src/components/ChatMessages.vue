@@ -108,7 +108,10 @@
     </ol>
   </div>
 
-  <Button v-if="!atBottom && messages.length" variant="outline" size="sm" class="jump" type="button" @click="scrollToEnd(true)"><ArrowDown />回到最新</Button>
+  <!-- Between the messages and the composer, so it stays above that however tall it grows. -->
+  <div v-if="!atBottom && messages.length" class="jump-line">
+    <Button variant="outline" size="sm" class="jump" type="button" @click="scrollToEnd(true)"><ArrowDown />回到最新</Button>
+  </div>
 </template>
 <script setup lang="ts">
 import { ArrowDown } from "reicon-vue";
@@ -455,6 +458,11 @@ defineExpose({ scrollToEnd });
   }
 }
 /* Floats over the messages like the composer: white with its line and shadow, so it reads over a grey bubble too. */
+.jump-line {
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
 .jump {
   @apply bg-card hover:bg-muted;
   border: 1px solid var(--composer-border);
@@ -462,8 +470,7 @@ defineExpose({ scrollToEnd });
   box-shadow: var(--composer-shadow);
   position: absolute;
   left: 50%;
-  bottom: 92px;
-  z-index: 1;
+  bottom: 12px;
   transform: translateX(-50%);
 }
 
@@ -512,9 +519,6 @@ defineExpose({ scrollToEnd });
   }
   .message.bot .attachments {
     max-width: 100%;
-  }
-  .jump {
-    bottom: 80px;
   }
 }
 </style>

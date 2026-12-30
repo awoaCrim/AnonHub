@@ -269,7 +269,15 @@ export function createLiveClient(options: LiveOptions = {}) {
     status.value = "idle";
   }
 
-  return { status, use, pin, reset, stop, reconnect: queue };
+  /** Dials again now instead of waiting for the next attempt. */
+  function retry() {
+    if (status.value !== "reconnecting") return;
+    backoff = 1000;
+    closeAll();
+    queue();
+  }
+
+  return { status, use, pin, reset, stop, retry, reconnect: queue };
 }
 
 export type LiveClient = ReturnType<typeof createLiveClient>;

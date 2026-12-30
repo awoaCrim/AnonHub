@@ -5,7 +5,6 @@
     :title="create ? '新建 Bot' : (bot?.name ?? identity.name)"
     :tabs="tabs"
     :busy="busy || state.busy || state.loading"
-    :valid="(!!preset || !cardDirty || !!name.trim()) && (!create || models.length < 2 || !!model)"
     :creating="create"
     @close="emit('close')"
     @save="save"
@@ -214,6 +213,16 @@ async function saveCard(): Promise<boolean> {
 
 async function save() {
   if (busy.value) return;
+  if (!preset.value && (props.create || cardDirty.value) && !name.value.trim()) {
+    tab.value = "config";
+    error.value = "还没有写名字。";
+    return;
+  }
+  if (props.create && models.value.length > 1 && !model.value) {
+    tab.value = "config";
+    error.value = "还没有选择默认模型。";
+    return;
+  }
   const called = preset.value ? templates.value.find((item) => item.value === preset.value)!.label : name.value.trim();
   if (cardDirty.value || preset.value) {
     if ((bots.data?.items ?? []).some((item) => item.name === called && (!props.bot || item.character !== props.bot.character))) {

@@ -167,9 +167,9 @@
         </template>
       </div>
     </div>
-    <Button v-if="!atBottom && rows.length" variant="outline" size="sm" class="jump" :class="{ raised: !!$slots.composer }" type="button" @click="scrollToEnd">
-      回到最新 ↓
-    </Button>
+    <div v-if="!atBottom && rows.length" class="jump-line">
+      <Button variant="outline" size="sm" class="jump" type="button" @click="scrollToEnd">回到最新 ↓</Button>
+    </div>
     <ConversationRecordDialog :record="recordDetail" @close="recordDetail = undefined" @close-auto-focus="restoreRecordFocus" />
     <slot name="composer" />
   </section>
@@ -843,14 +843,16 @@ defineExpose({ scrollToEnd });
 .will.go {
   @apply text-ok;
 }
+/* Above the composer, however tall that is. */
+.jump-line {
+  position: relative;
+  height: 0;
+}
 .jump {
   @apply shadow-sm;
   position: absolute;
   right: 20px;
   bottom: 20px;
-}
-.jump.raised {
-  bottom: 84px;
 }
 .empty-state {
   padding: 32px 0;

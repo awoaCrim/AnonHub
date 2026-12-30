@@ -203,3 +203,28 @@ it("retries a closed replacement and cancels its retry when all subscribers leav
   expect(live.status.value).toBe("idle");
   live.stop();
 });
+
+it("dials again at once when asked to, without waiting for the next attempt", async () => {
+  vi.useFakeTimers();
+  const { live, sources } = setup();
+  const panel = live.use("panel");
+  await vi.advanceTimersByTimeAsync(0);
+  sources[0].emit("snapshot");
+  live.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sources).toHaveLength(1);
+  sources[0].readyState = 2;
+  sources[0].emit("error");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(live.status.value).toBe("reconnecting");
+  live.retry();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sources).toHaveLength(2);
+  expect(live.status.value).toBe("reconnecting");
+  sources[1].emit("snapshot");
+  expect(live.status.value).toBe("open");
+  // The attempt that was waiting does not dial as well.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sources).toHaveLength(2);
+  panel.release();
+});

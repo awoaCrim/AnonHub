@@ -257,6 +257,16 @@ it("keeps consecutive repeated notifications independent and pauses them while h
   expect(toasts).toEqual([]);
 });
 
+it("keeps a failure with a follow-up until it is used or closed, and lets 撤销 go after a while", async () => {
+  vi.useFakeTimers();
+  mountToasts();
+  toast("读取失败", "danger", undefined, { label: "重试", run() {} });
+  toast("已归档", "ok", undefined, { label: "撤销", run() {} });
+  await vue.nextTick();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(toasts.map(({ text }) => text)).toEqual(["读取失败"]);
+});
+
 it("resumes the remaining duration after returning from the background", async () => {
   vi.useFakeTimers({ now: 1000 });
   mountToasts();

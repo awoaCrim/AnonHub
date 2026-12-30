@@ -125,7 +125,7 @@
               >
                 <span class="tab-icon" aria-hidden="true"><FileText class="size-4" /></span>
                 <span class="tab-text"
-                  ><strong>委派</strong><span class="tab-line named">{{ selected.delegation.split("\n")[0] }}</span></span
+                  ><strong>委派</strong><span class="tab-line named">{{ firstLine(selected.delegation) }}</span></span
                 >
               </button>
               <button
@@ -200,7 +200,7 @@ import type { ChatAttachment } from "../../../src/shared/chat";
 import type { TaskStepsResponse, WorkStep } from "../../../src/shared/work";
 import { api } from "../lib/api";
 import type { conversationName } from "../lib/conversation-names";
-import { documentPreview } from "../lib/document-summary";
+import { documentPreview, firstLine } from "../lib/document-summary";
 import { trackEditor } from "../lib/editor-guard";
 import { formatTime } from "../lib/format";
 import { TASK_STATUS, taskLive } from "../lib/task-status";
@@ -306,11 +306,8 @@ function iconFor(task: Task) {
   return { queued: Clock3, running: LoaderCircle, succeeded: Check, failed: X, cancelled: X, unknown: Minus }[task.status];
 }
 const statusLabel = (task: Task) => TASK_STATUS[task.status];
-function title(task: Task) {
-  const line = (task.title ?? task.instruction).split("\n")[0]?.slice(0, 100) ?? "";
-  // Shown as plain text: without the Markdown marks the instruction may carry.
-  return documentPreview(line) || line || "任务";
-}
+/** Plain text, without the Markdown marks the instruction may carry; the row cuts it to its width. */
+const title = (task: Task) => firstLine(task.title ?? task.instruction) || "任务";
 
 const selected = computed(() => scoped.value.find((task) => task.id === selectedId.value));
 // Only another conversation closes an open task; a new snapshot of the same one (a new object) does not.

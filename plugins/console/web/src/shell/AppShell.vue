@@ -111,7 +111,7 @@
       </main>
     </div>
     <ConfirmDialog />
-    <ReconnectOverlay :reconnecting="reconnecting" />
+    <ReconnectOverlay :reconnecting="reconnecting" @retry="live.retry()" />
   </div>
 </template>
 

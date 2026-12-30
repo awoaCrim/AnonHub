@@ -21,7 +21,7 @@
           variant="ghost"
           size="icon-sm"
           aria-label="关闭通知"
-          class="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          class="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
           @click="dismissToast(item.id)"
           ><Icon name="close"
         /></Button>

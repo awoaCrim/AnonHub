@@ -41,6 +41,27 @@ it("reads nothing while the page is hidden, and at once when it is looked at aga
   expect(loadDevices).toHaveBeenCalledTimes(2);
 });
 
+it("says nothing about who is connected after a longer absence, until the read answers", async () => {
+  const scope = effectScope();
+  const computers = scope.run(() => useComputers())!;
+  await vi.advanceTimersByTimeAsync(0);
+  let answer!: (value: unknown) => void;
+  loadDevices.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  // A glance away changes nothing.
+  await look(true);
+  await vi.advanceTimersByTimeAsync(5_000);
+  await look(false);
+  expect(computers.value).toMatchObject([{ online: true }]);
+  await look(true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await look(false);
+  expect(computers.value).toEqual([{ deviceId: "pc", online: undefined }]);
+  answer(listed(false));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(computers.value).toMatchObject([{ online: false }]);
+  scope.stop();
+});
+
 it("no longer says who is connected once a read failed, until one works again", async () => {
   const scope = effectScope();
   const failed = vi.fn();

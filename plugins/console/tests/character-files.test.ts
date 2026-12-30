@@ -278,6 +278,50 @@ it("saves a 子 bot's post without its computer, which did not change", async ()
   h.dispose();
 });
 
+it("says what a new 子 bot still lacks and opens where that is set, and reads the temperature only when saving", async () => {
+  const api = vi.fn(async () => ({}));
+  const said: string[] = [];
+  const h = setup<{
+    tab: vue.Ref<string>;
+    draft: vue.Ref<{ name: string; duty: string; model?: string }>;
+    temperature: vue.Ref<string>;
+    save(): Promise<void>;
+  }>(
+    "SubBotEditor.vue",
+    {
+      vue: { ...vue, onBeforeUnmount() {} },
+      "@yesimbot/contracts/role-cards": roleCards,
+      "../lib/api": { api, ApiError },
+      "../lib/dialog": { confirmDialog: vi.fn() },
+      "../lib/devices": { isComputerDevice: () => true },
+      "../lib/toast": { toast() {}, toastErrors: (error: vue.Ref<string>) => vue.watch(error, (text) => text && said.push(text), { flush: "sync" }) },
+    },
+    vue.reactive({ open: true, names: [], tools: [], models: ["a:x", "a:y"], computers: [] }),
+  );
+  const press = async () => {
+    await h.state.save();
+    return [said.at(-1), h.state.tab.value];
+  };
+  expect(h.state.tab.value).toBe("duty");
+  expect(await press()).toEqual(["还没有写名字。", "duty"]);
+  h.state.draft.value.name = "ops";
+  expect(await press()).toEqual(["还没有写职责。", "duty"]);
+  h.state.draft.value.duty = "服务器";
+  expect(await press()).toEqual(["还没有选择默认模型。", "config"]);
+  h.state.draft.value.model = "a:x";
+  h.state.temperature.value = "3";
+  expect(await press()).toEqual(["温度须在 0 到 2 之间。", "config"]);
+  expect(api).not.toHaveBeenCalled();
+  // Half typed, it stays as typed.
+  h.state.temperature.value = "0.";
+  await vue.nextTick();
+  expect(h.state.temperature.value).toBe("0.");
+  h.state.temperature.value = "0.7";
+  await h.state.save();
+  expect(api).toHaveBeenCalledWith("/yesimbot/api/v1/agents", { name: "ops", duty: "服务器", tools: [], model: "a:x", temperature: 0.7 });
+  h.dispose();
+});
+
 // User, 2026-12-02: a 普通 bot has the main bot's fields and can be made the main bot.
 it("edits another 普通 bot's files, makes it the main bot and removes it", async () => {
   const h = editor({ bot: AOI });

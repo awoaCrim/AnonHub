@@ -4,22 +4,43 @@
       <div class="reconnect-card">
         <LoaderCircle class="reconnect-spinner" aria-hidden="true" />
         <p class="reconnect-title">正在重新连接…</p>
-        <p class="reconnect-note">恢复后自动继续，未保存的修改不会丢失</p>
+        <p class="reconnect-note" aria-live="off">已断开 {{ formatDuration(elapsed) }}</p>
+        <Button variant="outline" size="sm" class="mt-2 rounded-full" @click="emit('retry')">立即重试</Button>
       </div>
     </div>
   </Transition>
 </template>
 <script setup lang="ts">
 import { Loader as LoaderCircle } from "reicon-vue";
+import { onScopeDispose, ref, watch } from "vue";
 
+import { Button } from "../components/ui/button";
+import { formatDuration } from "../lib/duration";
 import { delayedFlag } from "./delayed-flag";
 
 /**
  * The one disconnect notice for the shell.
- * A short drop stays silent; a longer one covers the page with a translucent loading layer until the live stream is back.
+ * A short drop stays silent; a longer one covers the page with a translucent loading layer until the live stream is back,
+ * with how long it has been and a way to try at once.
  */
 const props = withDefaults(defineProps<{ reconnecting: boolean; delay?: number }>(), { delay: 1200 });
+const emit = defineEmits<{ retry: [] }>();
 const shown = delayedFlag(() => props.reconnecting, props.delay);
+/** Since the stream dropped, in ms; counted by the clock, as a page in the background is woken less often. */
+const elapsed = ref(0);
+let timer: ReturnType<typeof setInterval> | undefined;
+watch(
+  () => props.reconnecting,
+  (dropped) => {
+    clearInterval(timer);
+    if (!dropped) return;
+    const since = Date.now();
+    elapsed.value = 0;
+    timer = setInterval(() => (elapsed.value = Date.now() - since), 1000);
+  },
+  { immediate: true },
+);
+onScopeDispose(() => clearInterval(timer));
 </script>
 <style scoped>
 .reconnect-overlay {
@@ -41,7 +62,7 @@ const shown = delayedFlag(() => props.reconnecting, props.delay);
   padding: 24px 28px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  background: var(--surface);
   box-shadow: 0 8px 28px rgb(0 0 0 / 10%);
   text-align: center;
 }
