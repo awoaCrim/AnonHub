@@ -11,7 +11,7 @@ import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
 import { Instructions } from "./agents/instructions.js";
 import { backgroundProfile } from "./agents/profile.js";
-import { createReadTool } from "./agents/tools.js";
+import { createReadTool, sleep } from "./agents/tools.js";
 import { Approvals, type ApprovalRecord } from "./approvals/index.js";
 import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
 import { isOwnerConversation } from "./channels/owner.js";
@@ -47,6 +47,7 @@ import type { TaskAgent } from "./tasks/agents.js";
 import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
+import { EXECUTOR_POLL_MS } from "./tasks/executor.js";
 import { agentHasTool, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
@@ -569,6 +570,17 @@ export class YesImBotCore implements CoreService {
           // The run was aborted: stopping the job must not be.
           stop: async (job) => void (await call("computer.shell", "job", { action: "stop", id: job }, 0, AbortSignal.timeout(30_000))),
         };
+      },
+      connected: async (deviceId, signal) => {
+        for (;;) {
+          signal.throwIfAborted();
+          // The gateway can be away as well, e.g. while it restarts.
+          const devices = this.devices.available ? await this.devices.list().catch(() => undefined) : undefined;
+          const device = devices?.find((item) => item.deviceId === deviceId && !item.revokedAt);
+          if (devices && !device) throw taskError(TASK_ERRORS.task_coding_unavailable, { detail: "device_removed" });
+          if (device?.online && device.capabilities.includes("computer.shell")) return;
+          await sleep(EXECUTOR_POLL_MS, signal);
+        }
       },
       open: async (origin, uri, signal) => {
         const scope = origin.scope ?? (await this.channels.storedContext(origin.channel));

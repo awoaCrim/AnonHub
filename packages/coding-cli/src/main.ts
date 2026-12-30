@@ -1,7 +1,7 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import { quotaOrNone, type Adapter, type Report } from "./adapter.js";
+import { quotaOrReason, type Adapter, type Report } from "./adapter.js";
 import { claude } from "./claude/index.js";
 import { codex } from "./codex/index.js";
 import { muse } from "./muse/index.js";
@@ -72,7 +72,7 @@ async function list({ cli, project }: ListArgs): Promise<Json> {
   const chosen = (Object.keys(ADAPTERS) as CodingCli[]).filter((name) => !cli || name === cli);
   const [sessions, quotas] = await Promise.all([
     Promise.all(chosen.map((name) => ADAPTERS[name].list(project))),
-    Promise.all(chosen.map(async (name) => [name, await quotaOrNone(ADAPTERS[name].quota, reportOf(name).diagnostic)] as const)),
+    Promise.all(chosen.map(async (name) => [name, await quotaOrReason(ADAPTERS[name].quota)] as const)),
   ]);
   return { sessions: sessions.flat().toSorted((a, b) => b.lastActivity - a.lastActivity), quota: Object.fromEntries(quotas) };
 }

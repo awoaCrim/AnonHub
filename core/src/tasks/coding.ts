@@ -116,8 +116,8 @@ export function codingReport(
       break;
     default: {
       status = "failed";
-      const limit = /limit|usage|quota|额度/i.test(ended.detail ?? "");
-      text = `${who}${limit ? "额度用完了" : "出错了"}：${ended.detail ?? "没有给出原因。"}${said}`;
+      // In the CLI's own words, which say it when a quota ran out.
+      text = `${who}出错了：${ended.detail ?? "没有给出原因。"}${said}`;
     }
   }
   const notes = [

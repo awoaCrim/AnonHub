@@ -1,5 +1,7 @@
 import { parseObject, type CodingCli, type Outcome, type ScriptLine } from "@yesimbot/coding-cli";
+import { AppError } from "@yesimbot/foundation";
 
+import { TASK_ERRORS } from "./errors.js";
 import type { WorkStep } from "./steps.js";
 import { workValue } from "./steps.js";
 
@@ -17,6 +19,9 @@ const WAIT_STEP = "yesimbot-wait";
 
 /** How long one read of a job waits for it to end when nothing is waiting to be read. */
 export const EXECUTOR_POLL_MS = 5000;
+
+/** What a call answers when the computer, or the gateway it dials, could not be reached; a read can be made again. */
+const AWAY_CODES: ReadonlySet<string> = new Set(["connection_lost", "deadline_exceeded", "device_offline", "device_unavailable", "gateway_result_unavailable"]);
 
 /** One question a session asked through AskUserQuestion. */
 export interface CodingQuestion {
@@ -48,7 +53,7 @@ export interface ComputerShell {
   has(name: string): Promise<boolean>;
   /** Writes a text file at a path relative to the computer's workspace. */
   write(path: string, text: string): Promise<void>;
-  /** Starts a command in the workspace as a background job and returns its ID. */
+  /** Starts a command in the workspace as a background job and returns its ID; the job goes on when the connection drops. */
   start(command: string): Promise<string>;
   /** Reads a job's output from byte `offset`, waiting up to `waitMs` for it to end; undefined when the computer no longer has the job. */
   read(job: string, offset: number, waitMs: number): Promise<ShellJob | undefined>;
@@ -83,6 +88,7 @@ export class ExecutorStream {
   private readonly replies = new Map<string, string>();
   private readonly saved: string[] = [];
   private readonly lines: string[] = [];
+  private drops = 0;
 
   constructor(
     readonly cli: CodingCli,
@@ -101,6 +107,19 @@ export class ExecutorStream {
     if (!event) this.note(text);
     else if (typeof event.yesimbot === "string") this.control(event as ScriptLine);
     else this[this.cli](event);
+  }
+
+  /** The computer's connection dropped (`false`) or is back. */
+  connected(back: boolean) {
+    if (!back) this.drops += 1;
+    this.step(
+      `yesimbot-away-${this.drops}`,
+      "coding_away",
+      { description: back ? "电脑重新连上了，接着看它的进展" : "电脑断开了，会话还在它上面继续，等它连上" },
+      back,
+      false,
+      undefined,
+    );
   }
 
   private note(text: string) {
@@ -266,11 +285,37 @@ function errorText(value: unknown): string {
 }
 
 /**
+ * Reads a job across drops of the computer's connection: the job goes on there, and what it wrote meanwhile is read once
+ * `connected` resolves.
+ */
+export function acrossDrops(shell: ComputerShell, stream: ExecutorStream, connected: () => Promise<void>): Pick<ComputerShell, "read"> {
+  return {
+    read: async (job, offset, waitMs) => {
+      for (;;) {
+        try {
+          return await shell.read(job, offset, waitMs);
+        } catch (error) {
+          if (!(error instanceof AppError && error.code === TASK_ERRORS.task_coding_unavailable && AWAY_CODES.has(error.detail ?? ""))) throw error;
+          stream.connected(false);
+          await connected();
+          stream.connected(true);
+        }
+      }
+    },
+  };
+}
+
+/**
  * Follows a job's output from byte `offset` until the job ended and everything it wrote was read, feeding each line to
  * `stream`. A read cuts bytes anywhere, so only whole characters are taken and the rest is read again; a range the
  * computer no longer holds is skipped. Throws `executor_job_gone` when the computer no longer has the job.
  */
-export async function followJob(shell: ComputerShell, job: string, stream: { feed(line: string): void }, poll = EXECUTOR_POLL_MS): Promise<ShellJob> {
+export async function followJob(
+  shell: Pick<ComputerShell, "read">,
+  job: string,
+  stream: { feed(line: string): void },
+  poll = EXECUTOR_POLL_MS,
+): Promise<ShellJob> {
   let offset = 0;
   let pending = "";
   let wait = 0;

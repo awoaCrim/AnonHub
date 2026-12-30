@@ -86,7 +86,7 @@ import {
   workerTaskContext,
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
-import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
+import { acrossDrops, CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
 import { outageFailure, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { pastWorkPage, previousRound } from "./history.js";
@@ -295,6 +295,8 @@ export interface TaskHost {
   currentComputer?(origin: TaskOrigin): Promise<string | undefined>;
   /** A computer's files and background commands for the coding sessions on it; throws when the computer cannot run them. Without it none can. */
   shell?(on: Pick<TaskRecord, "channel" | "source">, deviceId: string, signal: AbortSignal): Promise<ComputerShell>;
+  /** Resolves once a computer is connected, at once when it is; throws when it was removed or the signal aborts. */
+  connected?(deviceId: string, signal: AbortSignal): Promise<void>;
   /** Reads a resource of the conversation a call comes from (`asset://`, `artifact://`). Without it no avatar can be set. */
   open?(origin: TaskOrigin, uri: string, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mediaType?: string }>;
   notify(record: TaskRecord): Promise<"delivered" | "obsolete" | "unknown">;
@@ -1872,6 +1874,9 @@ export class Tasks {
       });
       this.changed();
       if (!this.host.shell) throw taskError(TASK_ERRORS.task_coding_unavailable);
+      const connected = async () => this.host.connected?.(target.deviceId, controller.signal);
+      // Cut off by a restart: its job goes on on the computer, which may be away right now.
+      if (record.codingJob) await connected();
       shell = await this.host.shell(record, target.deviceId, controller.signal);
       this.executions.set(id, stream);
       // A round of a session carries on the CLI session its earlier rounds ran in.
@@ -1906,7 +1911,7 @@ export class Tasks {
           row.codingJob = started;
         });
       }
-      const view = await followJob(shell, job, stream);
+      const view = await followJob(acrossDrops(shell, stream, connected), job, stream);
       // Written before the result shows, so a task seen finished has its steps.
       await this.saveExecutorSteps(id, stream);
       await this.store.update(id, (row) => {

@@ -6,6 +6,7 @@ import { type AgentTool } from "@yesimbot/agent-runtime";
 import { codingScript } from "@yesimbot/coding-cli";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
 import { ExecutorStream, followJob, scriptCommand, type ComputerShell, type ShellJob } from "../src/tasks/executor.js";
 import { Tasks } from "../src/tasks/manager.js";
 import { waitForTask } from "./helpers/wait.js";
@@ -91,7 +92,7 @@ class FakeShell implements ComputerShell {
   }
 }
 
-async function harness(shell = new FakeShell(), options: { computer?: string } = { computer: COMPUTER }) {
+async function harness(shell = new FakeShell(), options: { computer?: string; connected?: (signal: AbortSignal) => Promise<void> } = { computer: COMPUTER }) {
   const path = await mkdtemp(join(tmpdir(), "yib-task-coding-"));
   dirs.push(path);
   const notify = vi.fn(async () => "delivered" as const);
@@ -115,6 +116,7 @@ async function harness(shell = new FakeShell(), options: { computer?: string } =
         },
         stop: (job) => shell.stop(job),
       }),
+      ...(options.connected ? { connected: (_device: string, signal: AbortSignal) => options.connected!(signal) } : {}),
       notify,
       diagnostic: vi.fn(),
       changed: vi.fn(),
@@ -253,8 +255,8 @@ it("sends a message into a session as a task whose steps and report come from th
 // Each way a turn can end is reported, with the session and the last words.
 it.each([
   ["stopped", end("stopped", "会话的这一轮被打断了。"), "cancelled", ["被中止了", "被打断了", "最后的回复：\n做到一半"]],
-  ["failed", end("failed", "You've hit your limit · resets 3pm"), "failed", ["额度用完了", "resets 3pm"]],
-  ["failed otherwise", end("failed", "claude 没有启动。"), "failed", ["出错了", "claude 没有启动"]],
+  ["failed", end("failed", "You've hit your limit · resets 3pm"), "failed", ["出错了：You've hit your limit · resets 3pm"]],
+  ["failed otherwise", end("failed", "Memory limit exceeded in build step"), "failed", ["出错了：Memory limit exceeded in build step"]],
   ["idle", end("idle", "会话现在没有在运行。"), "succeeded", ["现在没有在运行"]],
   ["refused", end("refused", "这个会话开在主人的终端里，不能往里发消息；可以只监视。"), "failed", ["没有发送", "开在主人的终端里"]],
 ])("reports a turn that ended %s", async (_name, ending, status, expected) => {
@@ -516,6 +518,57 @@ it("follows its job again after a restart instead of sending twice, and does not
     expect(lost.shell.commands).toHaveLength(0);
   } finally {
     await restarted.stop();
+  }
+});
+
+it("keeps following a job while the computer is away, and says so in the steps", async () => {
+  const back = Promise.withResolvers<void>();
+  const shell = new FakeShell();
+  const h = await harness(shell, { computer: COMPUTER, connected: () => back.promise });
+  shell.respond = () => ({ output: lines(text("做到一半"), text("做完了"), end("completed")), exitCode: 0 });
+  const read = shell.read.bind(shell);
+  let reads = 0;
+  shell.read = async (id, offset) => {
+    // The connection drops after the first line was read.
+    if (++reads === 2) throw taskError(TASK_ERRORS.task_coding_unavailable, { detail: "connection_lost" });
+    return read(id, offset);
+  };
+  try {
+    const task = await sendTo(h);
+    const away = async () => (await h.manager.steps(task.id)).steps.filter((step) => step.tool === "coding_away");
+    await waitForTask(async () => expect(await away()).toMatchObject([{ status: "running" }]));
+    expect(await h.status(task.id)).toBe("running");
+    back.resolve();
+    await waitForTask(async () => expect(await h.status(task.id)).toBe("succeeded"));
+    expect((await h.manager.store.get(task.id))!.result).toContain("做完了");
+    expect(await away()).toMatchObject([{ status: "ok" }]);
+    expect(shell.commands).toHaveLength(1);
+  } finally {
+    await h.manager.stop();
+  }
+});
+
+it("ends the wait for a computer that is away when the task is cancelled, and fails on any other refusal", async () => {
+  const shell = new FakeShell();
+  const h = await harness(shell, {
+    computer: COMPUTER,
+    connected: (signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true })),
+  });
+  let code = "device_unavailable";
+  shell.respond = () => ({ output: lines(text("做到一半")) });
+  shell.read = async () => {
+    throw taskError(TASK_ERRORS.task_coding_unavailable, { detail: code });
+  };
+  try {
+    const waiting = await sendTo(h);
+    await waitForTask(async () => expect((await h.manager.steps(waiting.id)).steps).toMatchObject([{ tool: "coding_away" }]));
+    await h.update.execute({ id: waiting.id, action: "cancel" }, execution("c"));
+    await waitForTask(async () => expect(await h.status(waiting.id)).toBe("cancelled"));
+    code = "device_denied";
+    const refused = await sendTo(h, {}, "s3");
+    await waitForTask(async () => expect(await h.status(refused.id)).toBe("failed"));
+  } finally {
+    await h.manager.stop();
   }
 });
 

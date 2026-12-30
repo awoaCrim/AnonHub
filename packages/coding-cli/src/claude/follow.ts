@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 
-import { quotaOrNone, type Report } from "../adapter.js";
+import { quotaOrReason, type Report } from "../adapter.js";
 import { now } from "../clock.js";
 import { readRange } from "../files.js";
 import { LineSplitter, parseObject } from "../jsonl.js";
@@ -62,11 +62,11 @@ export async function follow(turn: Follow, timing: Timing, report: Report): Prom
     if (questions.length) {
       if (quiet >= timing.askSettleMs) {
         report.ask(questions);
-        report.info(cache, await quotaOrNone(usage, report.diagnostic));
+        report.info(cache, await quotaOrReason(usage));
         return { reason: "asking" };
       }
     } else if (!busy(agent) && quiet >= timing.settleMs && (grew || !turn.sent || now() - started >= timing.startGraceMs)) {
-      report.info(cache, await quotaOrNone(usage, report.diagnostic));
+      report.info(cache, await quotaOrReason(usage));
       return endedBy(seen.at(-1), !!agent);
     }
     await sleep(Math.min(timing.pollMs, READ_MS));

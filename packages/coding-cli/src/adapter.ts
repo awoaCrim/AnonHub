@@ -27,12 +27,9 @@ export interface Report {
 /** At most this many sessions of a CLI are listed. */
 export const LISTED_SESSIONS = 30;
 
-/** The quota is asked beside the work itself: not getting it says so and costs nothing else. */
-export function quotaOrNone(ask: () => Promise<string | null>, diagnostic: Report["diagnostic"]): Promise<string | null> {
-  return ask().catch((error: unknown) => {
-    diagnostic(`没有读到额度：${error instanceof Error ? error.message : String(error)}`);
-    return null;
-  });
+/** The quota is asked beside the work itself: not getting it says why in its place and costs nothing else. */
+export function quotaOrReason(ask: () => Promise<string | null>): Promise<string | null> {
+  return ask().catch((error: unknown) => `没有读到（${error instanceof Error ? error.message : String(error)}）`);
 }
 
 /** A page of a session's messages, counted from the newest. */

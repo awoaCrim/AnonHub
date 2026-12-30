@@ -727,7 +727,7 @@ it("says which directory is missing, and which CLI is not installed", async () =
   expect(endOf(await box.script({ cmd: "run", cli: "codex", project: PROJECT, message: "x" }, undefined, env)).detail).toContain("没有安装 codex");
   // A computer without Claude Code still lists what is there.
   const listed = (await box.script({ cmd: "list" }, undefined, env)).find((line) => line.yesimbot === "result");
-  expect(listed).toEqual({ yesimbot: "result", sessions: [], quota: { claude: null, codex: null, muse: null } });
+  expect(listed).toEqual({ yesimbot: "result", sessions: [], quota: { claude: expect.stringContaining("没有读到（"), codex: null, muse: null } });
 });
 
 it("reports why a Codex turn failed with what the CLI logged as an error", async () => {
