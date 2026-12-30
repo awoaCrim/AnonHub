@@ -27,7 +27,10 @@ import type { ChannelResources } from "../src/resources/index.js";
 import { PNG_BYTES } from "./helpers/index.js";
 
 const hash = "a".repeat(64);
-const resources = { open: vi.fn(async () => ({ bytes: PNG_BYTES, mediaType: "image/png" })) } as unknown as ChannelResources;
+const resources = {
+  open: vi.fn(async () => ({ bytes: PNG_BYTES, mediaType: "image/png" })),
+  assets: { isSticker: async () => false },
+} as unknown as ChannelResources;
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {

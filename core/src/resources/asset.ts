@@ -16,23 +16,40 @@ export interface AssetReadOptions {
   readonly signal?: AbortSignal;
 }
 
+export interface AssetPutOptions {
+  /** It came as a sticker, so sent on it is one again. */
+  readonly sticker?: boolean;
+}
+
 export interface AssetStore {
-  put(data: Uint8Array): Promise<string>;
+  put(data: Uint8Array, options?: AssetPutOptions): Promise<string>;
   get(idOrPrefix: string, options?: AssetReadOptions): Promise<Uint8Array>;
+  /** Whether the asset came as a sticker. */
+  isSticker(id: string): Promise<boolean>;
   clear(): Promise<void>;
 }
 
 export class ChannelAssetStore implements AssetStore {
   public constructor(private readonly root: string) {}
 
-  public async put(data: Uint8Array): Promise<string> {
+  public async put(data: Uint8Array, options: AssetPutOptions = {}): Promise<string> {
     if (!(data instanceof Uint8Array)) throw new AppError(RESOURCE_ERRORS.asset_data_invalid, { effect: "none" });
     const copied = data.slice();
     const id = contentHash(copied, { hexLength: 32 });
     const path = this.path(id);
     await mkdir(dirname(path), { recursive: true });
     await writeFileAtomic(path, copied);
+    // An empty file beside the bytes: the ID is their hash, so it cannot carry this itself.
+    if (options.sticker) await writeFileAtomic(stickerMark(path), new Uint8Array());
     return id;
+  }
+
+  public async isSticker(id: string): Promise<boolean> {
+    if (!COMPLETE_ID.test(id)) return false;
+    return stat(stickerMark(this.path(id))).then(
+      () => true,
+      () => false,
+    );
   }
 
   /** Optional bounds are checked before allocation and again against the observed length. */
@@ -72,4 +89,8 @@ export class ChannelAssetStore implements AssetStore {
     const directory = join(this.root, "assets");
     return id === undefined ? directory : join(directory, id);
   }
+}
+
+function stickerMark(path: string): string {
+  return `${path}.sticker`;
 }

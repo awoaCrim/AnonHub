@@ -65,3 +65,15 @@ describe("a picture sent on QQ", () => {
     expect(model.promptFor("刚才那张图还在吗")).toMatch(/asset:\/\/[0-9a-f]{32}/);
   });
 });
+
+it("a sticker sent on is a sticker again, not a picture", async () => {
+  const file = join(directory, "sticker.png");
+  // Bytes of its own: the same picture sent as a photo before is another asset.
+  await writeFile(file, Buffer.concat([PICTURE, Buffer.from([0])]));
+  model.requests.length = 0;
+  const before = napcat.sends.length;
+  model.script = replyOnce((request) => `<img src="${request.prompt.match(/asset:\/\/[0-9a-f]{32}/g)!.at(-1)}"/>`);
+  napcat.privateMessage(FRIEND, "", { stickers: [pathToFileURL(file).href] });
+  await waitUntil(() => napcat.sends.length > before, 20_000, debug);
+  expect(napcat.sends.at(-1)!.segments).toEqual([{ type: "image", data: expect.objectContaining({ subType: 1, summary: "[动画表情]" }) }]);
+});

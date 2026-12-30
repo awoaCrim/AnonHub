@@ -383,7 +383,11 @@ async function preparePart(
   const opened = part.type === "file" ? await openNamed(resources, src, signal, actorIds) : await resources.open(src, signal, actorIds);
   if (!opened) return undefined;
   const materialized = materializeOutputPart(part, opened);
-  return materialized ? { part: materialized, source: part } : undefined;
+  if (!materialized) return undefined;
+  // How it is sent is the platform's: a sticker from the chat goes out as one without the model having to say so.
+  if (materialized.type === "image" && parsedSource?.protocol === "asset:" && (await resources.assets.isSticker(parsedSource.hostname)))
+    return { part: { ...materialized, sticker: true }, source: part };
+  return { part: materialized, source: part };
 }
 
 /** A strict read whose failure keeps its code and says which address it was. */

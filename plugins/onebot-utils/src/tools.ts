@@ -144,10 +144,16 @@ export class OnebotUtils {
       appendSystemPrompt: () => {
         const threshold = this.config.quoteReplyAfterMessages ?? 5;
         // The invitation lives here too, not only in a tool description.
-        const notes = reactions
-          ? "QQ 表情回应：一条消息值得回应、但用不着说一句话时，可以用 onebot_create_reaction 贴一个表情轻轻表态（只用工具里列出的表情），不必每条都贴。"
-          : "";
-        if (scope.type === "direct" || threshold <= 0 || !speaks) return notes || undefined;
+        const notes = [
+          // projectAnimatedImages writes these labels, so how to look at one and send it on is said here.
+          speaks
+            ? '聊天里的 [动画表情: … asset://ID] 是对方发的表情包，要看画面用 read；想发同一张，用 <img src="asset://ID"/> 单独发一条。QQ 自带的小表情写作 <face id="表情 ID"/>，ID 照聊天里出现过的写。\n'
+            : "",
+          reactions
+            ? "QQ 表情回应：一条消息值得回应、但用不着说一句话时，可以用 onebot_create_reaction 贴一个表情轻轻表态（只用工具里列出的表情），不必每条都贴。\n"
+            : "",
+        ].join("");
+        if (scope.type === "direct" || threshold <= 0 || !speaks) return notes.trim() || undefined;
         return `${notes}QQ 群聊引用：根据当前可见消息流，待回复的原消息之后若已有至少 ${Math.ceil(threshold)} 条其他消息，发送时在回应它的第一个文字 part 开头使用 <quote id="原消息ID"/>，mode 使用 element，避免让人误认回复对象。即使未到阈值，回复对象可能混淆时也应引用。使用观察头里的真实消息 ID；不要编造 ID、引用自己的消息或把所有回复都指向最新一条。同一对象的后续补充不重复引用；回复不同对象时分别引用对应消息。不可见的新消息不作推测。`;
       },
       onAppend: (entries) => projectAnimatedImages(entries),

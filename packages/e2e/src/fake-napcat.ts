@@ -52,10 +52,14 @@ export class FakeNapcat {
     return napcat;
   }
 
-  /** A private message from `userId`, with pictures at `images` (URLs as NapCat gives them); returns its message ID. */
-  privateMessage(userId: string, text: string, options: { nickname?: string; images?: readonly string[] } = {}): number {
+  /** A private message from `userId`, with pictures at `images` or stickers at `stickers` (URLs as NapCat gives them); returns its message ID. */
+  privateMessage(userId: string, text: string, options: { nickname?: string; images?: readonly string[]; stickers?: readonly string[] } = {}): number {
     const id = this.nextMessageId++;
-    const message = [{ type: "text", data: { text } }, ...(options.images ?? []).map((url) => ({ type: "image", data: { file: "photo.png", url } }))];
+    const message = [
+      ...(text ? [{ type: "text", data: { text } }] : []),
+      ...(options.images ?? []).map((url) => ({ type: "image", data: { file: "photo.png", url } })),
+      ...(options.stickers ?? []).map(stickerSegment),
+    ];
     const event = {
       post_type: "message",
       message_type: "private",
@@ -74,7 +78,12 @@ export class FakeNapcat {
   }
 
   /** A group message; `atSelf` puts an @ of the bot in front, `at` one of somebody else. Returns its message ID. */
-  groupMessage(groupId: string, userId: string, text: string, options: { atSelf?: boolean; at?: string; nickname?: string } = {}): number {
+  groupMessage(
+    groupId: string,
+    userId: string,
+    text: string,
+    options: { atSelf?: boolean; at?: string; nickname?: string; stickers?: readonly string[] } = {},
+  ): number {
     const id = this.nextMessageId++;
     const at = options.atSelf ? this.selfId : options.at;
     const message = [
@@ -84,7 +93,8 @@ export class FakeNapcat {
             { type: "text", data: { text: " " } },
           ]
         : []),
-      { type: "text", data: { text } },
+      ...(text ? [{ type: "text", data: { text } }] : []),
+      ...(options.stickers ?? []).map(stickerSegment),
     ];
     const event = {
       post_type: "message",
@@ -180,4 +190,9 @@ function toSegments(message: unknown): OnebotSegment[] {
   if (Array.isArray(message)) return message as OnebotSegment[];
   if (typeof message === "string") return [{ type: "text", data: { text: message } }];
   return [];
+}
+
+/** A sticker (「动画表情」) as NapCat hands it out. */
+function stickerSegment(url: string) {
+  return { type: "image", data: { file: "sticker.png", url, sub_type: 1, summary: "[动画表情]" } };
 }

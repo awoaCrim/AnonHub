@@ -146,7 +146,8 @@ async function storeImage(part: ImagePart, job: PersistJob): Promise<Part> {
   budget.bytes += loaded.byteLength;
   let id: string;
   try {
-    id = await job.store.put(loaded);
+    // QQ's picture kind 1.
+    id = await (String(part.subtype) === "1" ? job.store.put(loaded, { sticker: true }) : job.store.put(loaded));
   } catch {
     budget.bytes -= loaded.byteLength;
     return failedImage("save_failed");

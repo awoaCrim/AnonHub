@@ -554,6 +554,18 @@ describe("prepareOutputSegments", () => {
     return resources;
   }
 
+  it("sends a picture that came as a sticker as one, and any other as a picture", async () => {
+    const resources = await createResources();
+    const photo = await resources.assets.put(PNG_BYTES);
+    const send = (id: string) => prepareOutputSegmentsWithProjection([[{ type: "image", src: `asset://${id}` }]], resources);
+    expect((await send(photo))[0]!.parts[0]).not.toHaveProperty("sticker");
+    const [stored] = await resources.persistParts([{ type: "image", src: "https://example.test/s.gif", subtype: 1 }], async () => PNG_BYTES.slice());
+    const [sent] = await send((stored as { asset: string }).asset);
+    expect(sent!.parts[0]).toMatchObject({ type: "image", sticker: true });
+    // The way it went out is not part of what was said.
+    expect(sent!.source[0]).not.toHaveProperty("sticker");
+  });
+
   it("resolves a workspace image source to a data URL before delivery", async () => {
     const resources = await resourcesWith(async () => ({ bytes: PNG_BYTES, mediaType: "image/png", filename: "chart.png" }));
 

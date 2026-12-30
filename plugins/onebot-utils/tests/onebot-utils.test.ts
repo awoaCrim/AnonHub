@@ -175,7 +175,9 @@ describe("onebot-utils plugin", () => {
       const runtime = await plugins[0]!.setup(createChannelContext({ type }) as never, qq() as never);
       const guidance = await runtime?.appendSystemPrompt?.({} as never);
       if (expected) expect(guidance).toContain(expected);
-      else expect(guidance).toBeUndefined();
+      else expect(guidance).not.toContain("群聊引用");
+      // Whatever else is configured, it knows how to send on the stickers it is shown.
+      expect(guidance).toContain('<img src="asset://ID"/>');
     }
   });
 
