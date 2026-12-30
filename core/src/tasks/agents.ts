@@ -52,6 +52,8 @@ export interface TaskAgent {
   readonly character?: string;
   /** The model its work runs on, one of the instance's bot models; absent, or no longer one of them: the first of those. */
   readonly model?: string;
+  /** How freely its work is written, 0 to 2; absent: as its model is set. A coding CLI has its own. */
+  readonly temperature?: number;
   /**
    * The conversation it belongs to (storage key), the one that made it; absent: the account holder's. Only that
    * conversation and the account holder's own chats see it and hand it work (user, 2026-12-21), unless it is `shared`.
@@ -118,6 +120,8 @@ export interface TaskAgentChange {
   workspace?: string | null;
   engine?: AgentEngine;
   model?: string;
+  /** `null`: as its model is set. */
+  temperature?: number | null;
   /** The conversation it belongs to, set when it is made and never changed. */
   conversation?: string;
   shared?: boolean;
@@ -169,6 +173,7 @@ export class AgentRegistry {
       const workspace = change.workspace === undefined ? current?.workspace : (change.workspace ?? undefined);
       const engine = current ? current.engine : change.engine === "pi" ? undefined : change.engine;
       const model = change.model ?? current?.model;
+      const temperature = change.temperature === undefined ? current?.temperature : (change.temperature ?? undefined);
       const conversation = current ? current.conversation : change.conversation;
       const shared = change.shared ?? current?.shared;
       const title = change.title ?? current?.title;
@@ -186,6 +191,7 @@ export class AgentRegistry {
         ...(workspace ? { workspace } : {}),
         ...(engine ? { engine } : {}),
         ...(model ? { model } : {}),
+        ...(temperature === undefined ? {} : { temperature }),
         ...(conversation ? { conversation } : {}),
         ...(shared ? { shared: true as const } : {}),
       };

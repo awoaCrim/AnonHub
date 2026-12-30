@@ -210,7 +210,7 @@ export class ModelService {
     };
   }
 
-  public resolveChatModel(fullId: string, context?: ChannelContext, options?: Readonly<Pick<ChatModelConfig, "thinkingLevel">>): ChatModelRef {
+  public resolveChatModel(fullId: string, context?: ChannelContext, options?: Readonly<Pick<ChatModelConfig, "thinkingLevel" | "temperature">>): ChatModelRef {
     const record = this.getChatRecord(fullId);
     const provider = this.providers.get(record.providerId);
     if (!provider) {
@@ -227,6 +227,7 @@ export class ModelService {
     });
     const entry = cloneChatModelConfig(record.config);
     if (options?.thinkingLevel !== undefined) entry.thinkingLevel = options.thinkingLevel;
+    if (options?.temperature !== undefined) entry.temperature = options.temperature;
     // A per-resolution override must not mutate the registry or another use of the same model.
     const source = provider.chat!(record.modelId, cloneChatModelConfig(entry));
     const settings = Object.fromEntries(CALL_SETTINGS.flatMap((key) => (typeof entry[key] === "number" ? [[key, entry[key]]] : [])));

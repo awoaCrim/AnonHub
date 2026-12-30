@@ -34,6 +34,8 @@ export interface BotView {
   shared?: true;
   /** The model its work runs on (`BotsSnapshot.models`); absent: the first of those. */
   model?: string;
+  /** Its work's temperature, 0 to 2; absent: as its model is set. */
+  temperature?: number;
   /** Its picture's version, when it has one: `subBotAvatarUrl` builds the address. */
   avatar?: string;
   /** What a 子 bot's tasks learned, which it rewrites itself. A 普通 bot keeps it in its AGENTS.md. */
@@ -124,6 +126,8 @@ export type SubBotRequest =
       /** Only for a new one. */
       engine?: "pi" | "claude" | "codex" | "muse";
       model?: string;
+      /** `null`: as its model is set. */
+      temperature?: number | null;
       shared?: boolean;
       lessons?: string;
     }

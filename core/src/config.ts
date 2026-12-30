@@ -5,6 +5,7 @@ import { defineModuleConfig, isTimeZone } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
 import { CLOCK_TIME } from "./heartbeat/gate.js";
+import { MAX_TEMPERATURE } from "./models/config.js";
 import { THINKING_LEVELS } from "./models/thinking.js";
 import { DEFAULT_MEDIA_LIMITS, DEFAULT_RESOURCE_READ_TIMEOUT_MS } from "./resources/input.js";
 import { SECRET_NAME } from "./secrets/index.js";
@@ -169,6 +170,7 @@ const moduleConfig = defineModuleConfig(
         dailyNotices: z.number().int().min(0).default(6).meta({ title: "每天最多主动说几次；0 表示只说紧急的", unit: "次" }),
         cooldownMinutes: z.number().int().min(0).default(60).meta({ title: "两次主动说话的最短间隔", unit: "分钟" }),
         thinkingLevel: backgroundThinking().default("low").meta({ title: "后台心跳的思考等级；留空跟随模型" }),
+        temperature: z.number().min(0).max(MAX_TEMPERATURE).optional().meta({ title: "后台心跳的温度；留空跟随模型" }),
       })
       .prefault({})
       .meta({ title: "心跳" }),

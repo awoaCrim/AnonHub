@@ -78,7 +78,7 @@ async function harness(role: "owner" | "member" = "owner", part: "speaking" | "r
             resourceReadTimeout: { type: "number" },
             inboundImages: { type: "number" },
             inboundMediaMiB: { type: "number" },
-            heartbeat: { type: "object", dict: { thinkingLevel: { type: "union", meta: { default: "low" } } } },
+            heartbeat: { type: "object", dict: { thinkingLevel: { type: "union", meta: { default: "low" } }, temperature: { type: "number" } } },
             groupRelays: { type: "union", list: [{ type: "number" }, { type: "const", value: null }], meta: { default: 20 } },
             tasks: { type: "object", dict: { maxMinutes: { type: "number" }, maxRunning: { type: "number" } } },
           },
@@ -227,6 +227,18 @@ it("shows how much heartbeats think by default, and keeps a choice to follow the
   expect(h.state.choice(["heartbeat", "thinkingLevel"])).toBe("");
 });
 
+it("keeps a heartbeat's temperature as typed, and cleared it follows the model", async () => {
+  const h = await harness("owner", "runtime");
+  const type = (value: string) => h.state.setNumber(h.row("heartbeat.temperature"), { target: { value, checkValidity: () => true } } as never);
+  type("0.7");
+  await vi.waitFor(() => expect(h.writes()).toHaveLength(1));
+  await vi.waitFor(() => expect(h.state.busy.value).toBe(false));
+  expect(h.writes()[0][1]!.config).toEqual({ ...h.config, heartbeat: { temperature: 0.7 } });
+  type("");
+  await vi.waitFor(() => expect(h.writes()).toHaveLength(2));
+  expect(h.writes()[1][1]!.config).not.toHaveProperty("heartbeat.temperature");
+});
+
 it("saves the owner's long-conversation settings to the shared policy, never to the bot", async () => {
   const h = await harness("owner", "runtime");
   expect(h.state.visibleSections.value.filter((s) => s.requires === "session")).toHaveLength(2);
@@ -275,6 +287,7 @@ it("shows each part where it belongs: 对话 how replies go out, 系统 › 运�
     "schedules.maxEnabledSchedules",
     "schedules.thinkingLevel",
     "heartbeat.thinkingLevel",
+    "heartbeat.temperature",
     "heartbeat.quietStart",
     "heartbeat.quietEnd",
     "heartbeat.dailyNotices",

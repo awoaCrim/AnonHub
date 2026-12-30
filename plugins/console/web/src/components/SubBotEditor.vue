@@ -39,6 +39,10 @@
         <span class="field-name">默认模型</span>
         <PickerMenu field label="默认模型" :model-value="model" :options="modelOptions" @update:model-value="draft.model = $event" />
       </div>
+      <div v-if="!draft.engine" class="field">
+        <span class="field-name flex items-center">温度<HelpTip label="温度" text="越高越随意，越低越稳定" /></span>
+        <Input v-model="temperature" type="number" min="0" max="2" step="any" placeholder="跟随模型" aria-label="温度" />
+      </div>
       <div class="field">
         <span class="field-name">电脑</span>
         <PickerMenu
@@ -142,6 +146,13 @@ const workspace = computed({
     if (draft.value) draft.value.workspace = value.trim() ? value : undefined;
   },
 });
+/** Its temperature as typed; blank follows its model. */
+const temperature = computed({
+  get: () => draft.value?.temperature ?? "",
+  set: (value: string | number) => {
+    if (draft.value) draft.value.temperature = value === "" ? undefined : Number(value);
+  },
+});
 const tab = ref<Tab>("duty");
 const draft = ref<BotView>();
 const avatar = ref<string>();
@@ -157,7 +168,7 @@ const tabs = computed((): { id: Tab; label: string; dirty: boolean }[] =>
     { id: "config" as const, label: "配置" },
   ].map((item) => ({ ...item, dirty: dirty(item.id) })),
 );
-const blank = (): SubBot => ({ name: "", duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 });
+const blank = (): BotView => ({ name: "", duty: "", persona: "", tools: [], lessons: "", updatedAt: 0 });
 function reset() {
   draft.value = props.bot ? { ...props.bot, tools: [...props.bot.tools] } : blank();
   error.value = "";
@@ -186,6 +197,7 @@ function dirty(id: Tab): boolean {
       (now.computer ?? "") !== (saved.value.computer ?? "") ||
       (now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ||
       now.model !== saved.value.model ||
+      now.temperature !== saved.value.temperature ||
       !!now.shared !== !!saved.value.shared ||
       now.tools.join("\n") !== saved.value.tools.join("\n")
     );
@@ -200,6 +212,7 @@ const valid = computed(
     !!draft.value &&
     !!draft.value.name.trim() &&
     !!draft.value.duty.trim() &&
+    (draft.value.temperature === undefined || (draft.value.temperature >= 0 && draft.value.temperature <= 2)) &&
     // A CLI works in a directory of its computer, with its own model.
     (draft.value.engine ? !!draft.value.computer && !!draft.value.workspace?.trim() : !!props.bot || props.models.length < 2 || !!model.value),
 );
@@ -265,6 +278,7 @@ async function save() {
           ...((now.workspace ?? "").trim() !== (saved.value.workspace ?? "") ? { workspace: now.workspace?.trim() || null } : {}),
           ...(!props.bot && now.engine ? { engine: now.engine } : {}),
           ...(now.model !== saved.value.model ? { model: now.model } : {}),
+          ...(now.temperature !== saved.value.temperature ? { temperature: now.temperature ?? null } : {}),
           ...(!!now.shared !== !!saved.value.shared ? { shared: !!now.shared } : {}),
         }
       : {}),

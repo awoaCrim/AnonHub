@@ -131,6 +131,8 @@ interface Row {
   scale?: number;
   min?: number;
   max?: number;
+  /** Stored as typed, not as a whole number. */
+  fraction?: true;
   /** Placeholder when the plugin has no default. */
   empty?: string;
 }
@@ -331,6 +333,16 @@ const sections: Section[] = [
         label: "心跳思考等级",
         help: "在后台执行的心跳动手前思考多少。越高越仔细，也更慢、用量更高。在对话里执行的心跳按对话模型的设置",
       },
+      {
+        path: ["heartbeat", "temperature"],
+        label: "心跳温度",
+        help: "在后台执行的心跳说话的随意程度，越高越随意，越低越稳定。子 Bot 自己设了温度的按它的。在对话里执行的心跳按对话模型的设置",
+        unit: "",
+        min: 0,
+        max: 2,
+        fraction: true,
+        empty: "跟随模型",
+      },
       { path: ["heartbeat", "quietStart"], kind: "time", label: "免打扰开始", help: "从这个时间起心跳不运行。和结束时间相同表示没有免打扰。定时任务照常执行" },
       { path: ["heartbeat", "quietEnd"], kind: "time", label: "免打扰结束", help: "到这个时间心跳恢复运行" },
       {
@@ -494,7 +506,7 @@ function setNumber(row: Row, event: Event) {
   if (input.value.trim() === "") return commit(row.label, [[row.path, row.kind === "limit" ? null : undefined]]);
   const number = Number(input.value);
   if (!Number.isFinite(number) || !input.checkValidity()) return void (input.value = shown(row.path, row.scale));
-  commit(row.label, [[row.path, Math.round(number * (row.scale ?? 1))]]);
+  commit(row.label, [[row.path, row.fraction ? number : Math.round(number * (row.scale ?? 1))]]);
 }
 const flag = (path: readonly string[]) => {
   const current = value(path);

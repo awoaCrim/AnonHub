@@ -7,7 +7,15 @@ import { isBotLook, type BotLook } from "@yesimbot/contracts/bot-looks";
 import { WEB_CHAT } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { contentHash, toHttp, writeFileAtomic } from "@yesimbot/foundation";
-import { AGENT_PERSONA_MAX, AGENT_TITLE_MAX, THREAD_TITLE_MAX, type CharacterBot, type GroupMessage, type TaskRecord } from "koishi-plugin-yesimbot/kernel";
+import {
+  AGENT_PERSONA_MAX,
+  AGENT_TITLE_MAX,
+  MAX_TEMPERATURE,
+  THREAD_TITLE_MAX,
+  type CharacterBot,
+  type GroupMessage,
+  type TaskRecord,
+} from "koishi-plugin-yesimbot/kernel";
 
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import { BotGroups, groupFields } from "../bot-groups.js";
@@ -38,7 +46,6 @@ export function answering(row: Pick<TaskRecord, "status" | "startedAt" | "saidAt
   return row.status === "queued" || (row.status === "running" && !since(row.saidAt) && !since(row.workedAt));
 }
 
-/** Tools a 子 bot can be given: every one a background task may use; the computer tools come with its computer. */
 /** Tools a 子 bot can be given: Core's, and each MCP server whole as `<server>-*`. */
 function toolChoices(groups: readonly { name: string }[]): string[] {
   const names = builtinToolDeclarations().flatMap((item) =>
@@ -80,7 +87,7 @@ function chatMessage(message: GroupMessage): ChatMessage {
 
 /** The request's fields when every one is of its kind; unknown fields are refused. */
 function parse(body: Record<string, unknown>) {
-  const { name, title, look, duty, persona, tools, computer, workspace, engine, model, shared, lessons, remove, ...rest } = body;
+  const { name, title, look, duty, persona, tools, computer, workspace, engine, model, temperature, shared, lessons, remove, ...rest } = body;
   if (Object.keys(rest).length || !text(name, LIMITS.name) || !(name as string).trim()) return undefined;
   if (remove !== undefined && remove !== true) return undefined;
   if (title !== undefined && !text(title, LIMITS.title)) return undefined;
@@ -95,6 +102,8 @@ function parse(body: Record<string, unknown>) {
   if (engine !== undefined && engine !== "pi" && engine !== "claude" && engine !== "codex" && engine !== "muse") return undefined;
   if (shared !== undefined && typeof shared !== "boolean") return undefined;
   if (model !== undefined && (!text(model, LIMITS.model) || !model)) return undefined;
+  if (temperature !== undefined && temperature !== null && !(typeof temperature === "number" && temperature >= 0 && temperature <= MAX_TEMPERATURE))
+    return undefined;
   return {
     name: (name as string).trim(),
     remove: remove === true,
@@ -109,6 +118,7 @@ function parse(body: Record<string, unknown>) {
       ...(workspace === undefined ? {} : { workspace: workspace === null ? null : (workspace as string).trim() }),
       ...(engine === undefined ? {} : { engine: engine as "pi" | "claude" | "codex" | "muse" }),
       ...(model === undefined ? {} : { model: model as string }),
+      ...(temperature === undefined ? {} : { temperature: temperature as number | null }),
       ...(shared === undefined ? {} : { shared }),
     },
   };

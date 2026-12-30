@@ -43,6 +43,7 @@ import { sqliteScheduleTable } from "./schedule/table.js";
 import { WATCH_TIMEOUT_MS } from "./schedule/watch.js";
 import { conceal, createSecretsPlugin, reveal } from "./secrets/index.js";
 import { createSkillsPlugin, Skills } from "./skills/index.js";
+import type { TaskAgent } from "./tasks/agents.js";
 import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
@@ -427,8 +428,11 @@ export class YesImBotCore implements CoreService {
     }
   }
 
-  /** Heartbeats and schedules in the background think as much as their own setting says; other work as its model is set. */
-  private workerModel(record: Pick<TaskRecord, "heartbeat" | "kind" | "modelRef">, scope: ChannelContext) {
+  /**
+   * Heartbeats and schedules in the background think as much as their own setting says; other work as its model is set.
+   * The temperature is the 子 bot's own, else the heartbeat's, else the model's.
+   */
+  private workerModel(record: Pick<TaskRecord, "heartbeat" | "kind" | "modelRef">, scope: ChannelContext, agent?: Pick<TaskAgent, "temperature">) {
     const heartbeat = record.heartbeat && record.modelRef ? this.heartbeatModel(scope) : undefined;
     const ref = selectTaskModel(
       [...this.modelChoices(scope), ...(heartbeat ? [heartbeat] : [])],
@@ -436,10 +440,13 @@ export class YesImBotCore implements CoreService {
       this.model.listChatModels().map((model) => model.fullId),
     );
     const thinkingLevel = record.kind === "schedule" && (record.heartbeat ? this.config.heartbeat : this.config.schedules).thinkingLevel;
+    const temperature = agent?.temperature ?? (record.heartbeat ? this.config.heartbeat.temperature : undefined);
     try {
       const chat = this.model.resolveChatModel(ref, scope);
       // A model without reasoning is asked for none: some services refuse the parameter.
-      return thinkingLevel && chat.entry.reasoning !== false ? this.model.resolveChatModel(ref, scope, { thinkingLevel }) : chat;
+      const thinks = thinkingLevel && chat.entry.reasoning !== false;
+      if (!thinks && temperature === undefined) return chat;
+      return this.model.resolveChatModel(ref, scope, { ...(thinks ? { thinkingLevel } : {}), temperature });
     } catch {
       throw taskError(TASK_ERRORS.task_model_unavailable);
     }
@@ -580,12 +587,12 @@ export class YesImBotCore implements CoreService {
         if (!bot) throw taskError(TASK_ERRORS.task_bot_unavailable);
         const channel = await this.channels.resolve(scope);
         if (`${channel.conversation.currentSessionId()}.jsonl` !== record.session) throw taskError(TASK_ERRORS.task_session_archived);
-        const chat = this.workerModel(record, scope);
+        const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
+        const chat = this.workerModel(record, scope, agent);
         const imageProjection = new EphemeralImageProjectionStore();
         const nativeImageInput = resolveReadImagePolicy(chat, undefined, this.config.imageInput);
         const taskSource = record.source && taskSourceMatchesScope(record.source, scope) ? Object.freeze(structuredClone(record.source)) : undefined;
         // A 子 bot works on the computer it was given, or on none; a 普通 bot and other tasks use the conversation's.
-        const agent = record.agent ? await this.tasks.bot(record.agent) : undefined;
         const computer = agent && !agent.character ? (agent.computer ?? null) : undefined;
         // A 普通 bot switches computers for itself, apart from the main bot.
         const ownBot = agent?.character ? record.agent : undefined;

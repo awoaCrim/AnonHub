@@ -292,7 +292,7 @@ async function serviceFixture(taskModels?: string[], auxiliaryModel?: string, se
     ...(id === "plain" ? { reasoning: false } : { reasoning: true, thinkingLevel: "high" as const }),
   }));
   /** What the latest model was made with. */
-  const asked: { thinkingLevel?: string } = {};
+  const asked: { thinkingLevel?: string; temperature?: number } = {};
   const unregister = service.model.register({
     id: "test",
     capabilities: { chat: true, embedding: false },
@@ -300,6 +300,7 @@ async function serviceFixture(taskModels?: string[], auxiliaryModel?: string, se
     embeddingModels: () => [],
     chat: (_id, entry) => {
       asked.thinkingLevel = entry?.thinkingLevel;
+      asked.temperature = entry?.temperature;
       return reportingModel();
     },
   });
@@ -375,6 +376,22 @@ describe("Core worker model dispatch", () => {
     const setup = await host.prepare({ ...record, ...work, modelRef: "test:worker" }, new AbortController().signal);
     expect(asked.thinkingLevel).toBe(level);
     await setup.release?.();
+  });
+
+  it("writes a heartbeat and a 子 bot's work at their own temperature, the bot's before the heartbeat's", async () => {
+    const { service, host, record, asked } = await serviceFixture(["test:worker"], undefined, { heartbeat: { temperature: 0.4 } });
+    await service.tasks.saveAgent("ops", { duty: "服务器", model: "test:worker", temperature: 0 });
+    const at = async (work: Partial<TaskRecord>) => {
+      await (await host.prepare({ ...record, ...work, modelRef: "test:worker" }, new AbortController().signal)).release?.();
+      return asked.temperature;
+    };
+    expect(await at({ kind: "schedule", heartbeat: true })).toBe(0.4);
+    expect(await at({ kind: "schedule", heartbeat: true, agent: "ops" })).toBe(0);
+    expect(await at({ agent: "ops" })).toBe(0);
+    expect(await at({ kind: "schedule" })).toBeUndefined();
+    await service.tasks.saveAgent("ops", { temperature: null });
+    expect(await at({ agent: "ops" })).toBeUndefined();
+    await service.tasks.stop();
   });
 
   it("asks a model without reasoning for no thinking level", async () => {
