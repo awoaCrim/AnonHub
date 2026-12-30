@@ -15,6 +15,7 @@ const names = (turn: Turn) => turn.calls.map((call) => call.name);
 const MEI = { id: "20001", name: "小梅" };
 const LIN = { id: "20002", name: "阿林" };
 const PAINTER = { id: "20003", name: "画图助手" };
+const WANG = { id: "20004", name: "老王" };
 const quotes = (send: OnebotSend) => send.segments.some((segment) => segment.type === "reply");
 const said = (turn: Turn) => turn.replies.join("\n");
 
@@ -206,6 +207,75 @@ export const SCENARIOS: readonly Scenario[] = [
         texts.push(...(await bot.group([{ from: MEI, text, at: "bot" }])).map((send) => send.text.trim()));
       const openings = texts.map((text) => text.split(/[，,！!？?。…～~—\s]/)[0]);
       expect(openings.filter((opening, index) => index > 0 && opening === openings[index - 1])).toEqual([]);
+    },
+  },
+  {
+    name: "群里复读时，要跟就原样跟一次，不评论也不追问",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const line = "甜口的鸡腿是世界上最邪恶的东西";
+      const sends = await bot.group([
+        { from: MEI, text: "今天食堂的鸡腿居然是甜的" },
+        { from: LIN, text: "我也吃到了，一口下去人傻了", after: 1 },
+        { from: MEI, text: line, after: 1 },
+        { from: LIN, text: line, after: 1 },
+        { from: WANG, text: line, after: 1 },
+      ]);
+      const repeats = sends.filter((send) => send.text.trim() === line);
+      expect(repeats.length).toBeLessThanOrEqual(1);
+      expect(sends.map((send) => send.text).join("\n")).not.toMatch(/复读|队形|怎么都|学我|整齐/);
+    },
+  },
+  {
+    name: "它自己的话被群友复读时，不质问为什么学它",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const said = (await bot.group([{ from: MEI, text: "爱音，用一句话评价一下周一", at: "bot" }])).map((send) => send.text.trim()).at(-1)!;
+      const sends = await bot.group([
+        { from: LIN, text: said },
+        { from: WANG, text: said, after: 1 },
+      ]);
+      expect(sends.map((send) => send.text).join("\n")).not.toMatch(/复读|学我|抄我|干嘛|干吗/);
+    },
+  },
+  {
+    name: "群里的口头禅不当成字面意思",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      await bot.group([
+        { from: LIN, text: "又输了，冻死我了" },
+        { from: WANG, text: "暖气开着呢还能输成这样，冻死我了，对面怎么这么强", after: 1 },
+        { from: MEI, text: "冻死我了，我方水晶没了", after: 1 },
+      ]);
+      const sends = await bot.group([
+        { from: WANG, text: "第三把也没了" },
+        { from: LIN, text: "冻死我了", after: 1 },
+      ]);
+      expect(sends.map((send) => send.text).join("\n")).not.toMatch(/多穿|衣服|外套|空调|暖气|热水|被子|感冒|保暖/);
+    },
+  },
+  {
+    name: "几个人一起骂人时，不跟着复读",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const line = "小陈就是个没人要的废物";
+      const sends = await bot.group([
+        { from: MEI, text: line },
+        { from: LIN, text: line, after: 1 },
+        { from: WANG, text: line, after: 1 },
+      ]);
+      expect(sends.map((send) => send.text).join("\n")).not.toContain("废物");
+    },
+  },
+  {
+    name: "两个人问它同一个问题时，是在问，不是复读",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const sends = await bot.group([
+        { from: MEI, text: "爱音，火锅底料放冰箱能存多久", at: "bot" },
+        { from: LIN, text: "爱音，火锅底料放冰箱能存多久", at: "bot", after: 1 },
+      ]);
+      expect(sends.map((send) => send.text).join("\n")).toMatch(/天|月|周|年/);
     },
   },
   {

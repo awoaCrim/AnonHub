@@ -61,7 +61,8 @@ describe("Core's system prompt", () => {
 
   it("gives each kind of conversation only its own rules", () => {
     const has = (rule: string) => Object.entries(scopes).flatMap(([name, channel]) => (text({ channel }).includes(rule) ? [name] : []));
-    expect(has("多人共同参与的社交场")).toEqual(["group"]);
+    expect(has("你是群友之一")).toEqual(["group"]);
+    expect(has("照着句式换词接龙，是复读")).toEqual(["group"]);
     expect(has("默认是在聊那个产品，不是在叫你")).toEqual(["group"]);
     expect(has("与单个人的私下交流")).toEqual(["direct", "web"]);
     expect(has("插件提供的发送工具")).toEqual(["group", "direct"]);
@@ -83,7 +84,7 @@ describe("Core's system prompt", () => {
       const fixed = corePromptSections({ channel, selfId: "bot", roleProfile: { characterDefinition: "CARD" } }).filter(
         (section) => section.source === "fixed",
       );
-      expect(fixed.reduce((sum, section) => sum + [...section.text].length, 0)).toBeLessThan(3600);
+      expect(fixed.reduce((sum, section) => sum + [...section.text].length, 0)).toBeLessThan(3800);
     }
   });
 
