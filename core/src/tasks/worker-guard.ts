@@ -1,9 +1,8 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { AgentPlugin } from "@yesimbot/agent-runtime";
-import { AppError } from "@yesimbot/foundation";
+import { AppError, redact } from "@yesimbot/foundation";
 
 import { CALLS_HEADING, CHANGES_HEADING } from "./changes.js";
-import { rejectedTaskReportDraft } from "./failure.js";
 import { readOnlyCommand } from "./shell-command.js";
 import { LiveSteps } from "./steps.js";
 
@@ -69,7 +68,7 @@ export class WorkerActivity {
     if (!this.changeTotal) return "";
     const shown = this.recentChanges.length < this.changeTotal ? `，最近 ${this.recentChanges.length} 项` : "";
     const lines = this.recentChanges.map((call) => `- ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
-    return rejectedTaskReportDraft(`\n${CHANGES_HEADING}${this.changeTotal} 项${shown}）：\n${lines}`);
+    return redact(`\n${CHANGES_HEADING}${this.changeTotal} 项${shown}）：\n${lines}`);
   }
 
   /**
@@ -81,7 +80,7 @@ export class WorkerActivity {
     const counts = [...this.counts].map(([tool, count]) => `${tool} ×${count}`).join("、");
     const recent = this.recent.map((call, index) => `${index + 1}. ${call.tool}${call.detail ? ` ${call.detail}` : ""} → ${call.outcome}`).join("\n");
     return (
-      rejectedTaskReportDraft(
+      redact(
         `已执行的操作不会自动重跑；请先核实已完成的操作和工具结果。\n${CALLS_HEADING}${this.total} 次工具（${counts}），最后 ${this.recent.length} 次：\n${recent}`,
       ) + this.changes()
     );

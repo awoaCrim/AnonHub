@@ -21,6 +21,23 @@ describe("redact", () => {
     expect(result).toContain("https://example.com/path");
   });
 
+  it("removes a cookie header to the end of its line, signed tokens, private keys, cloud key IDs and webhook paths", () => {
+    const text = [
+      "Cookie: sid=first-value; theme=second-value",
+      "after the header",
+      "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl end",
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKC\n-----END RSA PRIVATE KEY----- kept",
+      `id ${"AKIA"}ABCDEFGHIJKLMNOP`,
+      "https://hooks.slack.com/services/T000/B000/slackpart",
+      "https://discord.com/api/webhooks/123/discordpart",
+      "https://api.telegram.org/bot123:telegrampart/getMe",
+    ].join("\n");
+    const result = redact(text);
+    for (const secret of ["first-value", "second-value", "eyJzdWIi", "c2lnbmF0", "MIIEow", "ABCDEFGHIJKLMNOP", "slackpart", "discordpart", "telegrampart"])
+      expect(result).not.toContain(secret);
+    for (const kept of ["after the header", " end", " kept", "https://hooks.slack.com/services/[redacted]"]) expect(result).toContain(kept);
+  });
+
   it("removes registered secrets and secret-named environment values, also JSON-escaped and URI-encoded", () => {
     registerSecret('conf"ig/secret value');
     vi.stubEnv("SOME_API_TOKEN", "env token/value");

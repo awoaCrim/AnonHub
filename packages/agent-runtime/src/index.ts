@@ -37,5 +37,3 @@ export * from "./tool-journal.js";
 export * from "./model-errors.js";
 
 export * from "./model-request-context.js";
-
-export * from "./redact.js";

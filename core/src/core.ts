@@ -5,7 +5,7 @@ import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runt
 import { builtinToolDeclarations, channelStorageDirectory, SANDBOX_DEVICE_ID } from "@yesimbot/contracts";
 import { isOwnerChat, isRetiredPlatform } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
-import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, setTimeZone, systemClock } from "@yesimbot/foundation";
+import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, redact, setTimeZone, systemClock } from "@yesimbot/foundation";
 
 import type { ChatAccount, SameAccount } from "./accounts.js";
 import { Agents } from "./agents/index.js";
@@ -45,7 +45,6 @@ import { createSkillsPlugin, Skills } from "./skills/index.js";
 import { compactionSettings } from "./tasks/compaction.js";
 import { conversationTaskContext } from "./tasks/context.js";
 import { TASK_ERRORS, taskError } from "./tasks/errors.js";
-import { rejectedTaskReportDraft } from "./tasks/failure.js";
 import { agentHasTool, Tasks, WORKER_TOOLS, type TaskOrigin } from "./tasks/manager.js";
 import { selectTaskModel, taskModelChoices } from "./tasks/models.js";
 import { taskSourceMatchesScope } from "./tasks/source.js";
@@ -698,7 +697,7 @@ export class YesImBotCore implements CoreService {
       outage: async (record, reason, minutes) => {
         const scope = await this.taskScope(record);
         if (!scope) return;
-        const about = rejectedTaskReportDraft(record.instruction.replace(/\s+/g, " ").slice(0, 80));
+        const about = redact(record.instruction.replace(/\s+/g, " ").slice(0, 80));
         await this.messenger.postAndReport(
           {
             ...taskEventBase(scope),
@@ -713,7 +712,7 @@ export class YesImBotCore implements CoreService {
       overtime: async (record, progress) => {
         const scope = await this.taskScope(record);
         if (!scope) return;
-        const about = rejectedTaskReportDraft(record.instruction.replace(/\s+/g, " ").slice(0, 80));
+        const about = redact(record.instruction.replace(/\s+/g, " ").slice(0, 80));
         await this.messenger.postAndReport(
           {
             ...taskEventBase(scope),

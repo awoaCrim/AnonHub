@@ -19,6 +19,7 @@ import {
   formatForModel,
   newId,
   readJson,
+  redact,
   systemClock,
   toChatText,
   toToolResult,
@@ -87,7 +88,7 @@ import {
 } from "./context.js";
 import { isTaskRefusal, TASK_ERRORS, taskError } from "./errors.js";
 import { CLI_NAMES, CODING_CLIS, ExecutorStream, followJob, type ComputerShell } from "./executor.js";
-import { outageFailure, rejectedTaskReportDraft, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
+import { outageFailure, taskFailureReason, taskModelFailure, workerTurnFailed } from "./failure.js";
 import { askedLine, groupBrief, groupLine, historyPage, LAST_RELAY, MAIN_BOT_NAME, mentioned, privateNote, unheard, type TaskGroups } from "./groups.js";
 import { pastWorkPage, previousRound } from "./history.js";
 import { DEFAULT_TASK_LIMITS, MAX_TASK_AFTER, MAX_TASK_INSTRUCTION, MIN_TASK_MINUTES, type TaskLimits } from "./limits.js";
@@ -2113,7 +2114,7 @@ export class Tasks {
           const reject = (code: string, message: string) => {
             rejectedReport = {
               code,
-              result: input && typeof input === "object" && typeof input.result === "string" ? rejectedTaskReportDraft(input.result) : "",
+              result: input && typeof input === "object" && typeof input.result === "string" ? redact(input.result) : "",
             };
             return { ok: false, executionStatus: "not_started", changed: false, error: { code, message } };
           };
@@ -2416,7 +2417,7 @@ export class Tasks {
         invalid: (tool, args) => {
           if (tool !== "task_report") return;
           const draft = (args as { result?: unknown } | undefined)?.result;
-          rejectedReport = { code: "task_report_input_invalid", result: typeof draft === "string" ? rejectedTaskReportDraft(draft) : "" };
+          rejectedReport = { code: "task_report_input_invalid", result: typeof draft === "string" ? redact(draft) : "" };
         },
       });
       const releaseModel = pi.useModel(modelKey, language, {
@@ -3102,7 +3103,7 @@ function progressText(progress: TaskProgressDetail): string {
 }
 
 function lastWordsNote(activity: WorkerActivity): string {
-  return activity.lastWords ? `\n代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n${rejectedTaskReportDraft(activity.lastWords)}` : "";
+  return activity.lastWords ? `\n代理最后写下的说明（没有通过 task_report 提交，内容未经核实）：\n${redact(activity.lastWords)}` : "";
 }
 
 function budgetExceeded(error: unknown): error is AppError {

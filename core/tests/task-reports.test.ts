@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Instructions } from "../src/agents/instructions.js";
 import { compactionSettings } from "../src/tasks/compaction.js";
 import { TASK_ERRORS, taskError } from "../src/tasks/errors.js";
-import { rejectedTaskReportDraft, taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
+import { taskFailureReason, workerTurnFailed } from "../src/tasks/failure.js";
 import { DEFAULT_TASK_LIMITS, type TaskLimits } from "../src/tasks/limits.js";
 import { modelStates, Tasks, type TaskHost } from "../src/tasks/manager.js";
 import { taskDelegation } from "../src/tasks/store.js";
@@ -623,11 +623,4 @@ it("uses typed model failure metadata and diagnostic IDs instead of arbitrary di
   expect(reason).toContain("context_limit:413");
   expect(reason).toContain("diagnostic-123");
   expect(reason).not.toMatch(/PRIVATE_MESSAGE|PRIVATE_CAUSE/);
-  expect(rejectedTaskReportDraft("已读取输入，未渲染。 https://user:password@example.test/path?token=secret#private Authorization: Bearer abcdefgh")).toBe(
-    "已读取输入，未渲染。 https://example.test/path Authorization: [redacted]",
-  );
-  const long = rejectedTaskReportDraft(`开头。${"过程。".repeat(1000)}结论：已完成。`);
-  expect(long.startsWith("开头。")).toBe(true);
-  expect(long.endsWith("结论：已完成。")).toBe(true);
-  expect(long).toBe(`开头。${"过程。".repeat(1000)}结论：已完成。`);
 });

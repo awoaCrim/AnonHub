@@ -1,5 +1,12 @@
 const SECRET_NAME = /key|token|secret|pass|credential|cookie|authorization/i;
-const KEY_PREFIXES = /\b(?:sk-|gh[pousr]_|github_pat_|AIza|xox[abpr]-|tvly-)[\w-]{6,}/g;
+const KEY_PREFIXES = /\b(?:sk-|gh[pousr]_|github_pat_|AIza|xox[abpr]-|tvly-)[\w-]{6,}|\bA(?:KIA|SIA)[A-Z0-9]{16}\b/g;
+/** A signed token by itself: header, payload and signature, the first two JSON objects in base64. */
+const JWT = /\beyJ[\w-]+\.eyJ[\w-]+\.[\w-]*/g;
+const PRIVATE_KEY = /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|$)/g;
+/** A cookie header holds several values up to the end of its line. */
+const COOKIE_HEADER = /\b((?:set-)?cookie:[ \t]*)[^\r\n"']+/gi;
+/** Addresses whose path is the credential: whoever has it can post there. */
+const WEBHOOK_PATH = /(hooks\.slack\.com\/services\/|discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\/\d+\/|api\.telegram\.org\/(?:file\/)?bot)[\w:%/-]+/gi;
 
 const KEY_VALUE =
   /((?:["']?(?:password|passwd|secret|token|api[-_]?key|access[-_]?key|credential|authorization|cookie|private[-_]?key)["']?)\s*[:=]\s*)(?!(?:Bearer|Basic)\s)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&}\]]+)/gi;
@@ -15,17 +22,20 @@ let cached: { key: string; pattern?: RegExp } | undefined;
  * Removes credentials from text before a model, a user or a log sees it.
  *
  * Removed: registered secrets (from config), values of secret-named environment variables (each also JSON-escaped and
- * URI-encoded), bearer/basic credentials, well-known key prefixes, `key=value` secrets, and URL credentials, queries
- * and fragments.
+ * URI-encoded), bearer/basic credentials, well-known key prefixes, signed tokens, private keys, cookie headers,
+ * `key=value` secrets, URL credentials, queries and fragments, and the paths of known webhooks.
  */
 export function redact(text: string): string {
   const pattern = knownSecrets();
   const result = pattern ? text.replace(pattern, "[redacted]") : text;
   return result
+    .replace(PRIVATE_KEY, "[redacted]")
+    .replace(COOKIE_HEADER, "$1[redacted]")
+    .replace(JWT, "[redacted]")
     .replace(AUTH_SCHEME, "$1 [redacted]")
     .replace(KEY_PREFIXES, "[redacted]")
     .replace(KEY_VALUE, "$1[redacted]")
-    .replace(URL_TEXT, (raw) => safeURL(raw) || "[redacted URL]");
+    .replace(URL_TEXT, (raw) => safeURL(raw).replace(WEBHOOK_PATH, "$1[redacted]") || "[redacted URL]");
 }
 
 /** Secrets loaded from config, so `redact` removes them even when they look like ordinary text. */

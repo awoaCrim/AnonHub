@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 
 import { TASK_MODEL_NOTE_MAX } from "@yesimbot/contracts/tools";
-import type { httpFetch } from "@yesimbot/foundation";
+import { safeURL, type httpFetch } from "@yesimbot/foundation";
 
 import type { AdminAuth } from "./admin-auth.js";
 import { pluginConfigSource } from "./config/form.js";
@@ -76,7 +76,7 @@ export class ModelSettingsStore {
     const index = /^connection:(\d+)$/.exec(key ?? "")?.[1];
     if (index === undefined) return undefined;
     const original = sourceConnections(this.state().provider)[Number(index)];
-    if (!original || (text(original.type) || "openai") !== type || safeURL(original.baseURL) !== safeURL(baseURL)) return undefined;
+    if (!original || (text(original.type) || "openai") !== type || baseAddress(original.baseURL) !== baseAddress(baseURL)) return undefined;
     return text(original.apiKey) || undefined;
   }
 
@@ -501,18 +501,8 @@ function sourceConnections(entry?: Entry): ObjectValue[] {
   return Array.isArray(entry.value.connections) ? entry.value.connections.filter(object) : [];
 }
 
-function safeURL(value: unknown): string {
-  if (typeof value !== "string") return "";
-  try {
-    const url = new URL(value);
-    url.username = "";
-    url.password = "";
-    url.search = "";
-    url.hash = "";
-    return url.toString().replace(/\/$/, "");
-  } catch {
-    return "";
-  }
+function baseAddress(value: unknown): string {
+  return safeURL(text(value)).replace(/\/$/, "");
 }
 
 function publicModel(value: ObjectValue): ModelSettingsModel {
@@ -563,7 +553,7 @@ function project(value: ObjectValue, index: number): ModelSettingsConnection {
     enabled: value.enabled !== false,
     type: text(value.type) || "openai",
     id: text(value.id),
-    baseURL: safeURL(value.baseURL),
+    baseURL: baseAddress(value.baseURL),
     hasApiKey: typeof value.apiKey === "string" && !!value.apiKey,
     chatModels: Array.isArray(value.chatModels)
       ? value.chatModels.filter(object).map((model, modelIndex) => ({ ...publicModel(model), key: `model:connection:${index}:chatModels:${modelIndex}` }))
