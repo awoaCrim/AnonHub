@@ -38,7 +38,7 @@ const LABELS: Record<string, string> = {
   pin: "记清单",
   recall: "查记忆",
   remember: "记记忆",
-  update_instructions: "改 AGENTS.md",
+  update_instructions: "改做事约定",
   update_role_card: "改人设",
   heartbeat_preferences: "心跳偏好",
   ctx_search: "搜索历史",

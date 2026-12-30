@@ -48,7 +48,7 @@
           </button>
         </template>
         <template v-else>
-          <button type="button" class="identity-edit" aria-label="编辑文件" title="编辑文件" @click="emit('edit')">
+          <button type="button" class="identity-edit" aria-label="Bot 设置" title="Bot 设置" @click="emit('edit')">
             <BotAvatar class="rounded-full" style="--avatar-size: 64px" /><span class="identity-pen intent-target" aria-hidden="true"
               ><Pencil class="control-glyph"
             /></span>

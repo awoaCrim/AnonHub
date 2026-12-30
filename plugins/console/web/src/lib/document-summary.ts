@@ -8,7 +8,10 @@ export function documentPreview(content: string): string {
     .map((line) =>
       line
         .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/, "")
-        .replace(/\*\*|__|`/g, "")
+        .replace(/!?\[([^\]]*)\]\([^)\s]*\)/g, "$1")
+        .replace(/\*\*|__|~~|`/g, "")
+        // A pair around words, not the sign in 2*3*4.
+        .replace(/(?<![\w*])\*(?!\s)([^*]+)(?<!\s)\*(?![\w*])/g, "$1")
         .trim(),
     )
     .filter(Boolean)
