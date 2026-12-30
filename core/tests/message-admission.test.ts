@@ -130,7 +130,9 @@ it.each(["direct", "guild"] as const)("admits a busy %s batch once, after flushi
     expect(new Set(finishedTurns).size).toBe(1);
     const finalPrompt = JSON.stringify(requests.at(-1)!.prompt);
     expect(finalPrompt).toContain("BATCH_CONTEXT");
-    expect(currentBodies(promptTexts(requests.at(-1)!.prompt))).toEqual([expect.stringContaining("BATCH_SELECTED")]);
+    expect(currentBodies(promptTexts(requests.at(-1)!.prompt))).toEqual(
+      type === "direct" ? ["ORIGINAL_TASK", expect.stringContaining("BATCH_CONTEXT"), expect.stringContaining("BATCH_SELECTED")] : ["BATCH_SELECTED"],
+    );
     const stored = await channel.conversation.storage.read();
     for (const messageId of ["BATCH_CONTEXT", "BATCH_SELECTED"]) {
       expect(

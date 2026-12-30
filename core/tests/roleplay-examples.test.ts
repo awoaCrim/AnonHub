@@ -121,14 +121,14 @@ function text(request: WireRequest): string {
   return dialogue(request).map(body).join("\n");
 }
 
-function expectFocus(request: WireRequest, expected: string): void {
+function expectFocus(request: WireRequest, ...expected: string[]): void {
   // Each part on its own: Gemini carries merged user messages as parts of one turn.
   const texts = dialogue(request).flatMap((turn) =>
     turn.parts || typeof turn.content !== "string"
       ? (turn.parts ?? turn.content ?? []).flatMap((part) => (part.text === undefined ? [] : [part.text]))
       : [turn.content],
   );
-  expect(currentBodies(texts).map((current) => current.trim())).toEqual([expected]);
+  expect(currentBodies(texts).map((current) => current.trim())).toEqual(expected);
 }
 
 function occurrences(value: string, marker: string): number {
@@ -423,7 +423,7 @@ describe("mandatory role workflow (actual Core and provider SDKs; stub HTTP only
     expect(await first.outcome).toMatchObject({ status: "done", delivered: true });
     expect(f.requests).toHaveLength(4);
     expectFocus(f.requests[0]!, currentQuestion);
-    for (const request of f.requests.slice(1)) expectFocus(request, "JOINED_REAL_CURRENT");
+    for (const request of f.requests.slice(1)) expectFocus(request, currentQuestion, "JOINED_REAL_CURRENT");
     for (const request of f.requests) {
       expectCorePromptBlocks(request, provider);
       expectExamples(request);

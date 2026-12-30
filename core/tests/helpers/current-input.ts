@@ -5,11 +5,15 @@
 export function currentBodies(texts: readonly string[]): string[] {
   const ids = texts.flatMap((text) => [...text.matchAll(/\[CURRENT_MESSAGE id=("(?:[^"\\]|\\.)*")/g)].map((match) => match[1]!));
   return ids.flatMap((id) => {
-    const header = ` id=${id}]\n`;
-    const text = texts.findLast((candidate) => candidate.startsWith("[time=") && candidate.includes(header));
-    if (!text) return [];
+    // The message's own header, not the note naming it.
+    const rest = texts
+      .flatMap((text) => {
+        const header = text.split("\n").find((line) => line.startsWith("[time=") && line.endsWith(` id=${id}]`));
+        return header === undefined ? [] : [text.slice(text.indexOf(header) + header.length + 1)];
+      })
+      .at(-1);
+    if (rest === undefined) return [];
     // Gemini joins adjacent user messages, the note at the end included, into one text.
-    const rest = text.slice(text.indexOf(header) + header.length);
     const note = rest.search(/\n\[CURRENT_(MESSAGE|EVENT) /);
     return [note < 0 ? rest : rest.slice(0, note)];
   });

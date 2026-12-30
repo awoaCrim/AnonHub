@@ -1,14 +1,13 @@
 import type { Agent, AgentPlugin } from "@yesimbot/agent-runtime";
 import { createEventEntry, createInternalEvent } from "@yesimbot/agent-runtime";
-import type { Part } from "@yesimbot/contracts/parts";
 import { replyChannelId } from "@yesimbot/contracts/platforms";
 import { errorFields, isRecord, type Logger } from "@yesimbot/foundation";
 
 import type { WillBatchDecision, WillState } from "../agents/will.js";
 import type { ChannelContext } from "../channels/index.js";
 import type { MessageBatchController, MessageBatchInput } from "../message-batches/index.js";
-import { isEvent, isMessage, type Event, type Message } from "../messages/index.js";
-import { partView } from "../messages/parts.js";
+import { addressesBot } from "../messages/addressed.js";
+import { isMessage, type Event, type Message } from "../messages/index.js";
 import type { TurnDeliveryTracker, TurnLedger } from "./turn-ledger.js";
 import type { ChannelRuntimeOptions, RuntimeResult } from "./types.js";
 
@@ -250,9 +249,7 @@ export class AdmissionGate {
     if (this.deps.context.type !== "direct") {
       for (let index = triggering.length - 1; index >= 0; index -= 1) {
         const input = triggering[index]!;
-        if (isEvent(input) || input.data.quote?.author?.id === this.deps.selfId || mentionsBot(input.data.parts, this.deps.selfId)) {
-          return { input, reason: "addressed-trigger" };
-        }
+        if (addressesBot(input)) return { input, reason: "addressed-trigger" };
       }
     }
     return { input: inputs.at(-1)!, reason: this.deps.context.type === "direct" ? "direct-latest" : "latest-fallback" };
@@ -310,15 +307,6 @@ export class AdmissionGate {
     this.logBatchRequest(inputs, selected.reason, selected.input, result);
     return result;
   }
-}
-
-function mentionsBot(parts: readonly Part[], selfId: string): boolean {
-  return parts.some((part) => {
-    const element = partView(part);
-    if (element.type === "quote" || element.type === "reply") return false;
-    if (element.type === "at" && element.attrs.type !== "all" && element.attrs.type !== "here" && String(element.attrs.id ?? "") === selfId) return true;
-    return mentionsBot(element.children, selfId);
-  });
 }
 
 function batchInputAuthor(input: MessageBatchInput, selfId: string): string | undefined {

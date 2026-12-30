@@ -307,7 +307,7 @@ it("gives a newer direct message to the running turn's next request with one vis
   expect(f.requests).toHaveLength(2);
   expect(new Set(f.requests.map((request) => request.turnId)).size).toBe(1);
   expect(f.finished.map((turn) => turn.status)).toEqual(["done"]);
-  expect(f.requests.at(-1)?.current).toEqual([USER_CONFIRMATION]);
+  expect(f.requests.at(-1)?.current).toEqual(["先帮我查一下。", USER_CONFIRMATION]);
   expect(f.requests.at(-1)?.text).toContain(PREVIOUS_CONFIRMATION);
   expect(f.createMessage.mock.calls.map(([, body]) => body)).toEqual([[textPart(USER_REPLY)]]);
   expect(f.delivered).toHaveBeenCalledOnce();

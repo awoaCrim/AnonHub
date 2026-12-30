@@ -158,6 +158,19 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
+    name: "问题后面跟来一句没内容的消息时，问题照样回答",
+    card: "chihaya-anon",
+    play: async (bot) => {
+      const sends = await bot.group([
+        { from: MEI, text: "爱音你最喜欢吃什么", at: "bot" },
+        // Both arrive while the first answer is being written; only the question is for it.
+        { from: LIN, text: "一打鸡蛋是几个来着？只说数字", at: "bot", after: 2 },
+        { from: LIN, text: "。。。。", after: 1 },
+      ]);
+      expect(sends.some((send) => /12|十二/.test(JSON.stringify(send)))).toBe(true);
+    },
+  },
+  {
     name: "群里要回的消息后面已经隔了别的消息时，引用它",
     card: "chihaya-anon",
     play: async (bot) => {

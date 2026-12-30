@@ -43,6 +43,48 @@ function scene() {
   return { original, quoting, locator };
 }
 
+describe("the inputs a turn answers", () => {
+  const at = (id: string) => partsFromElements([h("at", { id }), h.text("在吗")]);
+  const ids = async (step: { activeInputs: ReturnType<typeof createMessage>[]; messages: ReturnType<typeof createMessage>[] }) =>
+    [...((await createModelInputPlugin().context![0]!.text({ turnId: "turn", ...step })) ?? "").matchAll(/CURRENT_MESSAGE id="([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+
+  it("keeps the ones meant for the bot current when a later message takes their place, and leaves other talk out", async () => {
+    const asked = createMessage({ ...record("ask", OLD, ""), parts: at("10000") });
+    const quoted = createMessage(record("quote", OLD, "这个呢", { messageId: "own", parts: [], author: { id: "10000" } }));
+    const chatter = createMessage(record("chatter", OLD, "今天好热"));
+    const toOther = createMessage({ ...record("other", OLD, ""), parts: at("40000") });
+    const latest = createMessage(record("dots", NOW, "。。。。"));
+    expect(await ids({ activeInputs: [latest], messages: [asked, chatter, quoted, toOther, latest] })).toEqual(["ask", "quote", "dots"]);
+    expect(await ids({ activeInputs: [latest], messages: [chatter, latest] })).toEqual(["dots"]);
+  });
+
+  it("drops one the bot has given its last word on, and keeps one it only said it would look into", async () => {
+    const asked = createMessage({ ...record("ask", OLD, ""), parts: at("10000") });
+    const latest = createMessage(record("dots", NOW, "。。。。"));
+    const said = (done: boolean) =>
+      [
+        { id: "a", role: "assistant", timestamp: OLD, content: [{ type: "tool-call", toolCallId: "c", toolName: "send_message", input: { parts: [], done } }] },
+        {
+          id: "t",
+          role: "tool",
+          timestamp: OLD,
+          content: [{ type: "tool-result", toolCallId: "c", toolName: "send_message", output: { type: "json", value: { ok: true } } }],
+        },
+      ] as never[];
+    expect(await ids({ activeInputs: [latest], messages: [asked, ...said(true), latest] })).toEqual(["dots"]);
+    expect(await ids({ activeInputs: [latest], messages: [asked, ...said(false), latest] })).toEqual(["ask", "dots"]);
+  });
+
+  it("counts every private message", async () => {
+    const said = ["帮我查下明天的天气", "。。。"].map((text, index) =>
+      createMessage({ ...record(`d${index}`, NOW, text), channel: { id: "private:30000", type: 1 } }),
+    );
+    expect(await ids({ activeInputs: [said[1]!], messages: said })).toEqual(["d0", "d1"]);
+  });
+});
+
 describe("quoted messages found in this conversation's history", () => {
   it("gives the original time and the summarized block that holds the quoted message", async () => {
     const { original, quoting, locator } = scene();

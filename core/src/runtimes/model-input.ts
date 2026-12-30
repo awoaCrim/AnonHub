@@ -1,14 +1,17 @@
 import type { AgentEntry, AgentMessage, ModelMessageContext } from "@yesimbot/agent-runtime";
 import type { ModelMessage } from "ai";
 
+import { sendEndsTurn } from "../agents/reply-tools.js";
 import { compactSourceTimestamp } from "../conversations/compact.js";
 import type { ContextBlockDescriptor } from "../conversations/context-blocks.js";
+import { addressesBot } from "../messages/addressed.js";
 import {
   formatCurrentNote,
   formatInput,
   formatInputWithImages,
   isEvent,
   isMessage,
+  type Event,
   type InputImageResolution,
   type Message,
   type QuotedHistory,
@@ -59,9 +62,10 @@ export interface ModelInputOptions {
 }
 
 /**
- * Messages and events as the model reads them. The current input is named in the closing part, where the request changes
+ * Messages and events as the model reads them. The current inputs are named in the closing part, where the request changes
  * every step anyway: marking the message itself rewrote it once the next turn began, and the provider's cache lost
- * everything from there on (production 2026-12-16).
+ * everything from there on (production 2026-12-16). Current is what the turn took in last and whatever else in it was
+ * meant for the bot and is not answered yet: a question stays one when 「。。。」 comes in behind it.
  */
 export function createModelInputPlugin({ images, quotedHistory }: ModelInputOptions = {}): SkillfulPlugin {
   // One lookup per current input across the turn's steps, by its entry ID; it goes into the note, never the message.
@@ -71,7 +75,7 @@ export function createModelInputPlugin({ images, quotedHistory }: ModelInputOpti
     enforce: "pre",
     toModelMessages: async (message, context) => {
       if (!isMessage(message) && !isEvent(message)) return [];
-      const isCurrent = (context.activeInputs ?? context.current).some((current) => current.id === message.id);
+      const isCurrent = currentInputs(context.activeInputs ?? context.current, context.live).some((current) => current.id === message.id);
       if (isCurrent && quotedHistory && isMessage(message) && message.data.quote && !quoted.has(message.id))
         quoted.set(
           message.id,
@@ -84,14 +88,38 @@ export function createModelInputPlugin({ images, quotedHistory }: ModelInputOpti
     context: [
       {
         slot: "current",
-        text: async ({ activeInputs = [] }) => {
-          const inputs = activeInputs.flatMap((input) => (isMessage(input) || isEvent(input) ? [input] : []));
+        text: async ({ activeInputs = [], messages }) => {
+          const inputs = currentInputs(activeInputs, messages);
           for (const id of quoted.keys()) if (!inputs.some((input) => input.id === id)) quoted.delete(id);
           return formatCurrentNote(await Promise.all(inputs.map(async (input) => ({ input, quoted: await quoted.get(input.id) }))));
         },
       },
     ],
   };
+}
+
+/** In the order they came. `turn`: every message of the turn so far; what came before the reply that would have ended it is answered. */
+function currentInputs(active: readonly AgentMessage[], turn: readonly AgentMessage[] = []): (Message | Event)[] {
+  const ids = new Set(active.map((input) => input.id));
+  const earlier = turn.slice(lastWord(turn) + 1).filter((message) => !ids.has(message.id));
+  return [...earlier, ...active].flatMap((input) => ((isMessage(input) || isEvent(input)) && (ids.has(input.id) || addressesBot(input)) ? [input] : []));
+}
+
+/** The last call that would have ended the turn had nothing joined it: a send said to be the last one, or `finish`; -1 without one. */
+function lastWord(turn: readonly AgentMessage[]): number {
+  const inputs = new Map<string, unknown>();
+  let last = -1;
+  for (const [index, message] of turn.entries()) {
+    if (message.role === "assistant" && typeof message.content !== "string")
+      for (const part of message.content) if (part.type === "tool-call") inputs.set(part.toolCallId, part.input);
+    if (message.role !== "tool") continue;
+    for (const part of message.content) {
+      if (part.type !== "tool-result") continue;
+      const output = part.output.type === "json" ? part.output.value : undefined;
+      if (part.toolName === "finish" || (part.toolName === "send_message" && sendEndsTurn(inputs.get(part.toolCallId), output))) last = index;
+    }
+  }
+  return last;
 }
 
 export function mergeAdjacentUserMessages(messages: readonly ModelMessage[]): ModelMessage[] {

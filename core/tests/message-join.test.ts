@@ -224,8 +224,7 @@ it("gives a message sent after the reply went out a turn of its own, one turn fo
   await second.done;
   expect(f.finished.map((result) => result.status)).toEqual(["done", "done"]);
   expect(f.sendMessage.mock.calls).toHaveLength(2);
-  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["USER_C_UNIQUE"]);
-  expect(JSON.stringify(f.requests[1]!.options.prompt)).toContain("USER_B_UNIQUE");
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["USER_B_UNIQUE", "USER_C_UNIQUE"]);
 });
 
 it("says why a turn failed when a message that joined before its reply got no answer", async () => {
@@ -291,7 +290,7 @@ it("lets a running tool finish and gives a message sent meanwhile to the next st
   expect(f.finished.map((result) => result.status)).toEqual(["done"]);
   const prompt = JSON.stringify(f.requests[1]!.options.prompt);
   expect(prompt).toContain("TOOL_RESULT_UNIQUE");
-  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["TOOL_B"]);
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["TOOL_A", "TOOL_B"]);
   expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("AFTER_TOOL")]]);
 });
 
@@ -353,7 +352,7 @@ it("leaves background turns and FIFO positions intact while updating one queued 
   expect(f.finished.map((result) => result.status)).toEqual(["done", "done", "done", "done"]);
   expect(f.requests).toHaveLength(4);
   expect(JSON.stringify(f.requests[1]!.options.prompt)).toContain("BACKGROUND_SECOND");
-  expect(currentBodies(promptTexts(f.requests[2]!.options.prompt))).toEqual(["QUEUED_USER_C"]);
+  expect(currentBodies(promptTexts(f.requests[2]!.options.prompt))).toEqual(["QUEUED_USER_B", "QUEUED_USER_C"]);
   expect(JSON.stringify(f.requests[3]!.options.prompt)).toContain("BACKGROUND_LAST");
 });
 
@@ -525,7 +524,7 @@ it("shows the request after a tool what arrived while the tool ran, still held b
   release.resolve();
   await f.runtime.wait();
   expect(f.requests).toHaveLength(2);
-  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["TOOL_HELD_B"]);
+  expect(currentBodies(promptTexts(f.requests[1]!.options.prompt))).toEqual(["TOOL_HELD_A", "TOOL_HELD_B"]);
   expect(f.createMessage.mock.calls.map(([, content]) => content)).toEqual([[textPart("AFTER_TOOL")]]);
 });
 

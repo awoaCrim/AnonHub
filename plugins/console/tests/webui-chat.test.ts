@@ -722,8 +722,8 @@ it("keeps the running Core request on a follow-up, sends its reply, then answers
   });
   expect(prompts[0]).not.toContain("follow-up request");
   expect(prompts[1]).toContain("first request");
-  // The request names the follow-up as current, at its end.
-  const current = /\[CURRENT_MESSAGE id=\\"([^\\"]+)\\"\]/.exec(prompts[1]!)?.[1];
+  // The request names the follow-up as the newest current message, at its end.
+  const current = [...prompts[1]!.matchAll(/\[CURRENT_MESSAGE id=\\"([^\\"]+)\\"\]/g)].at(-1)?.[1];
   expect(prompts[1]).toContain(`id=\\"${current}\\"]\\nfollow-up request`);
 });
 
