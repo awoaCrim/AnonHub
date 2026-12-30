@@ -210,10 +210,7 @@ export class ChannelRuntime {
         const messages = await this.contextWorkspace.guard(context);
         this.ledger.trackerOf(context.turnId)?.stopwatch?.prepared(from, this.clock.now());
         this.skillTools.see(messages);
-        if (context.historyMode !== "event") return messages;
-        const activeTools = Object.keys(context.tools).filter((name) => !name.startsWith("ctx_"));
-        this.contextWorkspace.sentTools(activeTools);
-        return { messages, activeTools };
+        return messages;
       },
       maxOutputTokens: (model) => this.contextWorkspace.outputLimit(model),
       onModelUsage: ({ turnId, stepNumber, inputTokens }) => {

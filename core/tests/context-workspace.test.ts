@@ -266,9 +266,7 @@ describe("asynchronous Magic workspace", () => {
     f.workspace.observeUsage("turn", 0, 109999);
     expect(aux.generate).not.toHaveBeenCalled();
     const tool = { inputSchema: z.object({}) };
-    await f.workspace.guard({ ...context(f, "turn", 1, [{ role: "assistant", content: "STEP ONE REPLY" }]), tools: { sent: tool, unread: tool } });
-    // The request went out without a skill tool not yet read.
-    f.workspace.sentTools(["sent"]);
+    await f.workspace.guard({ ...context(f, "turn", 1, [{ role: "assistant", content: "STEP ONE REPLY" }]), tools: { sent: tool } });
     f.workspace.observeUsage("turn", 1, 110000);
     await aux.entered.promise;
     // The summary is ready but waits for the review, which reuses the request that just returned, tools included.

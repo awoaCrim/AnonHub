@@ -278,6 +278,28 @@ describe("ChannelRuntime scheduling", () => {
     }
   });
 
+  // The tools stand before everything else in a request: a turn with fewer of them reads nothing from the cache.
+  it("sends an event turn the same tools as any other", async () => {
+    const { value, root } = await runtime();
+    try {
+      const { beforeModelRequest } = vi.mocked(createAgent).mock.calls.at(-1)![0];
+      const request = {
+        turnId: "t",
+        stepNumber: 0,
+        messages: [],
+        currentMessageIds: [],
+        system: "",
+        tools: {},
+        historyMode: "event",
+        signal: new AbortController().signal,
+      };
+      expect(await beforeModelRequest!({ ...request, model: "test:model" } as never)).toEqual([]);
+    } finally {
+      await value.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("passes provider-executed tools and retry configuration only to the main Agent", async () => {
     const providerTools = { web_search: { type: "provider", id: "test.web_search", inputSchema: {} as never } } as ToolSet;
     const { value, root } = await runtime(providerTools, { modelRetries: 3 });
