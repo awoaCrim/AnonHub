@@ -30,6 +30,19 @@ it("ordinary-group fallback does not override a disabled specific rule; multiple
   expect(await engine.decide(message([], "onebot", true), state)).toBe("wait");
   expect(await engine.decide(message([], "web", true), state)).toBe("trigger");
 });
+it("a quote of the bot goes by its own rule, a quote of someone else is ordinary talk", async () => {
+  const quoting = (author: string) => {
+    const input = message([h.text("ordinary")]) as { data: object };
+    return { ...input, data: { ...input.data, quote: { messageId: "q", parts: [], author: { id: author } } } } as never;
+  };
+  const decided = async (rules: object) => {
+    const engine = fixedReplyEngine({ platforms: ["onebot"], rules });
+    return [await engine.decide(quoting("bot"), state), await engine.decide(quoting("other"), state)];
+  };
+  expect(await decided({})).toEqual(["trigger", "wait"]);
+  expect(await decided({ quote: false })).toEqual(["wait", "wait"]);
+  expect(await decided({ quote: false, group: true })).toEqual(["wait", "trigger"]);
+});
 it("does not inspect quoted content for mentions, and poke only targets this bot", async () => {
   const engine = fixedReplyEngine({ platforms: ["onebot"], rules: { quote: false, poke: true } });
   expect(await engine.decide(message([h("quote", {}, [h("at", { id: "bot" })])]), state)).toBe("wait");

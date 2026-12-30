@@ -1,24 +1,16 @@
 import type { TurnResult } from "@yesimbot/agent-runtime";
-import { REPLY_TRIGGER_DEFAULTS, type ReplyTriggerConfig } from "@yesimbot/contracts/reply-triggers";
+import { REPLY_TRIGGER_DEFAULTS, type ReplyTriggerConfig, type ReplyTriggerKey } from "@yesimbot/contracts/reply-triggers";
 
 import type { ChannelContext } from "../channels/index.js";
 import type { MessageBatchInput } from "../message-batches/index.js";
+import { mentionsBot, quotesBot } from "../messages/addressed.js";
 import { CHANNEL_TYPE, isMessage, type Event, type Message } from "../messages/index.js";
 import { partView } from "../messages/parts.js";
 import type { Awaitable } from "../types.js";
 
 export const defaultWillEngine: WillEngine = {
-  decide(input: Message | Event, _state: WillState): "wait" | "trigger" {
-    if (!isMessage(input)) return "wait";
-    if (input.data.channel.type === CHANNEL_TYPE.direct) return "trigger";
-    return input.data.parts.some((part) => isMentionOf(partView(part), input.data.selfId)) ? "trigger" : "wait";
-  },
-  debug(): WillDebug {
-    return {
-      engine: "default",
-      config: { direct: "trigger", mention: "trigger", group: "wait" },
-    };
-  },
+  decide: (input) => decideBy(REPLY_TRIGGER_DEFAULTS, input),
+  debug: () => ({ engine: "default", config: { ...REPLY_TRIGGER_DEFAULTS } }),
 };
 
 export type WillReservationOutcome =
@@ -66,29 +58,28 @@ export interface WillPlugin {
   setup(context: ChannelContext): Awaitable<WillEngine>;
 }
 
-/** Specific events take precedence over the ordinary-group fallback. Quoted content never triggers mentions/images. */
+/** The owner's rules on the platforms they are for; elsewhere the defaults. */
 export function fixedReplyEngine(config: ReplyTriggerConfig): WillEngine {
   const rules = { ...REPLY_TRIGGER_DEFAULTS, ...config.rules };
   return {
-    decide(input, state) {
-      if (!config.platforms.includes(input.data.platform)) return defaultWillEngine.decide(input, state);
-      if (!isMessage(input)) {
-        return input.data.eventType === "notice.poke" && input.data.targetId === input.data.selfId && rules.poke ? "trigger" : "wait";
-      }
-      if (input.data.channel.type === CHANNEL_TYPE.direct) return rules.direct ? "trigger" : "wait";
-      const elements = input.data.parts.map(partView);
-      const matches: boolean[] = [];
-      if (elements.some((e) => isMentionOf(e, input.data.selfId))) matches.push(rules.mention);
-      if (elements.some((e) => e.type === "at" && e.attrs.type === "all")) matches.push(rules.all);
-      if (elements.some((e) => e.type === "at" && e.attrs.type === "here")) matches.push(rules.online);
-      if (input.data.quote || elements.some((e) => e.type === "quote" || e.type === "reply")) matches.push(rules.quote);
-      if (elements.some((e) => e.type === "img" || e.type === "image")) matches.push(rules.image);
-      return (matches.length ? matches.some(Boolean) : rules.group) ? "trigger" : "wait";
-    },
+    decide: (input) => decideBy(config.platforms.includes(input.data.platform) ? rules : REPLY_TRIGGER_DEFAULTS, input),
     debug: () => ({ engine: "routing", config: { ...rules } }),
   };
 }
 
-function isMentionOf(element: { readonly type: string; readonly attrs: { readonly [key: string]: unknown } }, userId: string): boolean {
-  return element.type === "at" && String(element.attrs.id) === userId;
+/**
+ * A message of a kind with a rule of its own goes by that rule, any other by the ordinary-group one: a quote of someone
+ * else is ordinary talk. What a quote holds never counts as an @ or a picture.
+ */
+function decideBy(rules: Readonly<Record<ReplyTriggerKey, boolean>>, input: Message | Event): "wait" | "trigger" {
+  if (!isMessage(input)) return input.data.eventType === "notice.poke" && input.data.targetId === input.data.selfId && rules.poke ? "trigger" : "wait";
+  if (input.data.channel.type === CHANNEL_TYPE.direct) return rules.direct ? "trigger" : "wait";
+  const elements = input.data.parts.map(partView);
+  const matches: boolean[] = [];
+  if (mentionsBot(input)) matches.push(rules.mention);
+  if (elements.some((e) => e.type === "at" && e.attrs.type === "all")) matches.push(rules.all);
+  if (elements.some((e) => e.type === "at" && e.attrs.type === "here")) matches.push(rules.online);
+  if (quotesBot(input)) matches.push(rules.quote);
+  if (elements.some((e) => e.type === "img" || e.type === "image")) matches.push(rules.image);
+  return (matches.length ? matches.some(Boolean) : rules.group) ? "trigger" : "wait";
 }

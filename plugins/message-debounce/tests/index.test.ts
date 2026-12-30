@@ -52,7 +52,7 @@ function createHarness(config: { quietSeconds?: number; maxWaitSeconds?: number 
   });
   const logger = { debug: vi.fn(), warn: vi.fn() };
   const ctx = {
-    config: extension.parse(config),
+    config: extension.parse({ quietSeconds: 15, maxWaitSeconds: 30, ...config }),
     setTimeout: vi.fn((callback: () => void, delay: number) => {
       const timer = setTimeout(callback, delay);
       return () => clearTimeout(timer);
@@ -84,8 +84,11 @@ describe("message debounce extension", () => {
     vi.useRealTimers();
   });
 
-  it("uses a 15-second default and flushes the first message only after the quiet window", async () => {
-    expect(parseConfig(moduleConfig, {}).quietSeconds).toBe(15);
+  it("waits 5 seconds of quiet and 15 at most unless set", () => {
+    expect(parseConfig(moduleConfig, {})).toMatchObject({ quietSeconds: 5, maxWaitSeconds: 15 });
+  });
+
+  it("flushes the first message only after the quiet window", async () => {
     const { controller, flush, plugin } = await setupController();
 
     controller.enqueue(message("one", "user-1"));

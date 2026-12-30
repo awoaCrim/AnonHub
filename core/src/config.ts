@@ -112,7 +112,7 @@ const moduleConfig = defineModuleConfig(
     pacing: z
       .looseObject({
         charactersPerSecond: z.number().min(1).default(8).meta({ title: "打字速度", unit: "字 / 秒" }),
-        maxTotalDelayMs: z.number().min(1).default(60_000).meta({ title: "最长发送延迟", unit: "毫秒" }),
+        maxTotalDelayMs: z.number().min(1).default(10_000).meta({ title: "最长发送延迟", unit: "毫秒" }),
       })
       .prefault({})
       .meta({ title: "消息发送节奏" }),

@@ -467,8 +467,8 @@ export function createContextWorkspaceTools(workspace: ContextWorkspace): AgentT
 
 export function pacedDelay(segment: readonly Part[], pacing: PacingConfig, elapsed: number): number {
   const characters = segment.reduce((total, part) => total + partTextLength(part), 0);
-  const delay = Math.min(Math.max(250, Math.ceil((characters / pacing.charactersPerSecond) * 1000)), 10_000);
-  return elapsed + delay >= pacing.maxTotalDelayMs ? 250 : Math.round(delay);
+  const delay = Math.max(250, Math.ceil((characters / pacing.charactersPerSecond) * 1000));
+  return elapsed + delay >= pacing.maxTotalDelayMs ? 250 : delay;
 }
 
 /** Characters a reader takes in: text, and the text inside quotes and platform elements. */

@@ -105,9 +105,12 @@ async function fixture() {
 }
 
 describe("retained Core default triggers", () => {
-  it("triggers direct messages and explicit current-bot mentions", () => {
+  it("triggers on what is meant for the bot: a private message, an @, a quote of it and a poke at it", () => {
     expect(defaultWillEngine.decide(message("direct", { channel: { id: "private", type: 1 } }), state)).toBe("trigger");
     expect(defaultWillEngine.decide(message("mention", { parts: partsFromElements([h("at", { id: "bot-1" })]) }), state)).toBe("trigger");
+    const quote = { messageId: "quoted", author: { id: "bot-1" }, parts: partsFromElements([h.text("quoted")]) };
+    expect(defaultWillEngine.decide(message("quote", { quote }), state)).toBe("trigger");
+    expect(defaultWillEngine.decide(poke, state)).toBe("trigger");
   });
 
   it.each([
@@ -116,14 +119,14 @@ describe("retained Core default triggers", () => {
     ["all", { parts: partsFromElements([h("at", { type: "all" })]) }],
     ["here", { parts: partsFromElements([h("at", { type: "here" })]) }],
     ["quoted mention", { parts: partsFromElements([h("quote", { id: "quoted" }, [h("at", { id: "bot-1" })])]) }],
-    ["self quote", { quote: { messageId: "quoted", author: { id: "bot-1" }, parts: partsFromElements([h.text("quoted")]) } }],
+    ["quote of another", { quote: { messageId: "quoted", author: { id: "other" }, parts: partsFromElements([h.text("quoted")]) } }],
     ["image", { parts: partsFromElements([h("img", { src: "https://fixture.invalid/image.png" })]) }],
   ] satisfies Array<[string, Partial<MessageRecord>]>)("waits for %s without adding willingness behavior", (_name, patch) => {
     expect(defaultWillEngine.decide(message("waiting", patch), state)).toBe("wait");
   });
 
-  it("waits for a typed targeted poke", () => {
-    expect(defaultWillEngine.decide(poke, state)).toBe("wait");
+  it("waits for a poke at someone else", () => {
+    expect(defaultWillEngine.decide({ ...poke, data: { ...poke.data, targetId: "other" } } as Event, state)).toBe("wait");
   });
 
   it("keeps a mentioned request after ordinary chatter in a real trailing-edge batch", async () => {

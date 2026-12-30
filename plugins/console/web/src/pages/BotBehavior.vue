@@ -148,7 +148,13 @@ const sections: Section[] = [
     part: "speaking",
     card: "发送节奏",
     rows: [
-      { path: ["pacing", "charactersPerSecond"], label: "打字速度", help: "发消息前按这个速度停顿，像真人在打字。越大发得越快", unit: "字 / 秒", min: 1 },
+      {
+        path: ["pacing", "charactersPerSecond"],
+        label: "打字速度",
+        help: "连发几条时，后一条按这个速度停顿，像真人在打字。越大发得越快",
+        unit: "字 / 秒",
+        min: 1,
+      },
       {
         path: ["pacing", "maxTotalDelayMs"],
         label: "最长发送延迟",
