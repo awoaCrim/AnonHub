@@ -186,3 +186,11 @@ it.skipIf(process.platform === "win32")("is no session at all on a computer with
     detail: expect.stringContaining("muse-cli"),
   });
 });
+
+it("misses nothing Muse did between two looks, however much that was", async () => {
+  const h = await sandbox();
+  const plan = Array.from({ length: 70 }, (_, index) => ({ after: 0, event: said(9 + index, `m${index}`, `第 ${index} 条`) }));
+  const { last, events } = await h.script({ cmd: "run", id: "chat-1", message: "做" }, { plan });
+  expect(last).toMatchObject({ reason: "completed" });
+  expect(events.filter((event) => event.type === "muse.reply")).toHaveLength(70);
+});

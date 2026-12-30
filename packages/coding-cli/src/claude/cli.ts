@@ -90,7 +90,8 @@ export async function waitingOn(agent: Agent | undefined): Promise<Question[]> {
 
 /** How much of the plan is used and when it resets; the advice Claude Code prints after that is left out. */
 export async function usage(): Promise<string | null> {
-  const { stdout } = await run("claude", ["-p", "/usage", "--no-session-persistence"]);
+  const { code, stdout, stderr } = await run("claude", ["-p", "/usage", "--no-session-persistence"]);
+  if (code !== 0) throw new Error(`claude /usage 失败：${clip(stderr.trim() || stdout.trim(), 300) || `退出码 ${code}`}`);
   const text = stdout.trim();
   const used = text.split("\n").filter((line) => /\d+% used/.test(line));
   return used.length ? used.join("\n") : text ? clip(text, 600) : null;

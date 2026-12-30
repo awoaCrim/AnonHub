@@ -194,8 +194,8 @@ function linuxProcess(pid: number, boot: string): { parent: number; started: str
   try {
     stat = readFileSync(`/proc/${pid}/stat`, "utf8");
   } catch (error) {
-    // It ended: before the file was opened, or while it was read.
-    if (["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
+    // It ended, before the file was opened or while it was read; or /proc hides it (hidepid), so it is another user's.
+    if (["ENOENT", "ESRCH", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined;
     throw error;
   }
   // The name, in brackets, may hold spaces and brackets itself; the fields after it start with the state (proc(5), 3).
@@ -213,8 +213,10 @@ function signal(pid: number, name: NodeJS.Signals | 0): boolean {
     process.kill(pid, name);
     return true;
   } catch (error) {
-    // ESRCH: it ended by itself.
-    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+    const { code } = error as NodeJS.ErrnoException;
+    // ESRCH: it ended by itself. EPERM: it runs as another user, out of this script's reach.
+    if (code === "ESRCH") return false;
+    if (code === "EPERM") return true;
     throw error;
   }
 }

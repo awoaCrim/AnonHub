@@ -5,9 +5,9 @@ import type { Json, Outcome, SessionMessage, Timing } from "../protocol.js";
 import { clip, object, oneLine, sleep, string } from "../values.js";
 import { approvals, cancelTurn, chats, history, LoginNeeded, saveFiles, sendMessage, startChat, type Approval, type MuseEvent } from "./cli.js";
 
-/** Events one look at a chat reads: more than Muse adds between two looks. */
+/** Events one look at a chat reads: usually more than Muse adds between two looks. */
 const LOOK_EVENTS = 50;
-/** Events a page of a chat is taken from. */
+/** Events read at once where more is wanted: a page of a chat, a look that a burst has outrun, the files of a turn. */
 const PAGE_EVENTS = 200;
 /** Muse is asked over the network and works for minutes: it is looked at less often than a CLI on this computer. */
 const SLOWER = 3;
@@ -101,7 +101,10 @@ async function follow(turn: Turn, timing: Timing, report: Report): Promise<Outco
     await sleep(timing.pollMs * SLOWER);
     let events: MuseEvent[];
     try {
-      events = (await history(turn.chat, LOOK_EVENTS)).filter((event) => event.seq > turn.from);
+      events = await history(turn.chat, LOOK_EVENTS);
+      // Nothing in it is known: there may be more in between.
+      if (events.length >= LOOK_EVENTS && events[0]!.seq > newest) events = await history(turn.chat, PAGE_EVENTS);
+      events = events.filter((event) => event.seq > turn.from);
     } catch (error) {
       if (error instanceof LoginNeeded) throw error;
       if (now() - reachedAt < LOST_MS) continue;
@@ -153,7 +156,7 @@ async function approvalsOrNone(report: Report): Promise<Approval[] | undefined> 
 }
 
 async function save(chat: string, messageId: string, directory: string, report: Report): Promise<void> {
-  for (const { file, error } of await saveFiles(chat, messageId, LOOK_EVENTS, directory)) {
+  for (const { file, error } of await saveFiles(chat, messageId, PAGE_EVENTS, directory)) {
     if (file) report.event({ type: "muse.file", path: file });
     if (error) report.diagnostic(`Muse 的一个文件没有存下来：${error}`);
   }
