@@ -188,8 +188,8 @@ it("tries the command when a plan is made, and saves nothing when it does not wo
 
 it("offers no watch where commands may not be run", () => {
   const offered = (tools: ReturnType<typeof createScheduleTools>) => tools.map((tool) => "watch" in ((tool.inputSchema as { shape?: object }).shape ?? {}));
-  expect(offered(createScheduleTools(scope, store))).toEqual([false, false, false]);
-  expect(offered(createScheduleTools(scope, store, { shell }))).toEqual([true, false, true]);
+  expect(offered(createScheduleTools(scope, store))).toEqual([false, false, false, false]);
+  expect(offered(createScheduleTools(scope, store, { shell }))).toEqual([true, false, true, false]);
 });
 
 it("stores the reference to a secret, never its value", async () => {

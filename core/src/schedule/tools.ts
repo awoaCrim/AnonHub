@@ -16,6 +16,8 @@ const LIST_SCHEMA = z.strictObject({
   before: z.string().max(256).describe("执行记录翻到更早一页：上次返回的 nextCursor").optional(),
 });
 
+const DELETE_SCHEMA = z.strictObject({ ids: z.array(z.string().min(1).max(128)).min(1).describe("要删除的定时任务 ID，可以一次给多个") });
+
 const AGENT_DESCRIPTION = "交给哪个 bot：写它的名字，到期时由它在后台执行（即 silent）。不填由你自己做。";
 
 const DELIVERY_DESCRIPTION = "channel（默认）到期唤醒你，结果发到当前频道；silent 交给后台执行，不打扰任何人，有值得告诉对方的事才转给你。";
@@ -50,6 +52,11 @@ type PartialRejection = ToolFailure & { executionStatus: "partial"; changed: tru
 /** `watchOutput`: what the watch's trial run printed, which the next check is compared with. */
 type MutationResult = (ScheduleProjection & { watchOutput?: string }) | ScheduleToolRejection | PartialRejection;
 
+interface DeleteResult {
+  deleted: { id: string; title: string }[];
+  kept?: ({ id: string } & ToolFailure["error"])[];
+}
+
 export interface ScheduleToolDeps {
   readonly rearm?: () => Promise<void>;
   readonly agents?: AgentLookup;
@@ -60,13 +67,12 @@ export interface ScheduleToolDeps {
 }
 
 /**
- * Builds the three Schedule tools for an AgentPlugin runtime. `schedule_create` makes a plan in the captured conversation
- * only; `schedule_list` and `schedule_update` reach any conversation's plans by `all` or ID, and change each where it
- * lives. In a group of the console (`scope.groupId`) the schedules made are the group's, and the member at work
+ * Builds the Schedule tools for an AgentPlugin runtime. `schedule_create` makes a plan in the captured conversation
+ * only; the others reach any conversation's plans by `all` or ID, and change each where it lives. In a group of the console (`scope.groupId`) the schedules made are the group's, and the member at work
  * (`member`) does them.
  */
 export function createScheduleTools(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleToolDeps = {}): AgentTool[] {
-  return [createTool(scope, store, deps), listTool(scope, store), updateTool(scope, store, deps)];
+  return [createTool(scope, store, deps), listTool(scope, store), updateTool(scope, store, deps), deleteTool(store)];
 }
 
 /** Runs a new watch once: it must work, and what it prints is where the watch starts from. */
@@ -326,6 +332,22 @@ function updateTool(scope: ScheduleScope, store: ScheduleStore, deps: ScheduleTo
       }
       await rearm?.();
       return toProjection(schedule);
+    },
+  };
+}
+
+function deleteTool(store: ScheduleStore): AgentTool<z.infer<typeof DELETE_SCHEMA>, DeleteResult> {
+  return {
+    name: "schedule_delete",
+    description:
+      "删除已完成或已取消的定时任务和心跳（任一会话的，id 取自 schedule_list），连同执行记录，不可恢复。用户要求删除或清理时才用。没删的在 kept 里，带原因。",
+    inputSchema: DELETE_SCHEMA,
+    execute: async ({ ids }) => {
+      const { deleted, kept } = await store.deleteOver(ids);
+      return {
+        deleted: deleted.map(({ id, title }) => ({ id, title })),
+        ...(kept.length ? { kept: kept.map(({ id, cause }) => ({ id, ...toToolResult(cause).error })) } : {}),
+      };
     },
   };
 }

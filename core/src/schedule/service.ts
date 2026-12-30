@@ -19,17 +19,18 @@ import type { ScheduleLimits } from "./time.js";
 import { createScheduleTools } from "./tools.js";
 import type { ManagedScheduleUpdate, Schedule, ScheduleCreateInput, ScheduleRunsSnapshot } from "./types.js";
 
-/** Changing a plan is rarer than making one: schedule_update comes with this skill. */
+/** Changing a plan is rarer than making one: schedule_update and schedule_delete come with this skill. */
 const SCHEDULE_EDIT_SKILL = {
   name: "schedule-edit",
-  description: "修改、暂停、恢复或取消已有的定时任务和心跳（本会话或其他会话的）。",
+  description: "修改、暂停、恢复、取消或删除已有的定时任务和心跳（本会话或其他会话的）。",
   instructions: `# 修改定时任务
 
 - 先用 schedule_list 找到计划的 id（别的会话的用 all=true），再用 schedule_update 改。
 - 标题和提示词是用户定的，用户要求时才改。
 - watch 换成新命令会先试运行一次，以那次的输出为起点；空字符串去掉它，以后每次到期都执行。
-- 暂停用 state=paused，恢复用 state=enabled；cancelled 不可恢复，确定不要了才用。`,
-  tools: ["schedule_update"],
+- 暂停用 state=paused，恢复用 state=enabled；cancelled 不可恢复，确定不要了才用。
+- 已完成或已取消的，用户要求删除或清理时用 schedule_delete 删掉，可以一次给多个 id；执行记录一起删，不可恢复。`,
+  tools: ["schedule_update", "schedule_delete"],
 };
 
 /** What the console's schedule pages call, as Core's `schedules`. */

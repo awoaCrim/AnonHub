@@ -8,7 +8,7 @@ import type { ScheduleStore, ScheduleScope } from "../src/schedule/store.js";
 import { createScheduleTools } from "../src/schedule/tools.js";
 import type { Schedule, ScheduleProjection } from "../src/schedule/types.js";
 
-const TOOL_NAMES = ["schedule_create", "schedule_list", "schedule_update"] as const;
+const TOOL_NAMES = ["schedule_create", "schedule_list", "schedule_update", "schedule_delete"] as const;
 
 const scope = { type: "guild", platform: "test", channelId: "room-1", guildId: "room-1", selfId: "bot-1" } satisfies ScheduleScope;
 

@@ -59,6 +59,7 @@ const LABELS: Record<string, string> = {
   schedule_list: "查看定时任务",
   schedule_create: "新建定时任务",
   schedule_update: "修改定时任务",
+  schedule_delete: "删除定时任务",
   gmail: "查看邮件",
   gmail_draft: "写邮件草稿",
   gmail_send: "发邮件",

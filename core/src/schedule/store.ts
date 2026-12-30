@@ -177,6 +177,28 @@ export class ScheduleStore {
     });
   }
 
+  /**
+   * Deletes the schedules that will not run again, with their run history: completed or cancelled, and no run under way
+   * (a once schedule is completed as soon as its run starts). The others stay, each with why.
+   */
+  public deleteOver(ids: readonly string[]): Promise<{ deleted: Schedule[]; kept: { id: string; cause: AppError }[] }> {
+    return this.mutate(async () => {
+      const deleted: Schedule[] = [];
+      const kept: { id: string; cause: AppError }[] = [];
+      for (const id of new Set(ids)) {
+        const row = (await this.table.get({ id }))[0];
+        if (!row) kept.push({ id, cause: reject("schedule_not_found", `schedule ${id} not found`) });
+        else if ((row.state !== "completed" && row.state !== "cancelled") || row.lastResult?.status === "submitting")
+          kept.push({ id, cause: reject("schedule_not_over", `schedule ${id} is ${row.state}, last run ${row.lastResult?.status ?? "none"}`) });
+        else {
+          await this.table.remove({ id });
+          deleted.push(toSchedule(row));
+        }
+      }
+      return { deleted, kept };
+    });
+  }
+
   public deleteManaged(id: string, revision: string): Promise<void> {
     return this.mutate(async () => {
       await this.managedRow(id, revision);

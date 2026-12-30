@@ -407,6 +407,7 @@ it("gives a schedule task what the main conversation could do for it, except spe
     ["core", "send_message"],
     ["core", "task_create"],
     ["core", "remember"],
+    ["core", "schedule_delete"],
     ["yesimbot-sticker-manager", "sticker_send"],
     ["yesimbot-console", "relay_to_conversation"],
   ])

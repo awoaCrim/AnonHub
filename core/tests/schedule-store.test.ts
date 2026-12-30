@@ -190,6 +190,45 @@ describe("ScheduleStore", () => {
     expect(await store.listAll()).toEqual(before);
   });
 
+  // Owner's decision: the main bot may delete plans that are over, and no others.
+  it("deletes completed and cancelled schedules of any conversation, and keeps those still in use or running", async () => {
+    vi.useFakeTimers({ now: new Date("2029-12-31T23:00:00.000Z") });
+    const make = (title: string, scope: ScheduleScope = sharedScope) => store.create(scope, { title, prompt: "看看", kind: "once", at: FUTURE });
+    const [done, cancelled, enabled, paused, running] = [
+      await make("做完了"),
+      await make("取消了", otherScope),
+      await make("还在用"),
+      await make("暂停着"),
+      await make("正在做"),
+    ];
+    await store.cancel(otherScope, cancelled.id);
+    await store.pause(sharedScope, paused.id);
+    vi.setSystemTime(new Date(FUTURE));
+    await store.claim(done.id, FUTURE);
+    await store.finish(done.id, FUTURE, "completed");
+    await store.claim(running.id, FUTURE);
+    const tool = createScheduleTools(sharedScope, store).find((item) => item.name === "schedule_delete")!;
+    const ids = [done, cancelled, enabled, paused, running].map((row) => row.id);
+    const result = (await tool.execute({ ids: [...ids, "missing", done.id] } as never, {} as never)) as {
+      deleted: unknown;
+      kept: { id: string; code: string }[];
+    };
+    expect(result.deleted).toEqual([
+      { id: done.id, title: "做完了" },
+      { id: cancelled.id, title: "取消了" },
+    ]);
+    expect(result.kept.map(({ id, code }) => [id, code])).toEqual([
+      [enabled.id, "schedule_not_over"],
+      [paused.id, "schedule_not_over"],
+      [running.id, "schedule_not_over"],
+      ["missing", "schedule_not_found"],
+    ]);
+    expect((await store.listAll()).map((row) => row.id).sort()).toEqual([enabled.id, paused.id, running.id].sort());
+    // Its run over, it can go too.
+    await store.finish(running.id, FUTURE, "completed");
+    expect(await tool.execute({ ids: [running.id] } as never, {} as never)).toEqual({ deleted: [{ id: running.id, title: "正在做" }] });
+  });
+
   // Production, 2026-12: models sent schedule_list's record back with `cron: ""` beside a new `at`, refused 64 times.
   it("takes an empty at or cron in an update as the rule left unchanged", async () => {
     const created = await store.create(sharedScope, { title: "提醒", prompt: "看看", kind: "cron", cron: "0 9 * * *" });

@@ -71,8 +71,8 @@ it("splits tools into read-only and write by their execution kind", () => {
   expect(isReadOnlyTool(deviceToolCapability("computer.shell", "exec", "onebot"))).toBe(false);
 });
 
-it("keeps settings, coding sessions and AGENTS.md to the main conversation", () => {
-  for (const name of ["task_agent", "coding_sessions", "coding_session_read", "coding_session_send", "update_instructions"])
+it("keeps settings, coding sessions, AGENTS.md and deleting plans to the main conversation", () => {
+  for (const name of ["task_agent", "coding_sessions", "coding_session_read", "coding_session_send", "update_instructions", "schedule_delete"])
     expect(builtinToolCapability("core", name)).toMatchObject({ workers: [] });
 });
 
