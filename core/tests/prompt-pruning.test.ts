@@ -7,7 +7,14 @@ describe("one table decides which tools a conversation has, and prompts follow i
   it("lists what a QQ group and a QQ private chat cannot use (sensitive tools are no longer in the list)", () => {
     const group = unavailableBuiltinTools({ platform: "onebot", kind: "group" });
     expect(group).toEqual(
-      expect.arrayContaining(["relay_to_conversation", "list_conversations", "instance_memory_read", "update_instructions", "update_role_card"]),
+      expect.arrayContaining([
+        "relay_to_conversation",
+        "list_conversations",
+        "instance_memory_read",
+        "update_instructions",
+        "update_role_card",
+        "coding_sessions",
+      ]),
     );
     for (const usable of [
       "send_message",
@@ -31,7 +38,8 @@ describe("one table decides which tools a conversation has, and prompts follow i
     const direct = unavailableBuiltinTools({ platform: "onebot", kind: "direct" });
     expect(direct).toEqual(expect.arrayContaining(["instance_memory_read", "update_instructions", "onebot_group_admin", "onebot_set_essence"]));
     const owner = unavailableBuiltinTools({ platform: "onebot", kind: "direct", owner: true });
-    for (const usable of ["relay_to_conversation", "instance_memory_read", "update_instructions", "update_role_card"]) expect(owner).not.toContain(usable);
+    for (const usable of ["relay_to_conversation", "instance_memory_read", "update_instructions", "update_role_card", "coding_session_send"])
+      expect(owner).not.toContain(usable);
     for (const usable of ["computer_browser", "read_file", "gmail", "onebot_set_qq_profile", "xiaoheihe", "xiaoheihe_publish"])
       expect(direct).not.toContain(usable);
   });

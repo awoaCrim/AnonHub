@@ -215,6 +215,7 @@ describe("mcp-client tool registry", () => {
     const runtime = (await plugins.at(-1)!.setup(privateScope, {} as never))!;
     const [tool] = await resolveTools(runtime);
     const servers = await serversTool(runtime);
+    expect(servers.capability).toMatchObject({ owner: true });
 
     expect(await servers.execute({}, {} as never)).toEqual([
       { name: "broken", type: "stdio", status: "failed", since: expect.any(String), error: "spawn node ENOENT", tools: [] },

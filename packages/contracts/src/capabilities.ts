@@ -154,11 +154,13 @@ fixed(["update_role_card", "schedule_list", "schedule_create", "schedule_update"
 fixed(["read_file", "list_files", "bash", "write_file", "edit_file", "render", "annotate_image"]);
 fixed(["computer_exec", "computer_job", "remote_file", "computer_browser", "computer_ui", "computer_switch"]);
 
-// What reaches the whole instance: how its bot works, its other conversations, every conversation's memory. The
-// instance_* tools declare the same themselves.
-ownerOnly("core", ["update_instructions", "update_role_card"]);
+// What reaches the whole instance: how its bot works, its other conversations, every conversation's memory, and the
+// owner's own Claude Code, Codex and Muse sessions. The instance_* tools and mcp_servers declare the same themselves.
+ownerOnly("core", ["update_instructions", "update_role_card", "coding_sessions", "coding_session_read", "coding_session_send"]);
 ownerOnly("yesimbot-console", ["list_conversations", "read_conversation", "search_conversations", "relay_to_conversation"]);
 ownerOnly("yesimbot-instance-management", ["instance_memory_read", "instance_memory_write"]);
+// A public address anyone may post to, each post a turn of the bot: elsewhere the owner opens one in the settings.
+ownerOnly("yesimbot-notification-links", ["notification_link"]);
 
 // Background tasks get every tool but these: configuring bots, deleting plans, and chat itself (stickers, long-term
 // memory, the bot's card) stay with the main conversation, and a schedule run speaks only through it.

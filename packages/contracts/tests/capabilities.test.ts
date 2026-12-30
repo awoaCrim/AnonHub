@@ -98,6 +98,10 @@ it("keeps what reaches the whole instance to the owner's own conversations", () 
     ["yesimbot-console", "relay_to_conversation", "service"],
     ["core", "update_instructions", "service"],
     ["core", "update_role_card", "service"],
+    ["yesimbot-notification-links", "notification_link", "service"],
+    ["core", "coding_sessions", "read"],
+    ["core", "coding_session_read", "read"],
+    ["core", "coding_session_send", "service"],
   ] as const) {
     const capability = builtinToolCapability(plugin, name, "onebot")!;
     expect(capability.executionKind).toBe(execution);

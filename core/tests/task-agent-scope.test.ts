@@ -7,7 +7,9 @@ import { convertArrayToReadableStream } from "ai/test";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ChannelContext } from "../src/channels/index.js";
+import type { CharacterBot } from "../src/tasks/agents.js";
 import { Tasks } from "../src/tasks/manager.js";
+import { characters } from "./helpers/characters.js";
 import { MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { waitForTask } from "./helpers/wait.js";
 
@@ -46,7 +48,7 @@ async function harness() {
   const call = (where: keyof typeof origins, name: string, input: Record<string, unknown>) => tool(where, name).execute(input as never, execution(name));
   const names = async (where: keyof typeof origins) =>
     ((await call(where, "task_status", {})) as { agents?: { name: string }[] }).agents?.map((bot) => bot.name).sort() ?? [];
-  return { manager, call, names };
+  return { path, manager, call, names };
 }
 
 it("gives a 子 bot to the conversation that made it, and lets the account holder's chat see every one", async () => {
@@ -99,6 +101,23 @@ it("lets every conversation hand work to a shared 子 bot, each in sessions of i
   await expect(call("group", "task_agent", { name: "mine", duty: "群里的", shared: true })).resolves.toMatchObject(refused);
   await call("owner", "task_agent", { name: "general", shared: false });
   expect(await names("group")).toEqual([]);
+  await manager.stop();
+});
+
+it("lets every conversation hand work to a 普通 bot, and only the account holder's chat make, change or remove one", async () => {
+  const { path, manager, call, names } = await harness();
+  const bots: CharacterBot[] = [{ id: "rin", name: "凛", about: "", soul: "# 身份\n凛" }];
+  manager.useCharacters(characters(path, "rin", bots));
+  await call("owner", "task_agent", { name: "小编", type: "bot", persona: "# 身份\n编辑" });
+  expect(await names("group")).toEqual(["小编"]);
+  const refused = { ok: false, error: { code: "task_agent_not_yours" } };
+  await expect(call("group", "task_agent", { name: "小编", persona: "# 身份\n别人" })).resolves.toMatchObject(refused);
+  await expect(call("group", "task_agent", { name: "小编", remove: true })).resolves.toMatchObject(refused);
+  await expect(call("group", "task_agent", { name: "新的", type: "bot", persona: "# 身份\n新的" })).resolves.toMatchObject(refused);
+  expect(bots.map((bot) => [bot.name, bot.soul])).toEqual([
+    ["凛", "# 身份\n凛"],
+    ["小编", "# 身份\n编辑"],
+  ]);
   await manager.stop();
 });
 

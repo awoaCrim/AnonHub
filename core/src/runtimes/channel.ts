@@ -49,7 +49,7 @@ import { createSecretsPlugin } from "../secrets/index.js";
 import { DeferredSkillTools } from "../skills/deferred.js";
 import { createSkillsPlugin } from "../skills/index.js";
 import { runtimeToolBoundary } from "../tasks/tool-execution.js";
-import { declareBuiltinTools } from "../tool-policy.js";
+import { declareBuiltinTools, protectPluginTools } from "../tool-policy.js";
 import { toolOutputBudget } from "../tools/output-budget.js";
 import { writeToolsOffered } from "../tools/writes.js";
 import { AdmissionGate } from "./admission.js";
@@ -200,6 +200,11 @@ export class ChannelRuntime {
         ...cardReminder(options.roleProfile?.postHistoryInstructions),
       ],
     );
+    const conversation = {
+      platform: this.context.platform,
+      kind: this.context.type === "direct" ? ("direct" as const) : ("group" as const),
+      owner: isOwnerConversation(this.context, options.config.ownerAccounts),
+    };
     this.agent = createAgent({
       id: channelKey,
       toolJournal: createFileToolJournal(join(options.channel.resources.path, "tool-journals", options.channel.conversation.currentSessionId())),
@@ -256,16 +261,7 @@ export class ChannelRuntime {
           },
         ]),
       ),
-      toolBoundary: runtimeToolBoundary(
-        {
-          platform: this.context.platform,
-          kind: this.context.type === "direct" ? "direct" : "group",
-          owner: isOwnerConversation(this.context, options.config.ownerAccounts),
-        },
-        "main",
-        [],
-        writeToolsOffered(this.context, options.config.allowedChannels),
-      ),
+      toolBoundary: runtimeToolBoundary(conversation, "main", [], writeToolsOffered(this.context, options.config.allowedChannels)),
       plugins: [
         createReplyJournalHistoryPlugin(),
         this.admission.plugin(),
@@ -289,14 +285,18 @@ export class ChannelRuntime {
         ...this.skillTools.plugins(),
         ...(options.tasks
           ? [
-              options.tasks.plugin({
-                scope: this.context,
-                channel: channelStorageDirectory(this.context),
-                // Read on each use: an oversized file rotates under this runtime.
-                get session() {
-                  return `${options.channel.conversation.currentSessionId()}.jsonl`;
-                },
-              }),
+              protectPluginTools(
+                options.tasks.plugin({
+                  scope: this.context,
+                  channel: channelStorageDirectory(this.context),
+                  // Read on each use: an oversized file rotates under this runtime.
+                  get session() {
+                    return `${options.channel.conversation.currentSessionId()}.jsonl`;
+                  },
+                }),
+                conversation,
+                "core",
+              ),
             ]
           : []),
         toolOutputBudget(join(options.channel.resources.path, "tool-outputs")),

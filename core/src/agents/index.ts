@@ -176,21 +176,20 @@ export class Agents {
           runtime ? { ...runtime, rolePromptsManaged: runtime.rolePromptsManaged === true && plugin.roleProfile !== undefined } : undefined,
         );
         if (!setup) continue;
-        skills.push(...(setup.skills ?? []));
         const kind = context.type === "direct" ? "direct" : "group";
-        initialized.push(
-          protectPluginTools(
-            setup,
-            { platform: context.platform, kind, owner: this.config.isOwner?.(context) === true },
-            plugin.id ?? setup.name,
-            (tools) =>
-              // A background task's prompt drops other tasks' tools by design; for the main agent this is a prompt to fix.
-              !profile.speaks
-                ? undefined
-                : this.logger.info("agents.prompt_pruned", { plugin: plugin.id ?? setup.name, platform: context.platform, kind, tools }),
-            profile.role,
-          ),
+        const offered = protectPluginTools(
+          setup,
+          { platform: context.platform, kind, owner: this.config.isOwner?.(context) === true },
+          plugin.id ?? setup.name,
+          (tools) =>
+            // A background task's prompt drops other tasks' tools by design; for the main agent this is a prompt to fix.
+            !profile.speaks
+              ? undefined
+              : this.logger.info("agents.prompt_pruned", { plugin: plugin.id ?? setup.name, platform: context.platform, kind, tools }),
+          profile.role,
         );
+        skills.push(...(offered.skills ?? []));
+        initialized.push(offered);
       }
       return { plugins: initialized, skills: mergeSkills(skills) };
     } catch (cause) {

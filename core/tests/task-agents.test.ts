@@ -8,10 +8,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Instructions } from "../src/agents/instructions.js";
-import { AgentMemory, MAX_AGENTS, type CharacterBot, type CharacterBots } from "../src/tasks/agents.js";
+import { AgentMemory, MAX_AGENTS, type CharacterBot } from "../src/tasks/agents.js";
 import { askedLine, historyPage, mentioned, type GroupWord } from "../src/tasks/groups.js";
 import { agentHasTool, Tasks, WORKER_TOOLS } from "../src/tasks/manager.js";
 import { runtimeToolBoundary } from "../src/tasks/tool-execution.js";
+import { characters } from "./helpers/characters.js";
 import { callableTools, MockLanguageModelV3 } from "./helpers/code-mode.js";
 import { waitForTask } from "./helpers/wait.js";
 
@@ -1112,24 +1113,6 @@ it("does not resume a schedule's run", async () => {
     await manager.stop();
   }
 });
-
-/** The characters as roleplay keeps them, in memory. */
-function characters(path: string, main: string, bots: CharacterBot[]): CharacterBots {
-  return {
-    main,
-    list: async () => [...bots],
-    create: async (name, soul) => {
-      const bot = { id: `id-${name}`, name, about: soul.split("\n")[1] ?? "", soul };
-      bots.push(bot);
-      return bot;
-    },
-    write: async (id, soul) => void bots.splice(0, bots.length, ...bots.map((bot) => (bot.id === id ? { ...bot, soul } : bot))),
-    remove: async (id) => void bots.splice(0, bots.length, ...bots.filter((bot) => bot.id !== id)),
-    picture: async () => {},
-    saved: async () => {},
-    folder: (id) => join(path, "characters", id),
-  };
-}
 
 it("sets a bot's avatar from a picture of the conversation, and saves nothing when the picture cannot be worn", async () => {
   const { path, manager, configure } = await harness([]);

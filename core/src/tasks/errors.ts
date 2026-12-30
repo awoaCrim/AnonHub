@@ -57,7 +57,7 @@ export const TASK_ERRORS = defineErrors({
     status: 409,
   },
   task_agent_not_yours: {
-    model: "这个子 bot 不归这个会话，只能派活给它，不能改或删；是否共用也只有主人的网页聊天能设。没有保存。",
+    model: "这个 bot 不归这个会话，只能派活给它，不能改或删。普通 bot 的新建、修改和删除，以及子 bot 是否共用，只有主人自己的会话能做。没有保存。",
     user: "只有主人能改这个 Bot。",
     status: 403,
   },

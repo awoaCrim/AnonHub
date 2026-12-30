@@ -34,6 +34,25 @@ describe("shared plugin capability permissions", () => {
     await host.stop();
   });
 
+  it("offers the owner's tools and their skill only in the owner's conversations", async () => {
+    const agents = new Agents({ isOwner: (context) => context.type === "direct" });
+    const servers = { ...tool("servers"), capability: { ...tool("servers").capability!, owner: true as const } };
+    agents.use({
+      id: "admin",
+      setup: () => ({
+        name: "admin",
+        tools: [tool("lookup"), servers],
+        skills: [{ name: "servers", description: "s", instructions: "s", tools: ["servers"] }],
+      }),
+    });
+    const names = async (context: ChannelContext) => {
+      const { plugins, skills } = await agents.setup(context, bot, setupRuntime());
+      return [(plugins[0]!.tools as AgentTool[]).map((entry) => entry.name), skills.map((skill) => skill.name)];
+    };
+    expect(await names(scope)).toEqual([["lookup"], []]);
+    expect(await names({ type: "direct", platform: "onebot", channelId: "private:me", userId: "me" })).toEqual([["lookup", "servers"], ["servers"]]);
+  });
+
   it.each([false, true])("retains plugin guards, prompts and cleanup for declared tools (dynamic=%s)", async (dynamic) => {
     const agents = new Agents();
     const stop = vi.fn();

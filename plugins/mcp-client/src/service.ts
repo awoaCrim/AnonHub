@@ -52,7 +52,7 @@ const MCP_SERVERS_SKILL: ModuleSkill = {
     "",
     "1. mcp_servers 不带参数，看哪个服务器不在 connected，以及它的 error。",
     "2. mcp_servers 带 server，看它最近写到 stderr 的输出，找出原因（脚本报错、依赖缺失、网络不通、配置写错）。",
-    "3. 修（下面的 instance_* 工具只在主人自己的会话里有，别处只能重启）：配置（命令、参数、环境变量、启用）用 instance_config_read / instance_config_write 改 yesimbot-mcp-client 模块；脚本的错误有 instance_shell 时直接在服务器上用它试运行这条命令、装缺的依赖、改脚本，没有时在电脑上改好、测过，再用 instance_mcp_script_install 装到宿主。",
+    "3. 修：配置（命令、参数、环境变量、启用）用 instance_config_read / instance_config_write 改 yesimbot-mcp-client 模块；脚本的错误有 instance_shell 时直接在服务器上用它试运行这条命令、装缺的依赖、改脚本，没有时在电脑上改好、测过，再用 instance_mcp_script_install 装到宿主。",
     "4. mcp_servers 带 server 和 restart: true 重启它，确认状态是 connected、工具都在，再实际调用一次。",
     "",
     "修不好时如实说明查到的原因和试过的做法。",
@@ -158,12 +158,9 @@ export class McpService {
           capability: offered.find((entry) => entry.tool.name === name)?.tool.capability,
         })),
       );
-    const admin = this.serversTool();
-    const adminDescriptor: ToolDescriptor = { name: admin.name, pluginId: this.id, contexts: ["direct", "group"], capability: admin.capability };
-    const [adminTool] = guardToolPolicy([admin], conversation, [adminDescriptor]);
-    const adminPart = adminTool ? { tools: [adminTool], skills: [MCP_SERVERS_SKILL] } : { tools: [], skills: [] };
-    if (!anyAllowed(offered.map((entry) => entry.tool.name)))
-      return { name: "mcp-client", ...adminPart, ...createToolPolicyHooks(conversation, [adminDescriptor]) };
+    // Core, which knows the owner's conversations, takes it and its skill away in the others (`owner`).
+    const admin = { tools: [this.serversTool()], skills: [MCP_SERVERS_SKILL] };
+    if (!anyAllowed(offered.map((entry) => entry.tool.name))) return { name: "mcp-client", ...admin };
 
     const resources = await this.host.resources(accessScope);
     const channelTools = offered.map((entry) => wrapToolWithArtifacts(this.withConfirmationGate(entry, accessScope), resources.artifacts, runtime));
@@ -176,9 +173,9 @@ export class McpService {
     const tools = guardToolPolicy(channelTools, conversation, descriptors);
     return {
       name: "mcp-client",
-      tools: [...tools, ...adminPart.tools],
-      skills: [...this.serverSkills(new Set(tools.map((tool) => tool.name))), ...adminPart.skills],
-      ...createToolPolicyHooks(conversation, [...descriptors, adminDescriptor]),
+      tools: [...tools, ...admin.tools],
+      skills: [...this.serverSkills(new Set(tools.map((tool) => tool.name))), ...admin.skills],
+      ...createToolPolicyHooks(conversation, descriptors),
     } satisfies SkillfulPlugin;
   }
 
@@ -196,7 +193,7 @@ export class McpService {
   private serversTool(): AgentTool {
     return {
       name: "mcp_servers",
-      capability: { platforms: PLATFORMS.map((platform) => platform.id), executionKind: "service" },
+      capability: { platforms: PLATFORMS.map((platform) => platform.id), executionKind: "service", owner: true },
       description:
         "MCP 服务器的状态：不带参数列出全部服务器（运行状态、起始时间、最近的错误、工具）；带 server 再加上它最近写到 stderr 的输出（最多 " +
         MCP_STDERR_LINES +
