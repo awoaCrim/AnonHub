@@ -374,6 +374,30 @@ describe("device writeFile from a resource", () => {
     expect(device.files.get("问题汇总.docx")!.equals(docx)).toBe(true);
   });
 
+  it("says a large file is incomplete when a later part fails, and lets it be written again", async () => {
+    const docx = Buffer.alloc(9 * 1024 * 1024, 0xfe);
+    const device = byteDevice();
+    const invoke = device.devices.invoke.bind(device.devices);
+    let broken = true;
+    device.devices.invoke = (async (deviceId: string, invocation: { input: { append?: boolean } }) => {
+      if (broken && invocation.input.append) return { status: "failed", code: "disk_full" };
+      return invoke(deviceId, invocation as never);
+    }) as never;
+    const state = new DeviceFileState(device.devices);
+    const [, writeFile] = createDeviceFileTools(device.devices, scope, () => DEVICE, state, resources(docx));
+    const input = { path: "a.bin", source: `asset://${"a".repeat(32)}` };
+    expect(await writeFile!.execute!(input, execution())).toMatchObject({
+      status: "failed",
+      code: "disk_full",
+      written: 8 * 1024 * 1024,
+      bytes: docx.length,
+      message: expect.stringContaining("不完整"),
+    });
+    broken = false;
+    expect(await writeFile!.execute!(input, execution())).toMatchObject({ status: "succeeded", bytes: docx.length });
+    expect(device.files.get("a.bin")!.equals(docx)).toBe(true);
+  });
+
   it("says why it wrote nothing: both or neither of content and source, or a resource it cannot read", async () => {
     const device = byteDevice();
     const [, writeFile] = createDeviceFileTools(device.devices, scope, () => DEVICE, new DeviceFileState(device.devices), resources(new Uint8Array([1])));

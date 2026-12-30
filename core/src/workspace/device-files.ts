@@ -186,7 +186,17 @@ export function createDeviceFileTools(
           { path: input.path, data, ...(offset ? { append: true } : check) },
           offset ? `write-${offset}` : "write",
         );
-        if (result.status !== "succeeded") return explain(result, state, deviceId);
+        if (result.status !== "succeeded") {
+          if (!offset) return explain(result, state, deviceId);
+          // The parts before it are on the computer, in place of what was there: known, so that writing it again is let through.
+          state.remember(deviceId, input.path, bytes.subarray(0, offset));
+          return {
+            ...result,
+            written: offset,
+            bytes: bytes.length,
+            message: `文件没有写完：前 ${offset} 字节已经写入，这个文件现在不完整，不能使用。用同样的参数重新写一次，会从头覆盖它。`,
+          };
+        }
         if (offset + WRITE_PART_BYTES >= bytes.length) {
           state.remember(deviceId, input.path, bytes);
           return {
