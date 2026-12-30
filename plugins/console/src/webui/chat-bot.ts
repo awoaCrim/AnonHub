@@ -57,8 +57,6 @@ export interface WebChatTransport {
   isAuthenticatedContext(context: ChannelContext): boolean;
   /** Bind one operation to the ingress session that authorized it, even if a later login sends another message. */
   captureAuthentication(context: ChannelContext): () => boolean;
-  /** A transport from another runtime cannot administer this ConfigStore. */
-  belongsToRuntime(core: CoreService): boolean;
 }
 
 export function isWebChatTransport(value: unknown): value is WebChatTransport {

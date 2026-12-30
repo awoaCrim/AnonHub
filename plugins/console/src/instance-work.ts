@@ -13,7 +13,7 @@ const FINISHED_SHOWN = 20;
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled", "unknown"]);
 
-/** The instance-management tool factory: authentication, role and error handling are its own. */
+/** The instance-management tool factory: whose conversations have the tools and error handling are its own. */
 export type InstanceToolFactory = (
   name: string,
   description: string,

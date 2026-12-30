@@ -174,9 +174,12 @@ describe("ScheduleStore", () => {
     expect(await store.list(scope)).toEqual(before);
   });
 
-  it("changes another conversation's schedule in that conversation, and refuses an unknown one unchanged", async () => {
+  it("changes another conversation's schedule only from the owner's, in that conversation, and refuses an unknown one unchanged", async () => {
     const created = await store.create(otherScope, { title: "别的会话", prompt: "保持", kind: "once", at: FUTURE });
-    const tool = createScheduleTools(sharedScope, store).find((item) => item.name === "schedule_update")!;
+    const update = (everywhere: boolean) => createScheduleTools(sharedScope, store, { everywhere }).find((item) => item.name === "schedule_update")!;
+    expect(await update(false).execute({ id: created.id, title: "改名" } as never, {} as never)).toMatchObject({ error: { code: "schedule_not_found" } });
+    expect((await store.list(otherScope))[0]).toMatchObject({ title: "别的会话" });
+    const tool = update(true);
     await tool.execute({ id: created.id, title: "改名", state: "paused" } as never, {} as never);
     expect((await store.list(otherScope)).find((row) => row.id === created.id)).toMatchObject({ title: "改名", state: "paused" });
     expect(await store.list(sharedScope)).toEqual([]);
@@ -207,7 +210,13 @@ describe("ScheduleStore", () => {
     await store.claim(done.id, FUTURE);
     await store.finish(done.id, FUTURE, "completed");
     await store.claim(running.id, FUTURE);
-    const tool = createScheduleTools(sharedScope, store).find((item) => item.name === "schedule_delete")!;
+    const remove = (everywhere: boolean) => createScheduleTools(sharedScope, store, { everywhere }).find((item) => item.name === "schedule_delete")!;
+    // Outside the owner's conversations another one's plan is not there.
+    expect(await remove(false).execute({ ids: [cancelled.id] } as never, {} as never)).toMatchObject({
+      deleted: [],
+      kept: [{ id: cancelled.id, code: "schedule_not_found" }],
+    });
+    const tool = remove(true);
     const ids = [done, cancelled, enabled, paused, running].map((row) => row.id);
     const result = (await tool.execute({ ids: [...ids, "missing", done.id] } as never, {} as never)) as {
       deleted: unknown;

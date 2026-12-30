@@ -34,6 +34,7 @@ beforeEach(async () => {
     messenger: { post: vi.fn(async () => {}) },
     tasks: { runScheduled: ran },
     shell,
+    isOwner: () => false,
     clock: systemClock(),
     heartbeats: new Heartbeats({ quietStart: "23:00", quietEnd: "08:00", dailyNotices: 6, cooldownMinutes: 60 }, systemClock()),
     timer: (callback, milliseconds) => {

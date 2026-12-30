@@ -29,6 +29,7 @@ async function createFixture(): Promise<Fixture> {
     agent: { use: vi.fn(() => () => undefined) },
     resource: { get: vi.fn(async () => ({ path: basePath, assets: {}, artifacts: {} })) },
     messenger: { post: trigger },
+    isOwnerContext: () => false,
   };
 
   const table = tableOf(model);

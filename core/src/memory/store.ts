@@ -2,11 +2,12 @@ import { ensureTables, errorFields, logger, newId, stateDb, transaction, type Cl
 import { z } from "zod/v4";
 
 import { refuse } from "./errors.js";
-import type { CarriedEntry, MemoryEntry, MemoryNote, MemoryWrite } from "./types.js";
+import type { CarriedEntry, MemoryEntry, MemoryNote, MemorySource, MemoryWrite } from "./types.js";
 
 const log = logger("yesimbot.memory");
 
-const SOURCES = z.array(z.string());
+/** A message of the entry's own conversation by its ID alone, another one's with its conversation. */
+const SOURCES = z.array(z.union([z.string(), z.strictObject({ channel: z.string(), messageId: z.string() })]));
 
 /** Shortest ID prefix that names an entry (what the bot is shown). */
 export const SHORT_ID_LENGTH = 8;
@@ -36,28 +37,31 @@ const ENTRY = "id, channel, topic, text, sources, revision, created_at AS create
 
 /**
  * Long-term memory: each conversation's notes, one per topic, made of entries that are added, replaced and removed one
- * by one. Every read and write names its conversation; nothing is shared between conversations.
+ * by one. An entry stays with the conversation it was written in. Every read and write names its conversations: one, or
+ * all of the owner's, whose notes are then read as one.
  */
 export class NoteStore {
   private ready = false;
 
   public constructor(private readonly clock: Clock) {}
 
-  /** A conversation's notes, the latest changed first. */
-  public notes(channel: string): MemoryNote[] {
+  /** The notes of these conversations as one set, the latest changed first. */
+  public notes(channels: readonly string[]): MemoryNote[] {
     const entries = new Map<string, MemoryEntry[]>();
-    for (const entry of this.select("WHERE channel = ? ORDER BY created_at, rowid", channel)) {
+    for (const entry of this.select(`WHERE ${among(channels)} ORDER BY created_at, rowid`, ...channels)) {
       const list = entries.get(entry.topic);
       if (list) list.push(entry);
       else entries.set(entry.topic, [entry]);
     }
-    const rows = this.db().prepare("SELECT topic, summary FROM memory_notes WHERE channel = ?").all(channel) as { topic: string; summary: string }[];
-    return rows
-      .flatMap(({ topic, summary }) => {
-        const list = entries.get(topic);
-        // A note is its entries: a topic row without any says nothing.
-        if (!list) return [];
-        return { topic, summary, entries: list, updatedAt: Math.max(...list.map((entry) => entry.updatedAt)) };
+    const rows = this.db()
+      .prepare(`SELECT channel, topic, summary FROM memory_notes WHERE ${among(channels)}`)
+      .all(...channels) as { channel: string; topic: string; summary: string }[];
+    return [...entries]
+      .map(([topic, list]) => {
+        const latest = list.reduce((left, right) => (right.updatedAt > left.updatedAt ? right : left));
+        // Every entry's topic has its row (the foreign key), one per conversation: the latest changed one speaks for the topic.
+        const { summary } = rows.find((row) => row.topic === topic && row.channel === latest.channel)!;
+        return { topic, summary, entries: list, updatedAt: latest.updatedAt };
       })
       .sort((left, right) => right.updatedAt - left.updatedAt || left.topic.localeCompare(right.topic));
   }
@@ -79,15 +83,16 @@ export class NoteStore {
     const text = input.text.trim();
     const summary = input.summary?.replace(/\s+/g, " ").trim();
     if (!topic || !text) throw refuse("memory_content_empty");
+    const channels = input.among ?? [input.channel];
     return this.change(() => {
-      const replaced = this.resolve(input.channel, input.replaces ?? []);
-      const known = this.db().prepare("SELECT 1 FROM memory_notes WHERE channel = ? AND topic = ?").get(input.channel, topic);
-      if (!known && !summary) throw refuse("memory_summary_required");
-      if (summary)
-        this.db()
-          .prepare("INSERT INTO memory_notes (channel, topic, summary) VALUES (?, ?, ?) ON CONFLICT (channel, topic) DO UPDATE SET summary = excluded.summary")
-          .run(input.channel, topic, summary);
-      const same = this.select("WHERE channel = ? AND topic = ? AND text = ?", input.channel, topic, text)[0];
+      const replaced = this.resolve(channels, input.replaces ?? []);
+      const known = this.notes(channels).find((note) => note.topic === topic);
+      const line = summary || known?.summary;
+      if (!line) throw refuse("memory_summary_required");
+      this.db()
+        .prepare("INSERT INTO memory_notes (channel, topic, summary) VALUES (?, ?, ?) ON CONFLICT (channel, topic) DO UPDATE SET summary = excluded.summary")
+        .run(input.channel, topic, line);
+      const same = known?.entries.find((entry) => entry.text === text);
       if (same && !replaced.length) return same;
       const now = this.clock.now();
       const first = replaced[0];
@@ -96,7 +101,7 @@ export class NoteStore {
         channel: input.channel,
         topic,
         text,
-        sources: [...new Set([...replaced.flatMap((old) => old.sources), ...input.sources])],
+        sources: distinct([...replaced.flatMap((old) => old.sources), ...input.sources.map((messageId) => ({ channel: input.channel, messageId }))]),
         revision: (first?.revision ?? 0) + 1,
         createdAt: first?.createdAt ?? now,
         updatedAt: now,
@@ -120,10 +125,10 @@ export class NoteStore {
     });
   }
 
-  /** Removes entries of this conversation; a topic without entries goes too. */
-  public forget(channel: string, ids: readonly string[]): string[] {
+  /** Removes entries of these conversations; a topic without entries goes too. */
+  public forget(channels: readonly string[], ids: readonly string[]): string[] {
     return this.change(() => {
-      const entries = this.resolve(channel, ids);
+      const entries = this.resolve(channels, ids);
       for (const entry of entries) this.db().prepare("DELETE FROM memory_entries WHERE id = ?").run(entry.id);
       return entries.map((entry) => entry.id);
     });
@@ -155,17 +160,17 @@ export class NoteStore {
     return entry;
   }
 
-  /** One entry of this conversation, by ID or unique prefix. */
-  public find(channel: string, id: string): MemoryEntry {
-    return this.resolve(channel, [id])[0]!;
+  /** One entry of these conversations, by ID or unique prefix. */
+  public find(channels: readonly string[], id: string): MemoryEntry {
+    return this.resolve(channels, [id])[0]!;
   }
 
-  /** Entries of this conversation by ID or unique prefix; another conversation's is not found. */
-  private resolve(channel: string, ids: readonly string[]): MemoryEntry[] {
+  /** Entries of these conversations by ID or unique prefix; any other conversation's is not found. */
+  private resolve(channels: readonly string[], ids: readonly string[]): MemoryEntry[] {
     const found = ids.map((given) => {
       const id = given.trim();
       if (id.length < SHORT_ID_LENGTH) throw refuse("memory_id_too_short");
-      const matches = this.select("WHERE channel = ? AND substr(id, 1, length(?)) = ? LIMIT 2", channel, id, id);
+      const matches = this.select(`WHERE ${among(channels)} AND substr(id, 1, length(?)) = ? LIMIT 2`, ...channels, id, id);
       if (matches.length !== 1) throw refuse(matches.length ? "memory_id_ambiguous" : "memory_not_found");
       return matches[0]!;
     });
@@ -173,16 +178,17 @@ export class NoteStore {
   }
 
   private insert(entry: MemoryEntry): void {
+    const sources = entry.sources.map((source) => (source.channel === entry.channel ? source.messageId : source));
     this.db()
       .prepare("INSERT INTO memory_entries (id, channel, topic, text, sources, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(entry.id, entry.channel, entry.topic, entry.text, JSON.stringify(entry.sources), entry.revision, entry.createdAt, entry.updatedAt);
+      .run(entry.id, entry.channel, entry.topic, entry.text, JSON.stringify(sources), entry.revision, entry.createdAt, entry.updatedAt);
   }
 
   private select(where: string, ...values: string[]): MemoryEntry[] {
     const rows = this.db()
       .prepare(`SELECT ${ENTRY} FROM memory_entries ${where}`)
       .all(...values) as unknown as (Omit<MemoryEntry, "sources"> & { sources: string })[];
-    return rows.map((row) => ({ ...row, sources: sourcesOf(row.id, row.sources) }));
+    return rows.map((row) => ({ ...row, sources: sourcesOf(row) }));
   }
 
   private change<T>(operation: () => T): T {
@@ -206,13 +212,21 @@ export class NoteStore {
 }
 
 /** The messages an entry came from; the entry itself still stands when they cannot be read. */
-function sourcesOf(id: string, stored: string): string[] {
+function sourcesOf({ id, channel, sources }: { id: string; channel: string; sources: string }): MemorySource[] {
   try {
-    return SOURCES.parse(JSON.parse(stored));
+    return SOURCES.parse(JSON.parse(sources)).map((source) => (typeof source === "string" ? { channel, messageId: source } : source));
   } catch (error) {
     log.warn("memory.sources_unreadable", { id, ...errorFields(error) });
     return [];
   }
+}
+
+function distinct(sources: readonly MemorySource[]): MemorySource[] {
+  return [...new Map(sources.map((source) => [JSON.stringify([source.channel, source.messageId]), source])).values()];
+}
+
+function among(channels: readonly string[]): string {
+  return `channel IN (${channels.map(() => "?").join(", ")})`;
 }
 
 /** One spelling per topic: full- and half-width forms and runs of spaces do not make another. */

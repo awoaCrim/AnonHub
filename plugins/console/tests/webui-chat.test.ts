@@ -308,7 +308,6 @@ it("updates its own configuration through a real web-origin service task, and of
   expect((await f.call(undefined, { text: "修改本实例设置", clientId: randomUUID() })).status).toBe(202);
   await vi.waitFor(async () => expect((await f.core.tasks.store.list())[0]).toMatchObject({ status: "succeeded", notification: "unknown" }), { timeout: 5000 });
   await vi.waitFor(async () => expect((await f.chat.snapshot()).typing).toBe(false));
-  expect(f.bot.belongsToRuntime(f.core)).toBe(true);
   expect(loader.config.plugins[path]).toEqual({ title: "after", apiKey: "saved-secret", future: { retained: true } });
   expect(writeConfig).toHaveBeenCalledTimes(1);
   expect(seen.some((request) => request.worker && request.tools.includes("instance_config_write"))).toBe(true);

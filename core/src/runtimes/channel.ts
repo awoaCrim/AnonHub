@@ -28,6 +28,7 @@ import { isWebChatAccount, type ChatAccount } from "../accounts.js";
 import { createContextWorkspaceTools, createFinishTool, createReadTool, type DeliveredNotice, type SendFailedNotice } from "../agents/tools.js";
 import type { WillReservationOutcome, WillState } from "../agents/will.js";
 import { type ChannelContext, deriveChannelKey } from "../channels/index.js";
+import { isOwnerConversation } from "../channels/owner.js";
 import { createInternalHistoryProjectionPlugin } from "../conversations/internal-history.js";
 import { createReplyJournalHistoryPlugin } from "../conversations/reply-journal.js";
 import type { CoreEventBus } from "../events.js";
@@ -256,7 +257,11 @@ export class ChannelRuntime {
         ]),
       ),
       toolBoundary: runtimeToolBoundary(
-        { platform: this.context.platform, kind: this.context.type === "direct" ? "direct" : "group" },
+        {
+          platform: this.context.platform,
+          kind: this.context.type === "direct" ? "direct" : "group",
+          owner: isOwnerConversation(this.context, options.config.ownerAccounts),
+        },
         "main",
         [],
         writeToolsOffered(this.context, options.config.allowedChannels),

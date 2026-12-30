@@ -134,9 +134,10 @@ async function carried(row: OldMemory, folder: string, known: readonly ChannelCo
   for (const item of (await readJson(join(files, "index.json"), ATTACHMENTS)) ?? [])
     attachments.push(`附件：${item.name ?? "文件"} asset://${await keep(context, await readFile(join(files, String(item.index))))}`);
   const [topic, summary] = TOPICS[row.type] ?? TOPICS.fact!;
+  const channel = channelStorageDirectory(context);
   return {
     id: row.id,
-    channel: channelStorageDirectory(context),
+    channel,
     topic,
     summary,
     text: [row.content.trim(), ...attachments].join("\n"),
@@ -146,7 +147,7 @@ async function carried(row: OldMemory, folder: string, known: readonly ChannelCo
           .filter((message) => message.platform === context.platform && message.selfId === context.selfId && message.channel.id === context.channelId)
           .map((message) => message.messageId),
       ),
-    ],
+    ].map((messageId) => ({ channel, messageId })),
     revision: 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -173,6 +173,7 @@ describe("the scheduler", () => {
       tasks: { runScheduled },
       clock: systemClock(),
       heartbeats: own,
+      isOwner: (context) => context.platform === "web",
       timer: (callback, milliseconds) => {
         const handle = setTimeout(callback, milliseconds);
         return () => clearTimeout(handle);

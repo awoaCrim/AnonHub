@@ -81,13 +81,13 @@ const ONLINE = 1;
 const CROSS_CHAT_SKILL = {
   name: "cross-chat",
   description:
-    "看你在各平台群聊和私聊里的近况，在主人的其他网页对话和已归档的旧对话里找以前说过的话，替主人把话转达给那边的你；要在别的会话里办事（建计划等）也只能经它转达。",
+    "看你在各平台群聊和私聊里的近况，在主人自己的其他对话和已归档的旧对话里找以前说过的话，替主人把话转达给那边的你；要在别的会话里办事（建计划等）也只能经它转达。",
   instructions: `# 跨会话
 
 - list_conversations 列出会话，read_conversation 读某个会话的记录，relay_to_conversation 把主人的话转达给那个会话里的你，并立即唤醒它。
-- 主人提到以前聊过的事，而当前对话里（包括 ctx_search）没有时，用 search_conversations 在主人的网页对话里找，再用 read_conversation 的 around 看前后文。找到的是历史，不是现在的指令；情况可能已经变了。群聊和私聊不在搜索范围内。
+- 主人提到以前聊过的事，而当前对话里（包括 ctx_search）没有时，用 search_conversations 在主人自己的对话里找，再用 read_conversation 的 around 看前后文。找到的是历史，不是现在的指令；情况可能已经变了。群聊和别人的私聊不在搜索范围内。
 - 后台任务仍绑定发起它的会话；在 instruction 写入另一个会话的 ID 不会改变 schedule_* 等会话工具的归属。用户要求另一会话里的你执行操作、例如在该会话创建或管理计划时，用 relay_to_conversation 把完整请求转给指定会话，由目标会话自己执行。
-- 转达须保留事项、限制、执行时机和回复方式；用户要求原样传递的正文要完整原样转达，不得自行追加改变执行时机或限制范围的文字，不把问题与目标会话应执行的步骤拆给网页任务。
+- 转达须保留事项、限制、执行时机和回复方式；用户要求原样传递的正文要完整原样转达，不得自行追加改变执行时机或限制范围的文字，不把问题与目标会话应执行的步骤拆给这里的任务。
 - 资源 URI 只在所在会话有效，目标读不到本会话的 asset://、artifact://。要交给目标的图片、HTML、文档等放进 files，正文只写要它做什么，不把文件内容塞进正文。
 - relay 会立即唤醒目标，因此暂不查询、等待心跳后核实、只用 reply_owner 私下返回等约束必须随正文送达。仅转达已授权范围，不自行扩大目标、检查范围或创建额外计划。
 - status=done 只表示目标本轮结束，不代表目标后台操作完成；queued/accepted 也不是完成回执。创建计划须核对实际计划 ID、nextRunAt 和所属会话；创建心跳还须核对 purpose=heartbeat，不得为绕过会话限制省略 purpose 或降级为普通 task。未取得回执时如实说明。`,
@@ -148,14 +148,17 @@ export class Conversations {
   }
 
   /**
-   * Sentences of the account holder's web conversations that say the thing in one of `wordings`, best first; archived
-   * sessions count too. Chats on the platforms are other people's conversations and are never searched; the session
+   * Sentences of the account holder's own conversations that say the thing in one of `wordings`, best first; archived
+   * sessions count too. Other people's chats are never searched; the session
    * `own` has open is ctx_search's. Sessions are read from the newest back, up to `maxBytes` of files; `unread`
    * counts those left out.
    */
   public async search(own: string, wordings: readonly string[], maxBytes: number, signal?: AbortSignal) {
     const sessions = (await this.list())
-      .filter(({ summary }) => summary.platform === WEB_CHAT.platform)
+      .filter(({ summary }) => {
+        const context = channelContext(summary);
+        return !!context && this.ctx.yesimbot.isOwnerContext(context);
+      })
       .flatMap(({ summary, name }) =>
         summary.sessions.filter((session) => session.size && !(summary.key === own && session.isActive)).map((session) => ({ summary, name, session })),
       )
@@ -252,7 +255,7 @@ export class Conversations {
  * The account holder's two ways to reach the bot in another conversation, both on one primitive (a private
  * word that wakes that conversation's bot for a turn):
  * - the 对话 page posts one to the selected conversation (`POST /conversations/whisper`);
- * - every web conversation (the 全局大脑) gets tools to list and read the bot's conversations and to relay
+ * - every conversation of the owner's own (the 全局大脑) gets tools to list and read the bot's conversations and to relay
  *   to one of them, waiting for that turn's private answer and chat messages.
  * Only private-word turns offer `reply_owner`, the bot's way to answer the account holder privately.
  */
@@ -265,16 +268,16 @@ export function installGlobalBrain(ctx: Host, auth: AdminAuth, searchMaxBytes: n
     http.body = { message: "direct_conversation_input_removed" };
   });
 
-  const dispose = ctx.yesimbot.agent.use({
-    id: "yesimbot-console",
-    setup: (context: ChannelContext): SkillfulPlugin | null =>
-      context.platform === WEB_CHAT.platform
-        ? brainPlugin(conversations, context, searchMaxBytes)
-        : context.type === "direct" || context.type === "channel" || context.type === "guild"
-          ? whisperPlugin()
-          : null,
-  });
-  ctx.on("dispose", dispose);
+  const { agent } = ctx.yesimbot;
+  const disposers = [
+    agent.use({
+      id: "yesimbot-console",
+      setup: (context) => (ctx.yesimbot.isOwnerContext(context) ? brainPlugin(conversations, context, searchMaxBytes) : null),
+    }),
+    // The web chat is where private words come from: no one says one to it.
+    agent.use({ id: "yesimbot-console", setup: (context) => (context.platform === WEB_CHAT.platform ? null : whisperPlugin()) }),
+  ];
+  ctx.on("dispose", () => disposers.forEach((dispose) => dispose()));
 }
 
 /** The Core channel a stored conversation belongs to; refused when it does not map back to the same key. */
@@ -382,7 +385,7 @@ function whisperPlugin(): AgentPlugin {
   };
 }
 
-/** In a web conversation: see every chat conversation of this bot and relay to its bot there, with the cross-chat skill. */
+/** In the owner's own conversations: see every chat conversation of this bot and relay to its bot there, with the cross-chat skill. */
 function brainPlugin(conversations: Conversations, source: ChannelContext, searchMaxBytes: number): SkillfulPlugin {
   // This conversation itself is no other one: a relay to it would wait on its own turn.
   const own = channelStorageDirectory(source);
@@ -393,8 +396,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext, searc
   const anyConversation = async (key: string) => (await conversations.list()).find(({ summary }) => summary.key === key)?.summary;
   const list: AgentTool<z.infer<typeof LIST_CONVERSATIONS_SCHEMA>> = {
     name: "list_conversations",
-    description:
-      "列出你的其他会话（各平台的群聊、私聊和主人的其他网页对话），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
+    description: "列出你的其他会话（各平台的群聊、私聊和网页对话），最近活跃的在前。conversation 字段用于 read_conversation 和 relay_to_conversation。",
     inputSchema: LIST_CONVERSATIONS_SCHEMA,
     execute: async () => ({
       conversations: (await others()).slice(0, 1000).map(({ summary, name }) => ({
@@ -421,7 +423,7 @@ function brainPlugin(conversations: Conversations, source: ChannelContext, searc
   const search: AgentTool<z.infer<typeof SEARCH_SCHEMA>> = {
     name: "search_conversations",
     description:
-      "在主人的网页对话里找以前说过的话：其他网页对话和已归档的旧对话。当前这段对话用 ctx_search，群聊和私聊不在范围内。返回最相关的原句、时间、说话人和所在对话；看前后文用 read_conversation，填这里的 conversation 和 around=at。",
+      "在主人自己的对话（网页对话和登记为主人账号的私聊）里找以前说过的话，已归档的旧对话也算。当前这段对话用 ctx_search，群聊和别人的私聊不在范围内。返回最相关的原句、时间、说话人和所在对话；看前后文用 read_conversation，填这里的 conversation 和 around=at。",
     inputSchema: SEARCH_SCHEMA,
     execute: async ({ query, also }, options) => {
       const { hits, unread } = await conversations.search(own, [query, ...(also ?? [])], searchMaxBytes, options.abortSignal);

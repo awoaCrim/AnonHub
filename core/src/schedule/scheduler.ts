@@ -1,7 +1,7 @@
 import { channelStorageDirectory } from "@yesimbot/contracts";
 import { errorFields, logger, type Clock, type Logger } from "@yesimbot/foundation";
 
-import { contextFromRecord } from "../channels/index.js";
+import { contextFromRecord, type ChannelContext } from "../channels/index.js";
 import type { Heartbeats } from "../heartbeat/index.js";
 import { backgroundHeartbeat, conversationHeartbeat } from "../heartbeat/prompt.js";
 import { CHANNEL_TYPE, type EventRecord } from "../messages/index.js";
@@ -52,6 +52,8 @@ export interface ScheduleSchedulerDeps {
   readonly clock: Clock;
   /** When heartbeats run and speak. */
   readonly heartbeats: Heartbeats;
+  /** Whether a conversation is one of the owner's own. */
+  readonly isOwner: (context: ChannelContext) => boolean;
   readonly logger?: Logger;
 }
 
@@ -261,10 +263,11 @@ export class ScheduleScheduler {
     const detail = { id: row.id, title: row.title, occurrenceAt };
     this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}) });
     const prompt = change === undefined ? row.prompt : `${row.prompt}\n\n${change}`;
+    const plan = { title: row.title, prompt: row.prompt, owner: heartbeat && this.deps.isOwner(contextOf(row)) };
     const text = heartbeat
       ? background
-        ? backgroundHeartbeat(row, heartbeats.summary(conversation))
-        : conversationHeartbeat(row, heartbeats.summary(conversation, true))
+        ? backgroundHeartbeat(plan, heartbeats.summary(conversation))
+        : conversationHeartbeat(plan, heartbeats.summary(conversation, true))
       : background
         ? `定时任务「${row.title}」\n${prompt}`
         : `计划「${row.title}」${change === undefined ? "到期了" : "查到了变化"}。\n${prompt}`;
@@ -387,7 +390,11 @@ function outcomeOf(report: PostReport, heartbeat: boolean): Outcome {
 
 /** The conversation a schedule belongs to, as heartbeats, memory and tasks name it. */
 export function conversationOf(row: Schedule): string {
-  return channelStorageDirectory(contextFromRecord(buildDueEvent(row, "", 0, ""))!);
+  return channelStorageDirectory(contextOf(row));
+}
+
+function contextOf(row: Schedule): ChannelContext {
+  return contextFromRecord(buildDueEvent(row, "", 0, ""))!;
 }
 
 function channelTypeOf(type: string) {

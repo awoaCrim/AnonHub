@@ -129,11 +129,6 @@ export class WebChat implements WebChatTransport, WebChatAccount {
     };
   }
 
-  /** A transport from another runtime cannot administer this ConfigStore. The Core-owned identity object is stable. */
-  public belongsToRuntime(core: CoreService): boolean {
-    return !!core.identity && this.core.identity === core.identity;
-  }
-
   public async sendMessage(channelId: string, content: readonly Part[]): Promise<string[]> {
     return (await this.createMessage(channelId, content)).map((message) => message.id);
   }

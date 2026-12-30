@@ -22,10 +22,10 @@ import type { ManagedScheduleUpdate, Schedule, ScheduleCreateInput, ScheduleRuns
 /** Changing a plan is rarer than making one: schedule_update and schedule_delete come with this skill. */
 const SCHEDULE_EDIT_SKILL = {
   name: "schedule-edit",
-  description: "修改、暂停、恢复、取消或删除已有的定时任务和心跳（本会话或其他会话的）。",
+  description: "修改、暂停、恢复、取消或删除已有的定时任务和心跳。",
   instructions: `# 修改定时任务
 
-- 先用 schedule_list 找到计划的 id（别的会话的用 all=true），再用 schedule_update 改。
+- 先用 schedule_list 找到计划的 id，再用 schedule_update 改。
 - 标题和提示词是用户定的，用户要求时才改。
 - watch 换成新命令会先试运行一次，以那次的输出为起点；空字符串去掉它，以后每次到期都执行。
 - 暂停用 state=paused，恢复用 state=enabled；cancelled 不可恢复，确定不要了才用。
@@ -50,6 +50,7 @@ export interface ScheduleHostApi {
   readonly identity: { conversation(scope: ChannelContext): Promise<Parameters<typeof protectPluginTools>[1]> };
   readonly messenger: DuePoster;
   readonly tasks: BackgroundRunner;
+  isOwnerContext(context: ChannelContext): boolean;
 }
 
 export interface ScheduleServiceDeps {
@@ -107,6 +108,7 @@ export class ScheduleService implements ChannelPlugin {
       timer: this.deps.timer,
       clock: this.deps.clock,
       heartbeats: this.deps.heartbeats,
+      isOwner: (context) => this.deps.host.isOwnerContext(context),
       logger: this.log,
     });
     await this.scheduler.start();
@@ -134,6 +136,7 @@ export class ScheduleService implements ChannelPlugin {
             rearm: () => this.scheduler?.rearm() ?? Promise.resolve(),
             agents: async (name) => this.deps.host.tasks.bot?.(name),
             member: group?.agent,
+            everywhere: this.deps.host.isOwnerContext(scope),
             ...(watches ? { shell: this.deps.shell } : {}),
           }),
           ...heartbeatTools,

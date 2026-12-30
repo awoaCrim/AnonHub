@@ -2,7 +2,7 @@ import { AppError, defineErrors, toToolResult, type ErrorEffect, type ToolFailur
 
 /** An AppError's `message` is its code. The console's memory pages match `memory_not_found`, `memory_revision_conflict` and `invalid_memory_content` by name. */
 export const MEMORY_ERRORS = defineErrors({
-  memory_not_found: { model: "本会话里找不到这段记忆。", user: "找不到这段记忆。", status: 404 },
+  memory_not_found: { model: "找不到这段记忆。", user: "找不到这段记忆。", status: 404 },
   memory_revision_conflict: { model: "这段记忆已被修改，请重新读取后再改。", user: "这段记忆已被修改，请刷新后再试。", status: 409 },
   invalid_memory_content: { model: "记忆内容为空或含有凭据。", user: "记忆内容为空或含有凭据。", status: 400 },
   memory_content_empty: { model: "主题和正文都不能为空", user: "主题和正文都不能为空。", status: 400 },

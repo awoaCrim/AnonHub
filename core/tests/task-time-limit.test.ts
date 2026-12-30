@@ -196,7 +196,7 @@ it("tells the conversation that delegated a task whose model failed and waits, s
   const scope: ChannelContext = { type: "direct", platform: "test", channelId: "channel", selfId: "bot", userId: "user" };
   const service = new YesImBotCore({
     baseDir: path,
-    config: { basePath: path, chatModel: "test:model" },
+    config: { basePath: path, chatModel: "test:model", ownerAccounts: [{ platform: "test", userId: "user" }] },
     events: new TestEvents(),
     account: () => testAccount(scope.platform, scope.selfId),
     accounts: () => [],
@@ -238,6 +238,12 @@ it("tells the conversation that delegated a task whose model failed and waits, s
     ])
       expect(text).toContain(part);
     expect(options).toEqual({ trigger: true, ifBusy: "defer", historyMode: "event" });
+    // Someone else's chat has no switch for the whole instance, only its own bots.
+    await service.reconfigure({ basePath: path, chatModel: "test:model" });
+    await host.outage!(record, "模型服务暂时不可用。", 30);
+    const other = String(postAndReport.mock.calls[1]![0].text);
+    expect(other).not.toContain("instance_model_switch");
+    expect(other).toContain("task_agent");
   } finally {
     await service.tasks.stop();
   }

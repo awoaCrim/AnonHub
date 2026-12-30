@@ -40,6 +40,7 @@ function newScheduler(store: ScheduleStore, messenger: DuePoster, tasks: Backgro
   return new ScheduleScheduler(store, {
     messenger,
     tasks,
+    isOwner: (context) => context.platform === "web",
     clock: systemClock(),
     heartbeats: new Heartbeats({ quietStart: "23:00", quietEnd: "08:00", dailyNotices: 6, cooldownMinutes: 60 }, systemClock()),
     timer: (callback, milliseconds) => {

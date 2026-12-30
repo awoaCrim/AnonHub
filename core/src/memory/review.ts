@@ -14,14 +14,14 @@ export interface RegionReviewDeps extends MemoryToolOptions {
 
 /** The main model's last look at a range before Magic Context summarizes it, on the persisted originals of that range. */
 export async function prepareRegionReview(deps: RegionReviewDeps, range: ContextRegionReviewInput): Promise<ContextRegionReview | undefined> {
-  const { context, channel, store, clock } = deps;
+  const { context, channels, store, clock } = deps;
   const ids = new Set(range.messageIds);
   const messages = (await deps.readConversation({ from: range.sourceStartAt, to: range.sourceEndAt })).filter(
     (message) => ids.has(message.messageId) && messageInConversation(message, context),
   );
   if (!messages.length) return undefined;
   range.signal.throwIfAborted();
-  const notes = store.notes(channel);
+  const notes = store.notes(await channels());
   const first = messages[0]!;
   const last = messages.at(-1)!;
   const instructions = [
@@ -32,7 +32,7 @@ export async function prepareRegionReview(deps: RegionReviewDeps, range: Context
     "- 已经记住的不重复记；已有的段落变了就用 replaces 取代它，不成立了就 forget。改之前先用 recall 打开那个主题，看清现在的正文和 ID。",
     "- 消息里值得留着的图片或文件，在正文里写明它的 asset:// 地址。",
     "- 要记的几段在同一步里一起调用；多数对话没有要补的，那就直接结束。",
-    notes.length ? `现在已有的主题：\n${renderDirectory(notes, clock)}` : "本会话还没有长期记忆。",
+    notes.length ? `现在已有的主题：\n${renderDirectory(notes, clock)}` : "现在还没有长期记忆。",
   ].join("\n");
   return { instructions, tools: [createRememberTool(deps), createRecallTool(deps)].map(reviewTool) };
 }

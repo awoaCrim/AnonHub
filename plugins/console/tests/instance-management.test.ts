@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { authorizeToolCapability } from "@yesimbot/contracts";
 import { AppError, defineModuleConfig, registerSecret } from "@yesimbot/foundation";
 import { backgroundProfile, CONVERSATION_PROFILE, SKILL_ERRORS } from "koishi-plugin-yesimbot/kernel";
 import { afterEach, expect, it, vi } from "vitest";
@@ -150,9 +151,22 @@ it("registers the same instance service for every role, with writes for the main
   // Switching a failing model is there without the skill, for the main bot alone.
   expect(main.tools.map((tool) => tool.name)).toContain("instance_model_switch");
   expect(worker.tools.map((tool) => tool.name)).not.toContain("instance_model_switch");
-  // Nobody is checked: a QQ group gets the same tools.
-  const group = plugin.setup({ ...webChatContext, platform: "onebot", type: "guild", guildId: "g" }, f.bot, { profile: CONVERSATION_PROFILE });
-  expect(group.tools.map((tool) => tool.name)).toEqual(main.tools.map((tool) => tool.name));
+  // Every one reaches the whole instance: Core offers them in the owner's own conversations, on any platform, and nowhere else.
+  for (const tool of main.tools) {
+    const allowed = (scope: object) => authorizeToolCapability({ conversation: scope as never }, tool.capability).allowed;
+    expect(allowed({ platform: "onebot", kind: "direct", owner: true })).toBe(true);
+    expect(allowed({ platform: "onebot", kind: "direct" })).toBe(false);
+    expect(allowed({ platform: "onebot", kind: "group" })).toBe(false);
+  }
+});
+
+it("never lets the bot change whom it takes for its owner", async () => {
+  const f = await fixture();
+  const path = "yesimbot:main";
+  const { revision, config } = (await f.call("instance_config_read", { action: "read", path })) as { revision: string; config: Record<string, unknown> };
+  const write = (next: object) => f.call("instance_config_write", { action: "update", path, revision, config: next });
+  expect(await write({ ...config, ownerAccounts: [{ platform: "onebot", userId: "10002" }] })).toEqual({ error: "owner_accounts_console_only" });
+  expect(f.loader.writeConfig).not.toHaveBeenCalled();
 });
 
 it("reads projected schemas and masked config while preserving fields and rejecting stale revisions or host changes", async () => {

@@ -1,5 +1,5 @@
 import { authorizeToolCapability, builtinToolDeclarations, isReadOnlyTool, OPTIONAL_MEMBER_PLUGINS } from "@yesimbot/contracts";
-import { PLATFORMS } from "@yesimbot/contracts/platforms";
+import { isOwnerChat, PLATFORMS } from "@yesimbot/contracts/platforms";
 
 import type { AdminAuth } from "../admin-auth.js";
 import type { Host } from "../host.js";
@@ -36,7 +36,10 @@ export function toolCatalog(): ToolCatalog {
       // A name declared by Core and by a plugin is shown once, under the plugin.
       const row = rows.get(item.name) ?? { plugin: item.pluginId, name: item.name, write: !isReadOnlyTool(item.capability), allowed: columns.map(() => false) };
       if (row.plugin === "core" && item.pluginId !== "core") row.plugin = item.pluginId;
-      row.allowed[index] ||= authorizeToolCapability({ conversation: { platform: column.platform, kind: column.kind } }, item.capability).allowed;
+      row.allowed[index] ||= authorizeToolCapability(
+        { conversation: { platform: column.platform, kind: column.kind, owner: isOwnerChat(column.platform, column.kind) } },
+        item.capability,
+      ).allowed;
       rows.set(item.name, row);
     }
   });

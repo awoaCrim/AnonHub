@@ -30,13 +30,10 @@ import type { CoreService } from "../core.js";
 import { RESOURCE_ERRORS, resourceError } from "../resources/index.js";
 import type { SkillfulPlugin } from "../skills/index.js";
 import type { CharacterBot, CharacterBots } from "../tasks/agents.js";
-import { protectPluginTools } from "../tool-policy.js";
 import { ROLE_CARD_ERRORS } from "./errors.js";
 import { createUpdateRoleCardTool, UPDATE_ROLE_CARD, updateRoleCardFailure, type OwnCardUpdate, type UpdateRoleCardResult } from "./own-card.js";
 import { assembleRoleProfile } from "./prompt.js";
 import { ROLE_PICTURE_URIS, ROLE_PICTURES_SCHEME_PROMPT, rolePicturesPrompt } from "./visual-reference.js";
-
-export const ROLEPLAY_PLUGIN_NAME = "core";
 
 const ROLE_CARD_SKILL = {
   name: "role-card",
@@ -61,7 +58,7 @@ interface LoadedCard {
  * bot (user, 2026-12-02), which Core's tasks get from here; the configured one is the main bot.
  */
 export class Roleplay {
-  public readonly name = ROLEPLAY_PLUGIN_NAME;
+  public readonly id = "core";
   public readonly roleProfile: MainAgentRoleProvider = { resolve: () => this.resolve() };
   private loadGeneration = 0;
   /** The card the bot speaks with, everywhere. */
@@ -135,7 +132,7 @@ export class Roleplay {
       if (result.ok) edited = true;
       return result;
     };
-    const plugin: SkillfulPlugin = {
+    return {
       name: "roleplay",
       tools: () => [createUpdateRoleCardTool({ resources, update })],
       // Editing the card is occasional: the tool waits in a skill, out of every other request.
@@ -146,7 +143,6 @@ export class Roleplay {
         await this.start();
       },
     };
-    return protectPluginTools(plugin, { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" }, ROLEPLAY_PLUGIN_NAME);
   }
 
   public async stop(): Promise<void> {

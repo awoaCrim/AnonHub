@@ -32,6 +32,7 @@
         </SettingsGroup>
       </template>
 
+      <OwnerAccounts v-if="scopePlatform" :key="`owner:${scopePlatform}`" :platform="scopePlatform" />
       <section v-if="scopePlatform" id="scope" ref="scopeSection" class="scope" aria-label="回复范围">
         <ReplyScope :key="scopePlatform" :platform="scopePlatform" />
       </section>
@@ -60,6 +61,7 @@ import GroupRow from "../components/group/GroupRow.vue";
 import Segmented from "../components/group/Segmented.vue";
 import SettingsGroup from "../components/group/SettingsGroup.vue";
 import NotificationLinks from "../components/NotificationLinks.vue";
+import OwnerAccounts from "../components/OwnerAccounts.vue";
 import PlatformAccount from "../components/PlatformAccount.vue";
 import PluginSettings from "../components/PluginSettings.vue";
 import QQAccount from "../components/QQAccount.vue";
@@ -109,7 +111,6 @@ const custom = computed(() => customTabs.value.find((item) => item.id === curren
 const entries = computed(() => instances.value.filter((item) => item.name === known.value?.adapter));
 const adapters = computed(() => panel.data?.adapters.filter((item) => item.platform === known.value?.id) ?? []);
 const scopePlatform = computed(() => known.value?.id ?? custom.value?.platform ?? "");
-/** 管理员 is kept per chat platform; the web chat's owner is always an admin and has no list. */
 /** Platform ID for 外部通知: the registry ID, or the one a custom adapter reports. */
 const historyPlatform = computed(() => known.value?.id ?? custom.value?.platform ?? "");
 

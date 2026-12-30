@@ -114,7 +114,7 @@ async function evidence(id: string, from: ChannelContext, messageIds: string[]) 
 }
 
 const notes = (context: ChannelContext) =>
-  store.notes(channelStorageDirectory(context)).map((note) => [note.topic, ...note.entries.map((entry) => entry.text)]);
+  store.notes([channelStorageDirectory(context)]).map((note) => [note.topic, ...note.entries.map((entry) => entry.text)]);
 
 it("moves every memory word for word into the notes of the conversation it came from, once", async () => {
   stateDb().exec(OLD_TABLE);
@@ -129,9 +129,14 @@ it("moves every memory word for word into the notes of the conversation it came 
   store.write({ channel: channelStorageDirectory(dm), topic: "偏好", summary: "新写的一行", text: "喜欢猫", sources: ["m9"] });
   await carry();
   expect(notes(dm)).toEqual([["偏好", "Alice 不吃香菜", "喜欢猫"]]);
-  const [note] = store.notes(channelStorageDirectory(dm));
+  const [note] = store.notes([channelStorageDirectory(dm)]);
   expect(note!.summary).toBe("新写的一行");
-  expect(note!.entries[0]).toMatchObject({ id: "aaaaaaaa-0000-0000", sources: ["m1", "m2"], createdAt: 1_000, updatedAt: 2_000 });
+  expect(note!.entries[0]).toMatchObject({
+    id: "aaaaaaaa-0000-0000",
+    sources: ["m1", "m2"].map((messageId) => ({ channel: channelStorageDirectory(dm), messageId })),
+    createdAt: 1_000,
+    updatedAt: 2_000,
+  });
   expect(notes(room).sort()).toEqual([
     ["事实", "群里分享的"],
     ["发生过的事", "周五开会"],

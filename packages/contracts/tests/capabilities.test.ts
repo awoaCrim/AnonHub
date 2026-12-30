@@ -35,7 +35,6 @@ it("offers every supported tool in every conversation, whoever speaks", () => {
         ["core", "write_file"],
         ["yesimbot-google", "gmail_send"],
         ["yesimbot-xiaoheihe", "xiaoheihe_publish"],
-        ["core", "update_role_card"],
       ]) {
         expect(authorizeToolCapability(scope(platform, kind), builtinToolCapability(plugin, name, platform)).allowed).toBe(true);
       }
@@ -91,13 +90,20 @@ it("retains platform-only contexts and independent copies of built-in declaratio
   expect(builtinToolCapability("yesimbot-onebot-utils", "onebot_set_essence")!.platforms).toEqual(["onebot"]);
 });
 
-it("keeps owner library management on the web direct surface with service-only writes", () => {
-  for (const name of ["instance_memory_read", "instance_memory_write"]) {
-    const capability = builtinToolCapability("yesimbot-instance-management", name)!;
-    expect(capability.executionKind).toBe(/write/.test(name) ? "service" : "read");
-    expect(authorizeToolCapability(scope("web"), capability).allowed).toBe(true);
-    expect(authorizeToolCapability(scope("web", "group"), capability).allowed).toBe(false);
-    expect(authorizeToolCapability(scope("onebot"), capability).allowed).toBe(false);
+it("keeps what reaches the whole instance to the owner's own conversations", () => {
+  for (const [plugin, name, execution] of [
+    ["yesimbot-instance-management", "instance_memory_read", "read"],
+    ["yesimbot-instance-management", "instance_memory_write", "service"],
+    ["yesimbot-console", "read_conversation", "read"],
+    ["yesimbot-console", "relay_to_conversation", "service"],
+    ["core", "update_instructions", "service"],
+    ["core", "update_role_card", "service"],
+  ] as const) {
+    const capability = builtinToolCapability(plugin, name, "onebot")!;
+    expect(capability.executionKind).toBe(execution);
+    expect(authorizeToolCapability({ conversation: { platform: "onebot", kind: "direct", owner: true } }, capability)).toEqual({ allowed: true });
+    for (const kind of ["direct", "group"] as const)
+      expect(authorizeToolCapability(scope("onebot", kind), capability)).toEqual({ allowed: false, reason: "owner-only" });
     expect(builtinToolCapability("third-party", name)).toBeUndefined();
   }
 });

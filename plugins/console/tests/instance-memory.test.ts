@@ -75,7 +75,7 @@ it("changes and deletes an entry only against its current revision", async () =>
   expect(await call("instance_memory_write", { action: "update", ...target, text: "不吃葱" })).toMatchObject({ revision: 2, text: "不吃葱" });
   expect(await call("instance_memory_write", { action: "delete", ...target })).toEqual({ error: "memory_revision_conflict", status: 409 });
   expect(await call("instance_memory_write", { action: "delete", ...target, revision: 2 })).toEqual({ deleted: true });
-  expect(store.notes(web)).toEqual([]);
+  expect(store.notes([web])).toEqual([]);
 });
 
 it("serves the account holder over HTTP and refuses members, logged-out sessions and other origins", async () => {
@@ -126,5 +126,5 @@ it("serves the account holder over HTTP and refuses members, logged-out sessions
   expect((await request("POST", cookie, { action: "update", id: entry.id, revision: 1, text: "不吃葱" })).body).toMatchObject({ text: "不吃葱", revision: 2 });
   await auth.logout(cookie);
   expect((await request("POST", cookie, { ...target, revision: 2 })).status).toBe(401);
-  expect(store.notes(web)).toHaveLength(1);
+  expect(store.notes([web])).toHaveLength(1);
 });

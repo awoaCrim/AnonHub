@@ -185,9 +185,19 @@ it("gives web conversations tools to list, read and relay, returning the other t
   const brain = await consolePlugin.setup(web, {} as never);
   const tools = new Map(((brain!.tools as AgentTool[]) ?? []).map((tool) => [tool.name, tool]));
   expect([...tools.keys()]).toEqual(["list_conversations", "read_conversation", "search_conversations", "relay_to_conversation"]);
-  // A chat conversation gets only reply_owner, never the brain tools.
-  const chat = await consolePlugin.setup(group, f.bot as never);
-  expect(((chat!.tools as AgentTool[]) ?? []).map((tool) => tool.name)).toEqual(["reply_owner"]);
+  // A chat conversation gets only reply_owner, never the brain tools; a private chat registered as the owner's gets both.
+  const offered = async (context: Parameters<typeof consolePlugin.setup>[0]) => {
+    const setups = await Promise.all(
+      f.plugins.filter((plugin) => (plugin as { id?: string }).id === "yesimbot-console").map((plugin) => plugin.setup(context, f.bot as never)),
+    );
+    return setups.flatMap((setup) => ((setup?.tools as AgentTool[] | undefined) ?? []).map((tool) => tool.name));
+  };
+  const private_ = { type: "direct" as const, platform: "onebot", channelId: "private:10001", selfId: "bot-1", userId: "10001" };
+  expect(await offered(group)).toEqual(["reply_owner"]);
+  expect(await offered(private_)).toEqual(["reply_owner"]);
+  await f.core.reconfigure({ ...f.core.config, ownerAccounts: [{ platform: "onebot", userId: "10001" }] });
+  expect(await offered(private_)).toEqual([...tools.keys(), "reply_owner"]);
+  expect(await offered(group)).toEqual(["reply_owner"]);
 
   const execute = (name: string, input: unknown) => tools.get(name)!.execute(input, { abortSignal: new AbortController().signal } as never);
   const listed = (await execute("list_conversations", {})) as { conversations: { conversation: string; kind: string }[] };

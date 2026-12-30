@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 import { createEntry, EphemeralImageProjectionStore } from "@yesimbot/agent-runtime";
 import { builtinToolDeclarations, channelStorageDirectory, SANDBOX_DEVICE_ID } from "@yesimbot/contracts";
-import { isOwnerChat, isRetiredPlatform } from "@yesimbot/contracts/platforms";
+import { isRetiredPlatform } from "@yesimbot/contracts/platforms";
 import { ROLE_CARD_PICTURE_MAX_BYTES } from "@yesimbot/contracts/role-cards";
 import { closeStateDb, configureStorage, errorFields, formatForModel, logger, parseConfig, redact, setTimeZone, systemClock } from "@yesimbot/foundation";
 
@@ -14,6 +14,7 @@ import { backgroundProfile } from "./agents/profile.js";
 import { createReadTool } from "./agents/tools.js";
 import { Approvals, type ApprovalRecord } from "./approvals/index.js";
 import { Channels, contextFromRecord, type ChannelContext } from "./channels/index.js";
+import { isOwnerConversation } from "./channels/owner.js";
 import { moduleConfig, type Config } from "./config.js";
 import { CONVERSATION_ERRORS, conversationError } from "./conversations/errors.js";
 import type { ConversationReadOptions } from "./conversations/index.js";
@@ -71,8 +72,13 @@ const BLOCKED_WORK =
 const NEXT_RUN = "条件齐了等下次执行，等不及的就另外委派。";
 // Preview, 2026-12-20: background work failed for a day on a used-up model while the main bot let it be; a model picked
 // for one run alone fails again on the next.
-const MODEL_SWITCH =
-  "失败出在模型本身（额度用完、不支持某类输入、服务一直不可用、已不在可选模型里）时换模型：先看 task_status 里各模型最近的状态，换到最近成功过、之后没再出错的，最近出错的不换回。模型自己出了问题，用 instance_model_switch 一次换掉：用它的 bot、后台模型列表的先后和没做完的任务都换过去；模型没坏、只是不适合某个 bot 的工作（比如不能看图），用 task_agent 只改那个 bot 的。没做完的任务会自己用新模型接着做，不要取消重建；已经失败的，换好后用 task_control 的 update 让它接着做，定时任务等下次执行就行。";
+// Switching it for the whole instance is the owner's conversations' (`instance_model_switch`); elsewhere only a bot's own is changed.
+const modelSwitch = (owner: boolean) =>
+  "失败出在模型本身（额度用完、不支持某类输入、服务一直不可用、已不在可选模型里）时换模型：先看 task_status 里各模型最近的状态，换到最近成功过、之后没再出错的，最近出错的不换回。" +
+  (owner
+    ? "模型自己出了问题，用 instance_model_switch 一次换掉：用它的 bot、后台模型列表的先后和没做完的任务都换过去；模型没坏、只是不适合某个 bot 的工作（比如不能看图），用 task_agent 只改那个 bot 的。"
+    : "用 task_agent 改做这件事的 bot 的模型。") +
+  "没做完的任务会自己用新模型接着做，不要取消重建；已经失败的，换好后用 task_control 的 update 让它接着做，定时任务等下次执行就行。";
 
 export interface ConversationArchiveRequest {
   readonly channel: string;
@@ -134,7 +140,7 @@ export interface CoreService {
   readonly schedules: ScheduleManager;
   /** The long-term memory library, for the console. */
   readonly memory: MemoryLibrary;
-  /** Whether this is the verified owner's own chat: a live account of this instance authenticated the very context. */
+  /** Whether this is one of the owner's own conversations: their web chat, or a private chat of an account in `ownerAccounts`. */
   isOwnerContext(context: ChannelContext): boolean;
   /** A conversation as the origin of a task made for it outside a turn of its own. */
   taskOrigin(scope: ChannelContext): Promise<TaskOrigin>;
@@ -222,6 +228,7 @@ export class YesImBotCore implements CoreService {
         get replyTriggers() {
           return core.config.replyTriggers;
         },
+        isOwner: (context) => this.isOwnerContext(context),
       },
       () => this.skills.list(),
     );
@@ -298,10 +305,7 @@ export class YesImBotCore implements CoreService {
   }
 
   public isOwnerContext(context: ChannelContext): boolean {
-    const account = this.host.account(context.platform, context.selfId ?? "") as
-      | (ChatAccount & { isAuthenticatedContext?(context: ChannelContext): boolean; belongsToRuntime?(core: CoreService): boolean })
-      | undefined;
-    return account?.belongsToRuntime?.(this) === true && account.isAuthenticatedContext?.(context) === true;
+    return isOwnerConversation(context, this.config.ownerAccounts);
   }
 
   /** Core has started: the model registry loads its providers. */
@@ -508,7 +512,7 @@ export class YesImBotCore implements CoreService {
       toolCatalog: () => ({ names: builtinToolDeclarations().map((item) => item.name), groups: this.agent.toolGroups() }),
       holderChat: async (channel) => {
         const scope = await this.channels.storedContext(channel);
-        return !!scope && isOwnerChat(scope.platform, scope.type);
+        return !!scope && this.isOwnerContext(scope);
       },
       toolFailed: (taskId, toolName, error) => log.warn("task.tool.failed", { taskId, toolName, ...errorFields(error) }),
       computers: async () =>
@@ -615,7 +619,7 @@ export class YesImBotCore implements CoreService {
             model: chat.model,
             tools: declareBuiltinTools([createReadTool(channel.resources, nativeImageInput, imageProjection, {}, skills)], "core", scope.platform),
             toolBoundary: runtimeToolBoundary(
-              { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group" },
+              { platform: scope.platform, kind: scope.type === "direct" ? "direct" : "group", owner: this.isOwnerContext(scope) },
               record.kind,
               WORKER_TOOLS,
               writeToolsOffered(scope, this.config.allowedChannels),
@@ -651,7 +655,7 @@ export class YesImBotCore implements CoreService {
         if (record.kind === "schedule") {
           const notice =
             record.status === "failed" || record.status === "unknown"
-              ? scheduledFailure(scope, record, streak, moment)
+              ? scheduledFailure(scope, record, streak, moment, this.isOwnerContext(scope))
               : record.notices
                 ? heartbeatNotice(scope, record, record.notices, moment)
                 : scheduledNotice(scope, record, moment);
@@ -688,7 +692,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.result",
             task: { id: record.id, status: record.status },
-            text: `${streakNote(streak)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts })}。${moment}判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户：报告是后台自己说的，转告时保留其中的前提和限定，它没核实的不说成已确认。没完成又没有被真正阻塞时（只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做，不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${BLOCKED_WORK}条件齐了用 task_control 的 update 让那个任务接着做。${MODEL_SWITCH}`,
+            text: `${streakNote(streak)}后台任务 ${record.id} 的结果（不是新的用户请求）：${JSON.stringify({ status: record.status, ...(record.thread ? { session: record.thread } : {}), result: record.result, artifacts: record.artifacts })}。${moment}判断是要告诉用户、接着推进，还是无需行动。已完成就把结果交给用户：报告是后台自己说的，转告时保留其中的前提和限定，它没核实的不说成已确认。没完成又没有被真正阻塞时（只完成一部分、能换方法解决的错误都不算阻塞），按已完成部分和剩余步骤接着推进：剩下一两步就自己做；还要连续跑多条命令、反复排查或多处核对的交回后台，用 task_control 的 update 让它在同一个会话里接着做，不要在这里自己一步步做完，也不重做已完成的部分。结果未知（status 为 unknown，或报告里有结果未确认的操作）时由你自己核实，不要让用户去核实：先查明实际状态（查询、看页面、文件或日志；步骤多就委派一个只做核实的任务），已经生效的不重做，没生效的接着推进，再把结论告诉用户。${BLOCKED_WORK}条件齐了用 task_control 的 update 让那个任务接着做。${modelSwitch(this.isOwnerContext(scope))}`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
         );
@@ -703,7 +707,7 @@ export class YesImBotCore implements CoreService {
             ...taskEventBase(scope),
             eventType: "task.outage",
             task: { id: record.id, status: record.status },
-            text: `后台任务 ${record.id}（${record.kind}：${about}）用的模型 ${record.modelRef ?? "默认模型"} 出错了：${reason}\n它在等模型恢复后接着做，最多等 ${minutes} 分钟，还不行就以失败结束。这是提醒，不是新的用户请求，也不是任务结果。\n看情况决定：像是一时的就等它，一直不可用就换模型。${MODEL_SWITCH}不需要告诉用户；没有要做的就直接结束这一轮。`,
+            text: `后台任务 ${record.id}（${record.kind}：${about}）用的模型 ${record.modelRef ?? "默认模型"} 出错了：${reason}\n它在等模型恢复后接着做，最多等 ${minutes} 分钟，还不行就以失败结束。这是提醒，不是新的用户请求，也不是任务结果。\n看情况决定：像是一时的就等它，一直不可用就换模型。${modelSwitch(this.isOwnerContext(scope))}不需要告诉用户；没有要做的就直接结束这一轮。`,
             historyNote: `后台任务 ${record.id} 的模型 ${record.modelRef ?? "默认模型"} 出错，当时它在等模型恢复。`,
           },
           { trigger: true, ifBusy: "defer", historyMode: "event" },
@@ -872,7 +876,7 @@ function momentNote({ since, ongoing }: Awaited<ReturnType<Tasks["surroundings"]
 }
 
 /** A schedule's run that did not get done: the conversation's bot judges whether anything needs doing about it. */
-function scheduledFailure(scope: ChannelContext, record: TaskRecord, streak: Awaited<ReturnType<Tasks["failureStreak"]>>, moment: string) {
+function scheduledFailure(scope: ChannelContext, record: TaskRecord, streak: Awaited<ReturnType<Tasks["failureStreak"]>>, moment: string, owner: boolean) {
   const title = record.instruction.split("\n")[0]?.trim() || "定时任务";
   const result = record.result?.trim() ?? "";
   return {
@@ -884,7 +888,7 @@ function scheduledFailure(scope: ChannelContext, record: TaskRecord, streak: Awa
       "看结果里的原因判断：会自己过去的偶发问题直接用 finish 结束；会让这个计划一直失败的，能自己解决就解决。" +
       BLOCKED_WORK +
       NEXT_RUN +
-      MODEL_SWITCH +
+      modelSwitch(owner) +
       "对话里已经说过的同一个问题不再重复。",
     historyNote: `${title}在后台执行时没有完成：${result}`,
   };

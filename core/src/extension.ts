@@ -32,7 +32,7 @@ export interface ExtensionContext<C> {
   on<K extends keyof CoreEvents>(name: K, listener: CoreEvents[K]): () => void;
   /** A service other modules read by name. */
   provide(name: string, service: object): void;
-  /** Trusted ingress only: a live account of this instance authenticated this very context (the web chat's owner). */
+  /** Whether this is one of the owner's own conversations: their web chat, or a private chat of an account registered as theirs. */
   isOwnerContext(context: ChannelContext): boolean;
 }
 

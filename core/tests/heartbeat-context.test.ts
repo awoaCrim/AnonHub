@@ -149,6 +149,7 @@ it.each((["direct", "guild"] as const).flatMap((kind) => [false, true].map((magi
           return { kind: "run", outcome: await result.outcome };
         },
       } as never,
+      isOwner: () => false,
       timer: (callback, milliseconds) => {
         const handle = setTimeout(callback, milliseconds);
         return () => clearTimeout(handle);

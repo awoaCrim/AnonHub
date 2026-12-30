@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { createAgent, createMemoryStorage, createUserMessage } from "@yesimbot/agent-runtime";
 import { readRoleCard, readRoleCardPicture } from "@yesimbot/character-cards";
+import { builtinToolCapability } from "@yesimbot/contracts";
 import { blankRoleCardText, ROLE_SETTINGS, type RoleCardPictureKey, type RoleCardText } from "@yesimbot/contracts/role-cards";
 import { configForm, contentHash } from "@yesimbot/foundation";
 import { asSchema } from "ai";
@@ -301,15 +302,12 @@ describe("RoleplayPlugin", () => {
       const agentPlugin = await plugin.setup(scope, {} as never);
       return ((await (agentPlugin.tools as (runtime: unknown) => Promise<AgentToolLike[]>)?.({})) ?? []) as AgentToolLike[];
     };
-    // A write tool: groups get it from the plugin too; Core keeps it out of a group without 允许写工具.
-    expect((await toolsOf({ type: "guild", platform: "web", channelId: "group", guildId: "group" } as never)).map((tool) => tool.name)).toContain(
-      "update_role_card",
-    );
+    // Core offers it only in the owner's own conversations (its declaration), whatever the plugin gives.
+    expect(builtinToolCapability("core", "update_role_card")).toMatchObject({ executionKind: "service", owner: true });
     const owner = await plugin.setup(direct("owner"), {} as never);
     const tool = ((await (owner.tools as (runtime: unknown) => Promise<AgentToolLike[]>)({})) as AgentToolLike[]).find(
       (item) => item.name === "update_role_card",
     )!;
-    expect(tool.capability).toMatchObject({ executionKind: "service" });
     const schema = (await asSchema(tool.inputSchema as never).jsonSchema) as { properties: Record<string, unknown> };
     expect(Object.keys(schema.properties).sort()).toEqual([...Object.keys(blankRoleCardText()), "reference", "turnaround"].sort());
     const run = (input: Record<string, unknown>) => tool.execute(input, { toolCallId: "call", turnId: "turn", abortSignal: new AbortController().signal });

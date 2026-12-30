@@ -66,6 +66,7 @@ function createContext() {
       agent: { use: agentUse },
       resource: { get: vi.fn(async () => ({ path: "/tmp", assets: {}, artifacts: {} })) },
       messenger: { post: trigger },
+      isOwnerContext: () => false,
     },
   };
   return { ctx, ready, dispose, plugins, trigger, agentUse, disposeAgentPlugin };

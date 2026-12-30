@@ -7,7 +7,7 @@ import { guarded, refuse } from "./errors.js";
 import { checkSources, containsCredential, messageText } from "./evidence.js";
 import { renderDirectory, renderNote } from "./render.js";
 import { topicName, type NoteStore } from "./store.js";
-import type { MemoryNote, ReadMessages } from "./types.js";
+import type { MemoryNote, ReadMessages, ReadSources } from "./types.js";
 
 const RECALL_SCHEMA = z.strictObject({
   topic: z.string().describe("打开这个主题的整篇，照目录里「」中的名称写").optional(),
@@ -35,22 +35,25 @@ const REMEMBER_SCHEMA = z.discriminatedUnion("action", [
 
 export interface MemoryToolOptions {
   readonly context: ChannelContext;
-  /** The conversation's storage directory. */
+  /** The conversation's storage directory, where what it remembers is kept. */
   readonly channel: string;
+  /** The conversations whose notes it reads as one, itself among them. */
+  readonly channels: () => Promise<readonly string[]>;
   readonly store: NoteStore;
   readonly clock: Clock;
   readonly readMessages: ReadMessages;
+  readonly readSources: ReadSources;
 }
 
-export function createRecallTool({ channel, store, clock, readMessages }: Omit<MemoryToolOptions, "context">): AgentTool {
+export function createRecallTool({ channels, store, clock, readSources }: Pick<MemoryToolOptions, "channels" | "store" | "clock" | "readSources">): AgentTool {
   const recall: AgentTool<z.infer<typeof RECALL_SCHEMA>> = {
     name: "recall",
-    description: "读本会话的长期记忆：按 topic 打开一篇，按 query 搜段落，按 id 看一段依据的原话，都不填则列出全部主题。",
+    description: "读长期记忆：按 topic 打开一篇，按 query 搜段落，按 id 看一段依据的原话，都不填则列出全部主题。",
     inputSchema: RECALL_SCHEMA,
     execute: guarded(async ({ topic, id, query }: z.infer<typeof RECALL_SCHEMA>) => {
       if (id !== undefined) {
-        const entry = store.find(channel, id);
-        const messages = await readMessages(entry.sources);
+        const entry = store.find(await channels(), id);
+        const messages = await readSources(entry.sources);
         return {
           text: entry.text,
           sources: messages.map((message) => ({
@@ -61,7 +64,7 @@ export function createRecallTool({ channel, store, clock, readMessages }: Omit<M
           })),
         };
       }
-      const notes = store.notes(channel);
+      const notes = store.notes(await channels());
       const chosen = topic === undefined ? notes : notes.filter((note) => note.topic === topicName(topic));
       const found = query?.trim() ? search(chosen, query) : topic === undefined ? undefined : chosen;
       if (found?.length) return { notes: found.map(renderNote).join("\n\n") };
@@ -71,17 +74,17 @@ export function createRecallTool({ channel, store, clock, readMessages }: Omit<M
   return recall as AgentTool;
 }
 
-export function createRememberTool({ context, channel, store, readMessages }: MemoryToolOptions): AgentTool {
+export function createRememberTool({ context, channel, channels, store, readMessages }: MemoryToolOptions): AgentTool {
   const remember: AgentTool<z.infer<typeof REMEMBER_SCHEMA>> = {
     name: "remember",
     // When and what to remember is the system prompt's; the fields describe themselves.
-    description: "写入（action=write）或忘掉（action=forget）本会话长期记忆里的一段。",
+    description: "写入（action=write）或忘掉（action=forget）长期记忆里的一段。",
     inputSchema: REMEMBER_SCHEMA,
     execute: guarded(async (input: z.infer<typeof REMEMBER_SCHEMA>) => {
-      if (input.action === "forget") return { forgotten: store.forget(channel, input.ids) };
+      if (input.action === "forget") return { forgotten: store.forget(await channels(), input.ids) };
       if ([input.topic, input.summary ?? "", input.text].some(containsCredential)) throw refuse("memory_credential");
       const sources = await checkSources(readMessages, context, input.sources);
-      const { id, topic, text } = store.write({ channel, ...input, sources });
+      const { id, topic, text } = store.write({ channel, among: await channels(), ...input, sources });
       return { saved: true, id, topic, text };
     }),
   };

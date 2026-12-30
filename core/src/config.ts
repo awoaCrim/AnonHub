@@ -56,6 +56,11 @@ const moduleConfig = defineModuleConfig(
       )
       .default([])
       .meta({ title: "允许接收消息的频道；默认拒绝全部频道", widget: "table", group: "基础配置" }),
+    ownerAccounts: z
+      .array(z.looseObject({ platform: z.string().min(1).meta({ title: "平台名称" }), userId: z.string().min(1).meta({ title: "账号" }) }))
+      .default([])
+      // Set on the 平台 page.
+      .meta({ title: "主人账号：和这些账号的私聊等同网页对话", hidden: true, group: "基础配置" }),
     replyTriggers: z
       .looseObject({
         platforms: z.array(z.string()).default([]),

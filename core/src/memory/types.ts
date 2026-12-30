@@ -1,15 +1,20 @@
 import type { ChannelContext } from "../channels/index.js";
 import type { MessageRecord } from "../messages/index.js";
 
-/** One paragraph of a note: what is known, and the messages of this conversation it rests on. */
+/** A message something rests on, in the log of the conversation it was said in. */
+export interface MemorySource {
+  readonly channel: string;
+  readonly messageId: string;
+}
+
+/** One paragraph of a note: what is known, and the messages it rests on. */
 export interface MemoryEntry {
   readonly id: string;
-  /** The conversation it belongs to, by its storage directory; no other conversation reads it. */
+  /** The conversation it was written in, by its storage directory; others read it only when both are the owner's. */
   readonly channel: string;
   readonly topic: string;
   readonly text: string;
-  /** Message IDs in the conversation's own log. */
-  readonly sources: readonly string[];
+  readonly sources: readonly MemorySource[];
   readonly revision: number;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -31,10 +36,13 @@ export interface MemoryNote {
 
 export interface MemoryWrite {
   readonly channel: string;
+  /** The conversations whose notes are read as one with this one's; absent: only its own. */
+  readonly among?: readonly string[];
   readonly topic: string;
   /** Required for a new topic; otherwise replaces the topic's line when given. */
   readonly summary?: string;
   readonly text: string;
+  /** Message IDs in the conversation's own log. */
   readonly sources: readonly string[];
   /** Entries this text takes the place of; the first one's ID stays. */
   readonly replaces?: readonly string[];
@@ -52,4 +60,8 @@ export interface ManagedMemory {
   readonly source?: ChannelContext;
 }
 
+/** Messages of the conversation at work. */
 export type ReadMessages = (messageIds: readonly string[]) => Promise<MessageRecord[]>;
+
+/** Messages of whichever conversation each was said in. */
+export type ReadSources = (sources: readonly MemorySource[]) => Promise<MessageRecord[]>;
