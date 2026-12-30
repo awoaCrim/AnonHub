@@ -375,6 +375,42 @@ describe("ScheduleScheduler", () => {
     expect(rows.filter((row) => row.lastResult?.status === "missed")).toHaveLength(1);
   });
 
+  it("does a plan now by hand, beside its own times, and never twice at once", async () => {
+    const { id, nextRunAt } = await store.create(sharedScope, { title: "standup", prompt: "p", kind: "cron", cron: "0 9 * * *" });
+    let release!: () => void;
+    trigger.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+    await scheduler.start();
+    expect(await scheduler.runNow(id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(trigger.mock.calls[0]![0].text).toBe("计划「standup」由主人手动执行。\np");
+    expect((await store.list(sharedScope))[0]).toMatchObject({ state: "enabled", nextRunAt, lastResult: { status: "submitting" } });
+    await expect(scheduler.runNow(id)).rejects.toMatchObject({ code: "schedule_running" });
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await store.list(sharedScope))[0]!.lastResult).toMatchObject({ occurrenceAt: T0, status: "accepted" });
+    // A paused one can be tried before it is turned on again; a cancelled one is over.
+    await store.pause(sharedScope, id);
+    vi.setSystemTime(new Date(Date.parse(T0) + 1_000));
+    expect(await scheduler.runNow(id)).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await store.list(sharedScope))[0]).toMatchObject({ state: "paused", nextRunAt: null, lastResult: { status: "accepted" } });
+    expect((await store.listRunsManaged(id)).runs).toHaveLength(2);
+    await store.cancel(sharedScope, id);
+    await expect(scheduler.runNow(id)).rejects.toMatchObject({ code: "invalid_schedule_state" });
+    await expect(scheduler.runNow("gone")).rejects.toMatchObject({ code: "schedule_not_found" });
+  });
+
+  it("starts no plan by hand past the runs it admits at once", async () => {
+    trigger.mockImplementation(() => new Promise<void>(() => {}));
+    const ids: string[] = [];
+    for (let i = 0; i <= MAX_CONCURRENT_TRIGGERS; i++)
+      ids.push((await store.create(sharedScope, { title: `p${i}`, prompt: "p", kind: "cron", cron: "0 9 * * *" })).id);
+    await scheduler.start();
+    for (const id of ids.slice(1)) await scheduler.runNow(id);
+    await expect(scheduler.runNow(ids[0]!)).rejects.toMatchObject({ code: "schedule_busy" });
+    expect((await store.listRunsManaged(ids[0]!)).runs).toEqual([]);
+  });
+
   it("finalizes a rejected trigger as failed", async () => {
     vi.setSystemTime(new Date(Date.parse(T0) - 3_600_000));
     const created = await store.create(sharedScope, { title: "standup", prompt: "Prepare the daily standup.", kind: "once", at: T0 });

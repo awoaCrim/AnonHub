@@ -42,6 +42,8 @@ export interface ScheduleManager {
   runs(id: string, before?: string): Promise<ScheduleRunsSnapshot>;
   update(id: string, revision: string, input: ManagedScheduleUpdate): Promise<void>;
   delete(id: string, revision: string): Promise<void>;
+  /** Has a plan done now, whatever its times; false when the check of its watch found nothing new. */
+  run(id: string): Promise<boolean>;
 }
 
 /** The part of Core's `ctx.yesimbot` the schedule needs. */
@@ -197,6 +199,11 @@ export class ScheduleService implements ChannelPlugin {
         available();
         await this.store.deleteManaged(id, revision);
         await this.rearm();
+      },
+      run: async (id) => {
+        // Nothing runs before the accounts and models are there.
+        if (!this.scheduler) throw new AppError("schedules_unavailable", { effect: "none" });
+        return this.scheduler.runNow(id);
       },
     };
   }

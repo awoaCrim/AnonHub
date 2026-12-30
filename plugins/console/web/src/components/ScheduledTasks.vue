@@ -56,6 +56,17 @@
     <Dialog :open="!!selected" @update:open="updateOpen">
       <DialogContent class="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" :aria-describedby="undefined" @close-auto-focus="restoreFocus">
         <template v-if="selected && !editing" #actions>
+          <Button
+            v-if="selected.state !== 'cancelled'"
+            variant="ghost"
+            size="icon-sm"
+            class="rounded-full"
+            aria-label="立即运行"
+            title="立即运行"
+            :disabled="!enabled || !!deleting || loading || starting || selected.lastResult?.status === 'submitting'"
+            @click="runNow(selected, $event)"
+            ><Play
+          /></Button>
           <Button variant="ghost" size="icon-sm" class="rounded-full" aria-label="执行记录" title="执行记录" @click="openRuns"><History /></Button>
           <Button
             v-if="selected.state === 'enabled' || selected.state === 'paused'"
@@ -80,7 +91,7 @@
           /></Button>
         </template>
         <template v-if="selected">
-          <DialogHeader
+          <DialogHeader class="text-left"
             ><DialogTitle class="break-words leading-snug">{{ editing ? "修改计划" : selected.title }}</DialogTitle></DialogHeader
           >
           <ScheduleEditor v-if="editing === selected.id" :key="selected.id" ref="scheduleEditor" :task="selected" @saved="saved" @cancel="cancelEditing" />
@@ -156,16 +167,16 @@
         </template>
       </DialogContent>
     </Dialog>
-    <ScheduleRunHistory v-if="selected && runsOpen" :task="selected" @close="runsOpen = false" @close-auto-focus="restoreRunsFocus" />
+    <ScheduleRunHistory v-if="selected && runsOpen" :task="selected" @close="closeRuns" @close-auto-focus="restoreRunsFocus" />
   </section>
 </template>
 <script setup lang="ts">
 import { displayChannelId } from "@yesimbot/contracts/platforms";
-import { History, Pen as Pencil, Trash2 } from "reicon-vue";
+import { History, Pen as Pencil, Play, Trash2 } from "reicon-vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import type { BotsSnapshot, BotView } from "../../../src/shared/agents";
-import type { ScheduledTask, SchedulesSnapshot } from "../../../src/shared/schedules";
+import type { ScheduledTask, ScheduleRunResult, SchedulesSnapshot } from "../../../src/shared/schedules";
 import { api, ApiError } from "../lib/api";
 import { confirmDialog } from "../lib/dialog";
 import { formatScheduleTime as time } from "../lib/schedule-runs";
@@ -212,6 +223,11 @@ watch(selectedId, () => (runsOpen.value = false));
 function openRuns(event: MouseEvent) {
   runsTrigger = event.currentTarget as HTMLElement;
   runsOpen.value = true;
+}
+/** What ran while the records were open is on its row and in its window too. */
+function closeRuns() {
+  runsOpen.value = false;
+  void load();
 }
 function restoreRunsFocus(event: Event) {
   event.preventDefault();
@@ -376,10 +392,7 @@ async function toggle(task: ScheduledTask) {
       revision: task.revision,
       patch: { state: task.state === "enabled" ? "paused" : "enabled" },
     });
-    const list = snapshot.value?.tasks;
-    const index = list ? list.findIndex((item) => item.id === task.id) : -1;
-    if (result.task && list && index >= 0) list[index] = result.task;
-    else await load();
+    await replaceRow(result.task);
   } catch (cause) {
     toast(cause instanceof ApiError && cause.code === "schedule_changed" ? "计划刚被改过，已重新读取。" : "没有改成，请重试。", "danger");
     await load();
@@ -388,16 +401,48 @@ async function toggle(task: ScheduledTask) {
   }
 }
 
+const starting = ref(false);
+const RUN_ERRORS: Record<string, string> = {
+  schedule_running: "这个计划正在执行。",
+  schedule_busy: "同时执行的计划已达上限，请稍后再试。",
+  schedule_not_found: "这个计划已经不在了。",
+};
+/** Has a plan done now, and shows the run in its records; a check that found nothing new starts none. */
+async function runNow(task: ScheduledTask, event: MouseEvent) {
+  if (starting.value) return;
+  const trigger = event.currentTarget as HTMLElement;
+  starting.value = true;
+  try {
+    const result = await api<ScheduleRunResult>("/yesimbot/api/v1/schedules/run", { id: task.id });
+    if (disposed) return;
+    await replaceRow(result.task);
+    if (!result.started) toast(result.task?.watch?.problem ? `检查没有成功：${result.task.watch.problem}` : "检查过了，没有变化。");
+    else if (selectedId.value === task.id) {
+      runsTrigger = trigger;
+      runsOpen.value = true;
+    }
+  } catch (cause) {
+    if (disposed) return;
+    toast((cause instanceof ApiError && RUN_ERRORS[cause.code]) || "没有运行，请重试。", "danger");
+    await load();
+  } finally {
+    starting.value = false;
+  }
+}
+
+/** Replaces only that row. One this view does not list (another scope, or a raced refresh) is never inserted here. */
+async function replaceRow(task?: ScheduledTask) {
+  const list = snapshot.value?.tasks;
+  const index = task && list ? list.findIndex((item) => item.id === task.id) : -1;
+  if (task && list && index >= 0) list[index] = task;
+  else await load();
+}
 async function saved(task?: ScheduledTask) {
   editing.value = "";
   // The dialog closes once the plan is saved.
   selectedId.value = "";
   toast("定时任务已保存。");
-  const list = snapshot.value?.tasks;
-  const index = task && list ? list.findIndex((item) => item.id === task.id) : -1;
-  // Replace only the saved row. A row this view does not list (another scope, or a raced refresh) is never inserted here.
-  if (task && list && index >= 0) list[index] = task;
-  else await load();
+  await replaceRow(task);
 }
 async function remove(task: ScheduledTask) {
   if (deleting.value || editing.value) return;

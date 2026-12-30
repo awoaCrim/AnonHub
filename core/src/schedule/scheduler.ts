@@ -6,6 +6,7 @@ import type { Heartbeats } from "../heartbeat/index.js";
 import { backgroundHeartbeat, conversationHeartbeat } from "../heartbeat/prompt.js";
 import { CHANNEL_TYPE, type EventRecord } from "../messages/index.js";
 import type { ScheduledRun, ScheduledRunResult } from "../tasks/manager.js";
+import { reject } from "./errors.js";
 import type { ScheduleRunReason } from "./run-history.js";
 import { directUserId, ScheduleStore } from "./store.js";
 import type { Schedule, ScheduleLastResult, ScheduleWatch } from "./types.js";
@@ -72,6 +73,12 @@ interface LiveTrigger {
   admitted: boolean;
 }
 
+/** What a watch's check found: what the task is told, and the watch as it stands once that was dealt with. */
+interface Finding {
+  readonly change: string;
+  readonly seen: ScheduleWatch;
+}
+
 /**
  * Earliest-due timer scheduler over the durable ScheduleStore. It arms one
  * timer for the earliest enabled `nextRunAt`, and on wake claims every
@@ -121,6 +128,31 @@ export class ScheduleScheduler {
     this.running = false;
     this.cancelTimer?.();
     this.cancelTimer = null;
+  }
+
+  /**
+   * The account holder has a plan done now, as if it had come due: a watch checks first, and a heartbeat may speak only
+   * where it might anyway. Its own times stay as they are. True once its run started, false when its check found nothing
+   * new; the run itself goes on after that.
+   */
+  public async runNow(id: string): Promise<boolean> {
+    const { schedule: row } = await this.store.find(id);
+    if (row.lastResult?.status === "submitting" || this.checking.has(id)) throw reject("schedule_running", `schedule ${id} is running`);
+    let finding: Finding | undefined;
+    if (row.watch && row.state !== "cancelled") {
+      this.checking.add(id);
+      try {
+        finding = await this.look(row, row.watch);
+      } finally {
+        this.checking.delete(id);
+      }
+      if (!finding) return false;
+    }
+    if (this.full()) throw reject("schedule_busy", `${MAX_CONCURRENT_TRIGGERS} runs under way`);
+    const occurrenceAt = new Date(this.deps.clock.now()).toISOString();
+    const run = await this.begin(row.id, occurrenceAt, () => this.store.startNow(id, occurrenceAt), { finding, byHand: true });
+    run!.ended.catch((cause) => this.logger.warn("schedule.history_finish_failed", { id, occurrenceAt, ...errorFields(cause) }));
+    return true;
   }
 
   /** Re-evaluates persisted earliest work after a successful management mutation. */
@@ -231,37 +263,67 @@ export class ScheduleScheduler {
     return [...this.live.values()].filter((trigger) => trigger.admitted).length >= MAX_CONCURRENT_TRIGGERS;
   }
 
-  /**
-   * One check of a watch. Nothing new starts no model and leaves no run. A finding is kept as seen only once its task
-   * has dealt with it, so one that got no turn (a restart, a failed model) is found again by the next check.
-   */
-  private async check(row: Schedule, watch: ScheduleWatch, occurrenceAt: string): Promise<void> {
+  /** What is new since a watch was last dealt with. Nothing new is kept as seen at once, and starts no model. */
+  private async look(row: Schedule, watch: ScheduleWatch): Promise<Finding | undefined> {
     const reading = watchReading(await this.deps.shell(row, watch.command));
-    if (!this.running) return;
-    const checkedAt = new Date(this.deps.clock.now()).toISOString();
+    if (!this.running) return undefined;
+    const seen = watched(watch, reading, new Date(this.deps.clock.now()).toISOString());
     const change = watchChange(watch, reading);
-    if (change === undefined) return this.store.keepWatch(row.id, watched(watch, reading, checkedAt));
-    if (this.full()) return;
-    const key = triggerKey(row.id, occurrenceAt);
+    if (change !== undefined) return { change, seen };
+    await this.store.keepWatch(row.id, seen);
+    return undefined;
+  }
+
+  /** One check of a watch that came due. Nothing new leaves no run. */
+  private async check(row: Schedule, watch: ScheduleWatch, occurrenceAt: string): Promise<void> {
+    const finding = await this.look(row, watch);
+    if (!finding || this.full()) return;
+    const run = await this.begin(row.id, occurrenceAt, () => this.store.startWatched(row.id, occurrenceAt, watch.command), { finding });
+    await run?.ended;
+  }
+
+  /**
+   * Starts a run outside a claim of the timer; undefined when `start` refuses it. A finding is kept as seen only once
+   * its task has dealt with it, so one that got no turn (a restart, a failed model) is found again by the next check.
+   */
+  private async begin(
+    id: string,
+    occurrenceAt: string,
+    start: () => Promise<Schedule | null>,
+    { finding, byHand }: { finding?: Finding; byHand?: true },
+  ): Promise<{ ended: Promise<void> } | undefined> {
+    const key = triggerKey(id, occurrenceAt);
     const owner: LiveTrigger = { admitted: true };
     this.live.set(key, owner);
-    try {
-      const started = await this.store.startWatched(row.id, occurrenceAt, watch.command);
-      if (started && (await this.runTrigger(started, occurrenceAt, change))) await this.store.keepWatch(row.id, watched(watch, reading, checkedAt));
-    } finally {
+    const release = () => {
       if (this.live.get(key) === owner) this.live.delete(key);
+    };
+    let started: Schedule | null;
+    try {
+      started = await start();
+    } catch (cause) {
+      release();
+      throw cause;
     }
+    if (!started) {
+      release();
+      return undefined;
+    }
+    const ended = this.runTrigger(started, occurrenceAt, { change: finding?.change, byHand })
+      .then((dealtWith) => (dealtWith && finding ? this.store.keepWatch(id, finding.seen) : undefined))
+      .finally(release);
+    return { ended };
   }
 
   /** Runs one occurrence to its end; true when somebody dealt with it, false when it never got that far. */
-  private async runTrigger(row: Schedule, occurrenceAt: string, change?: string): Promise<boolean> {
+  private async runTrigger(row: Schedule, occurrenceAt: string, { change, byHand }: { change?: string; byHand?: true } = {}): Promise<boolean> {
     const heartbeat = row.purpose === "heartbeat";
     const conversation = heartbeat ? conversationOf(row) : "";
     const { heartbeats } = this.deps;
     // A heartbeat that may not speak now does its work in the background, where only urgent findings are passed on.
     const background = row.delivery === "silent" || (heartbeat && !heartbeats.gate(conversation).open);
     const detail = { id: row.id, title: row.title, occurrenceAt };
-    this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}) });
+    this.logger.info("schedule.fired", { ...detail, ...(background ? { background: true } : {}), ...(byHand ? { byHand } : {}) });
     const prompt = change === undefined ? row.prompt : `${row.prompt}\n\n${change}`;
     const plan = { title: row.title, prompt: row.prompt, owner: heartbeat && this.deps.isOwner(contextOf(row)) };
     const text = heartbeat
@@ -270,7 +332,7 @@ export class ScheduleScheduler {
         : conversationHeartbeat(plan, heartbeats.summary(conversation, true))
       : background
         ? `定时任务「${row.title}」\n${prompt}`
-        : `计划「${row.title}」${change === undefined ? "到期了" : "查到了变化"}。\n${prompt}`;
+        : `计划「${row.title}」${change !== undefined ? "查到了变化" : byHand ? "由主人手动执行" : "到期了"}。\n${prompt}`;
     const event = buildDueEvent(row, occurrenceAt, this.deps.clock.now(), text);
     if (background) return this.runInBackground(row, occurrenceAt, event, detail);
     const options: DueOptions = {

@@ -349,11 +349,7 @@ export class ScheduleStore {
         await this.table.set({ id }, { nextRunAt: next, runs: retainRuns([...(row.runs ?? []), skipped]) });
         return null;
       }
-      const lastResult: ScheduleLastResult = { occurrenceAt, status: "submitting" };
-      const updatedAt = now.toISOString();
-      const runs = retainRuns([...(row.runs ?? []), newRun(row, occurrenceAt, updatedAt)]);
-      await this.table.set({ id }, { state, nextRunAt: next, lastResult, runs, updatedAt });
-      return toSchedule({ ...row, state, nextRunAt: next, lastResult, updatedAt });
+      return this.beginRun(row, occurrenceAt, { state, nextRunAt: next });
     });
   }
 
@@ -373,12 +369,28 @@ export class ScheduleStore {
     return this.mutate(async () => {
       const row = (await this.table.get({ id }))[0];
       if (row?.watch?.command !== command || row.state !== "enabled" || row.lastResult?.status === "submitting") return null;
-      const updatedAt = this.now().toISOString();
-      const lastResult: ScheduleLastResult = { occurrenceAt, status: "submitting" };
-      const runs = retainRuns([...(row.runs ?? []), newRun(row, occurrenceAt, updatedAt)]);
-      await this.table.set({ id }, { lastResult, runs, updatedAt });
-      return toSchedule({ ...row, lastResult, updatedAt });
+      return this.beginRun(row, occurrenceAt);
     });
+  }
+
+  /** The account holder has a plan done now: a run of its own, which moves neither its next time nor its state. */
+  public startNow(id: string, occurrenceAt: string): Promise<Schedule> {
+    return this.mutate(async () => {
+      const row = (await this.table.get({ id }))[0];
+      if (!row) throw reject("schedule_not_found", `schedule ${id} not found`);
+      if (row.state === "cancelled") throw reject("invalid_schedule_state", `schedule ${id} is cancelled`);
+      if (row.lastResult?.status === "submitting") throw reject("schedule_running", `schedule ${id} is running`);
+      return this.beginRun(row, occurrenceAt);
+    });
+  }
+
+  /** Writes the receipt of a run that starts now, with what else of the row changes. */
+  private async beginRun(row: ScheduleRow, occurrenceAt: string, patch: Partial<Pick<ScheduleRow, "state" | "nextRunAt">> = {}): Promise<Schedule> {
+    const updatedAt = this.now().toISOString();
+    const lastResult: ScheduleLastResult = { occurrenceAt, status: "submitting" };
+    const runs = retainRuns([...(row.runs ?? []), newRun(row, occurrenceAt, updatedAt)]);
+    await this.table.set({ id: row.id }, { ...patch, lastResult, runs, updatedAt });
+    return toSchedule({ ...row, ...patch, lastResult, updatedAt });
   }
 
   /** Where a watch stands after a check, unless its command was changed meanwhile. */

@@ -6,7 +6,7 @@ import { z } from "zod/v4";
 import { readAdminLoginBody, type AdminAuth } from "../admin-auth.js";
 import type { BotGroups } from "../bot-groups.js";
 import type { Host } from "../host.js";
-import type { ScheduledTask, ScheduleRun, ScheduleRunsSnapshot, SchedulesSnapshot } from "../shared/schedules.js";
+import type { ScheduledTask, ScheduleRun, ScheduleRunResult, ScheduleRunsSnapshot, SchedulesSnapshot } from "../shared/schedules.js";
 import { authorizeOwner } from "./plugins.js";
 
 export const SCHEDULES_PATH = "/yesimbot/api/v1/schedules";
@@ -38,6 +38,8 @@ const PATCH = z
   .refine(({ kind, at, cron }) => (kind === "once" ? !!at && !cron : kind === "cron" ? !!cron && !at : !at && !cron));
 
 const CHANGE = z.strictObject({ id: text(128), revision: z.string().regex(/^[a-f0-9]{64}$/), patch: PATCH.optional() });
+
+const RUN = z.strictObject({ id: text(128) });
 
 type SchedulePatch = z.output<typeof PATCH>;
 
@@ -118,6 +120,24 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
     }
   });
 
+  /** Has a plan done now, beside its own times. */
+  ctx.server.post(`${SCHEDULES_PATH}/run`, async (http) => {
+    if (!authorizeOwner(http, auth, true)) return;
+    const authorized = () => authorizeOwner(http, auth, true);
+    try {
+      const { success, data, error } = RUN.safeParse(await readAdminLoginBody(http, 1024).catch(() => undefined));
+      if (!authorized()) return;
+      if (!success) throw new AppError(SCHEDULE_ERRORS.invalid_schedule, { effect: "none", cause: error });
+      const manager = scheduleManager(ctx);
+      if (!manager) throw new AppError(SCHEDULE_ERRORS.schedules_unavailable, { effect: "none" });
+      const started = await manager.run(data.id);
+      const task = await readBack(manager, data.id);
+      if (authorized()) http.body = { started, ...(task ? { task } : {}) } satisfies ScheduleRunResult;
+    } catch (cause) {
+      if (authorized()) refuse(http, cause);
+    }
+  });
+
   for (const operation of ["update", "delete"] as const) {
     ctx.server.post(`${SCHEDULES_PATH}/${operation}`, async (http) => {
       if (!authorizeOwner(http, auth, true)) return;
@@ -138,20 +158,24 @@ export function installSchedules(ctx: Host, auth: AdminAuth, groups: BotGroups) 
           if (authorized()) http.body = { ok: true, id: input.id };
           return;
         }
-        // The manager returns nothing from update, so read the saved row back in the list's view shape. A failed read-back only drops `task`.
-        let task: ScheduledTask | undefined;
-        try {
-          const row = (await manager.list()).find((item) => item.id === input.id);
-          if (row) task = projectTask(row);
-        } catch (error) {
-          log.warn("schedules.read_back_failed", { id: input.id, ...errorFields(error) });
-        }
+        const task = await readBack(manager, input.id);
         if (authorized()) http.body = { ok: true, ...(task ? { task } : {}) };
       } catch (cause) {
         if (!authorized()) return;
         refuse(http, cause);
       }
     });
+  }
+}
+
+/** The row as it is now, in the list's view shape: the manager returns none. A failed read only leaves it out. */
+async function readBack(manager: ScheduleManager, id: string): Promise<ScheduledTask | undefined> {
+  try {
+    const row = (await manager.list()).find((item) => item.id === id);
+    return row && projectTask(row);
+  } catch (error) {
+    log.warn("schedules.read_back_failed", { id, ...errorFields(error) });
+    return undefined;
   }
 }
 

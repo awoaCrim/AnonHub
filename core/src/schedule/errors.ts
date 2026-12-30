@@ -45,6 +45,8 @@ export const SCHEDULE_ERRORS = defineErrors({
   schedule_limit_reached: { model: "当前会话启用的定时任务已达上限，请先取消或暂停一些再创建。", user: "当前会话的定时任务已达上限。", status: 409 },
   schedule_not_found: { model: "没有这个定时任务，用 schedule_list（all=true）查 id。", user: "找不到这个定时任务。", status: 404 },
   invalid_schedule_state: { model: "定时任务当前的状态不允许这个操作。", user: "定时任务当前的状态不允许这个操作。", status: 409 },
+  schedule_running: { model: "这个计划正在执行，等它结束再执行。", user: "这个计划正在执行。", status: 409 },
+  schedule_busy: { model: "同时执行的计划已达上限，等其他计划结束再执行。", user: "同时执行的计划已达上限，请稍后再试。", status: 409 },
   schedule_not_over: {
     model: "只能删除已完成或已取消、并且没有正在执行的计划，没有删除。还启用或暂停着的，确定不要了先用 schedule_update 的 state=cancelled 取消。",
     user: "只能删除已完成或已取消的定时任务。",
@@ -67,6 +69,8 @@ const REJECTIONS: ReadonlySet<string> = new Set<ScheduleRejectionCode>([
   "schedule_not_found",
   "invalid_schedule_state",
   "schedule_not_over",
+  "schedule_running",
+  "schedule_busy",
 ]);
 
 export type ScheduleRejectionCode = Exclude<keyof typeof SCHEDULE_ERRORS, "schedule_changed" | "schedules_unavailable" | "invalid_schedule_cursor">;

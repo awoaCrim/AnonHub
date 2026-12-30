@@ -43,6 +43,12 @@ export interface SchedulesSnapshot {
   tasks: ScheduledTask[];
 }
 
+/** `POST /yesimbot/api/v1/schedules/run` with a plan's `id`: `started` is false when its check found nothing new. */
+export interface ScheduleRunResult {
+  started: boolean;
+  task?: ScheduledTask;
+}
+
 /** Host observations of an occurrence; completion does not prove an external action succeeded. */
 export interface ScheduleRun {
   id: string;

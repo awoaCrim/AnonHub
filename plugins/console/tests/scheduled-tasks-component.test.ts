@@ -45,6 +45,8 @@ interface Bindings {
   updateOpen(open: boolean): Promise<void>;
   cancelEditing(): void;
   saved(task?: TaskFixture): Promise<void>;
+  runNow(task: TaskFixture, event: unknown): Promise<void>;
+  runsOpen: vue.Ref<boolean>;
 }
 
 function harness(platform = "web", layout?: "list", group?: string, agent?: string) {
@@ -165,6 +167,28 @@ it("deletes only after confirmation and reports stale revisions without removing
   await h.state.remove(task);
   expect(h.api).toHaveBeenCalledWith("/yesimbot/api/v1/schedules/delete", { id: "a", revision: task.revision });
   expect(h.state.snapshot.value!.tasks).toEqual([]);
+  h.dispose();
+});
+
+it("runs a plan now and shows its records, or says that nothing changed", async () => {
+  const h = harness();
+  await vi.waitFor(() => expect(h.state.loading.value).toBe(false));
+  const task = { id: "a", title: "任务" };
+  h.state.snapshot.value = { available: true, tasks: [task] };
+  h.state.selectedId.value = "a";
+  await vue.nextTick();
+  h.api.mockResolvedValueOnce({ started: false, task } as never);
+  await h.state.runNow(task, {});
+  expect(h.toast).toHaveBeenLastCalledWith("检查过了，没有变化。");
+  expect(h.state.runsOpen.value).toBe(false);
+  h.api.mockResolvedValueOnce({ started: true, task: { ...task, title: "正在跑" } } as never);
+  await h.state.runNow(task, {});
+  expect(h.api).toHaveBeenLastCalledWith("/yesimbot/api/v1/schedules/run", { id: "a" });
+  expect(h.state.runsOpen.value).toBe(true);
+  expect(h.state.snapshot.value!.tasks).toEqual([{ id: "a", title: "正在跑" }]);
+  h.api.mockRejectedValueOnce(new ApiError(409, "schedule_running"));
+  await h.state.runNow(task, {});
+  expect(h.toast).toHaveBeenLastCalledWith("这个计划正在执行。", "danger");
   h.dispose();
 });
 

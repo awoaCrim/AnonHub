@@ -157,6 +157,21 @@ it("keeps an open edit valid across checks and drops what a changed command prin
   expect((await only()).watch).toEqual({ command: "price --eur" });
 });
 
+it("checks first when it is run by hand, and does the task only on a change", async () => {
+  answer = printed("100");
+  const { id } = await watching("100");
+  await store.pause(scope, id);
+  await scheduler.start();
+  expect(await scheduler.runNow(id)).toBe(false);
+  expect(ran).not.toHaveBeenCalled();
+  expect((await only()).watch).toMatchObject({ output: "100", checkedAt: new Date(T0).toISOString() });
+  answer = printed("80");
+  expect(await scheduler.runNow(id)).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(told()).toMatch(/上次的输出：\n100\n这次的输出：\n80$/);
+  expect(await only()).toMatchObject({ state: "paused", watch: { output: "80" } });
+});
+
 it("holds a plan without its watch to the usual interval again", async () => {
   const { id } = await watching("100");
   await expect(store.update(scope, id, { watch: null })).rejects.toMatchObject({ code: "invalid_schedule" });
