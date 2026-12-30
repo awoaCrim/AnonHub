@@ -1,3 +1,5 @@
+import { PLATFORMS } from "./platforms.js";
+
 /** Stable filesystem names shared by runtime and explicit offline migration. */
 export function encodeStorageSegment(value: string): string {
   return [...value].map((char) => (/[A-Za-z0-9]/.test(char) ? char : `%${char.codePointAt(0)!.toString(16)}%`)).join("");
@@ -25,4 +27,11 @@ export function channelStorageDirectory(scope: ChannelStorageIdentity): string {
     ...(scope.type === "channel" ? [e(scope.channelId)] : []),
     ...(scope.selfId ? ["bot", e(scope.selfId)] : []),
   ].join("-");
+}
+
+const OWNER_CHATS = PLATFORMS.filter((platform) => platform.ownerChat).map((platform) => `direct-${encodeStorageSegment(platform.id)}-`);
+
+/** Whether a conversation's directory is one of the owner's chats in the console, which stay the owner's whatever is set. */
+export function isOwnerChatDirectory(directory: string): boolean {
+  return OWNER_CHATS.some((prefix) => directory.startsWith(prefix));
 }

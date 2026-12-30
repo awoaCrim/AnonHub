@@ -1,3 +1,4 @@
+import { isOwnerChatDirectory } from "@yesimbot/contracts";
 import { ensureTables, errorFields, logger, newId, stateDb, transaction, type Clock } from "@yesimbot/foundation";
 import { z } from "zod/v4";
 
@@ -37,7 +38,7 @@ const ENTRY = "id, channel, topic, text, sources, revision, created_at AS create
 
 /**
  * Long-term memory: each conversation's notes, one per topic, made of entries that are added, replaced and removed one
- * by one. An entry stays with the conversation it was written in. Every read and write names its conversations: one, or
+ * by one. An entry stays with the conversation it was written in, also when another one changes it, unless the owner's web chat had a part in it: then it is there. Every read and write names its conversations: one, or
  * all of the owner's, whose notes are then read as one.
  */
 export class NoteStore {
@@ -89,16 +90,18 @@ export class NoteStore {
       const known = this.notes(channels).find((note) => note.topic === topic);
       const line = summary || known?.summary;
       if (!line) throw refuse("memory_summary_required");
+      const first = replaced[0];
+      // What the web chat had a part in stays there, where the owner always reads it; an account can stop being theirs.
+      const channel = [...replaced.map((entry) => entry.channel), input.channel].find(isOwnerChatDirectory) ?? first?.channel ?? input.channel;
       this.db()
         .prepare("INSERT INTO memory_notes (channel, topic, summary) VALUES (?, ?, ?) ON CONFLICT (channel, topic) DO UPDATE SET summary = excluded.summary")
-        .run(input.channel, topic, line);
+        .run(channel, topic, line);
       const same = known?.entries.find((entry) => entry.text === text);
       if (same && !replaced.length) return same;
       const now = this.clock.now();
-      const first = replaced[0];
       const entry: MemoryEntry = {
         id: first?.id ?? newId(),
-        channel: input.channel,
+        channel,
         topic,
         text,
         sources: distinct([...replaced.flatMap((old) => old.sources), ...input.sources.map((messageId) => ({ channel: input.channel, messageId }))]),

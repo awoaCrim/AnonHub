@@ -122,10 +122,17 @@ it("reads and changes the owner's conversations as one, each entry keeping where
   expect(moved.id).toBe(id);
   expect((await private_.recall({ topic: "Alice" })).notes).toContain("## 「Alice」饮食和习惯");
   expect((await private_.recall({ id })).sources.map((source) => source.text).sort()).toEqual(["我不吃香菜", "搬家了，现在住杭州"].sort());
-  // Read by itself again, a conversation has what was last written there.
-  expect(private_.store.notes([channelStorageDirectory(dm)])).toEqual([]);
-  expect(private_.store.notes([channelStorageDirectory(web)])[0]!.entries.map((entry) => entry.text)).toEqual(["Alice 住杭州"]);
-  expect(await private_.remember({ action: "forget", ids: [id] })).toEqual({ forgotten: [id] });
+  // Said in the web chat, it is there also once the account is no longer the owner's; so it stays when changed from the account.
+  const kept = () =>
+    [web, dm].map((place) => private_.store.notes([channelStorageDirectory(place)]).flatMap((note) => note.entries.map((entry) => entry.text)));
+  expect(kept()).toEqual([["Alice 住杭州"], []]);
+  await private_.remember({ action: "write", topic: "Alice", text: "Alice 住杭州，不吃香菜", sources: ["m1"], replaces: [id] });
+  expect(kept()).toEqual([["Alice 住杭州，不吃香菜"], []]);
+  // Several put into one, whichever comes first.
+  const other = await private_.remember({ ...taste, text: "Alice 早睡" });
+  await private_.remember({ action: "write", topic: "Alice", text: "Alice 住杭州，不吃香菜，早睡", sources: ["m1"], replaces: [other.id, id] });
+  expect(kept()).toEqual([["Alice 住杭州，不吃香菜，早睡"], []]);
+  expect(await private_.remember({ action: "forget", ids: [other.id] })).toEqual({ forgotten: [other.id] });
 });
 
 it("refuses credentials and evidence that is not there", async () => {
@@ -184,19 +191,11 @@ it("asks for what a range holds before it is summarized, on its own messages onl
   expect(store.all().map((entry) => entry.text)).toEqual(["Alice 不吃香菜", "Alice 早睡"]);
 });
 
-it("tidies only what it was shown, and never adds or loses evidence", async () => {
-  const store = new NoteStore(clock);
-  const old = store.write({ channel: "c", topic: "旧主题", summary: "旧", text: "没动过", sources: ["m0"] });
-  now = 100_000;
-  const a = store.write({ channel: "c", topic: "口味", summary: "吃的", text: "不吃香菜", sources: ["m1"] });
-  const b = store.write({ channel: "c", topic: "口味", text: "讨厌香菜", sources: ["m2"] });
-  const calls = [
-    { toolName: "rewrite_entries", input: { ids: [old.id], topic: "旧主题", text: "改掉" } },
-    { toolName: "rewrite_entries", input: { ids: [a.id, b.id], topic: "口味", text: "不吃香菜，讨厌它的味道" } },
-  ];
+/** A model that makes these calls in its first step and then ends. */
+function calling(calls: readonly { toolName: string; input: unknown }[]) {
   const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } };
   let step = 0;
-  const model = new MockLanguageModelV3({
+  return new MockLanguageModelV3({
     doStream: async () => {
       const batch = step++ === 0 ? calls : [];
       return {
@@ -213,7 +212,29 @@ it("tidies only what it was shown, and never adds or loses evidence", async () =
       };
     },
   });
-  expect(await tidyNotes({ clock, model, store, channels: ["c"], since: 50_000 })).toBe(true);
+}
+
+it("tidies the owner's notes into the web chat when one of them is from there", async () => {
+  const { store, remember } = tools(web, undefined, [dm]);
+  const inAccount = await tools(dm, store, [web]).remember({ ...taste, text: "Alice 早睡" });
+  const inWeb = await remember({ ...taste, text: "Alice 住杭州", sources: ["w1"] });
+  const channels = [dm, web].map((place) => channelStorageDirectory(place));
+  const model = calling([{ toolName: "rewrite_entries", input: { ids: [inAccount.id, inWeb.id], topic: "Alice", text: "Alice 住杭州，早睡" } }]);
+  expect(await tidyNotes({ clock, model, store, channels, since: 0 })).toBe(true);
+  expect(store.all().map((entry) => [entry.channel, entry.text])).toEqual([[channelStorageDirectory(web), "Alice 住杭州，早睡"]]);
+});
+
+it("tidies only what it was shown, and never adds or loses evidence", async () => {
+  const store = new NoteStore(clock);
+  const old = store.write({ channel: "c", topic: "旧主题", summary: "旧", text: "没动过", sources: ["m0"] });
+  now = 100_000;
+  const a = store.write({ channel: "c", topic: "口味", summary: "吃的", text: "不吃香菜", sources: ["m1"] });
+  const b = store.write({ channel: "c", topic: "口味", text: "讨厌香菜", sources: ["m2"] });
+  const calls = [
+    { toolName: "rewrite_entries", input: { ids: [old.id], topic: "旧主题", text: "改掉" } },
+    { toolName: "rewrite_entries", input: { ids: [a.id, b.id], topic: "口味", text: "不吃香菜，讨厌它的味道" } },
+  ];
+  expect(await tidyNotes({ clock, model: calling(calls), store, channels: ["c"], since: 50_000 })).toBe(true);
   expect(store.all().map(({ topic, text, sources }) => ({ topic, text, sources }))).toEqual([
     {
       topic: "口味",

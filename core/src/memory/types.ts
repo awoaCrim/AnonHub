@@ -44,7 +44,7 @@ export interface MemoryWrite {
   readonly text: string;
   /** Message IDs in the conversation's own log. */
   readonly sources: readonly string[];
-  /** Entries this text takes the place of; the first one's ID stays. */
+  /** Entries this text takes the place of; the first one's ID stays, and its conversation unless the owner's web chat had a part (`NoteStore`). */
   readonly replaces?: readonly string[];
 }
 

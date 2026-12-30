@@ -48,7 +48,7 @@ export async function tidyNotes(input: {
       execute: guarded(async ({ ids, ...value }: z.infer<typeof REWRITE_SCHEMA>) => {
         check(ids);
         if ([value.topic, value.summary ?? "", value.text].some(containsCredential)) throw refuse("memory_credential");
-        // It stays with the conversation the first one was written in.
+        // Where it is kept is the store's rule, the same as for `remember`.
         const { channel } = store.find(channels, ids[0]!);
         const entry = store.write({ channel, among: channels, ...value, sources: [], replaces: ids });
         return { id: entry.id, topic: entry.topic };
