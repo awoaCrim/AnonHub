@@ -52,6 +52,17 @@ it("opens a session named after the work's first line, for the account holder, a
   await manager.stop();
 });
 
+it("leaves an archived session archived when the work was not taken", async () => {
+  const { manager } = await harness();
+  const first = await manager.assign(origin, { agent: "ops", instruction: "查磁盘" }, "key-1");
+  await waitForTask(async () => expect((await manager.store.get(first.id))?.status).toBe("failed"));
+  await manager.archiveThread(first.thread!, true);
+  vi.spyOn(manager, "create").mockRejectedValueOnce(new Error("task_queue_full"));
+  await expect(manager.assign(origin, { agent: "ops", instruction: "再查", session: first.thread }, "key-2")).rejects.toThrow("task_queue_full");
+  expect((await manager.threads.get(first.thread!))?.archivedAt).toBeDefined();
+  await manager.stop();
+});
+
 it("carries on a session named, an archived one too, and refuses another bot's", async () => {
   const { manager } = await harness();
   await manager.saveAgent("news", { duty: "资讯" });

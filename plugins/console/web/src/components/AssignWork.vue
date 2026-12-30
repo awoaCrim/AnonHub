@@ -46,14 +46,15 @@ const formId = useId();
 const text = ref(""),
   session = ref(""),
   sending = ref(false);
-/** The same for every try of one piece of work, so a retry never hands it over twice. */
-let clientId = "";
+/** What was last sent, and the ID it went by: the same work sent again after a lost answer is not handed over twice. */
+let sent = "",
+  clientId = "";
 watch(
   () => props.bot?.name,
   () => {
     text.value = "";
     session.value = "";
-    clientId = newClientId();
+    sent = "";
   },
   { immediate: true },
 );
@@ -65,14 +66,14 @@ const options = computed((): PickerOption[] => [
 async function send() {
   const { bot } = props;
   if (!bot || sending.value || !text.value.trim()) return;
+  const work = { name: bot.name, text: text.value.trim(), ...(session.value ? { session: session.value } : {}) };
+  if (JSON.stringify(work) !== sent) {
+    sent = JSON.stringify(work);
+    clientId = newClientId();
+  }
   sending.value = true;
   try {
-    await api("/yesimbot/api/v1/agents/tasks", {
-      name: bot.name,
-      text: text.value.trim(),
-      ...(session.value ? { session: session.value } : {}),
-      clientId,
-    } satisfies BotAssignRequest);
+    await api("/yesimbot/api/v1/agents/tasks", { ...work, clientId } satisfies BotAssignRequest);
     toast("已派活");
     emit("sent");
     emit("close");

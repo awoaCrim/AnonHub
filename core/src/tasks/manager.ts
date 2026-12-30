@@ -500,8 +500,9 @@ export class Tasks {
     if ("id" in session) {
       const thread = await this.threads.get(session.id);
       if (!thread || thread.agent !== agent || !(await this.threadsIn(channel))(thread.id)) throw taskError(TASK_ERRORS.task_session_unknown);
+      const round = await create(thread.id);
       if (thread.archivedAt) await this.archiveThread(thread.id, false);
-      return create(thread.id);
+      return round;
     }
     // One opened in a group's conversation is marked with that group.
     const opened = await this.threads.create(agent, session.title, await this.groups?.of(channel));
