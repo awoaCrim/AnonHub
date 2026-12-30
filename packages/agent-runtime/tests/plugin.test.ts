@@ -175,6 +175,31 @@ describe("plugin host", () => {
     expect(calls).toEqual(["init:a", "init:b", "stop:a"]);
   });
 
+  it("stops every plugin though one of them fails to, and says which", async () => {
+    const runtime = createRuntime();
+    const errors: string[] = [];
+    runtime.channel.subscribe("internal", (event) => {
+      if (event.type === "plugin.error") errors.push(event.plugin);
+    });
+    const stopped: string[] = [];
+    const host = createPluginHost({
+      runtime,
+      plugins: [
+        { name: "first", stop: () => void stopped.push("first") },
+        {
+          name: "broken",
+          stop: () => {
+            throw new Error("boom");
+          },
+        },
+      ],
+    });
+    await host.init();
+    await host.stop();
+    expect(stopped).toEqual(["first"]);
+    expect(errors).toEqual(["broken"]);
+  });
+
   it("disables optional plugins, emits diagnostics, and continues initialization", async () => {
     const runtime = createRuntime();
     const disabled: string[] = [];

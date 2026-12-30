@@ -475,7 +475,7 @@ export function createPluginHost(options: { plugins: readonly AgentPlugin[]; run
     },
     async stop() {
       for (const plugin of [...activePlugins].reverse()) {
-        await plugin.stop?.();
+        await stopPlugin(plugin);
       }
 
       activePlugins.length = 0;
